@@ -20,7 +20,7 @@ export function road(y:number){    y-=2432;
     return 640/2+49*Math.sin(y/179+.7)+25*Math.sin(y/83)+13*Math.sin(y/49+1.4);
   }
 
-function pathRadius(y:number){
+export function pathRadius(y:number){
     y-=2432;
     return Math.round(30+5*Math.sin(y/119+.3)+3*Math.sin(y/53)+2*Math.sin(y/17));
   }

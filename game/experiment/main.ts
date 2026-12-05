@@ -1,10 +1,28 @@
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
-import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import {canvas,scene,engine,V,camera,depth,height,terrain,cast,upright,spriteMaterial,texture,trackSun,setupWorld,followCamera,desktopPointer} from "./world";
+import additions from "./library.json";
+import {resize} from "./world";
 import {road} from "./ground";
 import {campfire} from "./fire";
+const full=document.querySelector<HTMLButtonElement>("#fullscreen")!;
+const viewport=document.querySelector("main")!;
+function updateFullscreen(){
+  const active=!!document.fullscreenElement||viewport.classList.contains("expanded");
+  full.textContent=active?"Exit full screen":"Full screen";full.setAttribute("aria-pressed",String(active));resize();
+}
+full.onclick=async()=>{
+  if(document.fullscreenElement)await document.exitFullscreen();
+  else if(viewport.classList.contains("expanded"))viewport.classList.remove("expanded");
+  else try{await viewport.requestFullscreen()}catch{viewport.classList.add("expanded")}
+  updateFullscreen();
+};
+document.addEventListener("fullscreenchange",updateFullscreen);
 const atlas=new URL("../human-combat.png",import.meta.url).href;
 // Each direction occupies one row of centered 96-pixel cells.
 const clips={
@@ -39,6 +57,32 @@ async function play(){
   }
   type Actor=ReturnType<typeof actor>;
   const hero=actor("Player",3328),npc=actor("Bandit",3168);
+  const coin=additions.find(p=>p.kind==="coin")!;
+  const piles=additions.filter(p=>p.kind==="pile");
+  const coinFrames=Array.from({length:9},(_,i)=>{const img=new Image();img.src=coin.file.replace(".png","-"+i+".png");return img});
+  const icon=document.querySelector<HTMLImageElement>("#gold img")!;
+  const gold=document.querySelector<HTMLElement>("#gold b")!;
+  let lastCoin=-1;
+  // A one-pixel glint with a faint cross, drawn at art-pixel scale.
+  const glint=new DynamicTexture("Glint",{width:3,height:3},scene,false,Texture.NEAREST_SAMPLINGMODE);
+  {const g=glint.getContext();g.fillStyle="rgba(255,255,255,.45)";g.fillRect(1,0,1,3);g.fillRect(0,1,3,1);g.fillStyle="white";g.fillRect(1,1,1,1);glint.update();}
+  function dropGold(x:number,z:number){
+    const pile=piles[Math.floor(Math.random()*piles.length)];
+    const mat=spriteMaterial("Dropped gold",pile.file);
+    mat.unlit=true;
+    const mesh=upright("Dropped gold",pile.size,pile.size/2,mat);
+    mesh.position.set(x,height(x,z)+.2,z-.5);mesh.receiveShadows=false;
+    // Sparse glints pop and fade at random spots on the coins.
+    const shine=new ParticleSystem("Gold glints",8,scene);
+    shine.particleTexture=glint;shine.emitter=new V(x,mesh.position.y+5,z-2);
+    shine.minEmitBox=new V(-4,-3,0);shine.maxEmitBox=new V(4,4,0);
+    shine.direction1=shine.direction2=V.Zero();shine.minEmitPower=shine.maxEmitPower=0;shine.gravity=V.Zero();
+    shine.minSize=2;shine.maxSize=3;shine.minLifeTime=.22;shine.maxLifeTime=.38;
+    shine.addColorGradient(0,new Color4(1,.9,.5,0));shine.addColorGradient(.35,new Color4(1,.97,.8,1));shine.addColorGradient(1,new Color4(1,.8,.3,0));
+    shine.emitRate=3.5;shine.blendMode=ParticleSystem.BLENDMODE_ADD;shine.start();
+    return {mesh,mat,shine};
+  }
+  let drop:ReturnType<typeof dropGold>|null=null;
   const fire=campfire();let target:{x:number,z:number}|null=null;
   canvas.addEventListener("pointerdown",e=>{
     const rect=canvas.getBoundingClientRect();
@@ -55,7 +99,7 @@ async function play(){
     if(t<a.next)return;
     a.dir=face(b.x-a.x,b.z-a.z);a.action="cross-punch";a.start=t;a.next=t+.9;
     b.hp=Math.max(0,b.hp-damage);
-    if(!b.hp){pose(b,"falling-back-death",t);document.querySelector<HTMLButtonElement>("#restart")!.hidden=false;}
+    if(!b.hp){if(b===npc)drop=dropGold(b.x,b.z);pose(b,"falling-back-death",t);document.querySelector<HTMLButtonElement>("#restart")!.hidden=false;}
   }
   function draw(a:Actor,t:number){
     const clip=clips[a.action];
@@ -97,9 +141,18 @@ async function play(){
     followCamera(cx,cz);
     trackSun(cx,cz);
     animateScenery(time,cx,cz);
+    const coinFrame=Math.min(8,Math.floor(time*8)%34);
+    if(coinFrame!==lastCoin){icon.src=coinFrames[coinFrame].src;lastCoin=coinFrame}
+    if(drop){
+      if(Math.hypot(hero.x-drop.mesh.position.x,(hero.z-drop.mesh.position.z)*Math.SQRT1_2)<12){
+        gold.textContent=String(Number(gold.textContent)+1);drop.shine.dispose(false);drop.mesh.dispose();drop.mat.dispose();drop=null;
+      }
+    }
     fire.update(time);scene.render();
   });
 }
-play().catch(e=>{output.hidden=false;output.textContent="Meadow could not load: "+e.message;console.error(e);});
+// The map editor exists only on the dev server (?editor). Production builds drop it.
+const start=import.meta.env.DEV&&new URLSearchParams(location.search).has("editor")?import("./editor").then(m=>m.edit()):play();
+start.catch(e=>{output.hidden=false;output.textContent="Meadow could not load: "+e.message;console.error(e);});
 
 

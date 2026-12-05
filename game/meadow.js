@@ -19,6 +19,105 @@ function timingFor(prop){
   return ambientTiming[prop.kind];
 }
 
+// Project sprite height down and right from its ground anchor.
+const sunlight={castX:.42,castY:.26};
+
+function contactShadow(frame,cache,startRow=0){
+  if(cache.has(frame))return cache.get(frame);
+  const mask=document.createElement("canvas");
+  mask.width=frame.cutWidth;
+  mask.height=frame.cutHeight;
+  const ctx=mask.getContext("2d");
+  const rows=mask.height-startRow;
+  ctx.drawImage(frame.source.image,frame.cutX,frame.cutY+startRow,mask.width,rows,0,startRow,mask.width,rows);
+  ctx.globalCompositeOperation="source-in";
+  ctx.fillStyle="rgba(0,0,0,.24)";
+  ctx.fillRect(0,0,mask.width,mask.height);
+  cache.set(frame,mask);
+  return mask;
+}
+
+// A rock cluster can have several ground contacts even in one pixel column.
+// Project each solid span from its own lower edge. Fence rails instead share
+// the sloping ground line between the feet of the posts.
+function projectProp(textures,key,w,h,alpha,fence){
+  const width=w+Math.ceil(h*sunlight.castX)+1;
+  const height=h+Math.ceil(h*sunlight.castY)+1;
+  const texture=textures.createCanvas(key,width,height);
+  const ctx=texture.context;
+  const output=ctx.createImageData(width,height);
+  const feet=new Int16Array(w).fill(-1);
+  if(fence){
+    for(let x=0;x<w;x++){
+      for(let y=h-1;y>=0;y--){
+        if(alpha[4*(y*w+x)+3]>=128){feet[x]=y;break;}
+      }
+    }
+    // Interpolate across elevated rail spans using the lower convex hull.
+    const posts=[];
+    for(let x=0;x<w;x++){
+      if(feet[x]<0)continue;
+      while(posts.length>=2){
+        const a=posts[posts.length-2],b=posts[posts.length-1];
+        if((feet[b]-feet[a])*(x-b)>(feet[x]-feet[b])*(b-a))break;
+        posts.pop();
+      }
+      posts.push(x);
+    }
+    for(let i=1;i<posts.length;i++){
+      const a=posts[i-1],b=posts[i];
+      for(let x=a+1;x<b;x++)feet[x]=Math.round(feet[a]+(feet[b]-feet[a])*(x-a)/(b-a));
+    }
+  }
+  for(let x=0;x<w;x++){
+    let base=-1;
+    for(let y=h-1;y>=0;y--){
+      if(alpha[4*(y*w+x)+3]<128){base=-1;continue;}
+      if(base<0)base=fence?feet[x]:y;
+      const rise=base-y;
+      const sx=x+Math.round(rise*sunlight.castX),sy=base+Math.round(rise*sunlight.castY);
+      output.data[4*(sy*width+sx)+3]=97;
+    }
+  }
+  ctx.putImageData(output,0,0);
+  texture.refresh();
+  texture.offsetX=0;
+  texture.offsetY=0;
+  return texture;
+}
+
+function projectFrame(textures,key,frame,footprintInset){
+  const w=frame.cutWidth,h=frame.cutHeight;
+  const mask=document.createElement("canvas");
+  mask.width=w;
+  mask.height=h;
+  const ink=mask.getContext("2d");
+  ink.drawImage(frame.source.image,frame.cutX,frame.cutY,w,h,0,0,w,h);
+  const alpha=ink.getImageData(0,0,w,h).data;
+  if(footprintInset==="contour" || footprintInset==="posts"){
+    return projectProp(textures,key,w,h,alpha,footprintInset==="posts");
+  }
+  let first=3,last=alpha.length-1;
+  while(first<last && alpha[first]<128)first+=4;
+  while(last>first && alpha[last]<128)last-=4;
+  const top=Math.floor(first/(4*w)),base=Math.floor(last/(4*w));
+  ink.globalCompositeOperation="source-in";
+  ink.fillStyle="#000";
+  ink.fillRect(0,0,w,h);
+  const margin=Math.ceil(h*sunlight.castX)+1;
+  const texture=textures.createCanvas(key,w+margin*2,Math.ceil(h*sunlight.castY)+3);
+  const ctx=texture.context;
+  const baseline=1+Math.ceil((h-1-base)*sunlight.castY);
+  ctx.imageSmoothingEnabled=false;
+  ctx.globalAlpha=.38;
+  ctx.transform(1,0,-sunlight.castX,-sunlight.castY,margin,baseline);
+  ctx.drawImage(mask,0,-base);
+  texture.refresh();
+  texture.offsetX=-margin;
+  texture.offsetY=base-baseline-Math.round((base-top)*footprintInset);
+  return texture;
+}
+
 export class Meadow extends Phaser.Scene {
   preload() {
     for(const prop of woodland.scenery){
@@ -93,8 +192,30 @@ export class Meadow extends Phaser.Scene {
     const sprite=this.add.sprite(0,0,model.clips[0].files[0]).setOrigin(.5,.90);
     const standing=model.clips.find(c=>c.action==="idle") ?? model.clips[0];
     const bodySize=this.textures.getFrame(standing.files[0]).realHeight;
+    this.movingShadow(sprite);
     return {model,sprite,bodySize,position:new Phaser.Math.Vector2(),hp:100,face:"south",nextHit:0,poseUntil:0,
       bar:this.add.graphics(),level:this.add.text(0,0,"Lv 1",{fontFamily:"monospace",fontSize:"8px",color:"#fff5d7",stroke:"#211c17",strokeThickness:2}).setOrigin(.5,1)};
+  }
+  movingShadow(sprite){
+    const sync=this.objectShadow(sprite,0);
+    this.events.on("postupdate",sync);
+    sprite.once("destroy",()=>this.events.off("postupdate",sync));
+  }
+  objectShadow(sprite,footprintInset=.12){
+    const shadow=this.add.image(sprite.x,sprite.y,sprite.texture.key).setOrigin(0).setDepth(-.5);
+    const sync=()=>{
+      const frame=sprite.frame;
+      const key="ground-shadow:"+footprintInset+":"+frame.texture.key+":"+frame.name;
+      if(shadow.texture.key!==key){
+        if(!this.textures.exists(key))projectFrame(this.textures,key,frame,footprintInset);
+        shadow.setTexture(key);
+      }
+      shadow.setPosition(Math.round(sprite.x-sprite.displayOriginX)+shadow.texture.offsetX,
+        Math.round(sprite.y-sprite.displayOriginY)+shadow.texture.offsetY);
+    };
+    sync();
+    sprite.once("destroy",()=>shadow.destroy());
+    return sync;
   }
   layout(){
     const w=Math.max(640,Math.ceil(this.scale.width/64)*64,this.worldWidth);
@@ -144,9 +265,12 @@ export class Meadow extends Phaser.Scene {
       ctx.drawImage(sheet,size-span,2*size+row,span,1,right+half-span,y,span,1);
       if(radius>half)ctx.drawImage(sheet,0,row,2*(radius-half),1,left+half,y,2*(radius-half),1);
     }
-    texture.refresh();
+    ctx.fillStyle="rgba(255,221,149,.09)";
+    ctx.fillRect(0,0,w,h);
   }
   plant(){
+    const ground=this.textures.get("meadow-ground");
+    const contactMasks=new Map();
     this.scenery.clear(true,true);
     this.ambient=[];
     this.nextAmbientUpdate=0;
@@ -167,10 +291,21 @@ export class Meadow extends Phaser.Scene {
       const bounds={left:left+inset,right:right-inset,top:top+inset,bottom:bottom-inset};
       if(occupied.some(box=>bounds.left<box.right+2 && bounds.right>box.left-2 && bounds.top<box.bottom+2 && bounds.bottom>box.top-2))return;
       occupied.push(bounds);
-      const sprite=this.add.image(x,y,key).setDisplayOrigin(size/2,Math.round(size*.92)).setDepth(y);
-      this.scenery.add(sprite);
       const timing=timingFor(prop);
-      if(timing)this.ambient.push({sprite,size,timing,startAt:null});
+      const sprite=this.add.image(x,y,key,timing?0:undefined).setDisplayOrigin(size/2,Math.round(size*.92)).setDepth(y);
+      let syncShadow;
+      const firepit=prop.family.includes("campfire");
+      if(prop.kind==="log" || prop.family.includes("rocks") || (firepit && !prop.abandoned)){
+        // The bottom third of each active fire frame contains the solid rim.
+        const startRow=firepit?Math.ceil(size*2/3):0;
+        ground.context.drawImage(contactShadow(sprite.frame,contactMasks,startRow),Math.round(left),Math.round(top)+1);
+      }else if(!firepit && prop.kind!=="grass" && prop.kind!=="flowers" && !/twig|branch/.test(prop.family)){
+        const projection=prop.kind==="fence"?"posts":prop.family.includes("boulder")?"contour":
+          prop.family.includes("tent")?.20:.12;
+        syncShadow=this.objectShadow(sprite,projection);
+      }
+      this.scenery.add(sprite);
+      if(timing)this.ambient.push({sprite,size,timing,syncShadow,startAt:null});
       return true;
     };
     const pool=kind=>woodland.scenery.filter(p=>p.kind===kind);
@@ -263,6 +398,7 @@ export class Meadow extends Phaser.Scene {
         }
       }
     }
+    ground.refresh();
   }
   animateScenery(time){
     if(time<this.nextAmbientUpdate)return;
@@ -275,18 +411,18 @@ export class Meadow extends Phaser.Scene {
       if(count<2)continue;
       if(timing.continuous){
         const frame=Math.floor(time/timing.frameMs)%count;
-        if(sprite.frame.name!==frame)sprite.setFrame(frame);
+        if(sprite.frame.name!==frame){sprite.setFrame(frame);item.syncShadow?.();}
         continue;
       }
       const period=2*(count-1);
       if(item.startAt===null || time>=item.startAt+period*timing.frameMs){
         item.startAt=time+Phaser.Math.Between(timing.minRest,timing.maxRest);
-        if(sprite.frame.name!==0)sprite.setFrame(0);
+        if(sprite.frame.name!==0){sprite.setFrame(0);item.syncShadow?.();}
       }
       if(time<item.startAt)continue;
       const step=Math.floor((time-item.startAt)/timing.frameMs);
       const frame=step<count?step:period-step;
-      if(sprite.frame.name!==frame)sprite.setFrame(frame);
+      if(sprite.frame.name!==frame){sprite.setFrame(frame);item.syncShadow?.();}
     }
   }
   pose(a,kind){
@@ -333,8 +469,10 @@ export class Meadow extends Phaser.Scene {
     if(actor!==this.hero){
       const chest=Phaser.Utils.Array.GetRandom(woodland.chests);
       const {x,y}=actor.position;
-      this.drops.push(this.add.sprite(Math.round(x),Math.round(y),chest.frames.south)
-        .setOrigin(.5,.85).setDepth(y+1).play(chest.id));
+      const drop=this.add.sprite(Math.round(x),Math.round(y),chest.frames.south)
+        .setOrigin(.5,.85).setDepth(y+1).play(chest.id);
+      drop.on("animationupdate",this.objectShadow(drop));
+      this.drops.push(drop);
     }else this.replay();
   }
   replay(){
