@@ -18,6 +18,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import woodland from "../woodland.json";
 import placements from "./placements.json";
+import footprints from "./footprints.json";
 import {paint} from "./ground";
 
 export const canvas=document.querySelector("canvas")!;
@@ -35,10 +36,19 @@ camera.minZ=1; camera.maxZ=2400;
 export let pixelsPerUnit=1;
 export function resize(){
   const ratio=window.devicePixelRatio || 1;
-  const scale=Math.max(1,Math.round(canvas.clientHeight*ratio/480));
+  const bounds=canvas.parentElement!.getBoundingClientRect();
+  const scale=Math.max(1,Math.round(bounds.height*ratio/480));
   pixelsPerUnit=scale%2===0?2:1;
-  engine.setHardwareScalingLevel(scale/(pixelsPerUnit*ratio));
-  engine.resize();
+  const magnification=scale/pixelsPerUnit;
+  const width=Math.max(1,Math.floor(bounds.width*ratio/magnification));
+  const height=Math.max(1,Math.floor(bounds.height*ratio/magnification));
+  // An odd window size or fractional desktop zoom must not stretch the last pixel row.
+  canvas.style.width=width*magnification/ratio+"px";
+  canvas.style.height=height*magnification/ratio+"px";
+  canvas.style.left=(Math.ceil(bounds.left*ratio)/ratio-bounds.left)+"px";
+  canvas.style.top=(Math.ceil(bounds.top*ratio)/ratio-bounds.top)+"px";
+  engine.setHardwareScalingLevel(magnification/ratio);
+  engine.setSize(width,height);
   camera.orthoTop=engine.getRenderHeight()/(2*pixelsPerUnit); camera.orthoBottom=-camera.orthoTop;
   camera.orthoRight=engine.getRenderWidth()/(2*pixelsPerUnit); camera.orthoLeft=-camera.orthoRight;
 }
@@ -116,8 +126,26 @@ function scenery(){
         material.emissiveTexture=texture(prop.file.replace(".png","-emission.png"));
         material.emissiveColor.set(1,.89,.73);
       }
+      // Measured at the material's alpha cutoff across all five tree frames.
+      // Log entries are the diagonal silhouettes, measured from their opaque pixels.
+      const foot=(footprints as Record<string,number>)[key];
       frames=Array.from({length:rhythm?5:1},(_,frame)=>{
-        const mesh=upright(key+" frame "+frame,prop.size,Math.round(prop.size*.92)-prop.size/2,material);
+        const mesh=upright(key+" frame "+frame,prop.size,(foot??Math.round(prop.size*.92))-prop.size/2,material);
+        if(prop.kind==="log"&&foot!==undefined){
+          // Lay the painted length along the ground. Trading height for depth
+          // preserves the silhouette in this fixed 45-degree camera.
+          const vertices=mesh.getVerticesData(VertexBuffer.PositionKind)!;
+          const normals=mesh.getVerticesData(VertexBuffer.NormalKind)!;
+          const normal=new V(0,.90,-.10).normalize();
+          for(let i=0;i<vertices.length;i+=3){
+            const h=vertices[i+1];
+            vertices[i+1]=h*.10+.15;
+            vertices[i+2]=h*.90/slope;
+            normals[i]=0;normals[i+1]=normal.y/slope;normals[i+2]=normal.z;
+          }
+          mesh.setVerticesData(VertexBuffer.PositionKind,vertices);
+          mesh.setVerticesData(VertexBuffer.NormalKind,normals);
+        }
         if(rhythm){
           const uv=mesh.getVerticesData(VertexBuffer.UVKind)!;
           for(let i=0;i<uv.length;i+=2)uv[i]=(frame+uv[i])/5;
