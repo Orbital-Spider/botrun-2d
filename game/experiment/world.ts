@@ -8,7 +8,6 @@ import { Camera } from "@babylonjs/core/Cameras/camera";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
-import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
@@ -19,7 +18,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import woodland from "../woodland.json";
 import placements from "./placements.json";
-import {paint,meadowHeight} from "./ground";
+import {paint} from "./ground";
 
 export const canvas=document.querySelector("canvas")!;
 export const engine=new Engine(canvas,false,{stencil:true});
@@ -83,18 +82,10 @@ export function upright(id:string,size:number,foot:number,mat:PBRMaterial){
   return m;
 }
 export function cast(m:Mesh|InstancedMesh){shadows.addShadowCaster(m,false)}
-export const terrain=MeshBuilder.CreateGround("Wildflower Meadow",{width:640,height:depth(0),subdivisionsX:40,subdivisionsY:228,updatable:true},scene);
+export const terrain=MeshBuilder.CreateGround("Wildflower Meadow",{width:640,height:depth(0),subdivisions:1},scene);
 terrain.position.set(320,0,depth(0)/2);
-const points=terrain.getVerticesData(VertexBuffer.PositionKind)!;
-for(let i=0;i<points.length;i+=3){
-  const row=3648-(points[i+2]+terrain.position.z)*slope;
-  points[i+1]=meadowHeight(points[i]+320,row);
-}
-const normals:number[]=[];
-VertexData.ComputeNormals(points,terrain.getIndices()!,normals);
-terrain.updateVerticesData(VertexBuffer.PositionKind,points,true);
-terrain.updateVerticesData(VertexBuffer.NormalKind,normals);
-terrain.computeWorldMatrix(true);terrain.updateCoordinateHeights();terrain.receiveShadows=true;
+terrain.computeWorldMatrix(true);
+terrain.receiveShadows=true;
 export const height=(x:number,z:number)=>terrain.getHeightAtCoordinates(x,z);
 export async function setupWorld(){
   const sheet=new Image();sheet.src="meadow/woodland/21940b27-4343-4eb1-b799-9497cd5b72a1.png";await sheet.decode();

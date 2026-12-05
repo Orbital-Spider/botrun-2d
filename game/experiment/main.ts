@@ -94,8 +94,8 @@ async function play(){
     const limit=(v:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,v));
     const cx=limit(hero.x,camera.orthoRight!,640-camera.orthoRight!);
     const cz=limit(hero.z,camera.orthoTop!*Math.SQRT2,depth(0)-camera.orthoTop!*Math.SQRT2);
-    // Keep sampling just off texel boundaries while tracking in subpixel increments.
-    const phase=(v:number)=>(Math.round(v*pixelsPerUnit*32)+.25)/(pixelsPerUnit*32);
+    // Move the entire meadow by whole framebuffer pixels, preserving every sprite?s sampling phase.
+    const phase=(v:number)=>Math.round(v*pixelsPerUnit)/pixelsPerUnit;
     camera.position.set(phase(cx-camera.orthoRight!)+camera.orthoRight!,800,
       (phase(cz*Math.SQRT1_2-camera.orthoTop!)+camera.orthoTop!)*Math.SQRT2-800);
     trackSun(cx,cz);

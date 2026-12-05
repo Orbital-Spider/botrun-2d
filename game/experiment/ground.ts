@@ -24,25 +24,3 @@ function pathRadius(y:number){
     y-=2432;
     return Math.round(30+5*Math.sin(y/119+.3)+3*Math.sin(y/53)+2*Math.sin(y/17));
   }
-
-function smoothRise(value:number){
-  const t=Math.max(0,Math.min(1,value));
-  return t*t*(3-2*t);
-}
-
-// Elevations are in world units. The painted trail defines the ditch center and banks.
-export function meadowHeight(x:number,row:number){
-  const offset=Math.abs(x-road(row)), radius=pathRadius(row);
-  const bank=smoothRise((offset-radius*.45)/(radius+28));
-  const edge=smoothRise((offset-65)/230);
-  let y=-7+bank*11+edge*(14+4*Math.sin(row/240));
-  for(const [cx,cy,rx,ry,rise] of meadowHills){
-    const d=Math.hypot((x-cx)/rx,(row-cy)/ry);
-    if(d<1)y+=rise*(1+Math.cos(Math.PI*d))/2;
-  }
-  return y;
-}
-const meadowHills=[
-  [road(3170),3170,130,165,14], [105,2840,120,190,17],
-  [508,2130,135,210,21], [122,1430,150,200,20], [492,620,134,175,16]
-];
