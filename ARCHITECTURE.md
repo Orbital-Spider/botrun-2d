@@ -2,14 +2,17 @@
 
 ## Layout
 - `game/experiment/main.ts` — entry (`?editor` lazy-loads `editor.ts` in dev only), actors, combat, gold drop/HUD, render loop.
+- `game/experiment/equipment.ts` — 10-slot equipment model, 3-of-a-kind combine logic, and `ActorSheet` offscreen 1920×768 compositor (1 mesh/draw call/shadow caster per human, per-direction Z-order).
+- `game/experiment/inventory.ts` — prototype portrait inventory UI (6-column grid sized for 32×32px icons, live Bot preview).
 - `game/experiment/world.ts` — WebGL 2 engine, ortho camera, sun/shadow map, instanced scenery, shadow casters, `editable` hooks.
 - `game/experiment/ground.ts` — 640×3648 flat meadow canvas painter + `road(y)` / `pathRadius(y)`.
 - `game/experiment/fire.ts` — placement-driven campfire lights, particles, fireflies, night/day lighting & unlit fire shading.
 - `game/experiment/editor.ts` — dev-only map & shadow editor (excluded from prod builds).
 - `game/vite.config.mjs` — dev-only local endpoints (`/__editor/files`, `/__editor/save`) with SHA-256 conflict guard & backups.
 - `game/experiment/{placements,footprints,library,shadows}.json` & `game/woodland.json` — map, sprite metadata, shadow overrides.
+- `game/public/equipment/` — packed 1920×768 transparent equipment layer sheets (aligned with `game/human-combat.png`, packed via `tools/pack-equipment.ps1`).
 - `game/meadow.js` / `game/main.js` — retired Phaser 4 alpha (legacy; do not maintain — Babylon.js is the production engine).
-- `tools/` — PixelLab sync/verify scripts & local MCP bridge (`pixellab-mcp-bridge.mjs`, token in gitignored `.botrun-editor/pixellab.dpapi`).
+- `tools/` — PixelLab sync/verify scripts, `pack-equipment.ps1`, & local MCP bridge (`pixellab-mcp-bridge.mjs`, token in gitignored `.botrun-editor/pixellab.dpapi`).
 
 ## Do-not-break invariants
 - **Coordinates:** map is 640×3648 ref px; `slope = Math.SQRT1_2`; `depth(row) = (3648 - row) / slope`; upright sprite cards scale `y` by `1 / slope` so they render 1:1 on screen at 45° ortho pitch.

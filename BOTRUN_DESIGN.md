@@ -104,10 +104,12 @@ The playable Wildflower Meadow encounter is the project's first alpha. It is a t
 - **2026-12-05** — Alpha declared. Ambient scenery and Phaser daylight shadows. Babylon 2.5D experiment: flat meadow, pixel-stable camera, campfire lights and shadows, unified human sprite sheet. The owner confirmed smooth camera movement, no scan lines or sprite flicker, and that the flat meadow and scenery alignment work on the phone. Software WebGL ran at about 18–20 fps at 312×480.
 - **2026-12-05** — Meadow camps and roadside scenery (Babylon build): new PixelLab grass, stones and trees; large fences, barricades and firewood; per-fire particles and unlit fire shading; fireflies; Full screen; gold HUD and pile drops; ambient loops for new scenery.
 - **2026-12-05** — Dev map editor (`?editor`), scaled placements, base-line ribbon & offset shadow casters (`shadows.json`), Phaser prop shadows (`meadow.js`), and local PixelLab MCP bridge (`tools/pixellab-mcp-bridge.mjs`). Physical phone review passed (visuals and performance look and work well); current placements and fence scales are approved as-is.
+- **2026-12-06** — Wearable equipment prototype: offscreen per-actor sprite-sheet compositor (`game/experiment/equipment.ts`), prototype portrait inventory (`game/experiment/inventory.ts`, 6-column grid with 32×32px slots, live Bot preview, 3-of-a-kind Combine, bandit glove drop), `tools/pack-equipment.ps1`, and all 4 Cloth Hands tiers (`0★–3★`) fully dressed across all 8 directions × 20 frames (idle, running, cross-punch, falling-back-death = 160 frames/sheet) in `game/public/equipment/`.
 
 ## Current work
 
-**Stopped at (2026-12-05):** Wildflower Meadow alpha, camps/scenery, shadows, map editor, and PixelLab MCP bridge are complete and verified on phone; `npm run build` passes cleanly; `shadows.json` uses defaults.
+**Stopped at (2026-12-06):** Cloth Hands (`0★–3★`) wearable equipment pipeline is proven end-to-end (PixelLab `character_equipment` → `pack-equipment.ps1` → offscreen actor sheet compositor → prototype 6-column inventory). `npm run build` passes cleanly; `69.5` PixelLab generations remaining.
 
-**Next (not started yet):**
-- First playable core loop — main focus on **wearable equipment** (starting with gloves: drop → equip at camp → render aligned on Bot), plus lobby → Run → encounter → zero-HP / Grace test.
+**Next:**
+- Review the animated Cloth Hands (`0★–3★`) in motion on PC/phone.
+- Expand wearable gear (remaining Cloth armor slots: `head`, `shoulders`, `chest`, `pants`, `boots`, plus weapon hand-socket pipeline) and continue the first playable loop (lobby → Run → camp equip → zero-HP / Grace test).

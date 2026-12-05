@@ -10,6 +10,8 @@ import additions from "./library.json";
 import {resize} from "./world";
 import {road} from "./ground";
 import {campfire} from "./fire";
+import {ActorSheet,type EquippedMap,sumEquipmentStats} from "./equipment";
+import {createInventoryUI} from "./inventory";
 const full=document.querySelector<HTMLButtonElement>("#fullscreen")!;
 const viewport=document.querySelector("main")!;
 function updateFullscreen(){
@@ -38,8 +40,10 @@ async function play(){
   const sheet=texture(atlas);
   sheet.anisotropicFilteringLevel=1;
   if(!sheet.isReady())await new Promise<void>(resolve=>sheet.onLoadObservable.addOnce(()=>resolve()));
-  function actor(name:string,row:number){
+  function actor(name:string,row:number,equipped:EquippedMap={}){
     const mat=spriteMaterial(name,atlas);
+    const actorSheet=new ActorSheet(name,atlas);
+    mat.albedoTexture=actorSheet.texture;
     // The painted body has its own shading. Shade the whole card uniformly to avoid
     // sampling the shadow of a zero-thickness silhouette against itself.
     mat.unlit=true;
@@ -53,10 +57,32 @@ async function play(){
     for(const [part,color] of [[bar,"#141611"],[fill,"#67dc72"]] as const){
       const m=new StandardMaterial("HP",scene);m.disableLighting=true;m.emissiveColor=Color3.FromHexString(color);part.material=m;part.isPickable=false;
     }
-    return {name,mat,mesh,bar,fill,baseUV,cell:-1,x:road(row),z:depth(row),hp:100,dir:"south",action:"idle" as Action,start:0,next:0};
+    const maxHp=100+sumEquipmentStats(equipped).hp;
+    return {name,mat,sheet:actorSheet,equipped,mesh,bar,fill,baseUV,cell:-1,x:road(row),z:depth(row),hp:maxHp,maxHp,dir:"south",action:"idle" as Action,start:0,next:0};
   }
   type Actor=ReturnType<typeof actor>;
-  const hero=actor("Player",3328),npc=actor("Bandit",3168);
+  const hero=actor("Player",3328,{});
+  const npc=actor("Bandit",3168,{gloves:"cloth-hands-0"});
+  await Promise.all([hero.sheet.compose(hero.equipped),npc.sheet.compose(npc.equipped)]);
+  const bag=["cloth-hands-0","cloth-hands-0","cloth-hands-0","cloth-hands-1","cloth-hands-2","cloth-hands-3"];
+  const inventory=createInventoryUI({
+    mount:viewport,
+    equipped:hero.equipped,
+    bag,
+    sheet:hero.sheet,
+    onChange:()=>{
+      const prevMax=hero.maxHp;
+      hero.maxHp=100+sumEquipmentStats(hero.equipped).hp;
+      if(hero.hp>0)hero.hp=Math.max(1,Math.min(hero.maxHp,hero.hp+(hero.maxHp-prevMax)));
+      void hero.sheet.compose(hero.equipped);
+    },
+  });
+  const bagBtn=document.querySelector<HTMLButtonElement>("#bag")!;
+  bagBtn.onclick=()=>inventory.toggle();
+  window.addEventListener("keydown",e=>{
+    if(e.key==="i"||e.key==="I"||e.key==="Tab"){e.preventDefault();inventory.toggle();}
+    else if(e.key==="Escape"&&inventory.isOpen())inventory.close();
+  });
   const coin=additions.find(p=>p.kind==="coin")!;
   const piles=additions.filter(p=>p.kind==="pile");
   const coinFrames=Array.from({length:9},(_,i)=>{const img=new Image();img.src=coin.file.replace(".png","-"+i+".png");return img});
@@ -85,6 +111,7 @@ async function play(){
   let drop:ReturnType<typeof dropGold>|null=null;
   const fire=campfire();let target:{x:number,z:number}|null=null;
   canvas.addEventListener("pointerdown",e=>{
+    if(inventory.isOpen())return;
     const rect=canvas.getBoundingClientRect();
     const pick=scene.pick(e.clientX-rect.left,e.clientY-rect.top,m=>m===terrain);
     if(pick?.pickedPoint&&hero.hp)target=pick.pickedPoint.clone();
@@ -98,8 +125,16 @@ async function play(){
   function strike(a:Actor,b:Actor,damage:number,t:number){
     if(t<a.next)return;
     a.dir=face(b.x-a.x,b.z-a.z);a.action="cross-punch";a.start=t;a.next=t+.9;
-    b.hp=Math.max(0,b.hp-damage);
-    if(!b.hp){if(b===npc)drop=dropGold(b.x,b.z);pose(b,"falling-back-death",t);document.querySelector<HTMLButtonElement>("#restart")!.hidden=false;}
+    const bonus=sumEquipmentStats(a.equipped).power;
+    b.hp=Math.max(0,b.hp-(damage+bonus));
+    if(!b.hp){
+      if(b===npc){
+        drop=dropGold(b.x,b.z);
+        for(const id of Object.values(b.equipped))if(id)inventory.addItem(id);
+      }
+      pose(b,"falling-back-death",t);
+      document.querySelector<HTMLButtonElement>("#restart")!.hidden=false;
+    }
   }
   function draw(a:Actor,t:number){
     const clip=clips[a.action];
@@ -118,7 +153,7 @@ async function play(){
     a.mesh.position.set(x,y+30*Math.SQRT2,z);
     a.bar.position.set(x,y+68*Math.SQRT2,z-.8);
     a.fill.position.copyFrom(a.bar.position);a.fill.position.z-=.1;
-    a.fill.scaling.x=a.hp/100;a.fill.position.x-=12*(1-a.fill.scaling.x);
+    a.fill.scaling.x=a.hp/a.maxHp;a.fill.position.x-=12*(1-a.fill.scaling.x);
     a.bar.isVisible=a.fill.isVisible=a.hp>0;
   }
   document.querySelector<HTMLButtonElement>("#restart")!.onclick=()=>location.reload();
@@ -126,7 +161,8 @@ async function play(){
   output.hidden=true;
   engine.runRenderLoop(()=>{
     const dt=Math.min(desktopPointer.matches?.15:.07,engine.getDeltaTime()/1000);time+=dt;
-    const running=hero.hp&&target&&move(hero,target.x,target.z,92,dt);
+    const heroSpeed=92+sumEquipmentStats(hero.equipped).speed*4;
+    const running=hero.hp&&target&&move(hero,target.x,target.z,heroSpeed,dt);
     if(!running)target=null;
     const distance=()=>Math.hypot(hero.x-npc.x,(hero.z-npc.z)*Math.SQRT1_2);
     const chasing=npc.hp&&hero.hp&&distance()<=100&&distance()>22&&move(npc,hero.x,hero.z,45,dt);
@@ -145,7 +181,8 @@ async function play(){
     if(coinFrame!==lastCoin){icon.src=coinFrames[coinFrame].src;lastCoin=coinFrame}
     if(drop){
       if(Math.hypot(hero.x-drop.mesh.position.x,(hero.z-drop.mesh.position.z)*Math.SQRT1_2)<12){
-        gold.textContent=String(Number(gold.textContent)+1);drop.shine.dispose(false);drop.mesh.dispose();drop.mat.dispose();drop=null;
+        const nextGold=Number(gold.textContent)+1;
+        gold.textContent=String(nextGold);inventory.setGold(nextGold);drop.shine.dispose(false);drop.mesh.dispose();drop.mat.dispose();drop=null;
       }
     }
     fire.update(time);scene.render();
