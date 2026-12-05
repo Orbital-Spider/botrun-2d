@@ -2,7 +2,7 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
-import {canvas,scene,engine,V,camera,depth,height,terrain,cast,upright,spriteMaterial,texture,sun,setupWorld,pixelsPerUnit} from "./world";
+import {canvas,scene,engine,V,camera,depth,height,terrain,cast,upright,spriteMaterial,texture,trackSun,setupWorld,pixelsPerUnit} from "./world";
 import {road} from "./ground";
 import {campfire} from "./fire";
 const atlas=new URL("../human-combat.png",import.meta.url).href;
@@ -78,7 +78,7 @@ async function play(){
     a.bar.isVisible=a.fill.isVisible=a.hp>0;
   }
   document.querySelector<HTMLButtonElement>("#restart")!.onclick=()=>location.reload();
-  let time=0,cx=hero.x,cz=hero.z;
+  let time=0;
   output.hidden=true;
   engine.runRenderLoop(()=>{
     const dt=Math.min(.07,engine.getDeltaTime()/1000);time+=dt;
@@ -91,16 +91,14 @@ async function play(){
       if(a.hp&&(a.action!=="cross-punch"||time-a.start>=.75))pose(a,moving?"running-6-frames":"idle",time);
       draw(a,time);
     }
-    const blend=1-Math.exp(-9*dt);
     const limit=(v:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,v));
-    cx+=(limit(hero.x,camera.orthoRight!,640-camera.orthoRight!)-cx)*blend;
-    cz+=(limit(hero.z,camera.orthoTop!*Math.SQRT2,depth(0)-camera.orthoTop!*Math.SQRT2)-cz)*blend;
+    const cx=limit(hero.x,camera.orthoRight!,640-camera.orthoRight!);
+    const cz=limit(hero.z,camera.orthoTop!*Math.SQRT2,depth(0)-camera.orthoTop!*Math.SQRT2);
     // Keep sampling just off texel boundaries while tracking in subpixel increments.
     const phase=(v:number)=>(Math.round(v*pixelsPerUnit*32)+.25)/(pixelsPerUnit*32);
     camera.position.set(phase(cx-camera.orthoRight!)+camera.orthoRight!,800,
       (phase(cz*Math.SQRT1_2-camera.orthoTop!)+camera.orthoTop!)*Math.SQRT2-800);
-    // Keep the shadow projection stationary through small camera movements.
-    sun.position.set(Math.round(cx/64)*64-480,800,Math.round(cz/64)*64-440);
+    trackSun(cx,cz);
     animateScenery(time,cx,cz);
     fire.update(time);scene.render();
   });

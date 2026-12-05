@@ -16,7 +16,7 @@ function fireLight(name:string,position:InstanceType<typeof V>,range:number,emit
   light.shadowMaxZ=range;
   const shadows=new ShadowGenerator(256,light);
   shadows.bias=.002;
-  shadows.setDarkness(.55);
+  shadows.setDarkness(.325);
   const map=shadows.getShadowMap()!;
   map.refreshRate=2;
   map.renderList=sun.getShadowGenerator()!.getShadowMap()!.renderList;
@@ -56,7 +56,7 @@ export function campfire(){
   const button=document.querySelector<HTMLButtonElement>("#night")!;
   button.onclick=()=>{
     night=!night;button.textContent=night?"Day":"Night";sun.intensity=night?.18:1.35;
-    for(const light of [lamp,northern])(light.getShadowGenerator() as ShadowGenerator).setDarkness(night?.05:.55);
+    for(const light of [lamp,northern])(light.getShadowGenerator() as ShadowGenerator).setDarkness(night?.05:.325);
     sky.intensity=night?.30:.85;sky.diffuse=night?new Color3(.47,.57,.9):Color3.White();
   };
   function tint(color:Color3,x:number,z:number){

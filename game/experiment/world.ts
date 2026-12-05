@@ -19,7 +19,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import woodland from "../woodland.json";
 import placements from "./placements.json";
-import {paint,road} from "./ground";
+import {paint,meadowHeight} from "./ground";
 
 export const canvas=document.querySelector("canvas")!;
 export const engine=new Engine(canvas,false,{stencil:true});
@@ -44,11 +44,25 @@ export function resize(){
   camera.orthoRight=engine.getRenderWidth()/(2*pixelsPerUnit); camera.orthoLeft=-camera.orthoRight;
 }
 resize();window.addEventListener("resize",resize);
-export const sun=new DirectionalLight("Daylight",new V(.6,-1,.55),scene);
+export const sun=new DirectionalLight("Daylight",new V(.36,-1,.33),scene);
 sun.intensity=1.35;sun.shadowFrustumSize=820;sun.shadowMinZ=1;sun.shadowMaxZ=1800;
 export const sky=new HemisphericLight("Sky",V.Up(),scene);sky.intensity=.85;
 const shadows=new ShadowGenerator(1024,sun);
-shadows.getShadowMap()!.refreshRate=2;
+shadows.usePercentageCloserFiltering=true;
+shadows.filteringQuality=ShadowGenerator.QUALITY_LOW;
+// Anchor the shadow texel grid in light space as its coverage follows the player.
+const lightForward=sun.direction.normalizeToNew();
+const lightRight=V.Cross(V.Up(),lightForward).normalize();
+const lightUp=V.Cross(lightForward,lightRight);
+export function trackSun(x:number,z:number){
+  const texel=sun.shadowFrustumSize/1024;
+  const u=Math.round((lightRight.x*x+lightRight.z*z)/texel)*texel;
+  const v=Math.round((lightUp.x*x+lightUp.z*z)/texel)*texel;
+  const d=lightForward.x*x+lightForward.z*z-900;
+  sun.position.set(lightRight.x*u+lightUp.x*v+lightForward.x*d,
+    lightRight.y*u+lightUp.y*v+lightForward.y*d,
+    lightRight.z*u+lightUp.z*v+lightForward.z*d);
+}
 shadows.bias=.00015;shadows.normalBias=.08;shadows.setDarkness(.22);
 const textures=new Map<string,Texture>();
 export function texture(url:string){
@@ -73,8 +87,8 @@ export const terrain=MeshBuilder.CreateGround("Wildflower Meadow",{width:640,hei
 terrain.position.set(320,0,depth(0)/2);
 const points=terrain.getVerticesData(VertexBuffer.PositionKind)!;
 for(let i=0;i<points.length;i+=3){
-  const radius=Math.hypot((points[i]+320-road(3170))/110,(points[i+2]+terrain.position.z-depth(3170))/170);
-  points[i+1]=radius<1?14*(1+Math.cos(Math.PI*radius)):0;
+  const row=3648-(points[i+2]+terrain.position.z)*slope;
+  points[i+1]=meadowHeight(points[i]+320,row);
 }
 const normals:number[]=[];
 VertexData.ComputeNormals(points,terrain.getIndices()!,normals);
@@ -125,7 +139,7 @@ function scenery(){
     }
     const z=depth(row);
     const start=rhythm?rhythm[1]+Math.random()*(rhythm[2]-rhythm[1]):0;
-    return {key,x,z,y:height(x,z),frames,rhythm,start,phase:Math.floor(Math.random()*5),instance:null as InstancedMesh|null};
+    return {key,x,z,casts:kind!=="grass"&&kind!=="flowers",y:height(x,z),frames,rhythm,start,phase:Math.floor(Math.random()*5),instance:null as InstancedMesh|null};
   });
   let nextUpdate=0;
   return (time:number,cx:number,cz:number)=>{
@@ -155,7 +169,7 @@ function scenery(){
         mesh.position.set(item.x,item.y,item.z);
         mesh.isPickable=false;
         mesh.freezeWorldMatrix();
-        cast(mesh);
+        if(item.casts)cast(mesh);
         item.instance=mesh;
       }
     }
