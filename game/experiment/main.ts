@@ -1,27 +1,36 @@
+import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import {canvas,scene,engine,V,camera,depth,height,terrain,cast,upright,spriteMaterial,texture,sun,setupWorld} from "./world";
 import {road} from "./ground";
 import {campfire} from "./fire";
-type Clip={action:string,direction:string,files:string[]};
+const atlas=new URL("../human-combat.png",import.meta.url).href;
+// Each direction occupies one row of centered 96-pixel cells.
+const clips={
+  idle:{column:0,count:1}, "running-6-frames":{column:1,count:6},
+  "cross-punch":{column:7,count:6}, "falling-back-death":{column:13,count:7}
+} as const;
+type Action=keyof typeof clips;
 const directions=["east","south-east","south","south-west","west","north-west","north","north-east"];
 const face=(x:number,z:number)=>directions[(Math.round(Math.atan2(-z*Math.SQRT1_2,x)/(Math.PI/4))+8)%8];
 const output=document.querySelector("output")!;
 async function play(){
   const animateScenery=await setupWorld();
-  const catalog=await (await fetch("meadow/catalog.json")).json();
-  const clips:Clip[]=catalog.models[0].clips;
-  for(const clip of clips.filter(c=>["idle","running-6-frames","cross-punch","falling-back-death"].includes(c.action))) for(const file of clip.files) texture(file).hasAlpha=true;
+  const sheet=texture(atlas);
+  sheet.anisotropicFilteringLevel=1;
+  if(!sheet.isReady())await new Promise<void>(resolve=>sheet.onLoadObservable.addOnce(()=>resolve()));
   function actor(name:string,row:number){
-    const mat=spriteMaterial(name,clips[0].files[0]);
-    const mesh=upright(name,1,0,mat);cast(mesh);
+    const mat=spriteMaterial(name,atlas);
+    const mesh=upright(name,96,0,mat);cast(mesh);
+    const baseUV=mesh.getVerticesData(VertexBuffer.UVKind)!;
+    mesh.setVerticesData(VertexBuffer.UVKind,baseUV,true);
     const bar=MeshBuilder.CreatePlane(name+" HP",{width:26,height:5},scene);
     const fill=MeshBuilder.CreatePlane(name+" health",{width:24,height:3},scene);
     for(const [part,color] of [[bar,"#141611"],[fill,"#67dc72"]] as const){
       const m=new StandardMaterial("HP",scene);m.disableLighting=true;m.emissiveColor=Color3.FromHexString(color);part.material=m;part.isPickable=false;
     }
-    return {name,mat,mesh,bar,fill,x:road(row),z:depth(row),hp:100,dir:"south",action:"idle",start:0,next:0};
+    return {name,mesh,bar,fill,baseUV,cell:-1,x:road(row),z:depth(row),hp:100,dir:"south",action:"idle" as Action,start:0,next:0};
   }
   type Actor=ReturnType<typeof actor>;
   const hero=actor("Player",3328),npc=actor("Bandit",3168);
@@ -31,7 +40,7 @@ async function play(){
     const pick=scene.pick(e.clientX-rect.left,e.clientY-rect.top,m=>m===terrain);
     if(pick?.pickedPoint&&hero.hp)target=pick.pickedPoint.clone();
   });
-  const pose=(a:Actor,action:string,t:number)=>{if(a.action!==action){a.action=action;a.start=t;}};
+  const pose=(a:Actor,action:Action,t:number)=>{if(a.action!==action){a.action=action;a.start=t;}};
   function move(a:Actor,x:number,z:number,speed:number,dt:number){
     const dx=x-a.x,dz=z-a.z,d=Math.hypot(dx,dz*Math.SQRT1_2);
     if(d<.1)return false;
@@ -44,12 +53,17 @@ async function play(){
     if(!b.hp){pose(b,"falling-back-death",t);document.querySelector<HTMLButtonElement>("#restart")!.hidden=false;}
   }
   function draw(a:Actor,t:number){
-    const clip=clips.find(c=>c.action===a.action&&c.direction===a.dir)!;
+    const clip=clips[a.action];
     const step=Math.floor((t-a.start)*8);
-    const frame=a.hp?step%clip.files.length:Math.min(step,clip.files.length-1);
-    const tex=texture(clip.files[frame]);tex.hasAlpha=true;a.mat.albedoTexture=tex;
-    const size=a.action==="idle"?64:96,y=height(a.x,a.z);
-    a.mesh.scaling.set(size,size*Math.SQRT2,1);
+    const column=clip.column+(a.hp?step%clip.count:Math.min(step,clip.count-1));
+    const row=directions.indexOf(a.dir);
+    const cell=row*20+column;
+    if(cell!==a.cell){
+      const uv=Array.from(a.baseUV,(value,i)=>i%2?(7-row+value)/8:(column+value)/20);
+      a.mesh.updateVerticesData(VertexBuffer.UVKind,uv);
+      a.cell=cell;
+    }
+    const y=Math.round(height(a.x,a.z)*Math.SQRT1_2)*Math.SQRT2;
     const x=Math.round(a.x),z=Math.round(a.z*Math.SQRT1_2)*Math.SQRT2;
     a.mesh.position.set(x,y+30*Math.SQRT2,z);
     a.bar.position.set(x,y+68*Math.SQRT2,z-.8);
@@ -75,7 +89,10 @@ async function play(){
     const limit=(v:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,v));
     cx+=(limit(hero.x,camera.orthoRight!,640-camera.orthoRight!)-cx)*blend;
     cz+=(limit(hero.z,camera.orthoTop!*Math.SQRT2,depth(0)-camera.orthoTop!*Math.SQRT2)-cz)*blend;
-    camera.position.set(Math.round(cx),800,Math.round(cz*Math.SQRT1_2)*Math.SQRT2-800);
+    // Snap viewport edges too: odd-sized buffers otherwise sample sprite texel boundaries.
+    const left=Math.round(cx-camera.orthoRight!);
+    const bottom=Math.round(cz*Math.SQRT1_2-camera.orthoTop!);
+    camera.position.set(left+camera.orthoRight!,800,(bottom+camera.orthoTop!)*Math.SQRT2-800);
     // Keep the shadow projection stationary through small camera movements.
     sun.position.set(Math.round(cx/64)*64-480,800,Math.round(cz/64)*64-440);
     animateScenery(time,cx,cz);

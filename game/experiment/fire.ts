@@ -1,15 +1,40 @@
+import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
-import {V,depth,height,scene,sky,sun} from "./world";
+import {V,camera,depth,height,scene,sky,sun} from "./world";
+
+function fireLight(name:string,position:InstanceType<typeof V>,range:number,emitter:string){
+  const light=new PointLight(name,position.clone(),scene);
+  light.diffuse=new Color3(1,.38,.09);
+  light.range=range;
+  light.shadowMinZ=2;
+  light.shadowMaxZ=range;
+  const shadows=new ShadowGenerator(256,light);
+  shadows.bias=.002;
+  const map=shadows.getShadowMap()!;
+  map.renderList=sun.getShadowGenerator()!.getShadowMap()!.renderList;
+  let nearby:AbstractMesh[]=[];
+  map.getCustomRenderList=(face,casters)=>{
+    if(face===0)nearby=(casters??[]).filter(mesh=>{
+      if(mesh.name===emitter)return false;
+      const bounds=mesh.getBoundingInfo().boundingSphere;
+      return V.DistanceSquared(bounds.centerWorld,light.position)<(range+bounds.radiusWorld)**2;
+    });
+    return nearby;
+  };
+  return light;
+}
 
 export function campfire(){
   const z=depth(2852),origin=new V(160,height(160,z)+33,z);
-  const lamp=new PointLight("Cooking fire",origin.clone(),scene);
-  lamp.diffuse=new Color3(1,.38,.09);lamp.range=225;
+  const lamp=fireLight("Southern fire",origin,225,"93630188-d917-47ba-8e0a-1092b6c8bbe2");
+  const northernZ=depth(773);
+  const northern=fireLight("Northern fire",new V(97,height(97,northernZ)+33,northernZ),190,"cf68a6a9-b59d-4559-a5da-219afad286e7");
   const dot=new DynamicTexture("Particle",{width:8,height:8},scene,false,Texture.NEAREST_SAMPLINGMODE);
   const ctx=dot.getContext();ctx.fillStyle="white";ctx.fillRect(2,1,4,6);ctx.fillRect(1,2,6,4);dot.update();
   function plume(name:string,rate:number,size:number,life:number,speed:number,colour:Color4,end:Color4){
@@ -32,7 +57,11 @@ export function campfire(){
     sky.intensity=night?.30:.85;sky.diffuse=night?new Color3(.47,.57,.9):Color3.White();
   };
   return (time:number)=>{
-    lamp.position.x=origin.x+3*Math.sin(time*5);
+    for(const light of [lamp,northern]){
+      const distance=Math.abs(light.position.z-camera.position.z-800)*Math.SQRT1_2;
+      light.setEnabled(distance<camera.orthoTop!+light.range+100);
+    }
+    northern.intensity=4500+420*Math.sin(time*12.3);
     lamp.intensity=6800+850*Math.sin(time*19)+650*Math.sin(time*8);
   };
 }
