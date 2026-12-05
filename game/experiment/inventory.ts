@@ -58,7 +58,7 @@ const STYLES = `
 .inv-slot.filled{background:#2a2d29;border-color:#8a8e84}
 .inv-slot.match{border-color:#5ce03c;box-shadow:inset 0 0 0 1px #5ce03c}
 .inv-slot canvas,.inv-slot img{
-  width:32px;height:32px;image-rendering:pixelated;display:block;pointer-events:none;
+  width:86%;height:86%;object-fit:contain;image-rendering:pixelated;display:block;pointer-events:none;
 }
 .inv-star{
   position:absolute;left:2px;bottom:1px;font:700 10px/1 system-ui;

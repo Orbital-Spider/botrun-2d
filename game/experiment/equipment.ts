@@ -342,61 +342,63 @@ export class ActorSheet {
   }
 }
 
-/** Draw a simple 32x32 pixel-art prototype icon onto a 32x32 canvas context. */
+/** Draw a simple 32x32 pixel-art prototype icon onto a 32x32 canvas context, filling the frame. */
 export function drawPrototypeIcon(ctx: CanvasRenderingContext2D, item: ItemDef) {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, 32, 32);
   const [light, mid, dark] = item.palette;
 
   if (item.slot === "gloves") {
-    // Simple pair of cloth wraps/gloves that visibly bulk up from 0* to 3*.
     const star = item.star;
     const drawOne = (ox: number, oy: number) => {
-      // Outline / cuff shadow
       ctx.fillStyle = dark;
       if (star === 0) {
-        // Fingerless hand wrap
-        ctx.fillRect(ox + 1, oy + 6, 9, 10);
+        // Fingerless cloth wraps — bold, filling most of the 32x32 slot
+        ctx.fillRect(ox + 1, oy + 4, 13, 16);
         ctx.fillStyle = mid;
-        ctx.fillRect(ox + 2, oy + 7, 7, 8);
+        ctx.fillRect(ox + 2, oy + 5, 11, 14);
         ctx.fillStyle = light;
-        ctx.fillRect(ox + 2, oy + 8, 7, 2);
-        ctx.fillRect(ox + 2, oy + 12, 7, 2);
+        ctx.fillRect(ox + 2, oy + 7, 11, 3);
+        ctx.fillRect(ox + 2, oy + 13, 11, 3);
+        ctx.fillStyle = dark;
+        ctx.fillRect(ox + 2, oy + 10, 11, 1);
       } else {
-        // Full-fingered glove, thickening with star level
         const extra = star >= 2 ? 1 : 0;
         // Fingers
-        ctx.fillRect(ox + 1, oy + 2, 2, 6);
-        ctx.fillRect(ox + 4, oy + 1, 2, 7);
-        ctx.fillRect(ox + 7, oy + 2, 2, 6);
+        ctx.fillRect(ox + 2, oy + 1, 3, 8);
+        ctx.fillRect(ox + 6, oy + 0, 3, 9);
+        ctx.fillRect(ox + 10, oy + 1, 3, 8);
         // Thumb
-        ctx.fillRect(ox - 1, oy + 8, 3, 4);
+        ctx.fillRect(ox - 1, oy + 9, 4, 6);
         // Palm & cuff
-        ctx.fillRect(ox + 0 - extra, oy + 7, 10 + extra * 2, 10 + star);
+        ctx.fillRect(ox + 1 - extra, oy + 8, 13 + extra * 2, 13 + star);
         ctx.fillStyle = mid;
-        ctx.fillRect(ox + 1, oy + 3, 1, 5);
-        ctx.fillRect(ox + 4, oy + 2, 1, 6);
-        ctx.fillRect(ox + 7, oy + 3, 1, 5);
-        ctx.fillRect(ox + 1 - extra, oy + 8, 8 + extra * 2, 8 + star);
-        // Highlight & folded/padded cuff details
+        ctx.fillRect(ox + 3, oy + 2, 1, 7);
+        ctx.fillRect(ox + 7, oy + 1, 1, 8);
+        ctx.fillRect(ox + 11, oy + 2, 1, 7);
+        ctx.fillRect(ox + 0, oy + 10, 2, 4);
+        ctx.fillRect(ox + 2 - extra, oy + 9, 11 + extra * 2, 11 + star);
+        // Palm highlight
         ctx.fillStyle = light;
-        ctx.fillRect(ox + 2, oy + 8, 6, 3);
+        ctx.fillRect(ox + 3, oy + 10, 9, 4);
         if (star >= 2) {
-          // Folded thick cuff
-          ctx.fillRect(ox + 0, oy + 14, 10, 3);
+          // Sturdy wrist cuff
+          ctx.fillRect(ox + 1, oy + 18, 13, 4);
+          ctx.fillStyle = dark;
+          ctx.fillRect(ox + 1, oy + 17, 13, 1);
         }
         if (star >= 3) {
-          // Quilted knuckle pads + ochre trim
+          // Padded knuckle stitching + ochre cuff trim
           ctx.fillStyle = mid;
-          ctx.fillRect(ox + 1, oy + 7, 8, 2);
+          ctx.fillRect(ox + 2, oy + 8, 11, 3);
           ctx.fillStyle = light;
-          ctx.fillRect(ox + 1, oy + 15, 8, 2);
+          ctx.fillRect(ox + 1, oy + 19, 13, 3);
           ctx.fillStyle = dark;
-          ctx.fillRect(ox + 3, oy + 11, 4, 1);
+          ctx.fillRect(ox + 4, oy + 14, 7, 1);
         }
       }
     };
-    drawOne(5, 7);
-    drawOne(17, 9);
+    drawOne(2, 4);
+    drawOne(15, 7);
   }
 }

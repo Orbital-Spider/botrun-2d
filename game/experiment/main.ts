@@ -133,11 +133,11 @@ async function play(){
     const mat=spriteMaterial("Dropped "+itemId,atlas);
     mat.albedoTexture=tex;
     mat.unlit=true;
-    const mesh=upright("Dropped "+itemId,18,9,mat);
+    const mesh=upright("Dropped "+itemId,36,18,mat);
     mesh.position.set(x,height(x,z)+.2,z-.5);mesh.receiveShadows=false;
     const shine=new ParticleSystem("Gear glints",6,scene);
-    shine.particleTexture=glint;shine.emitter=new V(x,mesh.position.y+6,z-2);
-    shine.minEmitBox=new V(-5,-3,0);shine.maxEmitBox=new V(5,5,0);
+    shine.particleTexture=glint;shine.emitter=new V(x,mesh.position.y+10,z-2);
+    shine.minEmitBox=new V(-9,-5,0);shine.maxEmitBox=new V(9,9,0);
     shine.direction1=shine.direction2=V.Zero();shine.minEmitPower=shine.maxEmitPower=0;shine.gravity=V.Zero();
     shine.minSize=2;shine.maxSize=3;shine.minLifeTime=.25;shine.maxLifeTime=.45;
     shine.addColorGradient(0,new Color4(.9,1,.75,0));shine.addColorGradient(.35,new Color4(1,1,.9,1));shine.addColorGradient(1,new Color4(.75,1,.6,0));
@@ -275,7 +275,7 @@ async function play(){
     }
     for(let i=gearDrops.length-1;i>=0;i--){
       const g=gearDrops[i];
-      if(Math.hypot(hero.x-g.mesh.position.x,(hero.z-g.mesh.position.z)*Math.SQRT1_2)<14){
+      if(Math.hypot(hero.x-g.mesh.position.x,(hero.z-g.mesh.position.z)*Math.SQRT1_2)<16){
         if(inventory.addItem(g.itemId)){
           const item=ITEMS[g.itemId];
           updateBagLabel();
