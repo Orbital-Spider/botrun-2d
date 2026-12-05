@@ -1,5 +1,6 @@
 import {
   ActorSheet,
+  CHESTS,
   EquipSlot,
   EquippedMap,
   ITEMS,
@@ -8,6 +9,8 @@ import {
   combineThree,
   drawPrototypeIcon,
   findCombinableGroups,
+  isChest,
+  openChest,
   sumEquipmentStats,
 } from "./equipment";
 
@@ -98,8 +101,9 @@ export function createInventoryUI(options: {
   bag: string[];
   sheet: ActorSheet;
   onChange: () => void;
+  onGoldChange?: (delta: number) => void;
 }): InventoryController {
-  const { mount, equipped, bag, sheet, onChange } = options;
+  const { mount, equipped, bag, sheet, onChange, onGoldChange } = options;
 
   if (!document.getElementById("inv-styles")) {
     const style = document.createElement("style");
@@ -147,8 +151,28 @@ export function createInventoryUI(options: {
   const gridEl = root.querySelector<HTMLElement>(".inv-grid")!;
   const closeBtn = root.querySelector<HTMLButtonElement>(".inv-close")!;
 
-  let note = "Tap gear to equip. 3 matching items combine.";
+  let note = "Tap gear to equip. Tap chests to open. 3 matching items combine.";
   let gold = 0;
+  let spinFrame = 0;
+
+  // Preload all 8 rotation frames for every chest so spinning in inventory never flickers.
+  for (const chest of Object.values(CHESTS)) {
+    for (const src of chest.frames) {
+      const img = new Image();
+      img.src = src;
+    }
+  }
+
+  function advanceChestSpins() {
+    if (root.hidden) return;
+    spinFrame = (spinFrame + 1) % 8;
+    const imgs = gridEl.querySelectorAll<HTMLImageElement>("img[data-chest]");
+    for (const img of imgs) {
+      const chest = CHESTS[img.dataset.chest!];
+      if (chest) img.src = chest.frames[spinFrame];
+    }
+  }
+  window.setInterval(advanceChestSpins, 180);
 
   function renderIcon(itemId: string): HTMLElement {
     const item = ITEMS[itemId];
@@ -252,7 +276,38 @@ export function createInventoryUI(options: {
       btn.type = "button";
       btn.className = "inv-slot";
       const id = bag[i];
-      if (id && ITEMS[id]) {
+      if (id && isChest(id)) {
+        const chest = CHESTS[id];
+        btn.classList.add("filled");
+        btn.title = `${chest.name} (tap to open)`;
+        const img = document.createElement("img");
+        img.src = chest.frames[spinFrame];
+        img.alt = chest.name;
+        img.dataset.chest = id;
+        btn.appendChild(img);
+        btn.onclick = () => {
+          bag.splice(i, 1);
+          const reward = openChest(id);
+          const gained: string[] = [];
+          for (const itemId of reward.items) {
+            if (bag.length < BAG_SLOTS) {
+              bag.push(itemId);
+              const it = ITEMS[itemId];
+              gained.push(`${it.name} (${it.star}★)`);
+            }
+          }
+          if (reward.gold > 0) {
+            gold += reward.gold;
+            onGoldChange?.(reward.gold);
+            gained.push(`+${reward.gold}G`);
+          }
+          note = gained.length
+            ? `Opened ${chest.name}: ${gained.join(", ")}`
+            : `Opened ${chest.name}: empty!`;
+          onChange();
+          refresh();
+        };
+      } else if (id && ITEMS[id]) {
         const item = ITEMS[id];
         btn.classList.add("filled");
         if (matchSet.has(i)) btn.classList.add("match");
@@ -302,9 +357,11 @@ export function createInventoryUI(options: {
       return !root.hidden;
     },
     addItem(itemId: string) {
-      if (bag.length >= BAG_SLOTS || !ITEMS[itemId]) return false;
+      if (bag.length >= BAG_SLOTS || (!ITEMS[itemId] && !isChest(itemId))) return false;
       bag.push(itemId);
-      note = `Picked up ${ITEMS[itemId].name} (${ITEMS[itemId].star}★)`;
+      note = isChest(itemId)
+        ? `Picked up ${CHESTS[itemId].name}`
+        : `Picked up ${ITEMS[itemId].name} (${ITEMS[itemId].star}★)`;
       if (!root.hidden) refresh();
       return true;
     },

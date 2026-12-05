@@ -52,6 +52,88 @@ export interface ItemDef {
   palette: [string, string, string];
 }
 
+export interface ChestDef {
+  id: string;
+  name: string;
+  tier: "wooden" | "red" | "prismatic";
+  frames: readonly string[];
+}
+
+const SPIN_DIRS = [
+  "south", "south-west", "west", "north-west", "north", "north-east", "east", "south-east",
+] as const;
+
+const chestFrames = (uuid: string) =>
+  SPIN_DIRS.map(d => `./meadow/woodland/${uuid}-${d}.png`);
+
+export const CHESTS: Record<string, ChestDef> = {
+  "chest-wooden": {
+    id: "chest-wooden",
+    name: "Wooden Chest",
+    tier: "wooden",
+    frames: chestFrames("e4b348b6-32e7-48cc-b773-e4761dda06b6"),
+  },
+  "chest-red": {
+    id: "chest-red",
+    name: "Red & Gold Chest",
+    tier: "red",
+    frames: chestFrames("42b0b671-4d02-437a-b2a2-768efad1376e"),
+  },
+  "chest-prismatic": {
+    id: "chest-prismatic",
+    name: "Prismatic Chest",
+    tier: "prismatic",
+    frames: chestFrames("df87103e-c960-469d-8979-6d941a690476"),
+  },
+};
+
+export function isChest(id: string): boolean {
+  return id in CHESTS;
+}
+
+/** Roll a random chest tier (tougher enemies have better odds). */
+export function rollChestId(danger = 0): string {
+  const r = Math.random();
+  const prismatic = 0.06 + danger * 0.06;
+  const red = 0.24 + danger * 0.14;
+  if (r < prismatic) return "chest-prismatic";
+  if (r < prismatic + red) return "chest-red";
+  return "chest-wooden";
+}
+
+/** Open a chest into zero, one, or several items (plus optional bonus gold). */
+export function openChest(chestId: string): { items: string[]; gold: number } {
+  const chest = CHESTS[chestId];
+  if (!chest) return { items: [], gold: 0 };
+  const r = Math.random();
+  if (chest.tier === "wooden") {
+    if (r < 0.1) return { items: [], gold: 0 }; // rarely empty
+    if (r < 0.72) return { items: ["cloth-hands-0"], gold: 1 };
+    if (r < 0.94) return { items: ["cloth-hands-1"], gold: 2 };
+    return { items: [r < 0.985 ? "cloth-hands-2" : "cloth-hands-3"], gold: 3 };
+  }
+  if (chest.tier === "red") {
+    if (r < 0.45) return { items: ["cloth-hands-1"], gold: 3 };
+    if (r < 0.8) return { items: ["cloth-hands-2"], gold: 4 };
+    if (r < 0.92) return { items: ["cloth-hands-1", "cloth-hands-1"], gold: 4 };
+    return { items: ["cloth-hands-3"], gold: 5 };
+  }
+  // Prismatic
+  if (r < 0.4) return { items: ["cloth-hands-2", "cloth-hands-2"], gold: 6 };
+  if (r < 0.82) return { items: ["cloth-hands-3"], gold: 8 };
+  return { items: ["cloth-hands-3", "cloth-hands-2"], gold: 10 };
+}
+
+/** Roll randomized NPC equipment weighted by road progress (0 = south, 1 = north). */
+export function rollNpcEquipment(danger = 0): EquippedMap {
+  const r = Math.random();
+  let gloves = "cloth-hands-0";
+  if (r < 0.05 + danger * 0.22) gloves = "cloth-hands-3";
+  else if (r < 0.18 + danger * 0.35) gloves = "cloth-hands-2";
+  else if (r < 0.48 + danger * 0.3) gloves = "cloth-hands-1";
+  return { gloves };
+}
+
 export type EquippedMap = Partial<Record<EquipSlot, string>>;
 
 const SHEET_W = 1920;

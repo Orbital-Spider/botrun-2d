@@ -116,6 +116,7 @@ export function upright(id:string,size:number,foot:number,mat:PBRMaterial){
   return m;
 }
 export function cast(m:Mesh|InstancedMesh){shadows.addShadowCaster(m,false)}
+export function uncast(m:Mesh|InstancedMesh){shadows.removeShadowCaster(m,false)}
 export const terrain=MeshBuilder.CreateGround("Wildflower Meadow",{width:640,height:depth(0),subdivisions:1},scene);
 terrain.position.set(320,0,depth(0)/2);
 terrain.computeWorldMatrix(true);
