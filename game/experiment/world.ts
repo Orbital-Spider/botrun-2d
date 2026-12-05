@@ -34,25 +34,43 @@ camera.mode=Camera.ORTHOGRAPHIC_CAMERA;
 camera.rotation.x=Math.PI/4;
 camera.minZ=1; camera.maxZ=2400;
 export let pixelsPerUnit=1;
+export const desktopPointer=matchMedia("(hover: hover) and (pointer: fine)");
+let devicePixelsPerUnit=1;
 export function resize(){
   const ratio=window.devicePixelRatio || 1;
   const bounds=canvas.parentElement!.getBoundingClientRect();
   const scale=Math.max(1,Math.round(bounds.height*ratio/480));
-  pixelsPerUnit=scale%2===0?2:1;
+  devicePixelsPerUnit=scale;
+  pixelsPerUnit=desktopPointer.matches?1:(scale%2===0?2:1);
+  const border=desktopPointer.matches?1:0;
   const magnification=scale/pixelsPerUnit;
-  const width=Math.max(1,Math.floor(bounds.width*ratio/magnification));
-  const height=Math.max(1,Math.floor(bounds.height*ratio/magnification));
+  const width=Math.max(1,Math.floor(bounds.width*ratio/magnification))+2*border;
+  const height=Math.max(1,Math.floor(bounds.height*ratio/magnification))+2*border;
   // An odd window size or fractional desktop zoom must not stretch the last pixel row.
   canvas.style.width=width*magnification/ratio+"px";
   canvas.style.height=height*magnification/ratio+"px";
-  canvas.style.left=(Math.ceil(bounds.left*ratio)/ratio-bounds.left)+"px";
-  canvas.style.top=(Math.ceil(bounds.top*ratio)/ratio-bounds.top)+"px";
+  canvas.style.left=((Math.ceil(bounds.left*ratio)-border*magnification)/ratio-bounds.left)+"px";
+  canvas.style.top=((Math.ceil(bounds.top*ratio)-border*magnification)/ratio-bounds.top)+"px";
+  canvas.style.transform="";
   engine.setHardwareScalingLevel(magnification/ratio);
   engine.setSize(width,height);
   camera.orthoTop=engine.getRenderHeight()/(2*pixelsPerUnit); camera.orthoBottom=-camera.orthoTop;
   camera.orthoRight=engine.getRenderWidth()/(2*pixelsPerUnit); camera.orthoLeft=-camera.orthoRight;
 }
 resize();window.addEventListener("resize",resize);
+desktopPointer.addEventListener("change",resize);
+export function followCamera(x:number,z:number){
+  const left=x-camera.orthoRight!,bottom=z*slope-camera.orthoTop!;
+  const snappedX=Math.round(left*pixelsPerUnit)/pixelsPerUnit;
+  const snappedY=Math.round(bottom*pixelsPerUnit)/pixelsPerUnit;
+  camera.position.set(snappedX+camera.orthoRight!,800,(snappedY+camera.orthoTop!)/slope-800);
+  if(desktopPointer.matches){
+    // Present the residual pan in physical display pixels while the scene stays texel-aligned.
+    const dx=Math.round((snappedX-left)*devicePixelsPerUnit)/devicePixelRatio;
+    const dy=Math.round((bottom-snappedY)*devicePixelsPerUnit)/devicePixelRatio;
+    canvas.style.transform=`translate3d(${dx}px,${dy}px,0)`;
+  }
+}
 export const sun=new DirectionalLight("Daylight",new V(.36,-1,.33),scene);
 sun.intensity=1.35;sun.shadowFrustumSize=820;sun.shadowMinZ=1;sun.shadowMaxZ=1800;
 export const sky=new HemisphericLight("Sky",V.Up(),scene);sky.intensity=.85;

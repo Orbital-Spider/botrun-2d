@@ -2,7 +2,7 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
-import {canvas,scene,engine,V,camera,depth,height,terrain,cast,upright,spriteMaterial,texture,trackSun,setupWorld,pixelsPerUnit} from "./world";
+import {canvas,scene,engine,V,camera,depth,height,terrain,cast,upright,spriteMaterial,texture,trackSun,setupWorld,followCamera,desktopPointer} from "./world";
 import {road} from "./ground";
 import {campfire} from "./fire";
 const atlas=new URL("../human-combat.png",import.meta.url).href;
@@ -81,7 +81,7 @@ async function play(){
   let time=0;
   output.hidden=true;
   engine.runRenderLoop(()=>{
-    const dt=Math.min(.07,engine.getDeltaTime()/1000);time+=dt;
+    const dt=Math.min(desktopPointer.matches?.15:.07,engine.getDeltaTime()/1000);time+=dt;
     const running=hero.hp&&target&&move(hero,target.x,target.z,92,dt);
     if(!running)target=null;
     const distance=()=>Math.hypot(hero.x-npc.x,(hero.z-npc.z)*Math.SQRT1_2);
@@ -94,10 +94,7 @@ async function play(){
     const limit=(v:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,v));
     const cx=limit(hero.x,camera.orthoRight!,640-camera.orthoRight!);
     const cz=limit(hero.z,camera.orthoTop!*Math.SQRT2,depth(0)-camera.orthoTop!*Math.SQRT2);
-    // Move the entire meadow by whole framebuffer pixels, preserving every sprite?s sampling phase.
-    const phase=(v:number)=>Math.round(v*pixelsPerUnit)/pixelsPerUnit;
-    camera.position.set(phase(cx-camera.orthoRight!)+camera.orthoRight!,800,
-      (phase(cz*Math.SQRT1_2-camera.orthoTop!)+camera.orthoTop!)*Math.SQRT2-800);
+    followCamera(cx,cz);
     trackSun(cx,cz);
     animateScenery(time,cx,cz);
     fire.update(time);scene.render();
