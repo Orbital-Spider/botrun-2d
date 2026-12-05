@@ -2,7 +2,7 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
-import {canvas,scene,engine,V,camera,depth,height,terrain,cast,upright,spriteMaterial,texture,sun,setupWorld} from "./world";
+import {canvas,scene,engine,V,camera,depth,height,terrain,cast,upright,spriteMaterial,texture,sun,setupWorld,pixelsPerUnit} from "./world";
 import {road} from "./ground";
 import {campfire} from "./fire";
 const atlas=new URL("../human-combat.png",import.meta.url).href;
@@ -22,7 +22,12 @@ async function play(){
   if(!sheet.isReady())await new Promise<void>(resolve=>sheet.onLoadObservable.addOnce(()=>resolve()));
   function actor(name:string,row:number){
     const mat=spriteMaterial(name,atlas);
-    const mesh=upright(name,96,0,mat);cast(mesh);
+    // The painted body has its own shading. Shade the whole card uniformly to avoid
+    // sampling the shadow of a zero-thickness silhouette against itself.
+    mat.unlit=true;
+    const mesh=upright(name,96,0,mat);
+    mesh.receiveShadows=false;
+    cast(mesh);
     const baseUV=mesh.getVerticesData(VertexBuffer.UVKind)!;
     mesh.setVerticesData(VertexBuffer.UVKind,baseUV,true);
     const bar=MeshBuilder.CreatePlane(name+" HP",{width:26,height:5},scene);
@@ -30,11 +35,11 @@ async function play(){
     for(const [part,color] of [[bar,"#141611"],[fill,"#67dc72"]] as const){
       const m=new StandardMaterial("HP",scene);m.disableLighting=true;m.emissiveColor=Color3.FromHexString(color);part.material=m;part.isPickable=false;
     }
-    return {name,mesh,bar,fill,baseUV,cell:-1,x:road(row),z:depth(row),hp:100,dir:"south",action:"idle" as Action,start:0,next:0};
+    return {name,mat,mesh,bar,fill,baseUV,cell:-1,x:road(row),z:depth(row),hp:100,dir:"south",action:"idle" as Action,start:0,next:0};
   }
   type Actor=ReturnType<typeof actor>;
   const hero=actor("Player",3328),npc=actor("Bandit",3168);
-  const flicker=campfire();let target:{x:number,z:number}|null=null;
+  const fire=campfire();let target:{x:number,z:number}|null=null;
   canvas.addEventListener("pointerdown",e=>{
     const rect=canvas.getBoundingClientRect();
     const pick=scene.pick(e.clientX-rect.left,e.clientY-rect.top,m=>m===terrain);
@@ -54,7 +59,8 @@ async function play(){
   }
   function draw(a:Actor,t:number){
     const clip=clips[a.action];
-    const step=Math.floor((t-a.start)*8);
+    const frameRate=a.action==="running-6-frames"?12:8;
+    const step=Math.floor((t-a.start)*frameRate);
     const column=clip.column+(a.hp?step%clip.count:Math.min(step,clip.count-1));
     const row=directions.indexOf(a.dir);
     const cell=row*20+column;
@@ -63,8 +69,8 @@ async function play(){
       a.mesh.updateVerticesData(VertexBuffer.UVKind,uv);
       a.cell=cell;
     }
-    const y=Math.round(height(a.x,a.z)*Math.SQRT1_2)*Math.SQRT2;
-    const x=Math.round(a.x),z=Math.round(a.z*Math.SQRT1_2)*Math.SQRT2;
+    const x=a.x,z=a.z,y=height(x,z);
+    fire.tint(a.mat.albedoColor,x,z);
     a.mesh.position.set(x,y+30*Math.SQRT2,z);
     a.bar.position.set(x,y+68*Math.SQRT2,z-.8);
     a.fill.position.copyFrom(a.bar.position);a.fill.position.z-=.1;
@@ -89,14 +95,14 @@ async function play(){
     const limit=(v:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,v));
     cx+=(limit(hero.x,camera.orthoRight!,640-camera.orthoRight!)-cx)*blend;
     cz+=(limit(hero.z,camera.orthoTop!*Math.SQRT2,depth(0)-camera.orthoTop!*Math.SQRT2)-cz)*blend;
-    // Snap viewport edges too: odd-sized buffers otherwise sample sprite texel boundaries.
-    const left=Math.round(cx-camera.orthoRight!);
-    const bottom=Math.round(cz*Math.SQRT1_2-camera.orthoTop!);
-    camera.position.set(left+camera.orthoRight!,800,(bottom+camera.orthoTop!)*Math.SQRT2-800);
+    // Keep sampling just off texel boundaries while tracking in subpixel increments.
+    const phase=(v:number)=>(Math.round(v*pixelsPerUnit*32)+.25)/(pixelsPerUnit*32);
+    camera.position.set(phase(cx-camera.orthoRight!)+camera.orthoRight!,800,
+      (phase(cz*Math.SQRT1_2-camera.orthoTop!)+camera.orthoTop!)*Math.SQRT2-800);
     // Keep the shadow projection stationary through small camera movements.
     sun.position.set(Math.round(cx/64)*64-480,800,Math.round(cz/64)*64-440);
     animateScenery(time,cx,cz);
-    flicker(time);scene.render();
+    fire.update(time);scene.render();
   });
 }
 play().catch(e=>{output.hidden=false;output.textContent="Meadow could not load: "+e.message;console.error(e);});

@@ -16,7 +16,9 @@ function fireLight(name:string,position:InstanceType<typeof V>,range:number,emit
   light.shadowMaxZ=range;
   const shadows=new ShadowGenerator(256,light);
   shadows.bias=.002;
+  shadows.setDarkness(.55);
   const map=shadows.getShadowMap()!;
+  map.refreshRate=2;
   map.renderList=sun.getShadowGenerator()!.getShadowMap()!.renderList;
   let nearby:AbstractMesh[]=[];
   map.getCustomRenderList=(face,casters)=>{
@@ -54,15 +56,25 @@ export function campfire(){
   const button=document.querySelector<HTMLButtonElement>("#night")!;
   button.onclick=()=>{
     night=!night;button.textContent=night?"Day":"Night";sun.intensity=night?.18:1.35;
+    for(const light of [lamp,northern])(light.getShadowGenerator() as ShadowGenerator).setDarkness(night?.05:.55);
     sky.intensity=night?.30:.85;sky.diffuse=night?new Color3(.47,.57,.9):Color3.White();
   };
-  return (time:number)=>{
+  function tint(color:Color3,x:number,z:number){
+    const base=night?.48:1;
+    color.set(base,night?.49:1,night?.59:1);
+    for(const light of [lamp,northern]){
+      const distance=Math.hypot(x-light.position.x,z-light.position.z);
+      const warmth=Math.max(0,1-distance/light.range)**2*(night?.60:.12);
+      color.r+=warmth;color.g+=warmth*.49;color.b+=warmth*.12;
+    }
+  }
+  function update(time:number){
     for(const light of [lamp,northern]){
       const distance=Math.abs(light.position.z-camera.position.z-800)*Math.SQRT1_2;
-      light.setEnabled(distance<camera.orthoTop!+light.range+100);
+      light.setEnabled(distance<camera.orthoTop!+light.range*Math.SQRT1_2+32);
     }
     northern.intensity=4500+420*Math.sin(time*12.3);
     lamp.intensity=6800+850*Math.sin(time*19)+650*Math.sin(time*8);
-  };
+  }
+  return {update,tint};
 }
-

@@ -25,6 +25,7 @@ export const canvas=document.querySelector("canvas")!;
 export const engine=new Engine(canvas,false,{stencil:true});
 if(engine.webGLVersion<2) throw Error("WebGL 2 is required");
 export const scene=new Scene(engine);
+scene.skipPointerMovePicking=true;
 export const V=Vector3;
 const slope=Math.SQRT1_2;
 export const depth=(row:number)=>(3648-row)/slope;
@@ -32,19 +33,22 @@ export const camera=new FreeCamera("Meadow",new V(0,800,-800),scene);
 camera.mode=Camera.ORTHOGRAPHIC_CAMERA;
 camera.rotation.x=Math.PI/4;
 camera.minZ=1; camera.maxZ=2400;
+export let pixelsPerUnit=1;
 export function resize(){
   const ratio=window.devicePixelRatio || 1;
   const scale=Math.max(1,Math.round(canvas.clientHeight*ratio/480));
-  engine.setHardwareScalingLevel(scale/ratio);
+  pixelsPerUnit=scale%2===0?2:1;
+  engine.setHardwareScalingLevel(scale/(pixelsPerUnit*ratio));
   engine.resize();
-  camera.orthoTop=engine.getRenderHeight()/2; camera.orthoBottom=-camera.orthoTop;
-  camera.orthoRight=engine.getRenderWidth()/2; camera.orthoLeft=-camera.orthoRight;
+  camera.orthoTop=engine.getRenderHeight()/(2*pixelsPerUnit); camera.orthoBottom=-camera.orthoTop;
+  camera.orthoRight=engine.getRenderWidth()/(2*pixelsPerUnit); camera.orthoLeft=-camera.orthoRight;
 }
 resize();window.addEventListener("resize",resize);
 export const sun=new DirectionalLight("Daylight",new V(.6,-1,.55),scene);
 sun.intensity=1.35;sun.shadowFrustumSize=820;sun.shadowMinZ=1;sun.shadowMaxZ=1800;
 export const sky=new HemisphericLight("Sky",V.Up(),scene);sky.intensity=.85;
 const shadows=new ShadowGenerator(1024,sun);
+shadows.getShadowMap()!.refreshRate=2;
 shadows.bias=.00015;shadows.normalBias=.08;shadows.setDarkness(.22);
 const textures=new Map<string,Texture>();
 export function texture(url:string){
@@ -103,6 +107,10 @@ function scenery(){
     if(!frames){
       const file=rhythm?prop.file.replace(".png","-ambient.png"):prop.file.replace(".png",key.slice(prop.id.length)+".png");
       const material=spriteMaterial(key,file);
+      if(kind==="campfire"){
+        material.emissiveTexture=texture(prop.file.replace(".png","-emission.png"));
+        material.emissiveColor.set(1,.89,.73);
+      }
       frames=Array.from({length:rhythm?5:1},(_,frame)=>{
         const mesh=upright(key+" frame "+frame,prop.size,Math.round(prop.size*.92)-prop.size/2,material);
         if(rhythm){
