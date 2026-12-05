@@ -1,0 +1,690 @@
+{
+  "scenery": [
+{"id":"8ff76fd8-641a-42c0-888c-8f12fcd9f764","size":256,"kind":"tree","family":"warm green tree","file":"meadow/woodland/8ff76fd8-641a-42c0-888c-8f12fcd9f764.png"},
+{"id":"6ca35eca-a36d-45d4-aa0f-9252135762ba","size":256,"kind":"tree","family":"warm green tree","file":"meadow/woodland/6ca35eca-a36d-45d4-aa0f-9252135762ba.png"},
+{"id":"0bd7dcfa-c160-4727-a42e-460d1cb0fc4e","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/0bd7dcfa-c160-4727-a42e-460d1cb0fc4e.png"},
+{"id":"45548c96-25d6-4c6c-9060-6e8aa02cc895","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/45548c96-25d6-4c6c-9060-6e8aa02cc895.png"},
+{"id":"34102d92-a333-40ca-9f8f-a6e85dbc11c7","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/34102d92-a333-40ca-9f8f-a6e85dbc11c7.png"},
+{"id":"71b36549-5e94-4071-8ebc-f4c0f62b2625","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/71b36549-5e94-4071-8ebc-f4c0f62b2625.png"},
+{"id":"d9a548b2-9c24-4947-bd4a-2b93012a4676","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/d9a548b2-9c24-4947-bd4a-2b93012a4676.png"},
+{"id":"e9643779-bdd3-4744-9edf-cbc3a4cfcf3c","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/e9643779-bdd3-4744-9edf-cbc3a4cfcf3c.png"},
+{"id":"ef404bd7-14a2-43d1-aea2-b18f8082987a","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/ef404bd7-14a2-43d1-aea2-b18f8082987a.png"},
+{"id":"c7addcec-a7e2-4112-b46b-acf661864083","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/c7addcec-a7e2-4112-b46b-acf661864083.png"},
+{"id":"682d4abe-d6e8-4729-9e94-3ed9d809ba50","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/682d4abe-d6e8-4729-9e94-3ed9d809ba50.png"},
+{"id":"9b5fdabc-2a15-4ad5-a45b-2d2b2ba85e78","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/9b5fdabc-2a15-4ad5-a45b-2d2b2ba85e78.png"},
+{"id":"a024456d-cf03-41c0-9053-14fdfe53ebb0","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/a024456d-cf03-41c0-9053-14fdfe53ebb0.png"},
+{"id":"f75ac1e6-1297-4dad-9986-731690aa169f","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/f75ac1e6-1297-4dad-9986-731690aa169f.png"},
+{"id":"f64534fb-17e7-4a6a-84c2-ae74b7c31b5e","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/f64534fb-17e7-4a6a-84c2-ae74b7c31b5e.png"},
+{"id":"93412b2a-6831-44bd-8ee3-541953814cac","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/93412b2a-6831-44bd-8ee3-541953814cac.png"},
+{"id":"b767e728-de5c-4294-bc0a-d7d9ab11f67a","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/b767e728-de5c-4294-bc0a-d7d9ab11f67a.png"},
+{"id":"a549ea7e-997b-490b-b8cb-46af2295ec24","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/a549ea7e-997b-490b-b8cb-46af2295ec24.png"},
+{"id":"f8469a76-22b0-4769-8fd9-b413549fe18f","size":256,"kind":"tree","family":"warm green tree","file":"meadow/woodland/f8469a76-22b0-4769-8fd9-b413549fe18f.png"},
+{"id":"f31800a4-22a4-44c3-9a7b-1eed5f99c53f","size":256,"kind":"tree","family":"warm green tree","file":"meadow/woodland/f31800a4-22a4-44c3-9a7b-1eed5f99c53f.png"},
+    {
+      "id": "cf68a6a9-b59d-4559-a5da-219afad286e7",
+      "file": "meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png",
+      "kind": "prop",
+      "family": "warm campfire",
+      "size": 64
+    },
+    {
+      "id": "9286cb08-a7de-4d9e-bdc2-9af17c250a5d",
+      "abandoned": true,
+      "abandoned": true,
+      "file": "meadow/woodland/9286cb08-a7de-4d9e-bdc2-9af17c250a5d.png",
+      "kind": "prop",
+      "family": "warm campfire",
+      "size": 64
+    },
+    {
+      "id": "846b006e-c814-4aeb-8f68-7455509a826b",
+      "file": "meadow/woodland/846b006e-c814-4aeb-8f68-7455509a826b.png",
+      "kind": "prop",
+      "family": "an improvised camp tent",
+      "size": 128
+    },
+    {
+      "id": "93630188-d917-47ba-8e0a-1092b6c8bbe2",
+      "file": "meadow/woodland/93630188-d917-47ba-8e0a-1092b6c8bbe2.png",
+      "kind": "prop",
+      "family": "warm campfire",
+      "size": 64
+    },
+    {
+      "id": "d1d85d29-3ecf-4cf3-9d7b-a9e77ab5e1a0",
+      "file": "meadow/woodland/d1d85d29-3ecf-4cf3-9d7b-a9e77ab5e1a0.png",
+      "kind": "prop",
+      "family": "warm grey boulder",
+      "size": 64
+    },
+    {
+      "id": "deb4f6a2-5163-4ba7-93d6-e59b54b62493",
+      "file": "meadow/woodland/deb4f6a2-5163-4ba7-93d6-e59b54b62493.png",
+      "kind": "prop",
+      "family": "warm grey boulder",
+      "size": 64
+    },
+    {
+      "id": "12d8496c-0141-49f8-83f6-f6e5aa0996ef",
+      "file": "meadow/woodland/12d8496c-0141-49f8-83f6-f6e5aa0996ef.png",
+      "kind": "prop",
+      "family": "warm grey boulder",
+      "size": 64
+    },
+    {
+      "id": "e2fc7f02-137f-4bdd-97f3-86495d0ffb8d",
+      "file": "meadow/woodland/e2fc7f02-137f-4bdd-97f3-86495d0ffb8d.png",
+      "kind": "prop",
+      "family": "an improvised camp tent",
+      "size": 128
+    },
+    {
+      "id": "9241e51b-81a4-40c5-9715-e05c81a0ee94",
+      "file": "meadow/woodland/9241e51b-81a4-40c5-9715-e05c81a0ee94.png",
+      "kind": "fence",
+      "family": "improvised wooden fence",
+      "size": 34
+    },
+    {
+      "id": "fa19c0f3-7a87-44c0-850e-cb0b46849d1d",
+      "file": "meadow/woodland/fa19c0f3-7a87-44c0-850e-cb0b46849d1d.png",
+      "kind": "fence",
+      "family": "simple improvised wooden",
+      "size": 34
+    },
+    {
+      "id": "fef3b36e-a3a2-4d9f-b4d0-5bf6faa0cbb2",
+      "file": "meadow/woodland/fef3b36e-a3a2-4d9f-b4d0-5bf6faa0cbb2.png",
+      "kind": "prop",
+      "family": "twigs",
+      "size": 24
+    },
+    {
+      "id": "e85b4ab3-e9e8-4faf-86ec-424ad134235d",
+      "file": "meadow/woodland/e85b4ab3-e9e8-4faf-86ec-424ad134235d.png",
+      "kind": "prop",
+      "family": "warm grey boulder",
+      "size": 64
+    },
+    {
+      "id": "00749d16-3edf-4600-aded-ee48eae44bb0",
+      "file": "meadow/woodland/00749d16-3edf-4600-aded-ee48eae44bb0.png",
+      "kind": "prop",
+      "family": "twigs",
+      "size": 24
+    },
+    {
+      "id": "0dd8d0a2-3465-4322-ac16-29d4d593500f",
+      "file": "meadow/woodland/0dd8d0a2-3465-4322-ac16-29d4d593500f.png",
+      "kind": "prop",
+      "family": "warm grey boulder",
+      "size": 64
+    },
+    {
+      "id": "a4cc3102-5c62-4fb2-abe4-9b0eb9282511",
+      "file": "meadow/woodland/a4cc3102-5c62-4fb2-abe4-9b0eb9282511.png",
+      "kind": "prop",
+      "family": "twigs",
+      "size": 24
+    },
+    {
+      "id": "f634e2fe-c417-464a-8d55-a8bce68274b1",
+      "file": "meadow/woodland/f634e2fe-c417-464a-8d55-a8bce68274b1.png",
+      "kind": "prop",
+      "family": "twigs",
+      "size": 24
+    },
+    {
+      "id": "6556efce-6c2c-4a92-8e1b-3a6cabc271cf",
+      "file": "meadow/woodland/6556efce-6c2c-4a92-8e1b-3a6cabc271cf.png",
+      "kind": "prop",
+      "family": "twigs",
+      "size": 24
+    },
+    {
+      "id": "21ecc5fa-b22e-4af6-8f96-ad67c798535d",
+      "file": "meadow/woodland/21ecc5fa-b22e-4af6-8f96-ad67c798535d.png",
+      "kind": "prop",
+      "family": "twigs",
+      "size": 24
+    },
+    {
+      "id": "2911e465-877a-45b8-8c1f-561d88d1cc9a",
+      "file": "meadow/woodland/2911e465-877a-45b8-8c1f-561d88d1cc9a.png",
+      "kind": "prop",
+      "family": "twigs",
+      "size": 24
+    },
+    {
+      "id": "2ca456ec-569c-4c8f-ad9f-9617c946f0b1",
+      "file": "meadow/woodland/2ca456ec-569c-4c8f-ad9f-9617c946f0b1.png",
+      "kind": "prop",
+      "family": "twigs",
+      "size": 24
+    },
+    {
+      "id": "26c2e63c-34d7-4697-978b-d8bcdfe83f50",
+      "file": "meadow/woodland/26c2e63c-34d7-4697-978b-d8bcdfe83f50.png",
+      "kind": "prop",
+      "family": "fallen branch or branches",
+      "size": 32
+    },
+    {
+      "id": "75334af4-4193-4007-9194-550f6b529a63",
+      "file": "meadow/woodland/75334af4-4193-4007-9194-550f6b529a63.png",
+      "kind": "prop",
+      "family": "twigs",
+      "size": 24
+    },
+    {
+      "id": "99dab26b-5cb9-44df-9c8d-78c27f6d5e9e",
+      "file": "meadow/woodland/99dab26b-5cb9-44df-9c8d-78c27f6d5e9e.png",
+      "kind": "prop",
+      "family": "fallen branch or branches",
+      "size": 32
+    },
+    {
+      "id": "8acbdf1d-0165-4a0b-a871-3bb983384957",
+      "file": "meadow/woodland/8acbdf1d-0165-4a0b-a871-3bb983384957.png",
+      "kind": "prop",
+      "family": "twigs",
+      "size": 24
+    },
+    {
+      "id": "5499fcae-80d5-422b-a062-0ef1b54741a1",
+      "file": "meadow/woodland/5499fcae-80d5-422b-a062-0ef1b54741a1.png",
+      "kind": "prop",
+      "family": "twigs",
+      "size": 24
+    },
+    {
+      "id": "f74a02d9-5eb6-4f77-ad0c-9a6db6bb7749",
+      "file": "meadow/woodland/f74a02d9-5eb6-4f77-ad0c-9a6db6bb7749.png",
+      "kind": "prop",
+      "family": "fallen branch or branches",
+      "size": 32
+    },
+    {
+      "id": "6d820904-8fef-400c-9386-a541c3cc491b",
+      "file": "meadow/woodland/6d820904-8fef-400c-9386-a541c3cc491b.png",
+      "kind": "prop",
+      "family": "fallen branch or branches",
+      "size": 32
+    },
+    {
+      "id": "9a87da91-ce30-4860-aa9d-d8bdcb338612",
+      "file": "meadow/woodland/9a87da91-ce30-4860-aa9d-d8bdcb338612.png",
+      "kind": "prop",
+      "family": "fallen branch or branches",
+      "size": 32
+    },
+    {
+      "id": "d1d85fff-aeec-44c4-a0c7-eb4ac9dd197d",
+      "file": "meadow/woodland/d1d85fff-aeec-44c4-a0c7-eb4ac9dd197d.png",
+      "kind": "grass",
+      "family": "warm green grass tufts",
+      "size": 24
+    },
+    {
+      "id": "8852f0b9-8adf-4f7d-8c1d-9210acc847bc",
+      "file": "meadow/woodland/8852f0b9-8adf-4f7d-8c1d-9210acc847bc.png",
+      "kind": "prop",
+      "family": "fallen branch or branches",
+      "size": 32
+    },
+    {
+      "id": "5d965ab9-57a8-4a4c-9eb1-3232490723ad",
+      "file": "meadow/woodland/5d965ab9-57a8-4a4c-9eb1-3232490723ad.png",
+      "kind": "prop",
+      "family": "fallen branch or branches",
+      "size": 32
+    },
+    {
+      "id": "13cb144b-1e31-42e9-9509-f8ac6e4a108c",
+      "file": "meadow/woodland/13cb144b-1e31-42e9-9509-f8ac6e4a108c.png",
+      "kind": "prop",
+      "family": "fallen branch or branches",
+      "size": 32
+    },
+    {
+      "id": "746154ee-2ea6-49a3-9320-451cd724d386",
+      "file": "meadow/woodland/746154ee-2ea6-49a3-9320-451cd724d386.png",
+      "kind": "prop",
+      "family": "fallen branch or branches",
+      "size": 32
+    },
+    {
+      "id": "27ab6cef-d3cc-45a7-9260-2e2964e8476b",
+      "file": "meadow/woodland/27ab6cef-d3cc-45a7-9260-2e2964e8476b.png",
+      "kind": "grass",
+      "family": "warm green grass tufts",
+      "size": 24
+    },
+    {
+      "id": "c2e7d0ba-82e8-4f33-aa99-37255521e3b0",
+      "file": "meadow/woodland/c2e7d0ba-82e8-4f33-aa99-37255521e3b0.png",
+      "kind": "prop",
+      "family": "fallen branch or branches",
+      "size": 32
+    },
+    {
+      "id": "49e7de87-dc9d-4525-b59a-c148b76f795e",
+      "file": "meadow/woodland/49e7de87-dc9d-4525-b59a-c148b76f795e.png",
+      "kind": "grass",
+      "family": "warm green grass tufts",
+      "size": 24
+    },
+    {
+      "id": "a0b0bd3d-5021-429a-88be-2ff467376d19",
+      "file": "meadow/woodland/a0b0bd3d-5021-429a-88be-2ff467376d19.png",
+      "kind": "grass",
+      "family": "warm green grass tufts",
+      "size": 24
+    },
+    {
+      "id": "e99d1288-6555-47e9-9ac1-1e11934e230f",
+      "file": "meadow/woodland/e99d1288-6555-47e9-9ac1-1e11934e230f.png",
+      "kind": "grass",
+      "family": "warm green grass tufts",
+      "size": 24
+    },
+    {
+      "id": "af7c42f6-3202-43d9-8e34-1d43ed279107",
+      "file": "meadow/woodland/af7c42f6-3202-43d9-8e34-1d43ed279107.png",
+      "kind": "grass",
+      "family": "warm green grass tufts",
+      "size": 24
+    },
+    {
+      "id": "9cf99bf6-3da6-4bda-b28d-715069acc259",
+      "file": "meadow/woodland/9cf99bf6-3da6-4bda-b28d-715069acc259.png",
+      "kind": "grass",
+      "family": "warm green grass tufts",
+      "size": 24
+    },
+    {
+      "id": "71832e8e-74d1-4f8f-84bf-9ae189c335fd",
+      "file": "meadow/woodland/71832e8e-74d1-4f8f-84bf-9ae189c335fd.png",
+      "kind": "grass",
+      "family": "warm green grass tufts",
+      "size": 24
+    },
+    {
+      "id": "17389188-2e79-4002-8b4c-95ec52666e18",
+      "file": "meadow/woodland/17389188-2e79-4002-8b4c-95ec52666e18.png",
+      "kind": "grass",
+      "family": "warm green grass tufts",
+      "size": 24
+    },
+    {
+      "id": "8ead8de5-5243-42ab-bd26-0c1a493da5de",
+      "file": "meadow/woodland/8ead8de5-5243-42ab-bd26-0c1a493da5de.png",
+      "kind": "grass",
+      "family": "warm green grass tufts",
+      "size": 24
+    },
+    {
+      "id": "3f290c5b-6a84-4e69-b561-4ff48a4c68e5",
+      "file": "meadow/woodland/3f290c5b-6a84-4e69-b561-4ff48a4c68e5.png",
+      "kind": "grass",
+      "family": "warm green grass tufts",
+      "size": 24
+    },
+    {
+      "id": "a3857076-2551-4ffb-8711-f082bc84e1c1",
+      "file": "meadow/woodland/a3857076-2551-4ffb-8711-f082bc84e1c1.png",
+      "kind": "grass",
+      "family": "warm green grass tufts",
+      "size": 24
+    },
+    {
+      "id": "f5d4bcdc-0bc2-4ad2-a1f6-b01d73e697a1",
+      "file": "meadow/woodland/f5d4bcdc-0bc2-4ad2-a1f6-b01d73e697a1.png",
+      "kind": "grass",
+      "family": "dark-ish warm green grass",
+      "size": 16
+    },
+    {
+      "id": "a91851d2-4329-491d-a70e-a741424b1046",
+      "file": "meadow/woodland/a91851d2-4329-491d-a70e-a741424b1046.png",
+      "kind": "grass",
+      "family": "warm green grass tufts",
+      "size": 24
+    },
+    {
+      "id": "c8e7b436-e3ff-41c1-98ed-d7800050a36b",
+      "file": "meadow/woodland/c8e7b436-e3ff-41c1-98ed-d7800050a36b.png",
+      "kind": "grass",
+      "family": "dark-ish warm green grass",
+      "size": 16
+    },
+    {
+      "id": "d5ac2f9a-cd88-4cb5-b420-be838f9ed5e6",
+      "file": "meadow/woodland/d5ac2f9a-cd88-4cb5-b420-be838f9ed5e6.png",
+      "kind": "grass",
+      "family": "warm green grass tufts",
+      "size": 24
+    },
+    {
+      "id": "1d781b7b-9e60-4540-9783-89f641b78c63",
+      "file": "meadow/woodland/1d781b7b-9e60-4540-9783-89f641b78c63.png",
+      "kind": "grass",
+      "family": "warm green grass tufts",
+      "size": 24
+    },
+    {
+      "id": "745a246b-d2a4-4a0d-97c7-7fac034cd7bf",
+      "file": "meadow/woodland/745a246b-d2a4-4a0d-97c7-7fac034cd7bf.png",
+      "kind": "grass",
+      "family": "dark-ish warm green grass",
+      "size": 16
+    },
+    {
+      "id": "7f9244d3-2514-4fd7-9394-ed2de4732b52",
+      "file": "meadow/woodland/7f9244d3-2514-4fd7-9394-ed2de4732b52.png",
+      "kind": "grass",
+      "family": "dark-ish warm green grass",
+      "size": 16
+    },
+    {
+      "id": "8f821a28-eca8-49db-9803-19536efed754",
+      "file": "meadow/woodland/8f821a28-eca8-49db-9803-19536efed754.png",
+      "kind": "prop",
+      "family": "a dark-ish warm green sap",
+      "size": 32
+    },
+    {
+      "id": "0329181f-7b1e-4d6c-8ba6-c732a23a9eda",
+      "file": "meadow/woodland/0329181f-7b1e-4d6c-8ba6-c732a23a9eda.png",
+      "kind": "prop",
+      "family": "a dark-ish warm green sap",
+      "size": 32
+    },
+    {
+      "id": "b71bd96a-193e-4152-847a-671e8194bbbe",
+      "file": "meadow/woodland/b71bd96a-193e-4152-847a-671e8194bbbe.png",
+      "kind": "prop",
+      "family": "a dark-ish warm green sap",
+      "size": 32
+    },
+    {
+      "id": "dc451d78-5e33-439c-8e18-6937d9e17576",
+      "file": "meadow/woodland/dc451d78-5e33-439c-8e18-6937d9e17576.png",
+      "kind": "prop",
+      "family": "a dark-ish warm green sap",
+      "size": 32
+    },
+    {
+      "id": "6e222877-ff45-4a57-8efc-c8a750eeca86",
+      "file": "meadow/woodland/6e222877-ff45-4a57-8efc-c8a750eeca86.png",
+      "kind": "prop",
+      "family": "crumbling warm grey rocks",
+      "size": 32
+    },
+    {
+      "id": "1a8db47f-9b25-4592-849c-3492110d028e",
+      "file": "meadow/woodland/1a8db47f-9b25-4592-849c-3492110d028e.png",
+      "kind": "prop",
+      "family": "crumbling warm grey rocks",
+      "size": 32
+    },
+    {
+      "id": "0127dbf1-bec6-4c4e-a76b-f685e641aa36",
+      "file": "meadow/woodland/0127dbf1-bec6-4c4e-a76b-f685e641aa36.png",
+      "kind": "prop",
+      "family": "crumbling warm grey rocks",
+      "size": 32
+    },
+    {
+      "id": "840e481d-acc9-4f12-8d73-923aabaef42b",
+      "file": "meadow/woodland/840e481d-acc9-4f12-8d73-923aabaef42b.png",
+      "kind": "prop",
+      "family": "a dark-ish warm green sap",
+      "size": 32
+    },
+    {
+      "id": "445cebae-9629-4220-bda1-a24fa5e8ba8f",
+      "file": "meadow/woodland/445cebae-9629-4220-bda1-a24fa5e8ba8f.png",
+      "kind": "prop",
+      "family": "a dark-ish warm green sap",
+      "size": 32
+    },
+    {
+      "id": "5876b3ab-4975-4533-b43a-cf86a35a9221",
+      "file": "meadow/woodland/5876b3ab-4975-4533-b43a-cf86a35a9221.png",
+      "kind": "prop",
+      "family": "crumbling warm grey rocks",
+      "size": 32
+    },
+    {
+      "id": "85be2807-22ba-40fd-a90e-bb63859b1310",
+      "file": "meadow/woodland/85be2807-22ba-40fd-a90e-bb63859b1310.png",
+      "kind": "prop",
+      "family": "crumbling warm grey rocks",
+      "size": 32
+    },
+    {
+      "id": "c7e5ec68-e97d-4637-8d42-72cd2986a719",
+      "file": "meadow/woodland/c7e5ec68-e97d-4637-8d42-72cd2986a719.png",
+      "kind": "prop",
+      "family": "crumbling warm grey rocks",
+      "size": 32
+    },
+    {
+      "id": "fad2a306-46b9-4371-9f50-538a81f1010b",
+      "file": "meadow/woodland/fad2a306-46b9-4371-9f50-538a81f1010b.png",
+      "kind": "prop",
+      "family": "crumbling warm grey rocks",
+      "size": 32
+    },
+    {
+      "id": "4e0a5e51-9e5d-47bb-aab4-27e343c7f8e8",
+      "file": "meadow/woodland/4e0a5e51-9e5d-47bb-aab4-27e343c7f8e8.png",
+      "kind": "prop",
+      "family": "warm green wild bush",
+      "size": 32
+    },
+    {
+      "id": "5a991ac6-0126-4756-9d51-8762d39047f1",
+      "file": "meadow/woodland/5a991ac6-0126-4756-9d51-8762d39047f1.png",
+      "kind": "prop",
+      "family": "crumbling warm grey rocks",
+      "size": 32
+    },
+    {
+      "id": "f17f763c-f2a9-4b72-bdde-5980291844cf",
+      "file": "meadow/woodland/f17f763c-f2a9-4b72-bdde-5980291844cf.png",
+      "kind": "prop",
+      "family": "crumbling warm grey rocks",
+      "size": 32
+    },
+    {
+      "id": "a085f7cd-fdc6-434b-8db8-b7992c9b5ec1",
+      "file": "meadow/woodland/a085f7cd-fdc6-434b-8db8-b7992c9b5ec1.png",
+      "kind": "prop",
+      "family": "crumbling warm grey rocks",
+      "size": 32
+    },
+    {
+      "id": "39d70829-2300-41f8-a8c5-34ac1db4ec2c",
+      "file": "meadow/woodland/39d70829-2300-41f8-a8c5-34ac1db4ec2c.png",
+      "kind": "prop",
+      "family": "crumbling warm grey rocks",
+      "size": 32
+    },
+    {
+      "id": "4feb9b07-0fa2-467d-ab56-0973c522d1ce",
+      "file": "meadow/woodland/4feb9b07-0fa2-467d-ab56-0973c522d1ce.png",
+      "kind": "prop",
+      "family": "crumbling warm grey rocks",
+      "size": 32
+    },
+    {
+      "id": "7dfc0ae7-b5c2-4084-9948-8d33c4e2e833",
+      "file": "meadow/woodland/7dfc0ae7-b5c2-4084-9948-8d33c4e2e833.png",
+      "kind": "prop",
+      "family": "crumbling warm grey rocks",
+      "size": 32
+    },
+    {
+      "id": "bff484a0-939e-4bdd-bd2b-33c0c049f164",
+      "file": "meadow/woodland/bff484a0-939e-4bdd-bd2b-33c0c049f164.png",
+      "kind": "prop",
+      "family": "warm green wild bush",
+      "size": 32
+    },
+    {
+      "id": "9594005c-764d-4425-a6a3-f0fc22bb7f6a",
+      "file": "meadow/woodland/9594005c-764d-4425-a6a3-f0fc22bb7f6a.png",
+      "kind": "prop",
+      "family": "warm green wild bush",
+      "size": 32
+    },
+    {
+      "id": "e5f6499f-6b20-4263-bc34-6dd09b100b69",
+      "file": "meadow/woodland/e5f6499f-6b20-4263-bc34-6dd09b100b69.png",
+      "kind": "prop",
+      "family": "warm green wild bush",
+      "size": 32
+    },
+    {
+      "id": "e8ea64d0-e0cb-4be0-9e30-3b0dec84814b",
+      "file": "meadow/woodland/e8ea64d0-e0cb-4be0-9e30-3b0dec84814b.png",
+      "kind": "tree",
+      "family": "a green birch",
+      "size": 168
+    },
+    {
+      "id": "924fbd6d-7915-47ef-a987-a791e8b20eb8",
+      "file": "meadow/woodland/924fbd6d-7915-47ef-a987-a791e8b20eb8.png",
+      "kind": "tree",
+      "family": "a green tree",
+      "size": 168
+    },
+    {
+      "id": "e24e0b69-e234-4462-a062-e942d5c8ba43",
+      "file": "meadow/woodland/e24e0b69-e234-4462-a062-e942d5c8ba43.png",
+      "kind": "tree",
+      "family": "a green birch",
+      "size": 168
+    },
+    {
+      "id": "2af28428-4153-4b7f-8963-c6eb5e23445c",
+      "file": "meadow/woodland/2af28428-4153-4b7f-8963-c6eb5e23445c.png",
+      "kind": "tree",
+      "family": "a green tree",
+      "size": 168
+    },
+    {
+      "id": "f11d2464-6fdf-4b1f-861b-ea8fccab63ee",
+      "file": "meadow/woodland/f11d2464-6fdf-4b1f-861b-ea8fccab63ee.png",
+      "kind": "tree",
+      "family": "a green birch",
+      "size": 168
+    },
+    {
+      "id": "cef926de-abfd-4f7f-b8d8-2fce79da0ac2",
+      "file": "meadow/woodland/cef926de-abfd-4f7f-b8d8-2fce79da0ac2.png",
+      "kind": "tree",
+      "family": "a green tree",
+      "size": 168
+    },
+    {
+      "id": "4cc11e0f-6d42-42b4-b1c6-7d635965cf3c",
+      "file": "meadow/woodland/4cc11e0f-6d42-42b4-b1c6-7d635965cf3c.png",
+      "kind": "prop",
+      "family": "warm green wild bush",
+      "size": 32
+    },
+    {
+      "id": "cbf24466-925c-4b44-95b0-c0294e0a5759",
+      "file": "meadow/woodland/cbf24466-925c-4b44-95b0-c0294e0a5759.png",
+      "kind": "tree",
+      "family": "pine tree",
+      "size": 168
+    },
+    {
+      "id": "b6b28c54-4511-43d4-afd5-eedf8eb58ba9",
+      "file": "meadow/woodland/b6b28c54-4511-43d4-afd5-eedf8eb58ba9.png",
+      "kind": "tree",
+      "family": "a green birch",
+      "size": 168
+    },
+    {
+      "id": "c53d6862-53f3-4657-9532-f0638c2a1c56",
+      "file": "meadow/woodland/c53d6862-53f3-4657-9532-f0638c2a1c56.png",
+      "kind": "tree",
+      "family": "a green tree",
+      "size": 168
+    },
+    {
+      "id": "68688982-a319-471d-bfbd-7e3b5635fc10",
+      "file": "meadow/woodland/68688982-a319-471d-bfbd-7e3b5635fc10.png",
+      "kind": "tree",
+      "family": "pine tree",
+      "size": 168
+    },
+    {
+      "id": "c076d871-5d79-4212-baf6-2c46321f15a0",
+      "file": "meadow/woodland/c076d871-5d79-4212-baf6-2c46321f15a0.png",
+      "kind": "tree",
+      "family": "pine tree",
+      "size": 168
+    },
+    {
+      "id": "fdea5413-00bc-47b4-8cd9-9dfbe559e0fc",
+      "file": "meadow/woodland/fdea5413-00bc-47b4-8cd9-9dfbe559e0fc.png",
+      "kind": "flowers",
+      "family": "small patch of cream and",
+      "size": 32
+    },
+    {
+      "id": "242381ca-0129-462b-b923-6bd569acb6c7",
+      "file": "meadow/woodland/242381ca-0129-462b-b923-6bd569acb6c7.png",
+      "kind": "tree",
+      "family": "a green tree",
+      "size": 192
+    }
+  ],
+  "chests": [
+    {
+      "id": "42b0b671-4d02-437a-b2a2-768efad1376e",
+      "frames": {
+        "east": "meadow/woodland/42b0b671-4d02-437a-b2a2-768efad1376e-east.png",
+        "west": "meadow/woodland/42b0b671-4d02-437a-b2a2-768efad1376e-west.png",
+        "north": "meadow/woodland/42b0b671-4d02-437a-b2a2-768efad1376e-north.png",
+        "south": "meadow/woodland/42b0b671-4d02-437a-b2a2-768efad1376e-south.png",
+        "north-east": "meadow/woodland/42b0b671-4d02-437a-b2a2-768efad1376e-north-east.png",
+        "north-west": "meadow/woodland/42b0b671-4d02-437a-b2a2-768efad1376e-north-west.png",
+        "south-east": "meadow/woodland/42b0b671-4d02-437a-b2a2-768efad1376e-south-east.png",
+        "south-west": "meadow/woodland/42b0b671-4d02-437a-b2a2-768efad1376e-south-west.png"
+      }
+    },
+    {
+      "id": "e4b348b6-32e7-48cc-b773-e4761dda06b6",
+      "frames": {
+        "east": "meadow/woodland/e4b348b6-32e7-48cc-b773-e4761dda06b6-east.png",
+        "west": "meadow/woodland/e4b348b6-32e7-48cc-b773-e4761dda06b6-west.png",
+        "north": "meadow/woodland/e4b348b6-32e7-48cc-b773-e4761dda06b6-north.png",
+        "south": "meadow/woodland/e4b348b6-32e7-48cc-b773-e4761dda06b6-south.png",
+        "north-east": "meadow/woodland/e4b348b6-32e7-48cc-b773-e4761dda06b6-north-east.png",
+        "north-west": "meadow/woodland/e4b348b6-32e7-48cc-b773-e4761dda06b6-north-west.png",
+        "south-east": "meadow/woodland/e4b348b6-32e7-48cc-b773-e4761dda06b6-south-east.png",
+        "south-west": "meadow/woodland/e4b348b6-32e7-48cc-b773-e4761dda06b6-south-west.png"
+      }
+    },
+    {
+      "id": "df87103e-c960-469d-8979-6d941a690476",
+      "frames": {
+        "east": "meadow/woodland/df87103e-c960-469d-8979-6d941a690476-east.png",
+        "west": "meadow/woodland/df87103e-c960-469d-8979-6d941a690476-west.png",
+        "north": "meadow/woodland/df87103e-c960-469d-8979-6d941a690476-north.png",
+        "south": "meadow/woodland/df87103e-c960-469d-8979-6d941a690476-south.png",
+        "north-east": "meadow/woodland/df87103e-c960-469d-8979-6d941a690476-north-east.png",
+        "north-west": "meadow/woodland/df87103e-c960-469d-8979-6d941a690476-north-west.png",
+        "south-east": "meadow/woodland/df87103e-c960-469d-8979-6d941a690476-south-east.png",
+        "south-west": "meadow/woodland/df87103e-c960-469d-8979-6d941a690476-south-west.png"
+      }
+    }
+  ]
+}

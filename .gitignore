@@ -1,0 +1,6 @@
+.botrun-editor/
+node_modules/
+dist/
+art-drafts/
+.env
+.env.*
