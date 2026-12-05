@@ -238,6 +238,7 @@ export function createInventoryUI(options: {
         if (created) {
           const item = ITEMS[created];
           note = `Combined into ${item.name} (${item.star}★) · ${formatStats(created)}`;
+          onChange();
           refresh();
         }
       };

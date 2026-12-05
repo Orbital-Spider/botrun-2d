@@ -10,7 +10,7 @@ import additions from "./library.json";
 import {resize} from "./world";
 import {road} from "./ground";
 import {campfire} from "./fire";
-import {ActorSheet,type EquippedMap,sumEquipmentStats} from "./equipment";
+import {ActorSheet,type EquippedMap,ITEMS,drawPrototypeIcon,sumEquipmentStats} from "./equipment";
 import {createInventoryUI} from "./inventory";
 const full=document.querySelector<HTMLButtonElement>("#fullscreen")!;
 const viewport=document.querySelector("main")!;
@@ -65,6 +65,8 @@ async function play(){
   const npc=actor("Bandit",3168,{gloves:"cloth-hands-0"});
   await Promise.all([hero.sheet.compose(hero.equipped),npc.sheet.compose(npc.equipped)]);
   const bag=["cloth-hands-0","cloth-hands-0","cloth-hands-0","cloth-hands-1","cloth-hands-2","cloth-hands-3"];
+  const bagBtn=document.querySelector<HTMLButtonElement>("#bag")!;
+  const updateBagLabel=()=>{bagBtn.textContent=bag.length?`Bag (${bag.length})`:"Bag";};
   const inventory=createInventoryUI({
     mount:viewport,
     equipped:hero.equipped,
@@ -74,10 +76,11 @@ async function play(){
       const prevMax=hero.maxHp;
       hero.maxHp=100+sumEquipmentStats(hero.equipped).hp;
       if(hero.hp>0)hero.hp=Math.max(1,Math.min(hero.maxHp,hero.hp+(hero.maxHp-prevMax)));
+      updateBagLabel();
       void hero.sheet.compose(hero.equipped);
     },
   });
-  const bagBtn=document.querySelector<HTMLButtonElement>("#bag")!;
+  updateBagLabel();
   bagBtn.onclick=()=>inventory.toggle();
   window.addEventListener("keydown",e=>{
     if(e.key==="i"||e.key==="I"||e.key==="Tab"){e.preventDefault();inventory.toggle();}
@@ -108,7 +111,32 @@ async function play(){
     shine.emitRate=3.5;shine.blendMode=ParticleSystem.BLENDMODE_ADD;shine.start();
     return {mesh,mat,shine};
   }
+  function dropEquipment(itemId:string,x:number,z:number){
+    const item=ITEMS[itemId];
+    const tex=new DynamicTexture("Dropped "+itemId,{width:32,height:32},scene,false,Texture.NEAREST_SAMPLINGMODE);
+    tex.hasAlpha=true;
+    drawPrototypeIcon(tex.getContext() as unknown as CanvasRenderingContext2D,item);
+    tex.update(true);
+    const mat=spriteMaterial("Dropped "+itemId,atlas);
+    mat.albedoTexture=tex;
+    mat.unlit=true;
+    const mesh=upright("Dropped "+itemId,18,9,mat);
+    mesh.position.set(x,height(x,z)+.2,z-.5);mesh.receiveShadows=false;
+    const shine=new ParticleSystem("Gear glints",6,scene);
+    shine.particleTexture=glint;shine.emitter=new V(x,mesh.position.y+6,z-2);
+    shine.minEmitBox=new V(-5,-3,0);shine.maxEmitBox=new V(5,5,0);
+    shine.direction1=shine.direction2=V.Zero();shine.minEmitPower=shine.maxEmitPower=0;shine.gravity=V.Zero();
+    shine.minSize=2;shine.maxSize=3;shine.minLifeTime=.25;shine.maxLifeTime=.45;
+    shine.addColorGradient(0,new Color4(.9,1,.75,0));shine.addColorGradient(.35,new Color4(1,1,.9,1));shine.addColorGradient(1,new Color4(.75,1,.6,0));
+    shine.emitRate=3;shine.blendMode=ParticleSystem.BLENDMODE_ADD;shine.start();
+    return {itemId,mesh,mat,tex,shine};
+  }
   let drop:ReturnType<typeof dropGold>|null=null;
+  const gearDrops:ReturnType<typeof dropEquipment>[]=[];
+  let toastUntil=0;
+  function showToast(text:string,duration=2.4){
+    output.textContent=text;output.hidden=false;toastUntil=time+duration;
+  }
   const fire=campfire();let target:{x:number,z:number}|null=null;
   canvas.addEventListener("pointerdown",e=>{
     if(inventory.isOpen())return;
@@ -129,8 +157,14 @@ async function play(){
     b.hp=Math.max(0,b.hp-(damage+bonus));
     if(!b.hp){
       if(b===npc){
-        drop=dropGold(b.x,b.z);
-        for(const id of Object.values(b.equipped))if(id)inventory.addItem(id);
+        drop=dropGold(b.x-9,b.z);
+        const worn=Object.entries(b.equipped).filter(([,id])=>Boolean(id)) as [keyof EquippedMap,string][];
+        worn.forEach(([slot,id],i)=>{
+          const angle=(i/Math.max(1,worn.length))*Math.PI*2;
+          gearDrops.push(dropEquipment(id,b.x+10+Math.cos(angle)*6,b.z+Math.sin(angle)*4));
+          delete b.equipped[slot];
+        });
+        if(worn.length)void b.sheet.compose(b.equipped);
       }
       pose(b,"falling-back-death",t);
       document.querySelector<HTMLButtonElement>("#restart")!.hidden=false;
@@ -185,6 +219,19 @@ async function play(){
         gold.textContent=String(nextGold);inventory.setGold(nextGold);drop.shine.dispose(false);drop.mesh.dispose();drop.mat.dispose();drop=null;
       }
     }
+    for(let i=gearDrops.length-1;i>=0;i--){
+      const g=gearDrops[i];
+      if(Math.hypot(hero.x-g.mesh.position.x,(hero.z-g.mesh.position.z)*Math.SQRT1_2)<14){
+        if(inventory.addItem(g.itemId)){
+          const item=ITEMS[g.itemId];
+          updateBagLabel();
+          showToast(`Looted ${item.name} (${item.star}★)`);
+          g.shine.dispose(false);g.mesh.dispose();g.mat.dispose();g.tex.dispose();
+          gearDrops.splice(i,1);
+        }
+      }
+    }
+    if(toastUntil&&time>=toastUntil){output.hidden=true;toastUntil=0;}
     fire.update(time);scene.render();
   });
 }
