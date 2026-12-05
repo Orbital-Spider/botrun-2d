@@ -1,0 +1,24 @@
+# Botrun 2.5D — Architecture & Invariants
+
+## Layout
+- `game/experiment/main.ts` — entry (`?editor` lazy-loads `editor.ts` in dev only), actors, combat, gold drop/HUD, render loop.
+- `game/experiment/world.ts` — WebGL 2 engine, ortho camera, sun/shadow map, instanced scenery, shadow casters, `editable` hooks.
+- `game/experiment/ground.ts` — 640×3648 flat meadow canvas painter + `road(y)` / `pathRadius(y)`.
+- `game/experiment/fire.ts` — placement-driven campfire lights, particles, fireflies, night/day lighting & unlit fire shading.
+- `game/experiment/editor.ts` — dev-only map & shadow editor (excluded from prod builds).
+- `game/vite.config.mjs` — dev-only local endpoints (`/__editor/files`, `/__editor/save`) with SHA-256 conflict guard & backups.
+- `game/experiment/{placements,footprints,library,shadows}.json` & `game/woodland.json` — map, sprite metadata, shadow overrides.
+- `game/meadow.js` / `game/main.js` — earlier Phaser 4 alpha (kept during engine comparison).
+- `tools/` — PixelLab sync/verify scripts & local MCP bridge (`pixellab-mcp-bridge.mjs`, token in gitignored `.botrun-editor/pixellab.dpapi`).
+
+## Do-not-break invariants
+- **Coordinates:** map is 640×3648 ref px; `slope = Math.SQRT1_2`; `depth(row) = (3648 - row) / slope`; upright sprite cards scale `y` by `1 / slope` so they render 1:1 on screen at 45° ortho pitch.
+- **Pixel-stable camera:** `followCamera` snaps ortho edges to whole framebuffer pixels; desktop fine-pointer renders 1:1 art px and applies residual pan via CSS `translate3d` in physical display pixels. `trackSun` snaps shadow-map texels in light space.
+- **Lighting & shadows:** sprite card normals flip Z to face the sun; actors and fire sprites are `unlit = true`; scenery uses real-time shadow maps (`bias = -0.002`, `normalBias = 0`) with hidden offset/height twins or base-line contour ribbons (`SHADOW_ONLY` layer).
+- **Live map safety:** never modify `game/experiment/placements.json` during automated tests; use `?editor&testSave` (writes to `.botrun-editor/editor-test/`).
+- **Assets:** use only finalized PixelLab Objects (`game/public/meadow/woodland/`), native pixel scale.
+
+## Handoff checklist (multi-AI workflow)
+- Run `npm run build` (`tsc && vite build`) to confirm a clean build before finishing a slice.
+- Update `Current work` in [BOTRUN_DESIGN.md](BOTRUN_DESIGN.md) with what changed and where work stopped.
+- Commit clean milestones on the active branch before switching AI providers.

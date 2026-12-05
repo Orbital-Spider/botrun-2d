@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "pixellab": {
+      "command": "node",
+      "args": [
+        "d:\\DATA ACCESS SSD\\gamedev\\Botrun 2D\\tools\\pixellab-mcp-bridge.mjs"
+      ],
+      "timeoutSeconds": 600
+    }
+  }
+}

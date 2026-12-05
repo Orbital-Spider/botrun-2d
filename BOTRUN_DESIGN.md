@@ -1,129 +1,115 @@
 # Botrun 2D
 
-## Current work log
+Use the owner's latest decisions when older notes disagree. **Proposal**, **Open** and **Experiment** mark anything not yet confirmed.
 
-**2026-12-05 — Alpha.** The current playable Wildflower Meadow build is the project's first alpha.
+## Core game
 
-The phone launcher runs the Vite development server on port 4173. Keep it open and use its Network URL on the phone for live updates during development. A full page reload starts a fresh encounter.
+Botrun is a portrait-mode, top-down fantasy RPG for mobile, set in a classic medieval fantasy world. You guide one human, the **Bot**, along an endless, randomly generated road. The Bot runs and fights on its own. You decide how to equip it, which enemy to prioritize, when to use an ability, and when to stop at camp. The goal is to see how far this Bot and its build can go. Losing it matters because its gear and your choices turned a blank character into someone recognizable.
 
-**2026-12-05 — Ambient scenery.** The lit cooking fire and the smouldering embers continuously cycle their five native-size PixelLab frames. The abandoned stone firepit stays still. Other scenery rests between cycles, with independent pauses of 7–20 seconds for grass, 10–24 for flowers, 12–30 for trees and 60–150 for tent cloth.
+### Start and the road
 
-**2026-12-04 — Grassland encounter trial.** The player taps a destination and runs toward it by default. Both humans move continuously and render on whole pixels. The camera tracks the player's pixel-snapped sprite. Both humans' health bars sit six pixels higher for head clearance. Standing and padded animation frames share a foot anchor so the sprite and health bar stay aligned when poses change. A nearby human NPC gives chase. Both characters automatically strike in melee range, lose HP on hits, and display a level above a black-bordered green pixel health bar. Test in a cozy, lush meadow with a dirt path, short and tall grass, trees, bushes, fallen logs, stones and flowers. Use low-detail, flat-shaded semi-realism with lineless edges or selective outlines. Wildflower Meadow, formerly terrain 3/4, is the sole 64×64 ground tileset. The Full screen button has a transparent background with a light outline and text. The camera follows the player across a 640×3648 reference map, starting in the south with seven human enemies spaced up-road. The dirt trail narrows and widens through uneven bends, with short, widely separated fences aligned to the verge. Southern grasslands give way to denser single-type groves toward the north. Northern groves draw from four saved 256×256 warm green tree variants at native scale. Fallen logs from the current library lie beside the trail. Three roadside camps showcase both saved tent variants and all three saved campfires at native scale. Exposed rocks occur in clusters, and thickets use the five separately saved wild bush objects at native size. Grass grows in dense, adjoining bunches dominated by one color, with occasional related tufts mixed in. Current PixelLab woodland objects render at native scale, including trees. PixelLab ambient loops animate the saved objects at native scale: tree leaves stir, grass and flowers sway, tent cloth ripples, and campfire flames flicker. Nearby instances have staggered playback. Trees grow in groves and grass and flowers in patches of matching type and color. The shared human has eight-direction movement, fighting stance, jab, cross, high kick and falling-back death. On every strike, each human independently picks a random attack animation facing its target. Each defeated NPC drops one randomly selected wooden, red or prismatic chest. Its eight views cycle once every two seconds until the player walks over it. In this trial, pickup removes the chest without inventory storage. Both the player and the human NPC use this character at native scale. The visible figure measures 59–60 game pixels standing and 51–63 while running, excluding the health bar. The production body remains open. Replay, encounter distances and damage are provisional test settings.
+- A new game opens in a quiet launch area. The Bot has a blank face and wears only boxer shorts. There is one active Bot. The screen offers **Run** and **Inventory**.
+- **Run** moves the Bot smoothly into gameplay. The first stretch is a road through grass fields and scattered trees. Sections are generated as the Bot advances, so the journey feels continuous. **Endless is the first and primary mode**, with no timer or mandatory screen between sections.
+- **Travel and combat.** The Bot follows the road, fights enemies with basic attacks and resumes travel. An ordinary encounter plays out without input. The player can choose a priority target and trigger the equipped weapon's ability.
+- **Difficulty** rises with distance through enemy numbers, strength and equipment. Threats must stay readable on a small screen.
+- **Camp** lets the player inspect loot, change equipment and prepare. Leaving camp continues the same journey.
 
-The phone preview uses 240×480 as a reference viewport. The fixed canvas left visible margins on the phone. The revised trial keeps integer pixel scaling and extends the visible world to the edges, with controls anchored to the viewport. Verify on device. The production camera size remains open.
+### Growth and loot
 
-**2026-12-04 — PixelLab human walk trial.** Several candidate human bodies have been generated at different canvas sizes. Give every candidate a walk cycle and compare them in the Phaser preview at portrait gameplay scale before choosing a shared body for the Bot and game-controlled humans. Compare proportions, foot placement, and readability in motion. Then add grassland and forest assets to judge the style match, followed by equipped items to test layer alignment and visible star upgrades. The production frame size remains open.
+- Defeated enemies award experience and drop loot. The design is classless: weapons and armor mix freely, and the equipped weapon sets the active ability. **Proposal:** Power, Speed and Energy as the main attributes. Formulas, costs and drop rates need playtesting.
+- **Visible equipment.** Each wearable item appears independently on the character and follows its animations. A Bot wearing only gloves is still barefoot, bare-chested and in boxers.
+- **Drops.** Every defeated humanoid drops all equipment it wore or wielded. Any mob, animals included, can also drop a chest. Tougher enemies have better odds.
+- **Chests** stay unopened in the inventory until tapped, while running or at camp. Tiers in ascending rarity: **Wooden**, **Red and Gold**, **Prismatic**. A chest holds one item, several, or rarely nothing. Even Wooden has a tiny chance of a rare item. **Open:** exact odds and pickup behavior.
+- **Gold.** A single coin with its PixelLab glisten is the currency HUD icon. Gold coin piles are ground drops. **Open:** currency values, drop rates and uses.
+- **Equipment stars.** Three copies of the same item at the same star level combine into one at the next level, up to **5★**. Base gear is 0★. Each star improves stats and visibly changes both the inventory icon and the equipped sprite. **Open:** size of each stat increase.
 
-All seven candidates now have a six-frame south-facing walk in the Phaser preview. Use Previous and Next to compare them at the same playback speed. PixelLab padded the original 56px candidate to 64px for animation. Next decision: choose the shared body after reviewing the walks.
+### Inventory and HUD
 
-Best-performing base prompt so far (adjust the pixel dimensions for each trial):
+The inventory centers the equipped Bot between two slot columns. Left: head, special, chest, gloves, weapon 1. Right: wings, back, pants, boots, weapon 2. Below, the item grid highlights matching equipment and offers **Combine**. Tapping an unopened chest in the grid opens it. A sell area and shop gesture are possible later additions.
 
-> Skin-colored male humanoid mannequin wearing beige linen shorts, blank smooth head (faceless), natural adult body proportions, barefoot, relaxed standing pose, arms at sides. low detail. lineless. 56x56px. flat shaded.
+The gameplay HUD keeps the center clear. Status effects sit upper left, the menu upper right. The lower area groups thumb-reachable abilities with a cast or cooldown bar, then level, health, energy, experience, currency and bag. Concept screenshots are layout references only. Their 3D art, sample values and PvP/PvE buttons are outdated.
 
-## Game description
+### Death and Grace
 
-Botrun is a portrait-mode, top-down fantasy RPG for mobile. You guide one human character, the **Bot**, along an endless, randomly generated road. The Bot runs and fights on its own. You decide how to equip it, which enemy needs attention, when to use an ability, and when to stop at camp. The goal is to see how far this particular Bot and its build can go. Losing the Bot matters because the gear you found and the choices you made have turned a blank character into someone recognizable.
+One Grace is one extra life. At zero HP, a Bot with at least one Grace consumes one and survives. A Bot with zero Grace is permanently deleted. Starting again creates a new blank Bot in boxers. **Open:** starting Grace, how to earn it, revival location and health, and whether anything (stash, account progression) carries across characters.
 
-## From a new game to the road
+### Open before dependent systems
 
-A new game opens on the Bot standing in a quiet launch area. It has a blank face and wears only boxer shorts. There is one active Bot. The opening screen offers two actions, **Run** and **Inventory**. The player can look at their character before setting out, or start immediately.
-
-Pressing **Run** takes the Bot smoothly from the lobby into gameplay. The first stretch is a road through grass fields and scattered trees. Generate the road in sections that join as the Bot advances, so the player experiences one continuous journey. **Endless is the first and primary mode.** The end of a generated section has no timer or mandatory preparation screen.
-
-## What happens on the road
-
-- **Travel and combat.** The Bot follows the road, engages enemies, makes basic attacks, and resumes travelling when a fight ends. A player can watch an ordinary encounter play out without tapping. When several enemies appear, the player can choose a priority target. They can also trigger a weapon ability when its timing matters.
-- **Loot and growth.** Defeated enemies award experience and drop loot. Levels and equipment make the Bot stronger. The working design is classless: the player can mix weapons and armor, and the equipped weapon determines its active ability. The stat notes propose **Power, Speed, and Energy** as the main attributes. Exact formulas, costs, and drop rates need playtesting.
-- **Visible equipment.** Each wearable item appears independently on the character and follows its animations. A Bot wearing only gloves should still be visibly barefoot, bare-chested, and in boxers. Equipping boots later changes only its feet. Preserve this behavior when designing sprites, inventory slots, and animations.
-- **Difficulty.** The road grows more dangerous with distance. Enemy numbers, strength, and equipment are ways to vary encounters. Keep enough visual information on screen for the player to recognize a threat and decide whether to intervene.
-- **Camp.** The player can break the journey to inspect loot, change equipment, and prepare. Leaving camp continues the same Bot’s journey from its previous progress. Camp provides a natural stopping point for a short session even when the road itself is endless.
-
-## Drops and chests
-
-Every defeated humanoid drops all the equipment it was wearing or wielding. A bandit wearing gloves and carrying a sword always drops both. It can also drop a chest. Any mob can drop a chest, including animals, and tougher enemies such as bosses have a higher chance.
-
-Chests stay unopened in the inventory until the player taps one. The player can open them while the Bot is running or while camping. In ascending rarity, the tiers are **Wooden**, **Red and Gold**, and **Prismatic**. Higher tiers offer better loot and better odds of valuable items. Even a Wooden chest has an extremely small chance to yield a rare item. A single chest can contain one item, several items, or, rarely, nothing. Exact odds and pickup behavior are open for tuning.
-
-## Equipment stars
-
-Combine three copies of the same equipment at the same star level into one copy at the next level. For example, three 1★ swords of the same type become one 2★ sword. Each star improves the item's stats. The maximum is **5★**. The earlier notes use 0★ for base gear. The size of each stat increase remains open.
-
-## Inventory and gameplay UI
-
-Use the concept screenshots as layout references for a portrait screen. The inventory centers the equipped Bot between two columns of slots. The left column shows head, special, chest, gloves, and weapon 1. The right shows wings, back, pants, boots, and weapon 2. Below the Bot, the item grid highlights matching equipment and offers **Combine**. A tap on an unopened chest in the grid opens it. The concepts also sketch a sell area and shop gesture for possible later use.
-
-The gameplay HUD leaves the center clear for reading fights. Status effects sit at the upper left and the menu at the upper right. The lower area groups thumb-accessible abilities with a named cast or cooldown bar, followed by level, health, energy, experience, currency, and bag access. The 3D artwork, sample values, and PvP/PvE buttons illustrate older concepts. The current game uses top-down pixel art and launches with **Run**.
-
-## Death and Grace
-
-**One Grace is one extra life.** Check the Bot’s available Grace when its HP reaches zero. If it has at least one Grace, consume one and let that Bot survive. If it already has zero Grace, permanently delete that Bot. For example, a Bot with one Grace survives its next defeat with zero Grace remaining. Another defeat at that point ends the character. Starting again creates a new blank-faced Bot in boxers.
-
-Starting Grace, ways to earn it, revival location and health, and whether anything survives across characters are open decisions. Implementing character deletion does not itself settle the rules for a shared stash or account progression.
+How the player enters camp, when loot can be collected or equipped, how Grace is obtained, what a new Bot inherits, and how enchants are applied. Enchant particles are part of the art direction. Timed rounds, ranked PvP, fixed arenas, a node map, shops and fusing different weapon types are earlier or possible later ideas, not current design.
 
 ## Look and feel
 
-### PixelLab master prompt template
+- **Target:** semi-realistic HD pixel art, top-down front three-quarter view. Stone, wood, cloth, leather and metal have believable weight and lighting while staying readable at portrait scale. Lighting, shadows and subtle fog help the player spot the Bot, enemies and points of interest.
+- **References** (project folder *Visual references*): the HD Pixel Art environment sets pixel density, grounded proportions, sparse ground texture and directional cast shadows. The character GIF is the detail benchmark for limbs, gear and pose in motion. The faceless lineup sets blank heads, blocky silhouettes and readable clothing materials.
+- **Humans** have blank, featureless heads and convey identity through silhouette, posture, animation and equipment. The player and all human NPCs share one body, rig and equipment pool, with frames aligned for the body and every equipped piece. Eight movement directions are the target. Four remain a fallback if modular equipment proves too costly.
+- **First content:** cloth, leather and iron armor; improvised clubs, bows and shanks. Star upgrades progress from rough or partial coverage to fuller, more refined construction. A 5★ wooden weapon may gain metal fittings while staying wooden. Compare 0★, 3★ and 5★ gloves and clubs first.
+- **Environments:** grasslands and forest first, with humans, animals including birds, slimes and skeletons. Forest bandit camp, winter trader and desert tomb references suggest later stretches.
+- **Effects:** particles for enchants and environmental details such as campfire smoke and sparks. Sprite normal maps are on hold. Choose shadow techniques that fit the mobile frame budget.
 
-Use this template for every PixelLab graphical asset request. Start with the subject, then describe its main color with **warm** and the desired hue. For grass, use **a dark-ish warm green**. Include **summer time** for environment assets.
+### PixelLab
 
-> [Subject]. [Warm color description].
->
-> Semi-realism.
->
-> Summer time. *(Environment assets only.)*
->
-> Slightly desaturated colors.
->
-> Warm lighting.
+Use PixelLab's API or MCP for all PixelLab work. Every graphical asset prompt starts with the subject, then its main color described as **warm** with the desired hue (grass: **a dark-ish warm green**), then:
 
-Use the requested dimensions, view, pose, or animation alongside these style cues.
+> Semi-realism. Summer time *(environment assets only)*. Slightly desaturated colors. Warm lighting.
 
-For very big trees, use a 256×256 canvas and this prompt:
+Add the requested dimensions, view, pose or animation. Very big trees use a 256×256 canvas and: *warm green tree. semi-realism. summer time. slightly desaturated colors. warm lighting. no ground under tree.*
 
-> warm green tree.semi-realism.summer time.slightly desaturated colors.warm lighting. no ground under tree.
+Best human base prompt so far: *Skin-colored male humanoid mannequin wearing beige linen shorts, blank smooth head (faceless), natural adult body proportions, barefoot, relaxed standing pose, arms at sides. low detail. lineless. flat shaded.* **Open:** the production body and frame size.
 
-The earlier rounded-crown, forked-trunk and spreading-branch generations were review candidates. The game uses the separately saved tree objects in its woodland roster.
+The game uses only objects saved in the PixelLab Objects library, at native scale, plus hand-made UI. Unfinished PixelLab candidates awaiting review are not used.
 
-### Current sprite trial
+## Development
 
-Use the character GIF for **body proportions and detail** and the lineup for the **blank face**. Try silhouettes without black outlines. Separate forms with local color, value, and scene lighting. The player and all human NPCs share one body, animation rig, and equipment pool. Keep animation frames aligned for the body and each independently equipped piece.
+Phaser is the original portrait engine. The `botrun-2.5d` branch runs a Babylon.js WebGL 2 comparison. **Open:** the production engine and production camera size.
 
-Start the body comparison with a common walk direction. After selecting the body, test gloves in a walk cycle and compare the character on sunlit grass and a shaded forest floor. Front three-quarter is the intended view for the scene trial. Eight movement directions are the visual target to test. Four remain a fallback if the modular equipment trial proves too costly.
+A suggested first playable test is one loop: lobby, Run, encounter, intervene, earn a wearable item, equip it at camp, and see it on the Bot. Gloves are a good first item because they expose alignment problems while running and attacking. Test both zero-HP outcomes in the same encounter.
 
-Start with cloth, leather, and iron armor sets and improvised clubs, bows, and shanks. Every star upgrade improves stats and visibly changes both the inventory icon and equipped sprite on players and NPCs. Progress from partial coverage or rough workmanship to fuller coverage, thicker padding, or more refined construction. At 5★ a wood-tier weapon can gain metal fittings while retaining its wooden identity. Compare 0★, 3★, and 5★ gloves and clubs first.
+The phone preview (`Preview on phone.cmd`, `npm run phone`) runs the Vite dev server on all interfaces, port 4173. Open its Network URL on the phone over the same Wi-Fi (currently http://192.168.1.121:4173/). It reloads automatically on every change, and a reload starts a fresh encounter. Vite allows only one dev server per project, so a running `npm run dev` blocks the phone preview. Close it first.
 
-Initial environments are grasslands and forest. Populate them with humans, animals including birds, slime enemies, and skeletons. For the first scene trial, use a forest-edge road, the Bot, a human bandit wearing shared gear, and a slime.
+**Map editor (dev only, desktop).** Open the running dev server with `?editor` on the PC (http://127.0.0.1:4173/?editor). It edits the live meadow scene, so lighting, shadows, depth and night look final.
+- **Palette:** every placeable PixelLab object, grouped by category and group, with thumbnails.
+- **Tools:**
+  - Select: click to pick, click again to pick the object behind, Shift-click to add, box-drag, drag to move, arrows to nudge.
+  - Place.
+  - Paint: a brush with radius, density and spacing. It mixes the picked sprites, avoids identical neighbours, and can keep off the road.
+  - Erase: filtered by palette selection, category or everything.
+  - Variant, rotate (fence and barricade directions), duplicate and delete.
+  - Scale: dragging a selection's knobs scales it, anchored at the opposite side (Alt: the center). Corner knobs keep the proportions unless Shift is held; side knobs stretch one way. Multi-selections also scale their spacing. Snap scale (on by default) keeps 0.25 steps so pixels stay even. The panel also has a scale field and Reset scale.
+- **Editing:** undo and redo, night, a grid and road overlay, pan and zoom.
+- **Save:** writes `game/experiment/placements.json` through a dev-server endpoint (`game/vite.config.mjs`, local requests only). It first copies the old file to `.botrun-editor/placement-backups/`. The page then reloads, and the phone preview updates too.
+- **Conflict guard:** Save checks that the map on disk is still the one the editor loaded (a SHA-256 of the parsed list). If another tab or tool changed it, the editor warns and asks before overwriting.
+- **Test saves:** `?editor&testSave` saves to `.botrun-editor/editor-test/placements.json` instead. Testing must never write, restore or clean up the live `placements.json`; the owner edits it live.
+- **Scope:** the editor code (`game/experiment/editor.ts`) is not in production builds.
+- **Campfires** follow moves, scaling and undo live in the editor. Each fire places its sparks, flame and smoke at the painted flame center, measured from its emission mask and offset by the placement's position and scale. Its light sits over the painted bed.
+- **Placement format:** `[id, x, row]`, plus optional `scaleX, scaleY` (missing means 1). Sprites scale about their foot, so they stay grounded with matching shadows. Scaled campfires scale their light range, intensity and particles.
 
-Botrun takes place in a classic medieval fantasy world. Use **semi-realistic HD pixel art** as the visual target. Give stone, wood, cloth, leather, and metal believable weight and lighting while keeping their shapes readable at portrait gameplay scale. Human characters have blank faces. Convey identity through silhouette, posture, animation, and equipment.
+## Current build: Wildflower Meadow (alpha)
 
-Use the project folder **visual references** for art decisions:
+The playable Wildflower Meadow encounter is the project's first alpha. It is a test scene, not the automatic-run game: the player taps a destination and the Bot runs there.
 
-- **Main style reference — HD Pixel Art:** Match the environment's pixel density, grounded proportions, sparse ground texture, and directional cast shadows. Translate that treatment into medieval roads, ruins, camps, and villages.
-- **Character definition reference (GIF):** Match the level of detail in the animated character. Judge the limbs, gear, and pose at gameplay size and in motion. This is the detail benchmark even when the faceless lineup depicts simpler sprites.
-- **Character style reference:** Use the lineup for blank heads, blocky silhouettes, recognizable clothing materials, and the relationship between each color sprite and its normal map. Keep the head featureless as light moves across it.
+- **Map:** 640×3648 reference pixels, flat ground, a dirt road that narrows, widens and bends. Southern grassland gives way to denser northern groves. Wildflower Meadow is the sole 64×64 ground tileset. The ditch, banks and hills were removed because slopes clipped sprites.
+- **Encounter:** the player starts in the south. A hostile human chases within 100 reference pixels. Both humans move continuously in eight directions on whole pixels, strike automatically in melee range with a random attack, show a level and a black-bordered green health bar, and have a falling-back death. Running plays at 12 fps. The defeated bandit drops a random gold pile, and walking over it adds one gold to the HUD counter. (The Phaser alpha drops a wooden, red or prismatic chest instead.) Replay reloads the encounter. Distances and damage are provisional.
+- **Camera:** follows the player directly and stops on arrival, with edges aligned to whole framebuffer pixels. Desktops with a fine pointer render one framebuffer pixel per art pixel and shift the canvas by physical display pixels between art-pixel steps. Touch devices use integer scaling that fills the screen, with controls anchored to the viewport.
+- **Controls:** Full screen (falls back to filling the page where the browser has no fullscreen API), Night/Day and Replay. Buttons are text only, with no fill or border, and a thin dark outline keeps them readable.
+- **Scenery:** grass and flowers grow in patches dominated by one family and color, with individual sprites mixed so identical tufts rarely touch. Shorter grass and smaller stones line the road. Tall grass and big stones grow further out, with occasional exceptions near the road. Trees grow in single-type groves. Rocks cluster, bushes form thickets, fallen logs lie beside the trail. Large eight-direction fences stand along selected verges and camps. Their end-on east and west views are not used because they read as tall posts. The smaller earlier fence lines the road in short, widely separated runs. Barricades partly block a road or camp entrance. Firewood stacks sit beside fires. Grass is cleared around fire pits, firewood and barricades so each camp reads and stays walkable. Grass is thinned so no tuft is heavily overlapped by more than two others. Only barricades may reach onto the road. Each placement has a stable depth tiebreak so overlapping sprites on the same row do not z-fight.
+- **Camps:** three roadside camps use both tent variants and all three campfires. The northern cooking fire has a flame, sparks, smoke and a flickering light. The southern embers give a weaker glow, sparse sparks and smoke. The abandoned middle pit is cold, stands fully on the ground and casts no shadow.
+- **Campfire shading:** fire sprites are unlit, so the painted flame is unchanged in daylight. At night the hot core brightens and the outer rim darkens slightly. Fire light tints nearby humans and casts local shadows (67.5% strength by day, 95% at night).
+- **Daylight:** steady warm sun from the upper left. Shadows fall toward the lower right and start at each object's base. All shadows are real-time shadow-map silhouettes, with no painted shadows or contact rims. Humans and solid props (trees, tents, fences, barricades, firewood, logs, chests, fire-pit rims) cast from their current alpha-tested frames. Objects with depth cast through hidden shadow-only copies, so each shadow starts inside the object, behind the sprite, and only its far part shows. **Stones, boulders, bushes and straight logs** use a copy of their card set back into the footprint by a per-sprite **shadow depth** (sprite rows) and shortened by a **shadow height** factor. **Fences, barricades, firewood and tents** use a caster rebuilt from the sprite's base line: each pixel column stands where the base under it touches the ground. The base line joins the posts and stack bottoms that reach lowest, so a diagonal fence gets a diagonal caster, and neighbouring columns join into one continuous ribbon so no light leaks between them. These casters use the base frame, so tent cloth animation does not move the shadow. Humans, trees and diagonal logs cast from their visible card. Defaults: stones 20% of sprite size back at 85% height, bushes 15%, firewood 12% at 90%, straight logs 12%, tents 5%, fences 0, barricades, twigs and branches 2 rows. The editor tunes depth and height per sprite (every copy) with live preview and saves overrides in `game/experiment/shadows.json`. The sun uses a small negative depth bias and no normal bias, so shadows touch the contact instead of starting a few pixels below. Grass, flowers, twigs, branches, fire pits, flames and smoke cast none. Sprite cards are lit from the sun-facing side so painted fronts keep their brightness. Diagonal fallen logs and tents lie partly along the ground so their shadows follow their painted footprint.
+- **Night:** dim blue ambient light. Small groups of fireflies appear intermittently, every 12–30 seconds.
+- **Ambient animation:** native five-frame PixelLab loops. Fires cycle continuously. Grass (7–20 s pauses), flowers (10–24 s), trees, bushes and saplings (12–30 s) and tent cloth (60–150 s) play forward and back with independent random pauses. Rocks, fences, fallen logs, twigs, branches, chests, gold piles, firewood, barricades and the abandoned pit have no animation, in PixelLab or in the game. Dropped gold piles glisten through engine particles instead: a few tiny warm-white glints per second pop and fade at random spots on the pile.
 
-Use readable pixel art with blocky human proportions, a featureless head, thin outlines, and enough shading to distinguish skin, cloth, leather, and metal. Keep the environment close to the character’s level of detail. The palette can be gritty while retaining color. Lighting, shadows, and subtle fog should help the player pick out the Bot, nearby enemies, and points of interest on a small screen.
+## Build log
 
-The grassy road is the starting setting. The forest bandit camp, winter trader by a fire, and desert tomb are references for how different stretches might feel. Keep the gameplay view uncluttered, with health, level, targeting, and available abilities readable at a glance.
+- **2026-12-04** — PixelLab human walk trial: seven candidate bodies compared in a six-frame south walk. Grassland encounter trial built in Phaser.
+- **2026-12-05** — Alpha declared. Ambient scenery and Phaser daylight shadows. Babylon 2.5D experiment: flat meadow, pixel-stable camera, campfire lights and shadows, unified human sprite sheet. The owner confirmed smooth camera movement, no scan lines or sprite flicker, and that the flat meadow and scenery alignment work on the phone. Software WebGL ran at about 18–20 fps at 312×480. Physical phone performance still needs review.
+- **2026-12-05** — Meadow camps and roadside scenery (Babylon build): new PixelLab grass, stones and trees; large fences, barricades and firewood; per-fire particles and unlit fire shading; fireflies; Full screen; gold HUD and pile drops; ambient loops for new scenery.
+- **2026-12-05** — Dev map editor (`?editor`), scaled placements, base-line ribbon & offset shadow casters (`shadows.json`), Phaser prop shadows (`meadow.js`), and local PixelLab MCP bridge (`tools/pixellab-mcp-bridge.mjs`).
 
-Sprite normal maps are on hold after the Babylon trial. Use the existing color sprites under scene lighting. Choose a shadow technique that fits the mobile frame budget. The visual target is dynamic light and shadow on pixel art and can be achieved independently of ray tracing. Use particles for enchant effects and environmental details such as campfire smoke and rising sparks.
+## Current work
 
-## Guide for development
+**Stopped at (2026-12-05):** Map editor, shadow casters, camp/scenery update, and PixelLab MCP bridge are complete; `npm run build` passes cleanly; `shadows.json` is empty (using defaults).
 
-Build in **Phaser** for portrait mobile play, with a desktop preview for iteration. The intended art workflow uses PixelLab and modular equipment layers. The existing tap-to-move scene is a setup preview. The game’s movement is automatic.
-
-A useful **first playable test** is one continuous loop: start in the lobby, press Run, encounter enemies, intervene in a fight, earn a wearable item, equip it at camp, and see it on the Bot as the journey continues. Gloves make a good first test because they expose alignment problems during both running and attacking. Test both zero-HP outcomes using the same encounter. This is a suggested development milestone.
-
-Use the latest player-approved decisions in this guide when older notes disagree. Timed rounds, ranked PvP, fixed arenas, a node map, shops, and fusing different weapon types are earlier or possible later ideas. Combining matching gear to gain stars is confirmed. Enchant particles are part of the art direction. The rules for applying enchants are still open.
-
-Before building systems that depend on them, settle how the player enters camp, when loot can be collected or equipped, how Grace is obtained, and exactly what a new Bot inherits. Keep those decisions open in the meantime.
-
-## Babylon.js 2.5D rendering experiment
-
-The `botrun-2.5d` branch runs a portrait WebGL 2 comparison against the Phaser alpha. The choice of production engine remains open. The experiment retains the 640 × 3648 meadow, its painted road and 2,223 seeded scenery placements. A fixed orthographic camera follows the player across an XZ terrain mesh. The road and meadow share one flat ground plane. The ditch, banks and hills were retired after slopes clipped tree and prop sprites.
-
-Tap the terrain to run. One hostile human chases within 100 reference pixels. Both humans animate in eight directions, strike automatically in melee range and display health above their heads. Replay resets the encounter. The southern roadside camp has fire, smoke, sparks and a flickering local light. The Night and Day controls switch the ambient light and sun. Tree billboards use a root anchor measured from the visible pixels of each animated sheet. Six diagonal fallen-log variants lie close to the ground so their shadows follow their painted length. Horizontal logs retain their original presentation. The owner confirmed smooth camera movement on the phone. On desktops with a mouse or trackpad, the meadow renders at one framebuffer pixel per art pixel. The browser moves the canvas in physical display pixels between whole-art-pixel camera steps. A one-pixel border covers the edges during these shifts. Touch devices retain their existing camera presentation. Trees and solid props cast shadows from their current frames. Grass and flowers receive light and shadows but do not cast shadows. The two active fires cycle continuously. Trees, grass, flowers and tent cloth play their original five-frame ambient sheets forward and back, with an independent random pause per placement using the Phaser timing ranges above. The abandoned firepit stays still. The player, tree and rock normal-map trials have been removed. Character travel follows continuous terrain coordinates. The camera follows directly and stops on arrival. Its viewport edges align to whole framebuffer pixels, so stationary scenery keeps the same pixel alignment throughout a pan.
-
-The production build passed TypeScript checks and loaded in headless Chrome. Portrait testing verified uphill movement, mutual damage, defeat, and all three particle systems at the camp at night. Software WebGL rendering ran around 18–20 FPS at 312 × 480. Physical phone performance and the production engine choice still need an on-device review.
-
-The owner confirmed that the scrolling scan lines and human sprite flicker are gone. The sun is higher for shorter shadows. Its shadow grid stays aligned to world geometry and refreshes on every rendered frame to address the brief shadow flicker during camera movement. Both active campfires now cast local shadows from nearby humans and scenery, visible most clearly at night. Fire particles share the light of their source. Human animations use one nearest-neighbor sprite sheet with fixed-size cells and a shared foot anchor. The human cards display the painted frames directly and cast silhouettes onto the world. A uniform tint follows daylight, night and proximity to fire. Humans no longer receive projected shadow patterns on their bodies. Running plays at 12 frames per second. The two active fires use frame-matched emissive masks for flames and embers. The daylight campfire shadow contribution is 67.5%, increased from 45%. At night it remains 95%.
+**Next:**
+- Review the 2026-12-05 camps, scenery, and shadows on a physical phone (FPS + visuals) and pick the production engine.
+- Finish manual placement/scale adjustments in `?editor` (notably large fences vs. human scale) and tune `shadows.json` if needed.
+- Next gameplay slice: first full loop (lobby → Run → encounter → wearable gloves drop → equip at camp → zero-HP / Grace test).
