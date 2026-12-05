@@ -17,15 +17,15 @@ Botrun is a portrait-mode, top-down fantasy RPG for mobile, set in a classic med
 ### Growth and loot
 
 - Defeated enemies award experience and drop loot. The design is classless: weapons and armor mix freely, and the equipped weapon sets the active ability. **Proposal:** Power, Speed and Energy as the main attributes. Formulas, costs and drop rates need playtesting.
-- **Visible equipment.** Each wearable item appears independently on the character and follows its animations. A Bot wearing only gloves is still barefoot, bare-chested and in boxers.
+- **Visible equipment.** Each wearable item appears independently on the character and follows its animations. A Bot wearing only gloves is still barefoot, bare-chested and in boxers. Equipped layers are composited offscreen onto one per-actor sprite sheet on spawn/equip change (keeping 1 mesh, 1 draw call and 1 shadow caster per human).
 - **Drops.** Every defeated humanoid drops all equipment it wore or wielded. Any mob, animals included, can also drop a chest. Tougher enemies have better odds.
 - **Chests** stay unopened in the inventory until tapped, while running or at camp. Tiers in ascending rarity: **Wooden**, **Red and Gold**, **Prismatic**. A chest holds one item, several, or rarely nothing. Even Wooden has a tiny chance of a rare item. **Open:** exact odds and pickup behavior.
 - **Gold.** A single coin with its PixelLab glisten is the currency HUD icon. Gold coin piles are ground drops. **Open:** currency values, drop rates and uses.
-- **Equipment stars.** Three copies of the same item at the same star level combine into one at the next level, up to **5★**. Base gear is 0★. Each star improves stats and visibly changes both the inventory icon and the equipped sprite. **Open:** size of each stat increase.
+- **Equipment stars.** Three copies of the same item at the same star level combine into one at the next level, up to **3★** for now (5★ deferred). Base gear is 0★ (partial cover) → 1★ (full cover) → 2★ (thick full cover) → 3★ (thick padded full cover). Each star improves stats and visibly changes both the inventory icon and the equipped sprite. **Open:** size of each stat increase.
 
 ### Inventory and HUD
 
-The inventory centers the equipped Bot between two slot columns. Left: head, special, chest, gloves, weapon 1. Right: wings, back, pants, boots, weapon 2. Below, the item grid highlights matching equipment and offers **Combine**. Tapping an unopened chest in the grid opens it. A sell area and shop gesture are possible later additions.
+The inventory centers the equipped Bot between two 5-slot columns (prototype layout follows `Botrun/UI/1762974821916.jpeg`, replacing `spec.` with `shoulders` and omitting sell/shop). Left: head, shoulders, chest, gloves, weapon 1. Right: wings, back, pants, boots, weapon 2. No belt or hair slots for now. Armor and capes (`head`, `shoulders`, `top`, `hands`, `back`, `bottoms`, `shoes`) use PixelLab `character_equipment` layers; **wings** are a separate simple animated sprite on the back. Below, the item grid highlights matching equipment and offers **Combine**. Tapping an unopened chest in the grid opens it. A sell area and shop gesture are possible later additions.
 
 The gameplay HUD keeps the center clear. Status effects sit upper left, the menu upper right. The lower area groups thumb-reachable abilities with a cast or cooldown bar, then level, health, energy, experience, currency and bag. Concept screenshots are layout references only. Their 3D art, sample values and PvP/PvE buttons are outdated.
 
@@ -42,7 +42,7 @@ How the player enters camp, when loot can be collected or equipped, how Grace is
 - **Target:** semi-realistic HD pixel art, top-down front three-quarter view. Stone, wood, cloth, leather and metal have believable weight and lighting while staying readable at portrait scale. Lighting, shadows and subtle fog help the player spot the Bot, enemies and points of interest.
 - **References** (project folder *Visual references*): the HD Pixel Art environment sets pixel density, grounded proportions, sparse ground texture and directional cast shadows. The character GIF is the detail benchmark for limbs, gear and pose in motion. The faceless lineup sets blank heads, blocky silhouettes and readable clothing materials.
 - **Humans** have blank, featureless heads and convey identity through silhouette, posture, animation and equipment. The player and all human NPCs share one body, rig and equipment pool, with frames aligned for the body and every equipped piece. Eight movement directions are the target. Four remain a fallback if modular equipment proves too costly.
-- **First content:** cloth, leather and iron armor; improvised clubs, bows and shanks. Star upgrades progress from rough or partial coverage to fuller, more refined construction. A 5★ wooden weapon may gain metal fittings while staying wooden. Compare 0★, 3★ and 5★ gloves and clubs first.
+- **First content:** cloth, leather and iron armor; improvised clubs, bows and shanks. Star upgrades progress from rough or partial coverage to fuller, more refined construction (e.g., a 3★ wooden weapon may gain metal fittings while staying wooden). Compare 0★ and 3★ gloves and clubs first.
 - **Environments:** grasslands and forest first, with humans, animals including birds, slimes and skeletons. Forest bandit camp, winter trader and desert tomb references suggest later stretches.
 - **Effects:** particles for enchants and environmental details such as campfire smoke and sparks. Sprite normal maps are on hold. Choose shadow techniques that fit the mobile frame budget.
 
@@ -54,7 +54,7 @@ Use PixelLab's API or MCP for all PixelLab work. Every graphical asset prompt st
 
 Add the requested dimensions, view, pose or animation. Very big trees use a 256×256 canvas and: *warm green tree. semi-realism. summer time. slightly desaturated colors. warm lighting. no ground under tree.*
 
-Best human base prompt so far: *Skin-colored male humanoid mannequin wearing beige linen shorts, blank smooth head (faceless), natural adult body proportions, barefoot, relaxed standing pose, arms at sides. low detail. lineless. flat shaded.* **Open:** the production body and frame size.
+Confirmed production human base body (64×64, PixelLab character `e4c8a309-ec5d-464e-a370-4436361e1f7d`): *Skin-colored male humanoid mannequin wearing beige linen shorts, blank smooth head (faceless), natural adult body proportions, barefoot, relaxed standing pose, arms at sides. low detail. lineless. flat shaded.* **Open:** modular weapon pipeline (**Proposal:** unarmed base weapon-swing animations + standalone weapon sprites snapped to per-frame hand sockets and baked into the actor sheet).
 
 The game uses only objects saved in the PixelLab Objects library, at native scale, plus hand-made UI. Unfinished PixelLab candidates awaiting review are not used.
 
