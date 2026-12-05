@@ -86,7 +86,7 @@ The earlier rounded-crown, forked-trunk and spreading-branch generations were re
 
 ### Current sprite trial
 
-Use the character GIF for **body proportions and detail** and the lineup for the **blank face**. Try silhouettes without black outlines. Separate forms with local color, value, and normal-mapped light. The player and all human NPCs share one body, animation rig, and equipment pool. Keep color and normal frames aligned for the body and each independently equipped piece.
+Use the character GIF for **body proportions and detail** and the lineup for the **blank face**. Try silhouettes without black outlines. Separate forms with local color, value, and scene lighting. The player and all human NPCs share one body, animation rig, and equipment pool. Keep animation frames aligned for the body and each independently equipped piece.
 
 Start the body comparison with a common walk direction. After selecting the body, test gloves in a walk cycle and compare the character on sunlit grass and a shaded forest floor. Front three-quarter is the intended view for the scene trial. Eight movement directions are the visual target to test. Four remain a fallback if the modular equipment trial proves too costly.
 
@@ -106,7 +106,7 @@ Use readable pixel art with blocky human proportions, a featureless head, thin o
 
 The grassy road is the starting setting. The forest bandit camp, winter trader by a fire, and desert tomb are references for how different stretches might feel. Keep the gameplay view uncluttered, with health, level, targeting, and available abilities readable at a glance.
 
-Use sprite normal maps for dynamic lighting. Keep each base sprite and equipment layer aligned with its normal map across animation frames so a moving light illuminates the dressed Bot consistently. Choose a shadow technique that fits the mobile frame budget. The visual target is dynamic light and shadow on pixel art and can be achieved independently of ray tracing. Use particles for enchant effects and environmental details such as campfire smoke and rising sparks.
+Sprite normal maps are on hold after the Babylon trial. Use the existing color sprites under scene lighting. Choose a shadow technique that fits the mobile frame budget. The visual target is dynamic light and shadow on pixel art and can be achieved independently of ray tracing. Use particles for enchant effects and environmental details such as campfire smoke and rising sparks.
 
 ## Guide for development
 
@@ -122,6 +122,6 @@ Before building systems that depend on them, settle how the player enters camp, 
 
 The `botrun-2.5d` branch runs a portrait WebGL 2 comparison against the Phaser alpha. The choice of production engine remains open. The experiment retains the 640 × 3648 meadow, its painted road and 2,223 seeded scenery placements. A fixed orthographic camera follows the player across an XZ terrain mesh. One gentle hill under the first encounter tests movement, picking, combat and shadow alignment.
 
-Tap the terrain to run. One hostile human chases within 100 reference pixels. Both humans animate in eight directions, strike automatically in melee range and display health above their heads. Replay resets the encounter. The southern roadside camp has fire, smoke, sparks and a flickering local light. The Night and Day controls switch the ambient light and sun. Scenery uses static billboard poses for this comparison. Three PixelLab Lite PBR normal maps cover one tree, one boulder and the six frames of the player's south-facing run.
+Tap the terrain to run. One hostile human chases within 100 reference pixels. Both humans animate in eight directions, strike automatically in melee range and display health above their heads. Replay resets the encounter. The southern roadside camp has fire, smoke, sparks and a flickering local light. The Night and Day controls switch the ambient light and sun. All scenery casts alpha-tested shadows from its current frame, including grass, flowers, trees and small props. The two active fires cycle continuously. Trees, grass, flowers and tent cloth play their original five-frame ambient sheets forward and back, with an independent random pause per placement using the Phaser timing ranges above. The abandoned firepit stays still. The player, tree and rock normal-map trials have been removed. Camera tracking and flat-ground sprite movement render on a whole-pixel grid, with integer device-pixel magnification to reduce shimmer during travel.
 
 The production build passed TypeScript checks and loaded in headless Chrome. Portrait testing verified uphill movement, mutual damage, defeat, and all three particle systems at the camp at night. Software WebGL rendering ran around 18–20 FPS at 312 × 480. Physical phone performance and the production engine choice still need an on-device review.

@@ -9,11 +9,10 @@ const directions=["east","south-east","south","south-west","west","north-west","
 const face=(x:number,z:number)=>directions[(Math.round(Math.atan2(-z*Math.SQRT1_2,x)/(Math.PI/4))+8)%8];
 const output=document.querySelector("output")!;
 async function play(){
-  await setupWorld();
+  const animateScenery=await setupWorld();
   const catalog=await (await fetch("meadow/catalog.json")).json();
   const clips:Clip[]=catalog.models[0].clips;
   for(const clip of clips.filter(c=>["idle","running-6-frames","cross-punch","falling-back-death"].includes(c.action))) for(const file of clip.files) texture(file).hasAlpha=true;
-  const runNormal=texture("normals/run.png");runNormal.uScale=1/6;
   function actor(name:string,row:number){
     const mat=spriteMaterial(name,clips[0].files[0]);
     const mesh=upright(name,1,0,mat);cast(mesh);
@@ -49,12 +48,11 @@ async function play(){
     const step=Math.floor((t-a.start)*8);
     const frame=a.hp?step%clip.files.length:Math.min(step,clip.files.length-1);
     const tex=texture(clip.files[frame]);tex.hasAlpha=true;a.mat.albedoTexture=tex;
-    const mapped=a===hero&&a.action==="running-6-frames"&&a.dir==="south";
-    a.mat.bumpTexture=mapped?runNormal:null;if(mapped)runNormal.uOffset=frame/6;
     const size=a.action==="idle"?64:96,y=height(a.x,a.z);
     a.mesh.scaling.set(size,size*Math.SQRT2,1);
-    a.mesh.position.set(a.x,y+30*Math.SQRT2,a.z);
-    a.bar.position.set(a.x,y+68*Math.SQRT2,a.z-.8);
+    const x=Math.round(a.x),z=Math.round(a.z*Math.SQRT1_2)*Math.SQRT2;
+    a.mesh.position.set(x,y+30*Math.SQRT2,z);
+    a.bar.position.set(x,y+68*Math.SQRT2,z-.8);
     a.fill.position.copyFrom(a.bar.position);a.fill.position.z-=.1;
     a.fill.scaling.x=a.hp/100;a.fill.position.x-=12*(1-a.fill.scaling.x);
     a.bar.isVisible=a.fill.isVisible=a.hp>0;
@@ -76,8 +74,11 @@ async function play(){
     const blend=1-Math.exp(-9*dt);
     const limit=(v:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,v));
     cx+=(limit(hero.x,camera.orthoRight!,640-camera.orthoRight!)-cx)*blend;
-    cz+=(limit(hero.z,240*Math.SQRT2,depth(0)-240*Math.SQRT2)-cz)*blend;
-    camera.position.set(cx,800,cz-800);sun.position.set(cx-480,800,cz-440);
+    cz+=(limit(hero.z,camera.orthoTop!*Math.SQRT2,depth(0)-camera.orthoTop!*Math.SQRT2)-cz)*blend;
+    camera.position.set(Math.round(cx),800,Math.round(cz*Math.SQRT1_2)*Math.SQRT2-800);
+    // Keep the shadow projection stationary through small camera movements.
+    sun.position.set(Math.round(cx/64)*64-480,800,Math.round(cz/64)*64-440);
+    animateScenery(time,cx,cz);
     flicker(time);scene.render();
   });
 }

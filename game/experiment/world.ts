@@ -1,5 +1,5 @@
-import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
-import "@babylonjs/core/Meshes/instancedMesh";
+﻿import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
+import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import "@babylonjs/core/Culling/ray";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { Scene } from "@babylonjs/core/scene";
@@ -33,10 +33,12 @@ camera.mode=Camera.ORTHOGRAPHIC_CAMERA;
 camera.rotation.x=Math.PI/4;
 camera.minZ=1; camera.maxZ=2400;
 export function resize(){
-  engine.setHardwareScalingLevel(Math.max(1,canvas.clientHeight/480));
+  const ratio=window.devicePixelRatio || 1;
+  const scale=Math.max(1,Math.round(canvas.clientHeight*ratio/480));
+  engine.setHardwareScalingLevel(scale/ratio);
   engine.resize();
-  camera.orthoTop=240; camera.orthoBottom=-240;
-  camera.orthoRight=240*canvas.clientWidth/canvas.clientHeight;camera.orthoLeft=-camera.orthoRight;
+  camera.orthoTop=engine.getRenderHeight()/2; camera.orthoBottom=-camera.orthoTop;
+  camera.orthoRight=engine.getRenderWidth()/2; camera.orthoLeft=-camera.orthoRight;
 }
 resize();window.addEventListener("resize",resize);
 export const sun=new DirectionalLight("Daylight",new V(.6,-1,.55),scene);
@@ -49,12 +51,11 @@ export function texture(url:string){
   if(!textures.has(url))textures.set(url,new Texture(url,scene,true,true,Texture.NEAREST_SAMPLINGMODE));
   return textures.get(url)!;
 }
-export function spriteMaterial(id:string,url:string,normal?:string){
+export function spriteMaterial(id:string,url:string){
   const m=new PBRMaterial(id,scene);
   m.albedoTexture=texture(url);m.albedoTexture.hasAlpha=true;
   m.transparencyMode=PBRMaterial.PBRMATERIAL_ALPHATEST;m.alphaCutOff=.45;
   m.metallic=0;m.roughness=1;m.backFaceCulling=false;m.twoSidedLighting=true;
-  if(normal)m.bumpTexture=texture(normal);
   return m;
 }
 export function upright(id:string,size:number,foot:number,mat:PBRMaterial){
@@ -63,7 +64,7 @@ export function upright(id:string,size:number,foot:number,mat:PBRMaterial){
   m.scaling.y=1/slope;m.material=mat;m.isPickable=false;m.receiveShadows=true;
   return m;
 }
-export function cast(m:Mesh){shadows.addShadowCaster(m,false)}
+export function cast(m:Mesh|InstancedMesh){shadows.addShadowCaster(m,false)}
 export const terrain=MeshBuilder.CreateGround("Wildflower Meadow",{width:640,height:depth(0),subdivisionsX:40,subdivisionsY:228,updatable:true},scene);
 terrain.position.set(320,0,depth(0)/2);
 const points=terrain.getVerticesData(VertexBuffer.PositionKind)!;
@@ -84,20 +85,72 @@ export async function setupWorld(){
   const ground=new PBRMaterial("Painted terrain",scene);
   const tex=new DynamicTexture("Road",surface,scene,false,Texture.NEAREST_SAMPLINGMODE);
   tex.update();ground.albedoTexture=tex;ground.roughness=1;ground.metallic=0;terrain.material=ground;
-  const prototypes=new Map<string,Mesh>();
-  for(const entry of placements){
-    const [key,x,row]=entry as [string,number,number];
-    const prop=woodland.scenery.find(p=>key.startsWith(p.id))!;
-    let source=prototypes.get(key);
-    if(!source){
-      const file=prop.file.replace(".png",key.slice(prop.id.length)+".png");
-      const normal=key==="8ff76fd8-641a-42c0-888c-8f12fcd9f764"?"tree":key==="d1d85d29-3ecf-4cf3-9d7b-a9e77ab5e1a0"?"rock":"";
-      source=upright(key,prop.size,Math.round(prop.size*.92)-prop.size/2,spriteMaterial(key,file,normal&&"normals/"+normal+".png"));
-      prototypes.set(key,source);source.isVisible=false;
-      if(["tree","fence","prop"].includes(prop.kind)&&!prop.family.includes("campfire"))cast(source);
-    }
-    const m=source.createInstance(key);const z=depth(row);m.position.set(x,height(x,z),z);m.isPickable=false;m.freezeWorldMatrix();
-  }
+  return scenery();
 }
 
+const rhythms={
+  tree:[.42,12,30], grass:[.28,7,20], flowers:[.32,10,24],
+  tent:[.38,60,150], campfire:[.14,0,0]
+} as const;
+function scenery(){
+  const sources=new Map<string,Mesh[]>();
+  const items=placements.map(entry=>{
+    const [key,x,row]=entry as [string,number,number];
+    const prop=woodland.scenery.find(p=>key.startsWith(p.id))!;
+    const kind=prop.family.includes("tent")?"tent":prop.family.includes("campfire")&&!prop.abandoned?"campfire":prop.kind;
+    const rhythm=rhythms[kind as keyof typeof rhythms];
+    let frames=sources.get(key);
+    if(!frames){
+      const file=rhythm?prop.file.replace(".png","-ambient.png"):prop.file.replace(".png",key.slice(prop.id.length)+".png");
+      const material=spriteMaterial(key,file);
+      frames=Array.from({length:rhythm?5:1},(_,frame)=>{
+        const mesh=upright(key+" frame "+frame,prop.size,Math.round(prop.size*.92)-prop.size/2,material);
+        if(rhythm){
+          const uv=mesh.getVerticesData(VertexBuffer.UVKind)!;
+          for(let i=0;i<uv.length;i+=2)uv[i]=(frame+uv[i])/5;
+          mesh.setVerticesData(VertexBuffer.UVKind,uv);
+        }
+        mesh.isVisible=false;
+        return mesh;
+      });
+      sources.set(key,frames);
+    }
+    const z=depth(row);
+    const start=rhythm?rhythm[1]+Math.random()*(rhythm[2]-rhythm[1]):0;
+    return {key,x,z,y:height(x,z),frames,rhythm,start,phase:Math.floor(Math.random()*5),instance:null as InstancedMesh|null};
+  });
+  let nextUpdate=0;
+  return (time:number,cx:number,cz:number)=>{
+    if(time<nextUpdate)return;
+    nextUpdate=time+.08;
+    for(const item of items){
+      // Include tall crowns and offscreen casters whose shadows reach into view.
+      const nearby=Math.abs(item.x-cx)<camera.orthoRight!+300 && Math.abs(item.z-cz)*slope<camera.orthoTop!+360;
+      let frame=0;
+      if(item.rhythm){
+        const [seconds,min,max]=item.rhythm;
+        if(!max)frame=(Math.floor(time/seconds)+item.phase)%5;
+        else if(time>=item.start){
+          const step=Math.floor((time-item.start)/seconds);
+          if(step>=8)item.start=time+min+Math.random()*(max-min);
+          else frame=Math.min(step,8-step);
+        }
+      }
+      const source=item.frames[frame];
+      if(item.instance&&(!nearby||item.instance.sourceMesh!==source)){
+        shadows.removeShadowCaster(item.instance,false);
+        item.instance.dispose();
+        item.instance=null;
+      }
+      if(nearby&&!item.instance){
+        const mesh=new InstancedMesh(item.key,source);
+        mesh.position.set(item.x,item.y,item.z);
+        mesh.isPickable=false;
+        mesh.freezeWorldMatrix();
+        cast(mesh);
+        item.instance=mesh;
+      }
+    }
+  };
+}
 
