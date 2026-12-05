@@ -117,3 +117,11 @@ A useful **first playable test** is one continuous loop: start in the lobby, pre
 Use the latest player-approved decisions in this guide when older notes disagree. Timed rounds, ranked PvP, fixed arenas, a node map, shops, and fusing different weapon types are earlier or possible later ideas. Combining matching gear to gain stars is confirmed. Enchant particles are part of the art direction. The rules for applying enchants are still open.
 
 Before building systems that depend on them, settle how the player enters camp, when loot can be collected or equipped, how Grace is obtained, and exactly what a new Bot inherits. Keep those decisions open in the meantime.
+
+## Babylon.js 2.5D rendering experiment
+
+The `botrun-2.5d` branch runs a portrait WebGL 2 comparison against the Phaser alpha. The choice of production engine remains open. The experiment retains the 640 × 3648 meadow, its painted road and 2,223 seeded scenery placements. A fixed orthographic camera follows the player across an XZ terrain mesh. One gentle hill under the first encounter tests movement, picking, combat and shadow alignment.
+
+Tap the terrain to run. One hostile human chases within 100 reference pixels. Both humans animate in eight directions, strike automatically in melee range and display health above their heads. Replay resets the encounter. The southern roadside camp has fire, smoke, sparks and a flickering local light. The Night and Day controls switch the ambient light and sun. Scenery uses static billboard poses for this comparison. Three PixelLab Lite PBR normal maps cover one tree, one boulder and the six frames of the player's south-facing run.
+
+The production build passed TypeScript checks and loaded in headless Chrome. Portrait testing verified uphill movement, mutual damage, defeat, and all three particle systems at the camp at night. Software WebGL rendering ran around 18–20 FPS at 312 × 480. Physical phone performance and the production engine choice still need an on-device review.
