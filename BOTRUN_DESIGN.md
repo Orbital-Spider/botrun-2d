@@ -60,7 +60,7 @@ The game uses only objects saved in the PixelLab Objects library, at native scal
 
 ## Development
 
-Phaser is the original portrait engine. The `botrun-2.5d` branch runs a Babylon.js WebGL 2 comparison. **Open:** the production engine and production camera size.
+Babylon.js (WebGL 2, `botrun-2.5d`) is the production engine for the foreseeable future. The earlier Phaser files (`game/meadow.js`, `game/main.js`) are retired and no longer maintained. **Open:** production camera size.
 
 A suggested first playable test is one loop: lobby, Run, encounter, intervene, earn a wearable item, equip it at camp, and see it on the Bot. Gloves are a good first item because they expose alignment problems while running and attacking. Test both zero-HP outcomes in the same encounter.
 
@@ -101,15 +101,13 @@ The playable Wildflower Meadow encounter is the project's first alpha. It is a t
 ## Build log
 
 - **2026-12-04** — PixelLab human walk trial: seven candidate bodies compared in a six-frame south walk. Grassland encounter trial built in Phaser.
-- **2026-12-05** — Alpha declared. Ambient scenery and Phaser daylight shadows. Babylon 2.5D experiment: flat meadow, pixel-stable camera, campfire lights and shadows, unified human sprite sheet. The owner confirmed smooth camera movement, no scan lines or sprite flicker, and that the flat meadow and scenery alignment work on the phone. Software WebGL ran at about 18–20 fps at 312×480. Physical phone performance still needs review.
+- **2026-12-05** — Alpha declared. Ambient scenery and Phaser daylight shadows. Babylon 2.5D experiment: flat meadow, pixel-stable camera, campfire lights and shadows, unified human sprite sheet. The owner confirmed smooth camera movement, no scan lines or sprite flicker, and that the flat meadow and scenery alignment work on the phone. Software WebGL ran at about 18–20 fps at 312×480.
 - **2026-12-05** — Meadow camps and roadside scenery (Babylon build): new PixelLab grass, stones and trees; large fences, barricades and firewood; per-fire particles and unlit fire shading; fireflies; Full screen; gold HUD and pile drops; ambient loops for new scenery.
-- **2026-12-05** — Dev map editor (`?editor`), scaled placements, base-line ribbon & offset shadow casters (`shadows.json`), Phaser prop shadows (`meadow.js`), and local PixelLab MCP bridge (`tools/pixellab-mcp-bridge.mjs`).
+- **2026-12-05** — Dev map editor (`?editor`), scaled placements, base-line ribbon & offset shadow casters (`shadows.json`), Phaser prop shadows (`meadow.js`), and local PixelLab MCP bridge (`tools/pixellab-mcp-bridge.mjs`). Physical phone review passed (visuals and performance look and work well); current placements and fence scales are approved as-is.
 
 ## Current work
 
-**Stopped at (2026-12-05):** Map editor, shadow casters, camp/scenery update, and PixelLab MCP bridge are complete; `npm run build` passes cleanly; `shadows.json` is empty (using defaults).
+**Stopped at (2026-12-05):** Wildflower Meadow alpha, camps/scenery, shadows, map editor, and PixelLab MCP bridge are complete and verified on phone; `npm run build` passes cleanly; `shadows.json` uses defaults.
 
-**Next:**
-- Review the 2026-12-05 camps, scenery, and shadows on a physical phone (FPS + visuals) and pick the production engine.
-- Finish manual placement/scale adjustments in `?editor` (notably large fences vs. human scale) and tune `shadows.json` if needed.
-- Next gameplay slice: first full loop (lobby → Run → encounter → wearable gloves drop → equip at camp → zero-HP / Grace test).
+**Next (not started yet):**
+- First playable core loop — main focus on **wearable equipment** (starting with gloves: drop → equip at camp → render aligned on Bot), plus lobby → Run → encounter → zero-HP / Grace test.

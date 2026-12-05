@@ -8,7 +8,7 @@
 - `game/experiment/editor.ts` — dev-only map & shadow editor (excluded from prod builds).
 - `game/vite.config.mjs` — dev-only local endpoints (`/__editor/files`, `/__editor/save`) with SHA-256 conflict guard & backups.
 - `game/experiment/{placements,footprints,library,shadows}.json` & `game/woodland.json` — map, sprite metadata, shadow overrides.
-- `game/meadow.js` / `game/main.js` — earlier Phaser 4 alpha (kept during engine comparison).
+- `game/meadow.js` / `game/main.js` — retired Phaser 4 alpha (legacy; do not maintain — Babylon.js is the production engine).
 - `tools/` — PixelLab sync/verify scripts & local MCP bridge (`pixellab-mcp-bridge.mjs`, token in gitignored `.botrun-editor/pixellab.dpapi`).
 
 ## Do-not-break invariants
