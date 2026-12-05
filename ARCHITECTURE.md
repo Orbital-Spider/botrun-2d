@@ -1,10 +1,10 @@
 # Botrun 2.5D — Architecture & Invariants
 
 ## Layout
-- `game/experiment/main.ts` — entry (`?editor` lazy-loads `editor.ts` in dev only), actors, combat, gold drop/HUD, render loop.
-- `game/experiment/equipment.ts` — 10-slot equipment model, 3-of-a-kind combine logic, and `ActorSheet` offscreen 1920×768 compositor (1 mesh/draw call/shadow caster per human, per-direction Z-order).
-- `game/experiment/inventory.ts` — prototype portrait inventory UI (6-column grid sized for 32×32px icons, live Bot preview).
-- `game/experiment/world.ts` — WebGL 2 engine, ortho camera, sun/shadow map, instanced scenery, shadow casters, `editable` hooks.
+- `game/experiment/main.ts` — entry (`?editor` lazy-loads `editor.ts` in dev only), player + 7 respawning road bandits, combat, out-of-combat HP regen, gold/gear/spinning-chest drops, HUD, render loop.
+- `game/experiment/equipment.ts` — 10-slot equipment & chest catalog, 3-of-a-kind combine, NPC loot/chest rollers, prototype 32×32 icon painter, and `ActorSheet` offscreen 1920×768 compositor (1 mesh/draw call/shadow caster per human, per-direction Z-order).
+- `game/experiment/inventory.ts` — prototype portrait inventory UI (6-column grid with proportional 86% crisp pixel fit, spinning 8-dir tap-to-open chests, live Bot preview).
+- `game/experiment/world.ts` — WebGL 2 engine, ortho camera, sun/shadow map (`cast`/`uncast`), instanced scenery, shadow casters, `editable` hooks.
 - `game/experiment/ground.ts` — 640×3648 flat meadow canvas painter + `road(y)` / `pathRadius(y)`.
 - `game/experiment/fire.ts` — placement-driven campfire lights, particles, fireflies, night/day lighting & unlit fire shading.
 - `game/experiment/editor.ts` — dev-only map & shadow editor (excluded from prod builds).
