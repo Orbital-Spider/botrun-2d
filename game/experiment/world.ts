@@ -22,7 +22,8 @@ import woodland from "../woodland.json";
 import placements from "./placements.json";
 import footprints from "./footprints.json";
 import shadowTable from "./shadows.json";
-import {paint} from "./ground";
+import {paint,CHUNK_HEIGHT,MAP_CHUNKS,MAP_MIN_ROW,MAP_MAX_ROW,road,pathRadius} from "./ground";
+export {MAP_MIN_ROW,MAP_MAX_ROW};
 
 export const canvas=document.querySelector("canvas")!;
 export const engine=new Engine(canvas,false,{stencil:true});
@@ -38,15 +39,79 @@ camera.rotation.x=Math.PI/4;
 camera.minZ=1; camera.maxZ=2400;
 export let pixelsPerUnit=1;
 export const desktopPointer=matchMedia("(hover: hover) and (pointer: fine)");
+const DEFAULT_ART_W=360;
+const DEFAULT_ART_H=675;
 let devicePixelsPerUnit=1;
+// Integer physical-pixel-per-art-pixel scale steps (descending scale = ascending game resolution).
+let scaleSteps:number[]=[1];
+let scaleIndex=-1;
+let userPickedScale=false;
+function buildScaleSteps(physW:number,physH:number):number[]{
+  // Never zoom out wider than the 640-ref-px meadow map, and keep every step an exact integer scale.
+  const minScale=Math.max(1,Math.ceil(physW/640));
+  const maxScale=Math.max(minScale,Math.round(physH/480));
+  const steps:number[]=[];
+  for(let s=maxScale;s>=minScale;s--)steps.push(s);
+  return steps;
+}
+function defaultScaleIndex(steps:number[],physW:number,physH:number):number{
+  let bestIdx=0;
+  let bestErr=Infinity;
+  for(let i=0;i<steps.length;i++){
+    const s=steps[i];
+    const err=Math.abs(Math.log((physW/s)/DEFAULT_ART_W))+Math.abs(Math.log((physH/s)/DEFAULT_ART_H));
+    if(err<bestErr){
+      bestErr=err;
+      bestIdx=i;
+    }
+  }
+  return bestIdx;
+}
+export function getResolutionInfo(){
+  const artWidth=Math.round(engine.getRenderWidth()/pixelsPerUnit);
+  const artHeight=Math.round(engine.getRenderHeight()/pixelsPerUnit);
+  return {
+    scale:devicePixelsPerUnit,
+    pixelsPerUnit,
+    artWidth,
+    artHeight,
+    renderWidth:engine.getRenderWidth(),
+    renderHeight:engine.getRenderHeight(),
+    steps:scaleSteps,
+    stepIndex:Math.max(0,scaleIndex),
+  };
+}
+export function stepResolution(){
+  if(scaleSteps.length>1){
+    userPickedScale=true;
+    scaleIndex=(scaleIndex+1)%scaleSteps.length;
+    resize();
+  }
+  return getResolutionInfo();
+}
 export function resize(){
   const ratio=window.devicePixelRatio || 1;
   const bounds=canvas.parentElement!.getBoundingClientRect();
-  const scale=Math.max(1,Math.round(bounds.height*ratio/480));
+  const physW=Math.max(1,Math.round(bounds.width*ratio));
+  const physH=Math.max(1,Math.round(bounds.height*ratio));
+  const nextSteps=buildScaleSteps(physW,physH);
+  const stepsChanged=nextSteps.length!==scaleSteps.length || nextSteps[0]!==scaleSteps[0] || nextSteps[nextSteps.length-1]!==scaleSteps[scaleSteps.length-1];
+  if(stepsChanged || scaleIndex<0){
+    const prevScale=devicePixelsPerUnit;
+    scaleSteps=nextSteps;
+    if(scaleIndex<0 || !userPickedScale){
+      // Default to the integer scale closest to 360x675.
+      scaleIndex=defaultScaleIndex(nextSteps,physW,physH);
+    }else{
+      const exact=nextSteps.indexOf(prevScale);
+      scaleIndex=exact>=0?exact:Math.min(scaleIndex,nextSteps.length-1);
+    }
+  }
+  const scale=scaleSteps[Math.max(0,Math.min(scaleIndex,scaleSteps.length-1))];
   devicePixelsPerUnit=scale;
   pixelsPerUnit=desktopPointer.matches?1:(scale%2===0?2:1);
-  const border=desktopPointer.matches?1:0;
   const magnification=scale/pixelsPerUnit;
+  const border=desktopPointer.matches && magnification>1?1:0;
   const width=Math.max(1,Math.floor(bounds.width*ratio/magnification))+2*border;
   const height=Math.max(1,Math.floor(bounds.height*ratio/magnification))+2*border;
   // An odd window size or fractional desktop zoom must not stretch the last pixel row.
@@ -117,18 +182,34 @@ export function upright(id:string,size:number,foot:number,mat:PBRMaterial){
 }
 export function cast(m:Mesh|InstancedMesh){shadows.addShadowCaster(m,false)}
 export function uncast(m:Mesh|InstancedMesh){shadows.removeShadowCaster(m,false)}
-export const terrain=MeshBuilder.CreateGround("Wildflower Meadow",{width:640,height:depth(0),subdivisions:1},scene);
-terrain.position.set(320,0,depth(0)/2);
+const isEditorMode=import.meta.env.DEV&&new URLSearchParams(location.search).has("editor");
+const chunkDepth=CHUNK_HEIGHT/slope;
+export const terrain=MeshBuilder.CreateGround("Wildflower Meadow",{width:640,height:chunkDepth,subdivisions:1},scene);
+terrain.position.set(320,0,chunkDepth/2);
 terrain.computeWorldMatrix(true);
 terrain.receiveShadows=true;
-export const height=(x:number,z:number)=>terrain.getHeightAtCoordinates(x,z);
+export const terrains:Mesh[]=[terrain];
+if(!isEditorMode){
+  for(let c=1;c<MAP_CHUNKS;c++){
+    const g=MeshBuilder.CreateGround("Wildflower Forest "+c,{width:640,height:chunkDepth,subdivisions:1},scene);
+    g.position.set(320,0,chunkDepth/2+c*chunkDepth);
+    g.computeWorldMatrix(true);
+    g.receiveShadows=true;
+    terrains.push(g);
+  }
+}
+export const height=(_x:number,_z:number)=>0;
 export async function setupWorld(){
   const sheet=new Image();sheet.src="meadow/woodland/21940b27-4343-4eb1-b799-9497cd5b72a1.png";await sheet.decode();
-  const surface=document.createElement("canvas");surface.width=640;surface.height=3648;
-  paint(surface.getContext("2d")!,sheet);
-  const ground=new PBRMaterial("Painted terrain",scene);
-  const tex=new DynamicTexture("Road",surface,scene,false,Texture.NEAREST_SAMPLINGMODE);
-  tex.update();ground.albedoTexture=tex;ground.roughness=1;ground.metallic=0;terrain.material=ground;
+  for(let c=0;c<terrains.length;c++){
+    const surface=document.createElement("canvas");surface.width=640;surface.height=CHUNK_HEIGHT;
+    const rowOffset=-c*CHUNK_HEIGHT;
+    const shade=c===0?0:c===1?0.55:1.0;
+    paint(surface.getContext("2d")!,sheet,rowOffset,shade);
+    const ground=new PBRMaterial("Painted terrain "+c,scene);
+    const tex=new DynamicTexture("Road "+c,surface,scene,false,Texture.NEAREST_SAMPLINGMODE);
+    tex.update();ground.albedoTexture=tex;ground.roughness=1;ground.metallic=0;terrains[c].material=ground;
+  }
   return scenery();
 }
 
@@ -216,11 +297,90 @@ const rhythms={
 export const props=[...woodland.scenery,...additions];
 export type FireSpot={key:string,x:number,row:number,sx:number,sy:number};
 export const litFire=(key:string)=>woodland.scenery.some(p=>p.id===key&&p.family.includes("campfire")&&!("abandoned" in p&&p.abandoned));
-export const fires:FireSpot[]=(placements as Placement[]).flatMap(([key,x,row,sx=1,sy=1])=>litFire(key)?[{key,x,row,sx,sy}]:[]);
-export const fireMaterials:PBRMaterial[]=[];
 // Optional scaleX and scaleY follow the position. A missing scale is 1.
 export type Placement=[string,number,number]|[string,number,number,number,number];
 export const footOf=(key:string,size:number)=>(footprints as Record<string,number>)[key]??Math.round(size*.92);
+
+/** Deterministic natural forest extension north of placements.json (row -7296..0) for gameplay only. */
+function buildNorthForestPlacements():Placement[]{
+  if(isEditorMode)return [];
+  let seed=0x5B07A123;
+  const rnd=()=>{seed=(seed+0x6D2B79F5)|0;let t=Math.imul(seed^(seed>>>15),1|seed);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296;};
+  const pick=<T>(arr:readonly T[])=>arr[Math.floor(rnd()*arr.length)];
+
+  const trees=props.filter(p=>p.kind==="tree").map(p=>p.id);
+  const bushes=props.filter(p=>/bush|sap/.test(p.family)).map(p=>p.id);
+  const grasses=props.filter(p=>p.kind==="grass").map(p=>p.id);
+  const flowers=props.filter(p=>p.kind==="flowers").map(p=>p.id);
+  const rocks=props.filter(p=>p.kind==="rock"||/boulder/.test(p.family)).map(p=>p.id);
+  const logs=props.filter(p=>p.kind==="log").map(p=>p.id);
+  const firewood=props.filter(p=>p.kind==="firewood").map(p=>p.id);
+  const tents=props.filter(p=>/tent/.test(p.family)).map(p=>p.id);
+  const cookingFire=woodland.scenery.find(p=>p.family.includes("campfire")&&!("abandoned" in p&&p.abandoned))?.id;
+
+  const extra:Placement[]=[];
+  // Two extra roadside forest camps at row -1840 and row -5420
+  const campSpots:[number,number][]=[[-1840,-1],[-5420,1]];
+  const campClear=(x:number,row:number)=>campSpots.some(([cr,side])=>Math.hypot(x-(road(cr)+side*92),row-cr)<115);
+
+  for(const [cr,side] of campSpots){
+    const rx=road(cr);
+    const fx=Math.max(84,Math.min(556,Math.round(rx+side*86)));
+    if(cookingFire)extra.push([cookingFire,fx,cr]);
+    if(tents.length)extra.push([pick(tents),Math.max(76,Math.min(564,fx+side*56)),cr-42]);
+    if(firewood.length)extra.push([pick(firewood),Math.max(70,Math.min(570,fx-side*28)),cr+34]);
+  }
+
+  // Sweep row-by-row northward from row -40 to MAP_MIN_ROW + 40; tree & undergrowth density rises steadily.
+  for(let row=-40;row>MAP_MIN_ROW+40;row-=34){
+    const forestT=Math.max(0,Math.min(1,(-row)/(CHUNK_HEIGHT*2)));
+    const rx=road(row);
+    const rad=pathRadius(row);
+
+    // Trees: gradually multiply from sparse meadow edge (forestT=0) into dense woodland canopy (forestT=1).
+    const treeTries=Math.round(1+forestT*4.2);
+    for(let i=0;i<treeTries;i++){
+      if(rnd()>0.42+forestT*0.48)continue;
+      const side=rnd()<0.5?-1:1;
+      const margin=rad+52+(1-forestT)*28;
+      const x=side<0?24+rnd()*Math.max(10,rx-margin-24):(rx+margin)+rnd()*Math.max(10,616-(rx+margin));
+      if(x<20||x>620||Math.abs(x-rx)<rad+46||campClear(x,row))continue;
+      const sc=+(0.88+rnd()*0.28).toFixed(2);
+      extra.push([pick(trees),Math.round(x),Math.round(row+(rnd()-0.5)*24),sc,sc]);
+    }
+
+    // Bushes & saplings flanking the forest border
+    const bushTries=Math.round(1+forestT*2.6);
+    for(let i=0;i<bushTries;i++){
+      if(!bushes.length||rnd()>0.45+forestT*0.35)continue;
+      const x=20+rnd()*600;
+      if(Math.abs(x-rx)<rad+32||campClear(x,row))continue;
+      extra.push([pick(bushes),Math.round(x),Math.round(row+(rnd()-0.5)*22)]);
+    }
+
+    // Ground cover: grass tufts, occasional flowers (fewer deep in woods), rocks, and fallen logs
+    const turfTries=4;
+    for(let i=0;i<turfTries;i++){
+      const x=16+rnd()*608;
+      if(Math.abs(x-rx)<rad+20||campClear(x,row))continue;
+      const r=rnd();
+      if(r<0.62&&grasses.length){
+        extra.push([pick(grasses),Math.round(x),Math.round(row+(rnd()-0.5)*28)]);
+      }else if(r<0.78-forestT*0.12&&flowers.length){
+        extra.push([pick(flowers),Math.round(x),Math.round(row+(rnd()-0.5)*28)]);
+      }else if(r<0.90&&rocks.length&&Math.abs(x-rx)>=rad+30){
+        extra.push([pick(rocks),Math.round(x),Math.round(row+(rnd()-0.5)*24)]);
+      }else if(logs.length&&Math.abs(x-rx)>=rad+42&&rnd()<0.35+forestT*0.35){
+        extra.push([pick(logs),Math.round(x),Math.round(row+(rnd()-0.5)*20)]);
+      }
+    }
+  }
+  return extra;
+}
+
+const initialPlacements:Placement[]=[...(placements as Placement[]),...buildNorthForestPlacements()];
+export const fires:FireSpot[]=initialPlacements.flatMap(([key,x,row,sx=1,sy=1])=>litFire(key)?[{key,x,row,sx,sy}]:[]);
+export const fireMaterials:PBRMaterial[]=[];
 // Live access for the dev-only map editor. Gameplay never calls these.
 export const editable={add(_:Placement){},move(_i:number,_x:number,_row:number){},scale(_i:number,_sx:number,_sy:number){},remove(_i:number){},replace(_:Placement[]){},shadow(_key:string,_spec:ShadowSpec|null){}};
 function scenery(){
@@ -287,7 +447,7 @@ function scenery(){
     return {key,x,row,sx,sy,index,z,contour,shadow:null as InstancedMesh|null,casts,y:height(x,z),frames,rhythm,start,phase:Math.floor(Math.random()*5),instance:null as InstancedMesh|null};
   };
   type Item=ReturnType<typeof makeItem>;
-  let items=(placements as Placement[]).map(makeItem);
+  let items=initialPlacements.map(makeItem);
   // Scale about the foot, which sits at the mesh origin, so scaled sprites stay grounded.
   const grow=(m:InstancedMesh,item:Item)=>{m.scaling.x*=item.sx;m.scaling.y*=item.sy;m.scaling.z*=item.sy};
   let nextUpdate=0;

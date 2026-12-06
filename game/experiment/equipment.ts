@@ -32,21 +32,29 @@ export const RIGHT_SLOTS: readonly { slot: EquipSlot; label: string }[] = [
 
 export interface ItemStats {
   hp?: number;
+  ep?: number;
   power?: number;
   speed?: number;
 }
+
+export type ShopCategory = "weapon" | "armor" | "misc";
 
 export interface ItemDef {
   id: string;
   name: string;
   slot: EquipSlot;
+  category: ShopCategory;
   grade: "cloth" | "leather" | "metal";
   star: 0 | 1 | 2 | 3;
   nextId?: string;
   stats: ItemStats;
+  /** Buy price in gold inside the Shop UI */
+  price: number;
+  /** Sell value in gold when dragged to the Sell Area */
+  sellPrice: number;
   /** 1920x768 transparent layer sheet matching game/human-combat.png */
   sheet?: string;
-  /** Optional 32x32 PixelLab icon URL; falls back to simple shape icon */
+  /** Optional 32x32 PixelLab icon URL; falls back to prototype icon */
   icon?: string;
   /** Simple shape colors for prototype 32x32 icon rendering */
   palette: [string, string, string];
@@ -56,6 +64,8 @@ export interface ChestDef {
   id: string;
   name: string;
   tier: "wooden" | "red" | "prismatic";
+  price: number;
+  sellPrice: number;
   frames: readonly string[];
 }
 
@@ -71,18 +81,24 @@ export const CHESTS: Record<string, ChestDef> = {
     id: "chest-wooden",
     name: "Wooden Chest",
     tier: "wooden",
+    price: 8,
+    sellPrice: 3,
     frames: chestFrames("e4b348b6-32e7-48cc-b773-e4761dda06b6"),
   },
   "chest-red": {
     id: "chest-red",
     name: "Red & Gold Chest",
     tier: "red",
+    price: 18,
+    sellPrice: 7,
     frames: chestFrames("42b0b671-4d02-437a-b2a2-768efad1376e"),
   },
   "chest-prismatic": {
     id: "chest-prismatic",
     name: "Prismatic Chest",
     tier: "prismatic",
+    price: 36,
+    sellPrice: 14,
     frames: chestFrames("df87103e-c960-469d-8979-6d941a690476"),
   },
 };
@@ -90,6 +106,509 @@ export const CHESTS: Record<string, ChestDef> = {
 export function isChest(id: string): boolean {
   return id in CHESTS;
 }
+
+export interface LootDef {
+  id: string;
+  name: string;
+  icon: string;
+  price: number;
+  sellPrice: number;
+  star?: 0 | 1 | 2 | 3;
+  isFood?: boolean;
+  isDrink?: boolean;
+  cookable?: boolean;
+  cookedTiers?: readonly [string, string, string];
+  healHp?: number;
+  restoreEp?: number;
+  speedBoostSec?: number;
+  powerBoostSec?: number;
+  description: string;
+}
+
+export const LOOT: Record<string, LootDef> = {
+  "loot-scraps": {
+    id: "loot-scraps",
+    name: "Battle Scraps",
+    icon: "./equipment/icons/loot-scraps.png",
+    price: 6,
+    sellPrice: 3,
+    description: "Torn cloth & bent metal from destroyed gear (Sell 3G)",
+  },
+  "loot-slime-gel": {
+    id: "loot-slime-gel",
+    name: "Slime Gel",
+    icon: "./equipment/icons/loot-slime-gel.png",
+    price: 12,
+    sellPrice: 5,
+    isDrink: true,
+    restoreEp: 25,
+    speedBoostSec: 5,
+    description: "+25 EP · 5s Haste",
+  },
+  "loot-wolf-meat": {
+    id: "loot-wolf-meat",
+    name: "Raw Wolf Meat",
+    icon: "./equipment/icons/loot-wolf-meat.png",
+    price: 12,
+    sellPrice: 5,
+    isFood: true,
+    cookable: true,
+    healHp: 30,
+    cookedTiers: ["loot-wolf-cooked-1", "loot-wolf-cooked-2", "loot-wolf-cooked-3"],
+    description: "+30 HP raw · Cook at Camp for 1★–3★ Steak",
+  },
+  "loot-wolf-cooked-1": {
+    id: "loot-wolf-cooked-1",
+    name: "Charred Wolf Steak",
+    icon: "./equipment/icons/food-roast-1.png",
+    price: 15,
+    sellPrice: 6,
+    star: 1,
+    isFood: true,
+    healHp: 55,
+    description: "+55 HP (1★ Campfire Roast)",
+  },
+  "loot-wolf-cooked-2": {
+    id: "loot-wolf-cooked-2",
+    name: "Savory Wolf Steak",
+    icon: "./equipment/icons/food-roast-2.png",
+    price: 22,
+    sellPrice: 10,
+    star: 2,
+    isFood: true,
+    healHp: 85,
+    description: "+85 HP (2★ Seared Steak)",
+  },
+  "loot-wolf-cooked-3": {
+    id: "loot-wolf-cooked-3",
+    name: "Golden Wolf Feast",
+    icon: "./equipment/icons/food-roast-3.png",
+    price: 34,
+    sellPrice: 16,
+    star: 3,
+    isFood: true,
+    healHp: 120,
+    restoreEp: 10,
+    description: "+120 HP · +10 EP (3★ Master Roast)",
+  },
+  "loot-bear-fur": {
+    id: "loot-bear-fur",
+    name: "Bear Fur",
+    icon: "./equipment/icons/loot-bear-fur.png",
+    price: 48,
+    sellPrice: 24,
+    description: "Prized thick bear pelt (Sell 24G)",
+  },
+  "loot-cow-milk": {
+    id: "loot-cow-milk",
+    name: "Fresh Milk",
+    icon: "./equipment/icons/loot-cow-milk.png",
+    price: 14,
+    sellPrice: 6,
+    isDrink: true,
+    restoreEp: 42,
+    description: "+42 EP / Mana",
+  },
+  "loot-pork-chop": {
+    id: "loot-pork-chop",
+    name: "Raw Pork Chop",
+    icon: "./equipment/icons/loot-pork-chop.png",
+    price: 12,
+    sellPrice: 5,
+    isFood: true,
+    cookable: true,
+    healHp: 35,
+    cookedTiers: ["loot-pork-cooked-1", "loot-pork-cooked-2", "loot-pork-cooked-3"],
+    description: "+35 HP raw · Cook at Camp for 1★–3★ Roast",
+  },
+  "loot-pork-cooked-1": {
+    id: "loot-pork-cooked-1",
+    name: "Charred Pork Chop",
+    icon: "./equipment/icons/food-roast-1.png",
+    price: 16,
+    sellPrice: 7,
+    star: 1,
+    isFood: true,
+    healHp: 65,
+    description: "+65 HP (1★ Campfire Roast)",
+  },
+  "loot-pork-cooked-2": {
+    id: "loot-pork-cooked-2",
+    name: "Savory Pork Chop",
+    icon: "./equipment/icons/food-roast-2.png",
+    price: 25,
+    sellPrice: 11,
+    star: 2,
+    isFood: true,
+    healHp: 100,
+    description: "+100 HP (2★ Seared Chop)",
+  },
+  "loot-pork-cooked-3": {
+    id: "loot-pork-cooked-3",
+    name: "Golden Feast Chop",
+    icon: "./equipment/icons/food-roast-3.png",
+    price: 38,
+    sellPrice: 18,
+    star: 3,
+    isFood: true,
+    healHp: 145,
+    restoreEp: 10,
+    description: "+145 HP · +10 EP (3★ Master Roast)",
+  },
+  "loot-boar-tusk": {
+    id: "loot-boar-tusk",
+    name: "Boar Tusk",
+    icon: "./equipment/icons/loot-boar-tusk.png",
+    price: 24,
+    sellPrice: 11,
+    powerBoostSec: 10,
+    description: "+5 PWR (10s) · Sell 11G",
+  },
+  "loot-spider-silk": {
+    id: "loot-spider-silk",
+    name: "Spider Silk",
+    icon: "./equipment/icons/loot-spider-silk.png",
+    price: 22,
+    sellPrice: 10,
+    healHp: 20,
+    restoreEp: 20,
+    description: "+20 HP · +20 EP · Sell 10G",
+  },
+  "loot-shroom-cap": {
+    id: "loot-shroom-cap",
+    name: "Glowing Shroom Cap",
+    icon: "./equipment/icons/loot-shroom-cap.png",
+    price: 30,
+    sellPrice: 14,
+    powerBoostSec: 10,
+    speedBoostSec: 10,
+    description: "10s Frenzy (+5 PWR & Haste)",
+  },
+};
+
+export function isLoot(id: string): boolean {
+  return id in LOOT;
+}
+
+export interface WeaponAbility {
+  name: string;
+  epCost: number;
+  cooldown: number;
+  kind: "strike" | "slam" | "flurry" | "cleave" | "volley";
+  damageMult: number;
+  range: number;
+  aoeRadius?: number;
+  icon: string;
+  description: string;
+}
+
+export function getWeaponAbility(weaponId?: string): WeaponAbility | null {
+  if (!weaponId || !ITEMS[weaponId]) return null;
+  if (weaponId.startsWith("weapon-club") || weaponId.startsWith("weapon-hammer") || weaponId.startsWith("weapon-mace")) {
+    return {
+      name: "Crushing Blow",
+      epCost: 60,
+      cooldown: 6,
+      kind: "slam",
+      damageMult: 2.1,
+      range: 36,
+      aoeRadius: 48,
+      icon: "./hud/ab-slam.png",
+      description: "AoE slam hitting nearby enemies",
+    };
+  }
+  if (weaponId.startsWith("weapon-shank")) {
+    return {
+      name: "Flurry Stab",
+      epCost: 42,
+      cooldown: 4,
+      kind: "flurry",
+      damageMult: 2.4,
+      range: 30,
+      icon: "./hud/ab-flurry.png",
+      description: "Rapid burst + 3s haste",
+    };
+  }
+  if (weaponId.startsWith("weapon-bow")) {
+    return {
+      name: "Piercing Shot",
+      epCost: 48,
+      cooldown: 4.5,
+      kind: "volley",
+      damageMult: 2.2,
+      range: 155,
+      icon: "./hud/ab-volley.png",
+      description: "Long-range piercing arrow",
+    };
+  }
+  return {
+    name: "Whirlwind Cleave",
+    epCost: 54,
+    cooldown: 5,
+    kind: "cleave",
+    damageMult: 2.0,
+    range: 36,
+    aoeRadius: 46,
+    icon: "./hud/ab-cleave.png",
+    description: "Sweeping cleave around the Bot",
+  };
+}
+
+const CLOTH_PALETTES: readonly [string, string, string][] = [
+  ["#d8ccb2", "#b4a383", "#7d6d55"], // 0★ pale beige linen
+  ["#c9ae84", "#9e8159", "#695237"], // 1★ tan linen
+  ["#a87d52", "#7d5837", "#4f3620"], // 2★ medium brown sturdy cloth
+  ["#8f6139", "#c4944d", "#452a16"], // 3★ dark brown heavy cloth + ochre trim
+];
+
+const CLOTH_PRICES = [6, 14, 28, 52] as const;
+const CLOTH_SELL = [2, 5, 11, 22] as const;
+
+interface ClothSlotSpec {
+  key: "head" | "shoulders" | "chest" | "hands" | "pants" | "boots";
+  slot: EquipSlot;
+  names: readonly [string, string, string, string];
+  stats: readonly [ItemStats, ItemStats, ItemStats, ItemStats];
+}
+
+const CLOTH_SPECS: readonly ClothSlotSpec[] = [
+  {
+    key: "head",
+    slot: "head",
+    names: ["Cloth Cap", "Cloth Helmet", "Thick Cloth Helmet", "Thick Padded Cloth Helmet"],
+    stats: [
+      { hp: 6, ep: 4 },
+      { hp: 14, ep: 8 },
+      { hp: 26, ep: 14, power: 1 },
+      { hp: 46, ep: 24, power: 2 },
+    ],
+  },
+  {
+    key: "shoulders",
+    slot: "shoulders",
+    names: ["Cloth Covers", "Cloth Guards", "Thick Cloth Guards", "Thick Padded Cloth Guards"],
+    stats: [
+      { hp: 6, power: 1 },
+      { hp: 14, ep: 4, power: 2 },
+      { hp: 26, ep: 8, power: 3 },
+      { hp: 44, ep: 14, power: 5 },
+    ],
+  },
+  {
+    key: "chest",
+    slot: "chest",
+    names: ["Cloth Shirt", "Cloth Tunic", "Thick Cloth Tunic", "Thick Padded Cloth Tunic"],
+    stats: [
+      { hp: 12, ep: 4 },
+      { hp: 24, ep: 10 },
+      { hp: 44, ep: 18, power: 1 },
+      { hp: 76, ep: 30, power: 3 },
+    ],
+  },
+  {
+    key: "hands",
+    slot: "gloves",
+    names: ["Cloth Wraps", "Cloth Gloves", "Thick Cloth Gloves", "Thick Padded Cloth Gloves"],
+    stats: [
+      { hp: 5, speed: 1 },
+      { hp: 10, ep: 4, speed: 2 },
+      { hp: 20, ep: 8, power: 1, speed: 3 },
+      { hp: 40, ep: 14, power: 2, speed: 5 },
+    ],
+  },
+  {
+    key: "pants",
+    slot: "pants",
+    names: ["Cloth Shorts", "Cloth Pants", "Thick Cloth Pants", "Thick Padded Cloth Pants"],
+    stats: [
+      { hp: 8, ep: 2 },
+      { hp: 18, ep: 6, speed: 1 },
+      { hp: 34, ep: 12, speed: 2 },
+      { hp: 58, ep: 20, power: 1, speed: 3 },
+    ],
+  },
+  {
+    key: "boots",
+    slot: "boots",
+    names: ["Cloth Straps", "Cloth Shoes", "Thick Cloth Shoes", "Thick Padded Cloth Shoes"],
+    stats: [
+      { hp: 4, speed: 2 },
+      { hp: 10, ep: 4, speed: 3 },
+      { hp: 20, ep: 8, speed: 5 },
+      { hp: 36, ep: 14, speed: 7 },
+    ],
+  },
+];
+
+function buildClothItems(): Record<string, ItemDef> {
+  const map: Record<string, ItemDef> = {};
+  for (const spec of CLOTH_SPECS) {
+    for (const star of [0, 1, 2, 3] as const) {
+      const id = `cloth-${spec.key}-${star}`;
+      map[id] = {
+        id,
+        name: spec.names[star],
+        slot: spec.slot,
+        category: "armor",
+        grade: "cloth",
+        star,
+        nextId: star < 3 ? `cloth-${spec.key}-${star + 1}` : undefined,
+        stats: spec.stats[star],
+        price: CLOTH_PRICES[star],
+        sellPrice: CLOTH_SELL[star],
+        sheet: `./equipment/${id}.png`,
+        icon: `./equipment/icons/${id}.png`,
+        palette: CLOTH_PALETTES[star],
+      };
+    }
+  }
+  return map;
+}
+
+const WEAPON_ITEMS: Record<string, ItemDef> = {
+  "weapon-club-0": {
+    id: "weapon-club-0",
+    name: "Wooden Club",
+    slot: "weapon1",
+    category: "weapon",
+    grade: "cloth",
+    star: 0,
+    nextId: "weapon-club-1",
+    stats: { power: 4 },
+    price: 9,
+    sellPrice: 3,
+    icon: "./equipment/icons/weapon-club.png",
+    palette: ["#b38756", "#805a34", "#4a321b"],
+  },
+  "weapon-club-1": {
+    id: "weapon-club-1",
+    name: "Reinforced Club",
+    slot: "weapon1",
+    category: "weapon",
+    grade: "cloth",
+    star: 1,
+    stats: { power: 8, hp: 6 },
+    price: 20,
+    sellPrice: 8,
+    icon: "./equipment/icons/weapon-club-1.png",
+    palette: ["#c29460", "#7c5838", "#4d4640"],
+  },
+  "weapon-shank-0": {
+    id: "weapon-shank-0",
+    name: "Rusty Shank",
+    slot: "weapon1",
+    category: "weapon",
+    grade: "cloth",
+    star: 0,
+    nextId: "weapon-shank-1",
+    stats: { power: 3, speed: 2 },
+    price: 10,
+    sellPrice: 4,
+    icon: "./equipment/icons/weapon-shank.png",
+    palette: ["#b8b5ab", "#7e786e", "#463c33"],
+  },
+  "weapon-shank-1": {
+    id: "weapon-shank-1",
+    name: "Iron Dagger",
+    slot: "weapon1",
+    category: "weapon",
+    grade: "leather",
+    star: 1,
+    stats: { power: 7, speed: 3 },
+    price: 22,
+    sellPrice: 9,
+    icon: "./equipment/icons/weapon-dagger.png",
+    palette: ["#cfd4d8", "#8b9299", "#4f3a27"],
+  },
+  "weapon-bow-0": {
+    id: "weapon-bow-0",
+    name: "Short Bow",
+    slot: "weapon1",
+    category: "weapon",
+    grade: "cloth",
+    star: 0,
+    stats: { power: 4, ep: 6, speed: 2 },
+    price: 12,
+    sellPrice: 5,
+    icon: "./equipment/icons/weapon-bow.png",
+    palette: ["#b88d59", "#855d34", "#4a331d"],
+  },
+  "weapon-hammer-0": {
+    id: "weapon-hammer-0",
+    name: "Stone Hammer",
+    slot: "weapon1",
+    category: "weapon",
+    grade: "cloth",
+    star: 0,
+    stats: { power: 6, hp: 8 },
+    price: 14,
+    sellPrice: 6,
+    icon: "./equipment/icons/weapon-hammer.png",
+    palette: ["#b4b2a9", "#7c7a72", "#5a422b"],
+  },
+  "weapon-mace-0": {
+    id: "weapon-mace-0",
+    name: "Spiked Mace",
+    slot: "weapon1",
+    category: "weapon",
+    grade: "leather",
+    star: 1,
+    stats: { power: 9, ep: 6 },
+    price: 24,
+    sellPrice: 10,
+    icon: "./equipment/icons/weapon-mace.png",
+    palette: ["#aeb2b8", "#6f737a", "#523a24"],
+  },
+  "weapon-axe-0": {
+    id: "weapon-axe-0",
+    name: "Iron Hatchet",
+    slot: "weapon1",
+    category: "weapon",
+    grade: "leather",
+    star: 0,
+    stats: { power: 5, speed: 1 },
+    price: 13,
+    sellPrice: 5,
+    icon: "./equipment/icons/weapon-axe.png",
+    palette: ["#bfc3c7", "#7e848a", "#5b3e24"],
+  },
+  "weapon-sword-0": {
+    id: "weapon-sword-0",
+    name: "Shortsword",
+    slot: "weapon1",
+    category: "weapon",
+    grade: "leather",
+    star: 1,
+    stats: { power: 8, speed: 2 },
+    price: 23,
+    sellPrice: 9,
+    icon: "./equipment/icons/weapon-sword.png",
+    palette: ["#d0d4d8", "#8f959c", "#6c4b27"],
+  },
+  "weapon-spear-0": {
+    id: "weapon-spear-0",
+    name: "Iron Trident",
+    slot: "weapon1",
+    category: "weapon",
+    grade: "metal",
+    star: 1,
+    stats: { power: 10, ep: 8 },
+    price: 28,
+    sellPrice: 11,
+    icon: "./equipment/icons/weapon-trident.png",
+    palette: ["#cdd2d8", "#828a94", "#4b3826"],
+  },
+};
+
+export const ITEMS: Record<string, ItemDef> = {
+  ...buildClothItems(),
+  ...WEAPON_ITEMS,
+};
+
+const CLOTH_KEYS = ["head", "shoulders", "chest", "hands", "pants", "boots"] as const;
+const pick = <T>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)];
+const clothId = (star: 0 | 1 | 2 | 3) => `cloth-${pick(CLOTH_KEYS)}-${star}`;
+const WEAPON_IDS = Object.keys(WEAPON_ITEMS);
 
 /** Roll a random chest tier (tougher enemies have better odds). */
 export function rollChestId(danger = 0): string {
@@ -108,35 +627,80 @@ export function openChest(chestId: string): { items: string[]; gold: number } {
   const r = Math.random();
   if (chest.tier === "wooden") {
     if (r < 0.1) return { items: [], gold: 0 }; // rarely empty
-    if (r < 0.72) return { items: ["cloth-hands-0"], gold: 1 };
-    if (r < 0.94) return { items: ["cloth-hands-1"], gold: 2 };
-    return { items: [r < 0.985 ? "cloth-hands-2" : "cloth-hands-3"], gold: 3 };
+    if (r < 0.65) return { items: [clothId(0)], gold: 1 };
+    if (r < 0.85) return { items: [clothId(1)], gold: 2 };
+    if (r < 0.96) return { items: [pick(WEAPON_IDS)], gold: 2 };
+    return { items: [r < 0.985 ? clothId(2) : clothId(3)], gold: 3 };
   }
   if (chest.tier === "red") {
-    if (r < 0.45) return { items: ["cloth-hands-1"], gold: 3 };
-    if (r < 0.8) return { items: ["cloth-hands-2"], gold: 4 };
-    if (r < 0.92) return { items: ["cloth-hands-1", "cloth-hands-1"], gold: 4 };
-    return { items: ["cloth-hands-3"], gold: 5 };
+    if (r < 0.4) return { items: [clothId(1)], gold: 3 };
+    if (r < 0.72) return { items: [clothId(2)], gold: 4 };
+    if (r < 0.88) return { items: [clothId(1), pick(WEAPON_IDS)], gold: 4 };
+    return { items: [clothId(3)], gold: 5 };
   }
   // Prismatic
-  if (r < 0.4) return { items: ["cloth-hands-2", "cloth-hands-2"], gold: 6 };
-  if (r < 0.82) return { items: ["cloth-hands-3"], gold: 8 };
-  return { items: ["cloth-hands-3", "cloth-hands-2"], gold: 10 };
+  if (r < 0.38) return { items: [clothId(2), clothId(2)], gold: 6 };
+  if (r < 0.78) return { items: [clothId(3)], gold: 8 };
+  return { items: [clothId(3), clothId(2)], gold: 10 };
 }
 
-/** Roll randomized NPC equipment weighted by road progress (0 = south, 1 = north). */
+/** Roll randomized NPC Cloth equipment weighted by road progress (0 = south, 1 = north). */
 export function rollNpcEquipment(danger = 0): EquippedMap {
-  const r = Math.random();
-  let gloves = "cloth-hands-0";
-  if (r < 0.05 + danger * 0.22) gloves = "cloth-hands-3";
-  else if (r < 0.18 + danger * 0.35) gloves = "cloth-hands-2";
-  else if (r < 0.48 + danger * 0.3) gloves = "cloth-hands-1";
-  return { gloves };
+  const equipped: EquippedMap = {};
+  const rollStar = (): 0 | 1 | 2 | 3 => {
+    const r = Math.random();
+    if (r < 0.04 + danger * 0.24) return 3;
+    if (r < 0.16 + danger * 0.34) return 2;
+    if (r < 0.44 + danger * 0.32) return 1;
+    return 0;
+  };
+  // Southern bandits wear 2–3 pieces; northern bandits wear up to a full 6-piece Cloth set.
+  const targetPieces = Math.min(6, Math.max(2, Math.round(2 + danger * 4)));
+  const pool = [...CLOTH_SPECS].sort(() => Math.random() - 0.5).slice(0, targetPieces);
+  for (const spec of pool) {
+    equipped[spec.slot] = `cloth-${spec.key}-${rollStar()}`;
+  }
+  return equipped;
+}
+
+export function getSellPrice(id: string): number {
+  if (ITEMS[id]) return ITEMS[id].sellPrice;
+  if (CHESTS[id]) return CHESTS[id].sellPrice;
+  if (LOOT[id]) return LOOT[id].sellPrice;
+  return 1;
+}
+
+export function getItemPrice(id: string): number {
+  if (ITEMS[id]) return ITEMS[id].price;
+  if (CHESTS[id]) return CHESTS[id].price;
+  if (LOOT[id]) return LOOT[id].price;
+  return 10;
+}
+
+export function rollShopStock(tab: ShopCategory, count = 6): string[] {
+  if (tab === "misc") {
+    const pool = [
+      "loot-cow-milk",
+      "loot-pork-cooked-2",
+      "loot-wolf-cooked-2",
+      "loot-slime-gel",
+      "chest-wooden",
+      "chest-wooden",
+      "chest-red",
+      "chest-prismatic",
+    ];
+    return Array.from({ length: count }, () => pick(pool));
+  }
+  const pool = Object.values(ITEMS)
+    .filter(item => item.category === tab)
+    .map(item => item.id);
+  return Array.from({ length: count }, () => pick(pool));
 }
 
 export type EquippedMap = Partial<Record<EquipSlot, string>>;
 
-const SHEET_W = 1920;
+const SHEET_COLS = 27;
+const SHEET_W = SHEET_COLS * 96;
 const SHEET_H = 768;
 const CELL = 96;
 // Row indices matching main.ts directions:
@@ -150,92 +714,90 @@ const BACK_ORDER: readonly EquipSlot[] = [
   "pants", "boots", "chest", "shoulders", "gloves", "head", "weapon1", "weapon2", "back", "wings",
 ];
 
-export const ITEMS: Record<string, ItemDef> = {
-  "cloth-hands-0": {
-    id: "cloth-hands-0",
-    name: "Cloth Wraps",
-    slot: "gloves",
-    grade: "cloth",
-    star: 0,
-    nextId: "cloth-hands-1",
-    stats: { hp: 5, speed: 1 },
-    sheet: "./equipment/cloth-hands-0.png",
-    palette: ["#d8ccb2", "#b4a383", "#7d6d55"],
-  },
-  "cloth-hands-1": {
-    id: "cloth-hands-1",
-    name: "Cloth Gloves",
-    slot: "gloves",
-    grade: "cloth",
-    star: 1,
-    nextId: "cloth-hands-2",
-    stats: { hp: 10, speed: 2 },
-    sheet: "./equipment/cloth-hands-1.png",
-    palette: ["#c9ae84", "#9e8159", "#695237"],
-  },
-  "cloth-hands-2": {
-    id: "cloth-hands-2",
-    name: "Thick Cloth Gloves",
-    slot: "gloves",
-    grade: "cloth",
-    star: 2,
-    nextId: "cloth-hands-3",
-    stats: { hp: 20, power: 1, speed: 3 },
-    sheet: "./equipment/cloth-hands-2.png",
-    palette: ["#a87d52", "#7d5837", "#4f3620"],
-  },
-  "cloth-hands-3": {
-    id: "cloth-hands-3",
-    name: "Thick Padded Cloth Gloves",
-    slot: "gloves",
-    grade: "cloth",
-    star: 3,
-    stats: { hp: 40, power: 2, speed: 5 },
-    sheet: "./equipment/cloth-hands-3.png",
-    palette: ["#8f6139", "#c4944d", "#452a16"],
-  },
-};
-
 export function sumEquipmentStats(equipped: EquippedMap): Required<ItemStats> {
-  let hp = 0, power = 0, speed = 0;
+  let hp = 0, ep = 0, power = 0, speed = 0;
   for (const id of Object.values(equipped)) {
     const item = id ? ITEMS[id] : undefined;
     if (!item) continue;
     hp += item.stats.hp ?? 0;
+    ep += item.stats.ep ?? 0;
     power += item.stats.power ?? 0;
     speed += item.stats.speed ?? 0;
   }
-  return { hp, power, speed };
+  return { hp, ep, power, speed };
 }
 
-export function findCombinableGroups(bag: string[]): { itemId: string; indices: number[] }[] {
-  const byId = new Map<string, number[]>();
+export interface CombinableGroup {
+  itemId: string;
+  bagIndices: number[];
+  equippedSlot?: EquipSlot;
+}
+
+export function findCombinableGroups(bag: string[], equipped: EquippedMap = {}): CombinableGroup[] {
+  const byId = new Map<string, { bagIndices: number[]; equippedSlot?: EquipSlot }>();
+  const ensure = (id: string) => {
+    let entry = byId.get(id);
+    if (!entry) {
+      entry = { bagIndices: [] };
+      byId.set(id, entry);
+    }
+    return entry;
+  };
+  for (const [slot, id] of Object.entries(equipped) as [EquipSlot, string | undefined][]) {
+    if (id && ITEMS[id]?.nextId) {
+      ensure(id).equippedSlot = slot;
+    }
+  }
   bag.forEach((id, i) => {
     if (!ITEMS[id]?.nextId) return;
-    const list = byId.get(id) ?? [];
-    list.push(i);
-    byId.set(id, list);
+    ensure(id).bagIndices.push(i);
   });
-  const groups: { itemId: string; indices: number[] }[] = [];
-  for (const [itemId, indices] of byId) {
-    if (indices.length >= 3) groups.push({ itemId, indices: indices.slice(0, 3) });
+  const groups: CombinableGroup[] = [];
+  for (const [itemId, entry] of byId) {
+    if (entry.equippedSlot && entry.bagIndices.length >= 2) {
+      groups.push({ itemId, equippedSlot: entry.equippedSlot, bagIndices: entry.bagIndices.slice(0, 2) });
+    } else if (entry.bagIndices.length >= 3) {
+      groups.push({ itemId, bagIndices: entry.bagIndices.slice(0, 3) });
+    }
   }
   return groups;
 }
 
-export function combineThree(bag: string[], itemId: string): string | null {
+export function combineThree(
+  bag: string[],
+  itemId: string,
+  equipped: EquippedMap = {}
+): { created: string; autoEquipped: boolean } | null {
   const next = ITEMS[itemId]?.nextId;
   if (!next) return null;
+
+  let equippedSlot: EquipSlot | undefined;
+  for (const [slot, id] of Object.entries(equipped) as [EquipSlot, string | undefined][]) {
+    if (id === itemId) {
+      equippedSlot = slot;
+      break;
+    }
+  }
+
   const matches: number[] = [];
-  for (let i = 0; i < bag.length && matches.length < 3; i++) {
+  const needFromBag = equippedSlot ? 2 : 3;
+  for (let i = 0; i < bag.length && matches.length < needFromBag; i++) {
     if (bag[i] === itemId) matches.push(i);
   }
-  if (matches.length < 3) return null;
-  // Replace first match with upgraded item, remove the other two.
+  if (matches.length < needFromBag) return null;
+
+  if (equippedSlot) {
+    // Consume the 2 matching bag copies and auto-equip the upgraded item in the same slot.
+    bag.splice(matches[1], 1);
+    bag.splice(matches[0], 1);
+    equipped[equippedSlot] = next;
+    return { created: next, autoEquipped: true };
+  }
+
   bag[matches[0]] = next;
   bag.splice(matches[2], 1);
   bag.splice(matches[1], 1);
-  return next;
+  return { created: next, autoEquipped: false };
 }
 
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
@@ -254,9 +816,73 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
   return imageCache.get(url)!;
 }
 
+// Hand sockets for stamping standalone 32x32 weapon sprites onto the 96x96 human sheet.
+// Rows: 0:east 1:SE 2:south 3:SW 4:west 5:NW 6:north 7:NE.
+type HandSocket = { x: number; y: number; angle: number; dx: number; dy: number; behind: boolean };
+const HAND_SOCKETS: readonly HandSocket[] = [
+  { x: 51, y: 53, angle: 34, dx: 1, dy: 0, behind: false },          // 0: east (right hand near)
+  { x: 43, y: 55, angle: 66, dx: 0.7, dy: 0.6, behind: false },      // 1: south-east
+  { x: 38, y: 54, angle: 122, dx: 0, dy: 0.9, behind: false },       // 2: south (viewer-left)
+  { x: 39, y: 54, angle: 148, dx: -0.7, dy: 0.6, behind: false },    // 3: south-west
+  { x: 44, y: 53, angle: -152, dx: -1, dy: 0, behind: true },        // 4: west (right hand far)
+  { x: 42, y: 52, angle: -125, dx: -0.7, dy: -0.6, behind: true },   // 5: north-west
+  { x: 58, y: 53, angle: -34, dx: 0, dy: -0.9, behind: true },       // 6: north (viewer-right)
+  { x: 56, y: 52, angle: -18, dx: 0.7, dy: -0.6, behind: false },    // 7: north-east
+];
+
+const OFFHAND_SOCKETS: readonly HandSocket[] = [
+  { x: 52, y: 52, angle: 22, dx: 1, dy: 0, behind: true },           // 0: east (left hand far)
+  { x: 55, y: 54, angle: 36, dx: 0.7, dy: 0.6, behind: true },       // 1: south-east
+  { x: 58, y: 54, angle: 58, dx: 0, dy: 0.9, behind: false },        // 2: south (viewer-right)
+  { x: 52, y: 55, angle: 114, dx: -0.7, dy: 0.6, behind: false },    // 3: south-west
+  { x: 45, y: 53, angle: 146, dx: -1, dy: 0, behind: false },        // 4: west (left hand near)
+  { x: 40, y: 52, angle: -162, dx: -0.7, dy: -0.6, behind: false },  // 5: north-west
+  { x: 38, y: 53, angle: -146, dx: 0, dy: -0.9, behind: true },      // 6: north (viewer-left)
+  { x: 48, y: 52, angle: -54, dx: 0.7, dy: -0.6, behind: true },     // 7: north-east
+];
+
+function stampWeaponRow(ctx: CanvasRenderingContext2D, weaponImg: HTMLImageElement, row: number, isOffhand = false) {
+  const s = isOffhand ? OFFHAND_SOCKETS[row] : HAND_SOCKETS[row];
+  const sy = row * CELL;
+  const phaseSign = isOffhand ? -1 : 1;
+  const drawAt = (col: number, ox: number, oy: number, extraDeg: number) => {
+    const cx = col * CELL + s.x + ox;
+    const cy = sy + s.y + oy;
+    ctx.save();
+    ctx.translate(Math.round(cx), Math.round(cy));
+    // Weapon 32x32 icons point upper-right (-45deg); rotate relative to that axis around grip (7,25).
+    ctx.rotate(((s.angle + extraDeg + 45) * Math.PI) / 180);
+    const size = 23;
+    const gripX = (7 / 32) * size;
+    const gripY = (25 / 32) * size;
+    ctx.drawImage(weaponImg, -gripX, -gripY, size, size);
+    ctx.restore();
+  };
+
+  // Col 0: Idle
+  drawAt(0, 0, 0, 0);
+  // Cols 1..6: Running (6 frames — off-hand swings naturally opposite main hand!)
+  for (let f = 0; f < 6; f++) {
+    const swing = Math.sin((f / 6) * Math.PI * 2) * phaseSign;
+    drawAt(1 + f, s.dx * swing * 3, Math.abs(swing) * -1.5 + s.dy * swing * 2, swing * 18);
+  }
+  // Cols 7..12: Cross Punch (6 frames — off-hand follows through on alternating beat!)
+  const punchThrust = isOffhand ? [1, 7, 10, 4, -2, -1] : [-3, -5, 9, 11, 5, 1];
+  const punchDeg = isOffhand ? [-12, 34, 48, 18, -22, -6] : [-32, -48, 42, 54, 22, 4];
+  for (let f = 0; f < 6; f++) {
+    drawAt(7 + f, s.dx * punchThrust[f], s.dy * punchThrust[f] - (f === 2 || f === 3 ? 3 : 0), punchDeg[f]);
+  }
+  // Cols 13..19: Death (omit weapon while falling)
+  // Cols 20..26: High Kick (7 frames — hold weapon steady at guard)
+  for (let f = 0; f < 7; f++) {
+    const lift = f >= 2 && f <= 4 ? -3 : 0;
+    drawAt(20 + f, -s.dx * 2, lift, -14 * phaseSign);
+  }
+}
+
 /**
  * Offscreen per-actor sprite-sheet compositor.
- * Bakes the base mannequin + all equipped item layers onto one 1920x768 DynamicTexture
+ * Bakes the base mannequin + all equipped item layers + dual hand-socket weapons onto one 2592x768 DynamicTexture
  * so each human stays 1 mesh, 1 draw call, and 1 real-time shadow caster.
  */
 export class ActorSheet {
@@ -289,13 +915,17 @@ export class ActorSheet {
     const baseImg = await loadImage(this.baseUrl);
     if (!baseImg || token !== this.version) return;
 
-    const layerEntries = await Promise.all(
-      (Object.entries(equipped) as [EquipSlot, string | undefined][]).map(async ([slot, id]) => {
+    const weapon1Item = equipped.weapon1 ? ITEMS[equipped.weapon1] : undefined;
+    const weapon2Item = equipped.weapon2 ? ITEMS[equipped.weapon2] : undefined;
+    const [weapon1Img, weapon2Img, ...layerEntries] = await Promise.all([
+      weapon1Item?.icon ? loadImage(weapon1Item.icon) : Promise.resolve(null),
+      weapon2Item?.icon ? loadImage(weapon2Item.icon) : Promise.resolve(null),
+      ...(Object.entries(equipped) as [EquipSlot, string | undefined][]).map(async ([slot, id]) => {
         const sheetUrl = id ? ITEMS[id]?.sheet : undefined;
         if (!sheetUrl) return [slot, null] as const;
         return [slot, await loadImage(sheetUrl)] as const;
-      })
-    );
+      }),
+    ]);
     if (token !== this.version) return;
 
     const layers = new Map<EquipSlot, HTMLImageElement>();
@@ -307,12 +937,18 @@ export class ActorSheet {
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, SHEET_W, SHEET_H);
 
-    // Draw row-by-row so back/wings sit behind the body when facing south
-    // and in front of the body when facing north.
+    // Draw row-by-row so back/wings/far-side weapons sit behind the body when needed.
     for (let row = 0; row < 8; row++) {
       const sy = row * CELL;
       const order = NORTH_ROWS.has(row) ? BACK_ORDER : FRONT_ORDER;
       const behindBase = NORTH_ROWS.has(row) ? [] : ["wings", "back"];
+
+      if (weapon1Img && HAND_SOCKETS[row].behind) {
+        stampWeaponRow(ctx, weapon1Img, row, false);
+      }
+      if (weapon2Img && OFFHAND_SOCKETS[row].behind) {
+        stampWeaponRow(ctx, weapon2Img, row, true);
+      }
 
       for (const slot of behindBase) {
         const img = layers.get(slot as EquipSlot);
@@ -326,6 +962,13 @@ export class ActorSheet {
         const img = layers.get(slot);
         if (img) ctx.drawImage(img, 0, sy, SHEET_W, CELL, 0, sy, SHEET_W, CELL);
       }
+
+      if (weapon1Img && !HAND_SOCKETS[row].behind) {
+        stampWeaponRow(ctx, weapon1Img, row, false);
+      }
+      if (weapon2Img && !OFFHAND_SOCKETS[row].behind) {
+        stampWeaponRow(ctx, weapon2Img, row, true);
+      }
     }
 
     this.texture.update(true);
@@ -337,7 +980,6 @@ export class ActorSheet {
     const src = (this.texture.getContext() as unknown as CanvasRenderingContext2D).canvas;
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, width, height);
-    // Row 2 is "south", col 0 is "idle" in the 96x96 grid.
     ctx.drawImage(src, 0, 2 * CELL, CELL, CELL, 0, 0, width, height);
   }
 }
@@ -347,13 +989,12 @@ export function drawPrototypeIcon(ctx: CanvasRenderingContext2D, item: ItemDef) 
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, 32, 32);
   const [light, mid, dark] = item.palette;
+  const star = item.star;
 
   if (item.slot === "gloves") {
-    const star = item.star;
     const drawOne = (ox: number, oy: number) => {
       ctx.fillStyle = dark;
       if (star === 0) {
-        // Fingerless cloth wraps — bold, filling most of the 32x32 slot
         ctx.fillRect(ox + 1, oy + 4, 13, 16);
         ctx.fillStyle = mid;
         ctx.fillRect(ox + 2, oy + 5, 11, 14);
@@ -364,13 +1005,10 @@ export function drawPrototypeIcon(ctx: CanvasRenderingContext2D, item: ItemDef) 
         ctx.fillRect(ox + 2, oy + 10, 11, 1);
       } else {
         const extra = star >= 2 ? 1 : 0;
-        // Fingers
         ctx.fillRect(ox + 2, oy + 1, 3, 8);
         ctx.fillRect(ox + 6, oy + 0, 3, 9);
         ctx.fillRect(ox + 10, oy + 1, 3, 8);
-        // Thumb
         ctx.fillRect(ox - 1, oy + 9, 4, 6);
-        // Palm & cuff
         ctx.fillRect(ox + 1 - extra, oy + 8, 13 + extra * 2, 13 + star);
         ctx.fillStyle = mid;
         ctx.fillRect(ox + 3, oy + 2, 1, 7);
@@ -378,17 +1016,14 @@ export function drawPrototypeIcon(ctx: CanvasRenderingContext2D, item: ItemDef) 
         ctx.fillRect(ox + 11, oy + 2, 1, 7);
         ctx.fillRect(ox + 0, oy + 10, 2, 4);
         ctx.fillRect(ox + 2 - extra, oy + 9, 11 + extra * 2, 11 + star);
-        // Palm highlight
         ctx.fillStyle = light;
         ctx.fillRect(ox + 3, oy + 10, 9, 4);
         if (star >= 2) {
-          // Sturdy wrist cuff
           ctx.fillRect(ox + 1, oy + 18, 13, 4);
           ctx.fillStyle = dark;
           ctx.fillRect(ox + 1, oy + 17, 13, 1);
         }
         if (star >= 3) {
-          // Padded knuckle stitching + ochre cuff trim
           ctx.fillStyle = mid;
           ctx.fillRect(ox + 2, oy + 8, 11, 3);
           ctx.fillStyle = light;
@@ -400,5 +1035,122 @@ export function drawPrototypeIcon(ctx: CanvasRenderingContext2D, item: ItemDef) 
     };
     drawOne(2, 4);
     drawOne(15, 7);
+    return;
   }
+
+  if (item.slot === "head") {
+    const tall = star === 0 ? 11 : 18 + star * 2;
+    const top = star === 0 ? 10 : 5;
+    ctx.fillStyle = dark;
+    ctx.fillRect(7, top, 18, tall);
+    ctx.fillRect(5, top + 3, 22, tall - 3);
+    ctx.fillStyle = mid;
+    ctx.fillRect(8, top + 1, 16, tall - 2);
+    ctx.fillRect(6, top + 4, 20, tall - 5);
+    ctx.fillStyle = light;
+    ctx.fillRect(9, top + 2, 12, 4);
+    if (star >= 1) {
+      // Face opening
+      ctx.fillStyle = dark;
+      ctx.fillRect(10, top + 7, 12, 10);
+      ctx.clearRect(11, top + 8, 10, 8);
+    }
+    if (star >= 3) {
+      ctx.fillStyle = light;
+      ctx.fillRect(8, top + 6, 16, 2);
+    }
+    return;
+  }
+
+  if (item.slot === "shoulders") {
+    const drawPad = (x: number, w: number, h: number) => {
+      ctx.fillStyle = dark;
+      ctx.fillRect(x, 10, w, h);
+      ctx.fillStyle = mid;
+      ctx.fillRect(x + 1, 11, w - 2, h - 2);
+      ctx.fillStyle = light;
+      ctx.fillRect(x + 2, 12, w - 4, 3);
+      if (star >= 2) {
+        ctx.fillStyle = dark;
+        ctx.fillRect(x + 1, 16, w - 2, 1);
+      }
+      if (star >= 3) {
+        ctx.fillStyle = light;
+        ctx.fillRect(x + 1, 10 + h - 3, w - 2, 2);
+      }
+    };
+    const w = 10 + star;
+    const h = 9 + star * 2;
+    drawPad(3, w, h);
+    drawPad(29 - w, w, h);
+    return;
+  }
+
+  if (item.slot === "chest") {
+    const sleeveH = star === 0 ? 9 : 16 + star;
+    ctx.fillStyle = dark;
+    ctx.fillRect(8, 5, 16, 22);
+    ctx.fillRect(3, 7, 26, sleeveH);
+    ctx.fillStyle = mid;
+    ctx.fillRect(9, 6, 14, 20);
+    ctx.fillRect(4, 8, 24, sleeveH - 2);
+    ctx.fillStyle = light;
+    ctx.fillRect(11, 7, 10, 4);
+    if (star >= 2) {
+      ctx.fillStyle = dark;
+      ctx.fillRect(9, 19, 14, 2);
+    }
+    if (star >= 3) {
+      ctx.fillStyle = light;
+      ctx.fillRect(9, 24, 14, 2);
+      ctx.fillRect(15, 7, 2, 17);
+    }
+    return;
+  }
+
+  if (item.slot === "pants") {
+    const legH = star === 0 ? 11 : 19;
+    ctx.fillStyle = dark;
+    ctx.fillRect(6, 5, 20, 7);
+    ctx.fillRect(6, 10, 9, legH);
+    ctx.fillRect(17, 10, 9, legH);
+    ctx.fillStyle = mid;
+    ctx.fillRect(7, 6, 18, 6);
+    ctx.fillRect(7, 11, 7, legH - 2);
+    ctx.fillRect(18, 11, 7, legH - 2);
+    ctx.fillStyle = light;
+    ctx.fillRect(8, 7, 16, 2);
+    if (star >= 2) {
+      ctx.fillStyle = light;
+      ctx.fillRect(8, 17, 5, 3);
+      ctx.fillRect(19, 17, 5, 3);
+    }
+    return;
+  }
+
+  if (item.slot === "boots") {
+    const bootH = 9 + star * 3;
+    const drawBoot = (x: number) => {
+      const y = 26 - bootH;
+      ctx.fillStyle = dark;
+      ctx.fillRect(x, y, 9, bootH);
+      ctx.fillRect(x, 22, 12, 6);
+      ctx.fillStyle = mid;
+      ctx.fillRect(x + 1, y + 1, 7, bootH - 2);
+      ctx.fillRect(x + 1, 23, 10, 4);
+      ctx.fillStyle = light;
+      ctx.fillRect(x + 1, y + 1, 7, 2);
+    };
+    drawBoot(3);
+    drawBoot(17);
+    return;
+  }
+
+  // Fallback diagonal weapon silhouette
+  ctx.fillStyle = dark;
+  for (let i = 0; i < 20; i++) ctx.fillRect(6 + i, 24 - i, 4, 4);
+  ctx.fillStyle = mid;
+  for (let i = 0; i < 18; i++) ctx.fillRect(7 + i, 24 - i, 2, 2);
+  ctx.fillStyle = light;
+  for (let i = 6; i < 18; i++) ctx.fillRect(7 + i, 23 - i, 2, 2);
 }
