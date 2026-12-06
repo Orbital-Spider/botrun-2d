@@ -117,7 +117,7 @@ export interface LootDef {
   isFood?: boolean;
   isDrink?: boolean;
   cookable?: boolean;
-  cookedTiers?: readonly [string, string, string];
+  cookedTiers?: readonly [string, string, string, string];
   healHp?: number;
   restoreEp?: number;
   speedBoostSec?: number;
@@ -128,11 +128,27 @@ export interface LootDef {
 export const LOOT: Record<string, LootDef> = {
   "loot-scraps": {
     id: "loot-scraps",
-    name: "Battle Scraps",
+    name: "Linen Rag Scraps",
     icon: "./equipment/icons/loot-scraps.png",
     price: 6,
     sellPrice: 3,
-    description: "Torn cloth & bent metal from destroyed gear (Sell 3G)",
+    description: "Frayed linen rags salvaged from torn gear (Sell 3G)",
+  },
+  "loot-scraps-2": {
+    id: "loot-scraps-2",
+    name: "Bound Cloth Scraps",
+    icon: "./equipment/icons/loot-scraps-2.png",
+    price: 6,
+    sellPrice: 3,
+    description: "Shredded wool cloth strips tied with twine (Sell 3G)",
+  },
+  "loot-scraps-3": {
+    id: "loot-scraps-3",
+    name: "Burlap Rag Scraps",
+    icon: "./equipment/icons/loot-scraps-3.png",
+    price: 6,
+    sellPrice: 3,
+    description: "Tattered woven burlap patches from battle (Sell 3G)",
   },
   "loot-slime-gel": {
     id: "loot-slime-gel",
@@ -154,8 +170,19 @@ export const LOOT: Record<string, LootDef> = {
     isFood: true,
     cookable: true,
     healHp: 30,
-    cookedTiers: ["loot-wolf-cooked-1", "loot-wolf-cooked-2", "loot-wolf-cooked-3"],
-    description: "+30 HP raw · Cook at Camp for 1★–3★ Steak",
+    cookedTiers: ["loot-wolf-cooked-0", "loot-wolf-cooked-1", "loot-wolf-cooked-2", "loot-wolf-cooked-3"],
+    description: "+30 HP raw · Cook at Camp for 0★–3★ Steak",
+  },
+  "loot-wolf-cooked-0": {
+    id: "loot-wolf-cooked-0",
+    name: "Lukewarm Wolf Strip",
+    icon: "./equipment/icons/food-roast-1.png",
+    price: 13,
+    sellPrice: 5,
+    star: 0,
+    isFood: true,
+    healHp: 42,
+    description: "+42 HP (0★ Undercooked Strip)",
   },
   "loot-wolf-cooked-1": {
     id: "loot-wolf-cooked-1",
@@ -218,8 +245,19 @@ export const LOOT: Record<string, LootDef> = {
     isFood: true,
     cookable: true,
     healHp: 35,
-    cookedTiers: ["loot-pork-cooked-1", "loot-pork-cooked-2", "loot-pork-cooked-3"],
-    description: "+35 HP raw · Cook at Camp for 1★–3★ Roast",
+    cookedTiers: ["loot-pork-cooked-0", "loot-pork-cooked-1", "loot-pork-cooked-2", "loot-pork-cooked-3"],
+    description: "+35 HP raw · Cook at Camp for 0★–3★ Roast",
+  },
+  "loot-pork-cooked-0": {
+    id: "loot-pork-cooked-0",
+    name: "Lukewarm Pork Chop",
+    icon: "./equipment/icons/food-roast-1.png",
+    price: 14,
+    sellPrice: 6,
+    star: 0,
+    isFood: true,
+    healHp: 48,
+    description: "+48 HP (0★ Undercooked Chop)",
   },
   "loot-pork-cooked-1": {
     id: "loot-pork-cooked-1",
@@ -975,12 +1013,18 @@ export class ActorSheet {
     for (const fn of this.listeners) fn();
   }
 
-  /** Draw the live south-facing idle cell (row 2, col 0) for the inventory preview. */
+  /** Draw the live south-facing idle cell (row 2, col 0) at exact 2x integer pixel scale (2×64 = 128px character). */
   drawSouthIdle(ctx: CanvasRenderingContext2D, width: number, height: number) {
     const src = (this.texture.getContext() as unknown as CanvasRenderingContext2D).canvas;
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, width, height);
-    ctx.drawImage(src, 0, 2 * CELL, CELL, CELL, 0, 0, width, height);
+    // Source cell is 96×96 with the 64×64 character centered (16px padding).
+    // Crop a centered window of (width/2 × height/2) art pixels and draw at exact 2× so the 64×64 char renders at 128×128 (2×64).
+    const srcW = Math.min(CELL, Math.round(width / 2));
+    const srcH = Math.min(CELL, Math.round(height / 2));
+    const sx = Math.floor((CELL - srcW) / 2);
+    const sy = 2 * CELL + Math.floor((CELL - srcH) / 2);
+    ctx.drawImage(src, sx, sy, srcW, srcH, 0, 0, srcW * 2, srcH * 2);
   }
 }
 

@@ -26,10 +26,12 @@ import {paint,CHUNK_HEIGHT,MAP_CHUNKS,MAP_MIN_ROW,MAP_MAX_ROW,road,pathRadius} f
 export {MAP_MIN_ROW,MAP_MAX_ROW};
 
 export const canvas=document.querySelector("canvas")!;
-export const engine=new Engine(canvas,false,{stencil:true});
+export const engine=new Engine(canvas,false,{stencil:false,antialias:false,powerPreference:"high-performance"});
 if(engine.webGLVersion<2) throw Error("WebGL 2 is required");
 export const scene=new Scene(engine);
 scene.skipPointerMovePicking=true;
+scene.skipPointerDownPicking=true;
+scene.skipPointerUpPicking=true;
 export const V=Vector3;
 const slope=Math.SQRT1_2;
 export const depth=(row:number)=>(3648-row)/slope;
@@ -109,12 +111,14 @@ export function resize(){
   }
   const scale=scaleSteps[Math.max(0,Math.min(scaleIndex,scaleSteps.length-1))];
   devicePixelsPerUnit=scale;
-  pixelsPerUnit=desktopPointer.matches?1:(scale%2===0?2:1);
-  const magnification=scale/pixelsPerUnit;
-  const border=desktopPointer.matches && magnification>1?1:0;
+  // Render WebGL at native 1:1 art pixels on both phone & desktop (4x fewer GPU fragments on even-scale phones)
+  // while CSS translate3d handles smooth sub-art-pixel scrolling at physical screen resolution.
+  pixelsPerUnit=1;
+  const magnification=scale;
+  const border=magnification>1?1:0;
   const width=Math.max(1,Math.floor(bounds.width*ratio/magnification))+2*border;
   const height=Math.max(1,Math.floor(bounds.height*ratio/magnification))+2*border;
-  // An odd window size or fractional desktop zoom must not stretch the last pixel row.
+  // An odd window size or fractional zoom must not stretch the last pixel row.
   canvas.style.width=width*magnification/ratio+"px";
   canvas.style.height=height*magnification/ratio+"px";
   canvas.style.left=((Math.ceil(bounds.left*ratio)-border*magnification)/ratio-bounds.left)+"px";
@@ -132,8 +136,8 @@ export function followCamera(x:number,z:number){
   const snappedX=Math.round(left*pixelsPerUnit)/pixelsPerUnit;
   const snappedY=Math.round(bottom*pixelsPerUnit)/pixelsPerUnit;
   camera.position.set(snappedX+camera.orthoRight!,800,(snappedY+camera.orthoTop!)/slope-800);
-  if(desktopPointer.matches){
-    // Present the residual pan in physical display pixels while the scene stays texel-aligned.
+  if(devicePixelsPerUnit>pixelsPerUnit){
+    // Present the residual pan in physical display pixels on both phone and desktop while the scene stays texel-aligned.
     const dx=Math.round((snappedX-left)*devicePixelsPerUnit)/devicePixelRatio;
     const dy=Math.round((bottom-snappedY)*devicePixelsPerUnit)/devicePixelRatio;
     canvas.style.transform=`translate3d(${dx}px,${dy}px,0)`;
@@ -143,12 +147,24 @@ export const sun=new DirectionalLight("Daylight",new V(.36,-1,-.33),scene);
 sun.intensity=1.35;sun.shadowFrustumSize=820;sun.shadowMinZ=1;sun.shadowMaxZ=1800;
 export const sky=new HemisphericLight("Sky",V.Up(),scene);sky.intensity=.85;
 const shadows=new ShadowGenerator(1024,sun);
-shadows.usePercentageCloserFiltering=true;
-shadows.filteringQuality=ShadowGenerator.QUALITY_LOW;
+// On mobile GPUs, crisp 1-tap shadows avoid multi-tap PCF fragment overhead while matching pixel-art silhouettes.
+if(desktopPointer.matches){
+  shadows.usePercentageCloserFiltering=true;
+  shadows.filteringQuality=ShadowGenerator.QUALITY_LOW;
+}
+export const sunShadows=shadows;
 // Anchor the shadow texel grid in light space as its coverage follows the player.
 const lightForward=sun.direction.normalizeToNew();
 const lightRight=V.Cross(V.Up(),lightForward).normalize();
 const lightUp=V.Cross(lightForward,lightRight);
+const worldUp=V.Up();
+export function setSunDirection(dx:number,dy:number,dz:number){
+  sun.direction.set(dx,dy,dz);
+  lightForward.set(dx,dy,dz).normalize();
+  V.CrossToRef(worldUp,lightForward,lightRight);
+  lightRight.normalize();
+  V.CrossToRef(lightForward,lightRight,lightUp);
+}
 export function trackSun(x:number,z:number){
   const texel=sun.shadowFrustumSize/1024;
   const u=Math.round((lightRight.x*x+lightRight.z*z)/texel)*texel;
@@ -199,9 +215,12 @@ if(!isEditorMode){
   }
 }
 export const height=(_x:number,_z:number)=>0;
-export async function setupWorld(){
+export async function setupWorld(onProgress?:(pct:number,label:string)=>void){
+  onProgress?.(0.08,"Loading meadow ground…");
   const sheet=new Image();sheet.src="meadow/woodland/21940b27-4343-4eb1-b799-9497cd5b72a1.png";await sheet.decode();
   for(let c=0;c<terrains.length;c++){
+    onProgress?.(0.12+(c/terrains.length)*0.22,`Painting map region ${c+1}/${terrains.length}…`);
+    await new Promise(r=>requestAnimationFrame(r));
     const surface=document.createElement("canvas");surface.width=640;surface.height=CHUNK_HEIGHT;
     const rowOffset=-c*CHUNK_HEIGHT;
     const shade=c===0?0:c===1?0.55:1.0;
@@ -210,7 +229,31 @@ export async function setupWorld(){
     const tex=new DynamicTexture("Road "+c,surface,scene,false,Texture.NEAREST_SAMPLINGMODE);
     tex.update();ground.albedoTexture=tex;ground.roughness=1;ground.metallic=0;terrains[c].material=ground;
   }
+  onProgress?.(0.38,"Building forest scenery…");
+  await new Promise(r=>requestAnimationFrame(r));
   return scenery();
+}
+
+/** Wait for all queued scenery/mob GPU textures and contour shadow casters so gameplay starts stutter-free. */
+export async function waitForWorldReady(onProgress?:(pct:number,label:string)=>void){
+  const texList=[...textures.values()];
+  const total=texList.length+contourPromises.length;
+  let done=0;
+  const tick=()=>{
+    done++;
+    if(total>0)onProgress?.(0.42+(done/total)*0.26,`Loading textures & shadows (${done}/${total})…`);
+  };
+  const texWaiters=texList.map(t=>{
+    if(t.isReady()){tick();return Promise.resolve();}
+    return new Promise<void>(resolve=>{
+      let finished=false;
+      const finish=()=>{if(finished)return;finished=true;clearTimeout(timer);tick();resolve();};
+      const timer=window.setTimeout(finish,5000);
+      t.onLoadObservable.addOnce(finish);
+    });
+  });
+  const contourWaiters=contourPromises.map(p=>p.finally(tick));
+  await Promise.all([...texWaiters,...contourWaiters]);
 }
 
 // A card stands at an object's front contact, but a rock or bush seen in three-quarter view
@@ -234,7 +277,14 @@ export function defaultShadow(key:string):ShadowSpec{
   if(/twig|branch/.test(f))return {depth:2,height:1};
   return {depth:0,height:1};
 }
-export const shadowOf=(key:string)=>shadowSpecs[key]??defaultShadow(key);
+const shadowSpecCache=new Map<string,ShadowSpec>();
+export const shadowOf=(key:string)=>{
+  const override=shadowSpecs[key];
+  if(override)return override;
+  let cached=shadowSpecCache.get(key);
+  if(!cached){cached=defaultShadow(key);shadowSpecCache.set(key,cached);}
+  return cached;
+};
 
 // Fences, barricades, firewood stacks and tents run into depth: a diagonal fence's posts
 // touch the ground along a slanted line on screen. Their caster is rebuilt from the sprite:
@@ -243,6 +293,7 @@ export const shadowOf=(key:string)=>shadowSpecs[key]??defaultShadow(key);
 // that reach lowest locally (posts, stack bottoms) so gaps under rails are bridged.
 const contourKind=(p:{kind:string,family:string})=>p.kind==="fence"||p.kind==="barricade"||p.kind==="firewood"||/tent/.test(p.family);
 const contourMeshes=new Map<string,Mesh>();
+const contourPromises:Promise<void>[]=[];
 function contourCaster(key:string,url:string,size:number,foot:number){
   const known=contourMeshes.get(key);if(known)return known;
   const mesh=new Mesh(key+" contour",scene);
@@ -254,7 +305,7 @@ function contourCaster(key:string,url:string,size:number,foot:number){
   mesh.material=m;mesh.layerMask=SHADOW_ONLY;mesh.receiveShadows=false;mesh.isPickable=false;mesh.position.y=-1000;
   contourMeshes.set(key,mesh);
   const img=new Image();img.src=url;
-  img.decode().then(()=>{
+  const p=img.decode().then(()=>{
     const c=document.createElement("canvas");c.width=img.width;c.height=img.height;
     const g=c.getContext("2d")!;g.drawImage(img,0,0);
     const a=g.getImageData(0,0,c.width,c.height).data,W=c.width,H=c.height,k=size/W,footT=foot/k,R=Math.max(2,Math.round(W/16));
@@ -286,6 +337,7 @@ function contourCaster(key:string,url:string,size:number,foot:number){
     const data=new VertexData();data.positions=pos;data.uvs=uv;data.indices=idx;data.normals=nrm;
     data.applyToMesh(mesh,true);mesh.refreshBoundingInfo();
   }).catch(()=>{});
+  contourPromises.push(p);
   return mesh;
 }
 
@@ -411,7 +463,7 @@ function scenery(){
       const foot=(footprints as Record<string,number>)[key];
       frames=Array.from({length:rhythm?5:1},(_,frame)=>{
         const mesh=upright(key+" frame "+frame,prop.size,(foot??Math.round(prop.size*.92))-prop.size/2,material);
-        if(kind==="campfire")mesh.receiveShadows=false;
+        if(kind==="campfire"||kind==="grass"||kind==="flowers")mesh.receiveShadows=false;
         if((prop.kind==="log"&&diagonalLogs.has(key)) || kind==="tent"){
           // Lay the painted length along the ground. Trading height for depth
           // preserves the silhouette in this fixed 45-degree camera.
@@ -448,53 +500,91 @@ function scenery(){
   };
   type Item=ReturnType<typeof makeItem>;
   let items=initialPlacements.map(makeItem);
+  // Spatial row-band buckets so the 80ms scenery loop only inspects props near the camera instead of all 3,000+ items.
+  const BUCKET_Z=512;
+  const buckets=new Map<number,Item[]>();
+  const activeItems=new Set<Item>();
+  const rebuildBuckets=()=>{
+    buckets.clear();
+    for(const item of items){
+      const b=Math.floor(item.z/BUCKET_Z);
+      let list=buckets.get(b);
+      if(!list){list=[];buckets.set(b,list);}
+      list.push(item);
+    }
+  };
+  rebuildBuckets();
   // Scale about the foot, which sits at the mesh origin, so scaled sprites stay grounded.
   const grow=(m:InstancedMesh,item:Item)=>{m.scaling.x*=item.sx;m.scaling.y*=item.sy;m.scaling.z*=item.sy};
   let nextUpdate=0;
   const release=(item:Item)=>{
     if(item.instance){shadows.removeShadowCaster(item.instance,false);item.instance.dispose();item.instance=null;}
     if(item.shadow){shadows.removeShadowCaster(item.shadow,false);item.shadow.dispose();item.shadow=null;}
+    activeItems.delete(item);
   };
-  editable.add=entry=>{items.push(makeItem(entry,items.length));nextUpdate=0};
-  editable.remove=i=>{release(items[i]);items.splice(i,1);nextUpdate=0};
-  editable.move=(i,x,row)=>{const item=items[i];release(item);item.x=x;item.row=row;item.z=depth(row)+((item.index*0.6180339)%1)*.1;item.y=height(x,item.z);nextUpdate=0};
+  editable.add=entry=>{items.push(makeItem(entry,items.length));rebuildBuckets();nextUpdate=0};
+  editable.remove=i=>{release(items[i]);items.splice(i,1);rebuildBuckets();nextUpdate=0};
+  editable.move=(i,x,row)=>{const item=items[i];release(item);item.x=x;item.row=row;item.z=depth(row)+((item.index*0.6180339)%1)*.1;item.y=height(x,item.z);rebuildBuckets();nextUpdate=0};
   editable.scale=(i,sx,sy)=>{const item=items[i];release(item);item.sx=sx;item.sy=sy;nextUpdate=0};
-  editable.shadow=(key,spec)=>{if(spec)shadowSpecs[key]=spec;else delete shadowSpecs[key];items.forEach(i=>{if(i.key===key)release(i)});nextUpdate=0};
-  editable.replace=list=>{items.forEach(release);items=list.map(makeItem);nextUpdate=0};
+  editable.shadow=(key,spec)=>{if(spec)shadowSpecs[key]=spec;else delete shadowSpecs[key];shadowSpecCache.delete(key);items.forEach(i=>{if(i.key===key)release(i)});nextUpdate=0};
+  editable.replace=list=>{items.forEach(release);items=list.map(makeItem);rebuildBuckets();nextUpdate=0};
+  const updateItem=(item:Item,time:number,cx:number,cz:number,viewX:number,viewZ:number)=>{
+    // Tight camera view clipping: tiny non-casting grass/flowers clip tightly to viewport;
+    // tall shadow casters keep extra margin only where their crowns or cast shadows reach into view.
+    const padX=item.casts?155:48;
+    const padZ=item.casts?210:56;
+    const nearby=Math.abs(item.x-cx)<viewX+padX && Math.abs(item.z-cz)*slope<viewZ+padZ;
+    if(!nearby){
+      if(item.instance)release(item);
+      return;
+    }
+    let frame=0;
+    if(item.rhythm){
+      const [seconds,min,max]=item.rhythm;
+      if(!max)frame=(Math.floor(time/seconds)+item.phase)%5;
+      else if(time>=item.start){
+        const step=Math.floor((time-item.start)/seconds);
+        if(step>=8)item.start=time+min+Math.random()*(max-min);
+        else frame=Math.min(step,8-step);
+      }
+    }
+    const source=item.frames[frame];
+    if(item.instance&&item.instance.sourceMesh!==source)release(item);
+    if(!item.instance){
+      const mesh=new InstancedMesh(item.key,source);
+      mesh.position.set(item.x,item.y,item.z);grow(mesh,item);
+      mesh.isPickable=false;mesh.freezeWorldMatrix();
+      item.instance=mesh;
+      activeItems.add(item);
+      if(item.casts){
+        const spec=shadowOf(item.key);
+        if(!item.contour&&!spec.depth&&spec.height===1)cast(mesh);
+        else{
+          const twin=new InstancedMesh(item.key+" shadow",item.contour??shadowFrames(item.key,item.frames)[item.frames.indexOf(source)]);
+          twin.position.set(item.x,item.y,item.z+spec.depth*item.sy/slope);grow(twin,item);twin.scaling.y*=spec.height;
+          twin.layerMask=SHADOW_ONLY;twin.isPickable=false;twin.freezeWorldMatrix();
+          cast(twin);item.shadow=twin;
+        }
+      }
+    }
+  };
   return (time:number,cx:number,cz:number)=>{
     if(time<nextUpdate)return;
     nextUpdate=time+.08;
-    for(const item of items){
-      // Include tall crowns and offscreen casters whose shadows reach into view.
-      const nearby=Math.abs(item.x-cx)<camera.orthoRight!+300 && Math.abs(item.z-cz)*slope<camera.orthoTop!+360;
-      let frame=0;
-      if(item.rhythm){
-        const [seconds,min,max]=item.rhythm;
-        if(!max)frame=(Math.floor(time/seconds)+item.phase)%5;
-        else if(time>=item.start){
-          const step=Math.floor((time-item.start)/seconds);
-          if(step>=8)item.start=time+min+Math.random()*(max-min);
-          else frame=Math.min(step,8-step);
-        }
-      }
-      const source=item.frames[frame];
-      if(item.instance&&(!nearby||item.instance.sourceMesh!==source))release(item);
-      if(nearby&&!item.instance){
-        const mesh=new InstancedMesh(item.key,source);
-        mesh.position.set(item.x,item.y,item.z);grow(mesh,item);
-        mesh.isPickable=false;mesh.freezeWorldMatrix();
-        item.instance=mesh;
-        if(item.casts){
-          const spec=shadowOf(item.key);
-          if(!item.contour&&!spec.depth&&spec.height===1)cast(mesh);
-          else{
-            const twin=new InstancedMesh(item.key+" shadow",item.contour??shadowFrames(item.key,item.frames)[item.frames.indexOf(source)]);
-            twin.position.set(item.x,item.y,item.z+spec.depth*item.sy/slope);grow(twin,item);twin.scaling.y*=spec.height;
-            twin.layerMask=SHADOW_ONLY;twin.isPickable=false;twin.freezeWorldMatrix();
-            cast(twin);item.shadow=twin;
-          }
-        }
-      }
+    const viewX=camera.orthoRight!;
+    const viewZ=camera.orthoTop!;
+    const zSpan=(viewZ+220)/slope;
+    const minB=Math.floor((cz-zSpan)/BUCKET_Z);
+    const maxB=Math.floor((cz+zSpan)/BUCKET_Z);
+    for(const item of activeItems){
+      const padX=item.casts?155:48;
+      const padZ=item.casts?210:56;
+      if(Math.abs(item.x-cx)>=viewX+padX || Math.abs(item.z-cz)*slope>=viewZ+padZ)release(item);
+    }
+    for(let b=minB;b<=maxB;b++){
+      const list=buckets.get(b);
+      if(!list)continue;
+      for(let i=0;i<list.length;i++)updateItem(list[i],time,cx,cz,viewX,viewZ);
     }
   };
 }

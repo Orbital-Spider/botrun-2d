@@ -74,26 +74,76 @@ class AudioEngine {
   private buffers = new Map<string, AudioBuffer>();
   private loading = new Map<string, Promise<AudioBuffer | null>>();
   private muted = false;
+  private paused = false;
   private unlocked = false;
+  private backgrounded = false;
 
   // Ambience looping channels
   private ambGains: Partial<Record<keyof typeof AMBIENCE_FILES, GainNode>> = {};
+  private ambSources: AudioBufferSourceNode[] = [];
   private ambStarted = false;
 
-  // Occasional music state
-  private musicEl: HTMLAudioElement | null = null;
+  // Active campfire cooking sizzle loop
+  private sizzleSrc: AudioBufferSourceNode | null = null;
+  private sizzleGain: GainNode | null = null;
+
+  // Occasional music state (Web Audio API so mobile browsers never hold an OS media session or block autoplay)
+  private musicSource: AudioBufferSourceNode | null = null;
+  private musicGain: GainNode | null = null;
   private musicTrackIdx = 0;
   private musicPlaying = false;
-  private nextMusicAt = 32; // start with ~32s of pure meadow ambience before first cue
+  private musicLoading = false;
+  private musicToken = 0;
+  private nextMusicAt = 16; // start with ~16s of meadow ambience before first cue
   private elapsed = 0;
   private stepTimer = 0;
 
   constructor() {
     const unlock = () => {
+      if (document.hidden) return;
+      this.backgrounded = false;
       this.unlock();
+      this.resumeFromBackground();
     };
     window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("touchstart", unlock, { passive: true });
     window.addEventListener("keydown", unlock, { passive: true });
+
+    // Suspend audio immediately whenever the app is backgrounded, alt-tabbed, screen dims/locks, or closed.
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden || document.visibilityState !== "visible") {
+        this.suspendForBackground();
+      } else {
+        this.resumeFromBackground();
+      }
+    });
+    window.addEventListener("blur", () => {
+      this.suspendForBackground();
+    });
+    window.addEventListener("focus", () => {
+      if (!document.hidden) this.resumeFromBackground();
+    });
+    window.addEventListener("pagehide", (e) => {
+      this.suspendForBackground();
+      if (!e.persisted) this.teardown();
+    });
+    window.addEventListener("pageshow", () => {
+      if (!document.hidden) this.resumeFromBackground();
+    });
+    document.addEventListener("freeze", () => {
+      this.suspendForBackground();
+    });
+    document.addEventListener("resume", () => {
+      if (!document.hidden) this.resumeFromBackground();
+    });
+    window.addEventListener("beforeunload", () => {
+      this.teardown();
+    });
+  }
+
+  private targetMasterGain(): number {
+    if (this.muted || this.backgrounded) return 0;
+    return this.paused ? 0.15 : 1;
   }
 
   private ensureContext(): AudioContext | null {
@@ -102,24 +152,98 @@ class AudioEngine {
     if (!AudioCtx) return null;
     this.ctx = new AudioCtx();
     this.master = this.ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : 1;
+    this.master.gain.value = this.targetMasterGain();
     this.master.connect(this.ctx.destination);
+    this.ctx.onstatechange = () => {
+      if (!this.ctx) return;
+      if ((this.backgrounded || document.hidden) && this.ctx.state === "running") {
+        void this.ctx.suspend().catch(() => {});
+      }
+    };
     return this.ctx;
   }
 
+  private suspendForBackground() {
+    this.backgrounded = true;
+    if (this.master && this.ctx) {
+      try {
+        this.master.gain.cancelScheduledValues(this.ctx.currentTime);
+        this.master.gain.setValueAtTime(0, this.ctx.currentTime);
+      } catch {
+        // ignore if context is already closed
+      }
+    }
+    if (this.ctx && this.ctx.state === "running") {
+      void this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  private resumeFromBackground() {
+    if (document.hidden || document.visibilityState !== "visible") return;
+    this.backgrounded = false;
+    if (!this.ctx || !this.master) return;
+    try {
+      const now = this.ctx.currentTime;
+      this.master.gain.cancelScheduledValues(now);
+      this.master.gain.setTargetAtTime(this.targetMasterGain(), now, 0.04);
+    } catch {
+      // ignore
+    }
+    if (this.ctx.state !== "running" && this.ctx.state !== "closed") {
+      void this.ctx.resume().catch(() => {});
+    }
+  }
+
+  private teardown() {
+    this.suspendForBackground();
+    this.stopCookSizzle();
+    this.stopMusic(0);
+    for (const src of this.ambSources) {
+      try {
+        src.stop();
+        src.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    this.ambSources = [];
+    this.ambGains = {};
+    this.ambStarted = false;
+    if (this.ctx && this.ctx.state !== "closed") {
+      void this.ctx.close().catch(() => {});
+    }
+    this.ctx = null;
+    this.master = null;
+    this.unlocked = false;
+    this.buffers.clear();
+    this.loading.clear();
+  }
+
   unlock() {
+    if (document.hidden || this.backgrounded) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
-    if (ctx.state === "suspended") {
-      void ctx.resume();
+    if (ctx.state !== "running" && ctx.state !== "closed") {
+      void ctx.resume().catch(() => {});
     }
     if (!this.unlocked) {
       this.unlocked = true;
       void this.startAmbience();
-      // Preload core SFX lazily in background
-      for (const name of Object.keys(SFX_FILES) as SfxName[]) {
-        void this.loadBuffer(SFX_FILES[name].url);
-      }
+      // Preload core SFX first, then stagger remaining WAV decodes in tiny batches so the first tap never hitches.
+      const priority: SfxName[] = ["ui_click", "footstep", "weapon_swoosh", "hit_club", "coin_pickup"];
+      const rest = (Object.keys(SFX_FILES) as SfxName[]).filter(n => !priority.includes(n));
+      for (const name of priority) void this.loadBuffer(SFX_FILES[name].url);
+      let idx = 0;
+      const loadNextBatch = () => {
+        if (!this.unlocked || this.backgrounded || !this.ctx) {
+          if (idx < rest.length) window.setTimeout(loadNextBatch, 400);
+          return;
+        }
+        const end = Math.min(rest.length, idx + 3);
+        for (; idx < end; idx++) void this.loadBuffer(SFX_FILES[rest[idx]].url);
+        if (idx < rest.length) window.setTimeout(loadNextBatch, 140);
+      };
+      window.setTimeout(loadNextBatch, 220);
     }
   }
 
@@ -129,11 +253,171 @@ class AudioEngine {
 
   setMuted(muted: boolean) {
     this.muted = muted;
-    if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.05);
+    if (this.master && this.ctx && !this.backgrounded) {
+      this.master.gain.setTargetAtTime(this.targetMasterGain(), this.ctx.currentTime, 0.05);
     }
-    if (this.musicEl) {
-      this.musicEl.muted = muted;
+  }
+
+  /** Duck all sound to 15% while paused (0% if muted). */
+  setPaused(paused: boolean) {
+    this.paused = paused;
+    if (this.master && this.ctx && !this.backgrounded) {
+      this.master.gain.setTargetAtTime(this.targetMasterGain(), this.ctx.currentTime, 0.06);
+    }
+  }
+
+  /** Start continuous meat-on-fire sizzle & crackle while the cooking gauge is running. */
+  startCookSizzle() {
+    this.stopCookSizzle();
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+
+    // 1.5s looping organic sizzle buffer (fine hiss + random fat-crackle pops)
+    const len = Math.floor(ctx.sampleRate * 1.5);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      const crackle = Math.random() < 0.0022 ? (Math.random() * 2 - 1) * 2.8 : 0;
+      last = last * 0.35 + white * 0.65;
+      data[i] = Math.max(-1, Math.min(1, last * 0.45 + crackle));
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 1750;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 3400;
+    bp.Q.value = 0.7;
+
+    const gain = ctx.createGain();
+    const now = ctx.currentTime;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.32, now + 0.08);
+
+    src.connect(hp);
+    hp.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.master);
+    src.start(now);
+
+    this.sizzleSrc = src;
+    this.sizzleGain = gain;
+  }
+
+  /** Smoothly stop the active cooking sizzle loop. */
+  stopCookSizzle() {
+    const src = this.sizzleSrc;
+    const gain = this.sizzleGain;
+    this.sizzleSrc = null;
+    this.sizzleGain = null;
+    if (!src) return;
+    try {
+      if (gain && this.ctx && this.ctx.state === "running") {
+        const now = this.ctx.currentTime;
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(gain.gain.value, now);
+        gain.gain.linearRampToValueAtTime(0.0001, now + 0.08);
+        src.stop(now + 0.1);
+      } else {
+        src.stop();
+        src.disconnect();
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  /** Distinct escalating RPG SFX for each campfire cooking outcome: burned, 0★, 1★, 2★, 3★. */
+  playCookOutcome(tier: "burn" | 0 | 1 | 2 | 3) {
+    this.stopCookSizzle();
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+
+    const tone = (freq: number, endFreq: number, dur: number, delay: number, type: OscillatorType, vol: number) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now + delay);
+      if (endFreq !== freq) osc.frequency.exponentialRampToValueAtTime(Math.max(30, endFreq), now + delay + dur);
+      gain.gain.setValueAtTime(0.0001, now + delay);
+      gain.gain.linearRampToValueAtTime(vol, now + delay + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
+      osc.connect(gain);
+      gain.connect(this.master!);
+      osc.start(now + delay);
+      osc.stop(now + delay + dur + 0.02);
+    };
+
+    const sizzleBurst = (dur: number, startHz: number, endHz: number, vol: number) => {
+      const bufSize = Math.floor(ctx.sampleRate * dur);
+      const noiseBuf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.42));
+      const nSrc = ctx.createBufferSource();
+      nSrc.buffer = noiseBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(startHz, now);
+      bp.frequency.exponentialRampToValueAtTime(Math.max(120, endHz), now + dur);
+      const ng = ctx.createGain();
+      ng.gain.value = vol;
+      nSrc.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.master!);
+      nSrc.start(now);
+    };
+
+    if (tier === "burn") {
+      // Sad sizzle-down hiss + descending womp-womp
+      sizzleBurst(0.48, 2800, 420, 0.34);
+      tone(246.94, 196.0, 0.22, 0.03, "sawtooth", 0.16);
+      tone(196.0, 123.47, 0.36, 0.16, "sawtooth", 0.18);
+      tone(130.81, 73.42, 0.42, 0.2, "triangle", 0.24);
+    } else if (tier === 0) {
+      // 0★: dull, lukewarm thud + faint dry fizz
+      sizzleBurst(0.14, 1800, 1100, 0.14);
+      tone(246.94, 220, 0.14, 0, "triangle", 0.22);
+      tone(196.0, 185, 0.2, 0.09, "sine", 0.2);
+    } else if (tier === 1) {
+      // 1★: quick savory sizzle + pleasant two-note campfire chime
+      sizzleBurst(0.16, 2600, 1800, 0.16);
+      tone(392.0, 392.0, 0.15, 0, "triangle", 0.24);
+      tone(523.25, 523.25, 0.26, 0.09, "triangle", 0.28);
+      tone(783.99, 783.99, 0.2, 0.1, "sine", 0.1);
+    } else if (tier === 2) {
+      // 2★: crisp sizzle + bright rising major triad with warm harmonic glow
+      sizzleBurst(0.18, 3200, 2200, 0.16);
+      tone(440.0, 440.0, 0.14, 0, "triangle", 0.24);
+      tone(554.37, 554.37, 0.16, 0.07, "triangle", 0.26);
+      tone(659.25, 659.25, 0.22, 0.14, "triangle", 0.28);
+      tone(880.0, 880.0, 0.34, 0.21, "sine", 0.3);
+      tone(1318.5, 1318.5, 0.26, 0.22, "sine", 0.12);
+    } else {
+      // 3★: quick, punchy RPG achievement fanfare + golden bell sparkle!
+      sizzleBurst(0.16, 3800, 2600, 0.15);
+      // Warm foundational chord + crisp ascending fanfare
+      tone(261.63, 261.63, 0.45, 0, "triangle", 0.22);
+      tone(523.25, 523.25, 0.14, 0, "triangle", 0.26);
+      tone(659.25, 659.25, 0.16, 0.055, "triangle", 0.28);
+      tone(783.99, 783.99, 0.2, 0.11, "triangle", 0.3);
+      tone(1046.5, 1046.5, 0.52, 0.165, "triangle", 0.34);
+      // Shimmering achievement bell overtones
+      tone(1318.51, 1318.51, 0.42, 0.18, "sine", 0.18);
+      tone(1567.98, 1567.98, 0.46, 0.21, "sine", 0.16);
+      tone(2093.0, 2093.0, 0.5, 0.24, "sine", 0.12);
     }
   }
 
@@ -152,27 +436,34 @@ class AudioEngine {
 
     const p = fetch(url)
       .then(res => (res.ok ? res.arrayBuffer() : null))
-      .then(arr => (arr ? ctx.decodeAudioData(arr) : null))
+      .then(arr => (arr && this.ctx === ctx ? ctx.decodeAudioData(arr) : null))
       .then(buf => {
-        if (buf) this.buffers.set(url, buf);
-        return buf;
+        if (buf && this.ctx === ctx) {
+          this.buffers.set(url, buf);
+          return buf;
+        }
+        this.loading.delete(url);
+        return null;
       })
-      .catch(() => null);
+      .catch(() => {
+        this.loading.delete(url);
+        return null;
+      });
     this.loading.set(url, p);
     return p;
   }
 
   play(name: SfxName, volumeScale = 1) {
-    if (this.muted) return;
+    if (this.muted || this.backgrounded || document.hidden) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.master) return;
-    if (ctx.state === "suspended") void ctx.resume();
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
 
     const spec = SFX_FILES[name];
     const cached = this.buffers.get(spec.url);
     if (!cached) {
       void this.loadBuffer(spec.url).then(buf => {
-        if (buf && !this.muted) {
+        if (buf && !this.muted && !this.backgrounded && !document.hidden) {
           this.fireBuffer(buf, spec.volume * volumeScale, spec.jitter ?? 0, spec.bassBoost ?? 0, spec.lowpassHz);
         }
       });
@@ -182,7 +473,7 @@ class AudioEngine {
   }
 
   private fireBuffer(buf: AudioBuffer, volume: number, jitter: number, bassBoost = 0, lowpassHz?: number) {
-    if (!this.ctx || !this.master) return;
+    if (!this.ctx || !this.master || this.backgrounded || document.hidden) return;
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
     if (jitter > 0) {
@@ -219,7 +510,7 @@ class AudioEngine {
 
     for (const [key, url] of Object.entries(AMBIENCE_FILES) as [keyof typeof AMBIENCE_FILES, string][]) {
       const buf = await this.loadBuffer(url);
-      if (!buf || !this.ctx || !this.master) continue;
+      if (!buf || !this.ctx || this.ctx !== ctx || !this.master) continue;
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
       src.loop = true;
@@ -229,49 +520,111 @@ class AudioEngine {
       gain.connect(this.master);
       src.start();
       this.ambGains[key] = gain;
+      this.ambSources.push(src);
     }
   }
 
+  private stopMusic(fadeSeconds = 0.8) {
+    this.musicToken++;
+    this.musicLoading = false;
+    this.musicPlaying = false;
+    const src = this.musicSource;
+    const gain = this.musicGain;
+    this.musicSource = null;
+    this.musicGain = null;
+    if (!src) return;
+    try {
+      if (gain && this.ctx && fadeSeconds > 0 && this.ctx.state === "running") {
+        const now = this.ctx.currentTime;
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(gain.gain.value, now);
+        gain.gain.linearRampToValueAtTime(0, now + fadeSeconds);
+        src.stop(now + fadeSeconds + 0.05);
+      } else {
+        src.stop();
+        src.disconnect();
+      }
+    } catch {
+      // ignore if already stopped
+    }
+  }
+
+  /** Fade out travel music when the Bot dies permanently. */
+  onPlayerDeath() {
+    this.stopMusic(1.2);
+  }
+
+  /** Reset music cadence when starting a new Bot run so travel music plays shortly after setting out. */
+  onNewRun() {
+    this.unlock();
+    this.stopMusic(0.4);
+    this.nextMusicAt = this.elapsed + 8;
+  }
+
   private triggerMusicCue() {
-    if (this.musicPlaying || this.muted) return;
+    if (this.musicPlaying || this.musicLoading || this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
     const url = MUSIC_TRACKS[this.musicTrackIdx % MUSIC_TRACKS.length];
     this.musicTrackIdx++;
-    const el = new Audio(url);
-    el.volume = 0;
-    el.muted = this.muted;
-    this.musicEl = el;
-    this.musicPlaying = true;
-    el.onended = () => {
-      this.musicPlaying = false;
-      this.musicEl = null;
-      // Rest in pure meadow ambience for 75-125s before next occasional music cue.
-      this.nextMusicAt = this.elapsed + 75 + Math.random() * 50;
-    };
-    el.onerror = () => {
-      this.musicPlaying = false;
-      this.musicEl = null;
-      this.nextMusicAt = this.elapsed + 90;
-    };
-    void el.play().catch(() => {
-      this.musicPlaying = false;
-      this.musicEl = null;
-      this.nextMusicAt = this.elapsed + 30;
+    this.musicLoading = true;
+    const token = ++this.musicToken;
+
+    void this.loadBuffer(url).then(buf => {
+      if (token !== this.musicToken) return;
+      this.musicLoading = false;
+      if (!buf || !this.ctx || this.ctx !== ctx || !this.master || this.muted || this.backgrounded || document.hidden) {
+        this.nextMusicAt = this.elapsed + 12;
+        return;
+      }
+      if (ctx.state !== "running" && ctx.state !== "closed") {
+        void ctx.resume().catch(() => {});
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const gain = ctx.createGain();
+      const now = ctx.currentTime;
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(0.22, now + 3.0);
+      src.connect(gain);
+      gain.connect(this.master);
+      this.musicSource = src;
+      this.musicGain = gain;
+      this.musicPlaying = true;
+      src.onended = () => {
+        if (this.musicSource !== src) return;
+        this.musicSource = null;
+        this.musicGain = null;
+        this.musicPlaying = false;
+        // Rest in meadow ambience for 45-80s before next occasional travel music cue.
+        this.nextMusicAt = this.elapsed + 45 + Math.random() * 35;
+      };
+      try {
+        src.start();
+      } catch {
+        this.musicSource = null;
+        this.musicGain = null;
+        this.musicPlaying = false;
+        this.nextMusicAt = this.elapsed + 15;
+      }
     });
   }
 
   /** Call once per frame from the render loop to smoothly crossfade ambience, footsteps, and occasional music. */
-  update(options: { dt: number; isNight: boolean; campfireDist: number; running: boolean }) {
-    this.elapsed += options.dt;
+  update(options: { dt: number; isNight: boolean; nightFactor?: number; campfireDist: number; running: boolean; alive?: boolean }) {
+    if (document.hidden || this.backgrounded) return;
     if (!this.unlocked) return;
+    this.elapsed += options.dt;
 
     // Crossfade Day / Night meadow ambience + proximity campfire crackle
-    if (this.ctx) {
+    if (this.ctx && this.ctx.state === "running") {
       const now = this.ctx.currentTime;
       const dayGain = this.ambGains.day;
       const nightGain = this.ambGains.night;
       const fireGain = this.ambGains.campfire;
-      if (dayGain) dayGain.gain.setTargetAtTime(options.isNight ? 0.02 : 0.24, now, 0.6);
-      if (nightGain) nightGain.gain.setTargetAtTime(options.isNight ? 0.24 : 0, now, 0.6);
+      const nf = options.nightFactor ?? (options.isNight ? 1 : 0);
+      if (dayGain) dayGain.gain.setTargetAtTime(0.02 + (1 - nf) * 0.22, now, 0.6);
+      if (nightGain) nightGain.gain.setTargetAtTime(nf * 0.24, now, 0.6);
       if (fireGain) {
         const proximity = Math.max(0, 1 - options.campfireDist / 165);
         fireGain.gain.setTargetAtTime(proximity * proximity * 0.42, now, 0.25);
@@ -289,13 +642,9 @@ class AudioEngine {
       this.stepTimer = 0.08;
     }
 
-    // Occasional gentle travel music cue with soft fade-in
-    if (this.musicPlaying && this.musicEl) {
-      const targetVol = this.muted ? 0 : 0.22;
-      if (this.musicEl.volume < targetVol) {
-        this.musicEl.volume = Math.min(targetVol, this.musicEl.volume + options.dt * 0.08);
-      }
-    } else if (!this.muted && this.elapsed >= this.nextMusicAt) {
+    // Occasional gentle travel music cue (only while alive and unmuted)
+    const alive = options.alive ?? true;
+    if (alive && !this.muted && !this.musicPlaying && !this.musicLoading && this.elapsed >= this.nextMusicAt) {
       this.triggerMusicCue();
     }
   }

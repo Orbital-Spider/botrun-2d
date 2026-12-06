@@ -6,12 +6,16 @@
 body{margin:0;background:#171e18;color:#fff7e4;font:13px system-ui,sans-serif;user-select:none;-webkit-user-select:none}
 main{position:relative;overflow:hidden;margin:auto;width:min(100vw,65dvh);height:100dvh}
 canvas{position:absolute;width:100%;height:100%;display:block;touch-action:none;image-rendering:pixelated}
+#fog-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;image-rendering:auto}
+#fog-overlay[hidden]{display:none}
 main:fullscreen,main.expanded{width:100vw;height:100dvh}
 button{background:none;border:0;color:#fff4d8;padding:0;font:700 12px system-ui;cursor:pointer}
 
 /* Upper-left status effects + distance */
-#top-left{position:absolute;left:8px;top:max(8px,env(safe-area-inset-top));display:flex;flex-direction:column;gap:5px;z-index:6;pointer-events:none}
+#top-left{position:absolute;left:8px;top:max(8px,env(safe-area-inset-top));display:flex;flex-direction:column;gap:4px;z-index:6;pointer-events:none}
+.top-meta{display:flex;align-items:baseline;gap:6px}
 #run-dist{font:700 11px/1.15 system-ui;color:#fff4d8;text-shadow:1px 0 #000,-1px 0 #000,0 1px #000,0 -1px #000}
+#fps-readout{font:700 10px/1.15 ui-monospace,monospace;color:#bfe8a4;opacity:.92;text-shadow:1px 0 #000,-1px 0 #000,0 1px #000,0 -1px #000}
 #status-bar{display:flex;flex-direction:column;gap:4px}
 .status-chip{position:relative;width:30px;height:32px;background:#181a17cc;border:1px solid #8a8268;border-radius:3px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px 2px 5px;box-shadow:0 2px 5px #0008}
 .status-chip img{width:22px;height:22px;image-rendering:pixelated;object-fit:contain;display:block}
@@ -21,19 +25,25 @@ button{background:none;border:0;color:#fff4d8;padding:0;font:700 12px system-ui;
 
 /* Upper-right Pause + MENU buttons & popover */
 #top-right{
-  position:absolute;right:8px;top:max(8px,env(safe-area-inset-top));z-index:8;
-  display:flex;align-items:center;gap:6px;
+  position:absolute;right:6px;top:max(6px,env(safe-area-inset-top));z-index:22;
+  display:flex;flex-direction:column;gap:4px;
 }
-#pause-btn,#menu-btn{
+main.inv-open #top-left{display:none}
+#mute-top,#pause-btn,#menu-btn{
   width:46px;height:42px;padding:3px 5px;
-  background:#231f16c8;border:2px solid #d4b66a;border-radius:4px;
+  background:transparent;border:2px solid #d4b66a;border-radius:4px;
   display:flex;flex-direction:column;align-items:center;justify-content:space-between;
-  box-shadow:0 2px 8px #0009;
+  box-shadow:none;opacity:.5;
 }
-#pause-btn span,#menu-btn span{font:800 8.5px/1 system-ui;letter-spacing:.5px;color:#f6e2a7;text-shadow:1px 1px 0 #000}
+#mute-top span,#pause-btn span,#menu-btn span{font:800 8.5px/1 system-ui;letter-spacing:.5px;color:#f6e2a7;text-shadow:1px 1px 0 #000}
+#mute-top .m-glyph{display:flex;align-items:center;justify-content:center;height:21px;width:100%}
+#mute-top .m-glyph svg{width:19px;height:19px;fill:#d4b66a;filter:drop-shadow(0 1px 0 #000)}
+#mute-top.muted{background:transparent;border-color:#e87066}
+#mute-top.muted span{color:#ffd6d2}
+#mute-top.muted .m-glyph svg{fill:#ff8b80}
 #pause-btn .p-glyph{display:flex;align-items:center;justify-content:center;gap:5px;height:21px;width:100%}
 #pause-btn .p-glyph b{display:block;width:5px;height:17px;background:#d4b66a;border-radius:1px;box-shadow:0 1px 0 #000}
-#pause-btn.paused{background:#2d4a23e8;border-color:#84e86c}
+#pause-btn.paused{background:transparent;border-color:#84e86c}
 #pause-btn.paused span{color:#e7ffd9}
 #pause-btn.paused .p-glyph b{display:none}
 #pause-btn.paused .p-glyph::after{
@@ -112,13 +122,15 @@ output{
 .cook-bar{
   position:relative;height:26px;border-radius:6px;overflow:hidden;border:2px solid #69543a;
   background:linear-gradient(90deg,
-    #4b1510 0%,#4b1510 14%,
-    #94561b 14%,#94561b 30%,
-    #448f2a 30%,#448f2a 45%,
-    #f7ca3e 45%,#ffe878 55%,
-    #448f2a 55%,#448f2a 70%,
-    #94561b 70%,#94561b 84%,
-    #4b1510 84%,#4b1510 100%);
+    #4b1510 0%,#4b1510 12%,
+    #5c5852 12%,#5c5852 34%,
+    #94561b 34%,#94561b 43%,
+    #3d8c2a 43%,#3d8c2a 47.5%,
+    #f7ca3e 47.5%,#ffe878 52.5%,
+    #3d8c2a 52.5%,#3d8c2a 57%,
+    #94561b 57%,#94561b 66%,
+    #5c5852 66%,#5c5852 88%,
+    #4b1510 88%,#4b1510 100%);
   box-shadow:inset 0 2px 5px #0008;
 }
 #cook-cursor{
@@ -146,15 +158,15 @@ output{
 /* WoW-style Food & Drink Action Bar Slots (inline between Gold Shots & Golden Potion) */
 #btn-food,#btn-drink{
   position:relative;pointer-events:auto;flex:0 0 auto;
-  width:44px;height:44px;border-radius:6px;margin-bottom:2px;
-  background:linear-gradient(180deg,#2c271f,#171410);
+  width:42px;height:42px;border-radius:6px;margin-bottom:2px;
+  background:rgba(0,0,0,0.5);
   border:2px solid #8a7852;box-shadow:0 3px 8px #000b,inset 0 0 0 1.5px #100e0b;
   display:flex;align-items:center;justify-content:center;overflow:hidden;
   transition:transform .08s ease,border-color .15s ease;
 }
 #btn-drink{border-color:#4d86a8}
 #btn-food:active:not(:disabled),#btn-drink:active:not(:disabled){transform:scale(.92)}
-#btn-food.empty,#btn-drink.empty{background:#15130fc8;border-color:#3d3629;opacity:.55;cursor:default}
+#btn-food.empty,#btn-drink.empty{background:rgba(0,0,0,0.5);border-color:#3d3629;opacity:.55;cursor:default}
 #btn-food img,#btn-drink img{width:82%;height:82%;image-rendering:pixelated;object-fit:contain;pointer-events:none;display:block}
 #btn-food img[hidden],#btn-drink img[hidden]{display:none}
 #btn-food .food-star,#btn-drink .food-star{
@@ -220,27 +232,35 @@ output{
 
 /* Lower Running HUD (faithful proportions to Botrun 3D concept art) */
 #hud-lower{
-  position:absolute;left:0;right:0;bottom:0;z-index:6;
+  position:absolute;left:0;right:0;bottom:0;z-index:22;
   padding:0 3px max(5px,env(safe-area-inset-bottom));
   display:flex;flex-direction:column;gap:5px;pointer-events:none;
 }
-
-/* Row 1: 7 tightly-spaced larger action buttons (Gold Shots, Food, Drink, Golden Potion, W1, W2, Rescue) */
-.action-row{
-  display:flex;align-items:flex-end;justify-content:center;gap:2px;padding:0;
+@media (pointer: coarse){
+  #hud-lower{padding-bottom:max(76px,calc(env(safe-area-inset-bottom) + 64px))}
+  output{bottom:248px}
+  #camp-actions{bottom:284px}
+  #cook-pop{bottom:254px}
 }
+
+/* Row 1+2: 3 aligned HUD column groups matching layout diagram */
+.hud-groups{
+  display:flex;align-items:flex-end;justify-content:center;gap:5px;padding:0 2px;
+}
+.hud-grp{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+.hud-grp-row{display:flex;align-items:flex-end;justify-content:center;gap:2px}
 .act-btn{
   position:relative;border-radius:50%;pointer-events:auto;flex:0 0 auto;
-  width:48px;height:48px;background:radial-gradient(circle at 35% 30%,#433c30,#1d1a15 80%);
+  width:46px;height:46px;background:rgba(0,0,0,0.5);
   border:2px solid #595042;box-shadow:0 3px 8px #000b,inset 0 0 0 2px #14120e;
   display:flex;align-items:center;justify-content:center;overflow:hidden;
   transition:transform .08s ease,border-color .15s ease,box-shadow .15s ease;
 }
 .act-btn:active:not(:disabled){transform:scale(.93)}
 .act-btn:disabled{opacity:.48;cursor:default}
-.act-btn.big{width:55px;height:55px;border-width:2.5px;margin-bottom:4px}
+.act-btn.big{width:54px;height:54px;border-width:2.5px}
 .act-btn.big.ready{border-color:#34a8ff;box-shadow:0 0 10px #2a9cff66,0 3px 8px #000b,inset 0 0 0 2px #102030}
-.act-btn.empty{background:#15130fc8;border-color:#3b3429;box-shadow:inset 0 2px 6px #000c;opacity:.5}
+.act-btn.empty{background:rgba(0,0,0,0.5);border-color:#3b3429;box-shadow:inset 0 2px 6px #000c;opacity:.5}
 .act-btn img{width:80%;height:80%;image-rendering:pixelated;object-fit:contain;pointer-events:none;display:block}
 .act-btn img[hidden]{display:none}
 #btn-goldshot.active{
@@ -263,19 +283,18 @@ output{
 }
 .act-cd[hidden]{display:none}
 
-/* Row 2: Gold pill (left) + Cast/Cooldown bar (center) + Grace Feather (right) */
-.mid-row{
-  display:grid;grid-template-columns:1fr 1.35fr 0.72fr;align-items:center;gap:6px;padding:0 2px;
-}
+/* Aligned resource & cast bars directly under each button group */
 .res-pill{
   display:flex;align-items:center;gap:4px;background:#1a1712cc;border:1px solid #4c4435;
-  border-radius:10px;padding:2px 7px 2px 3px;min-height:22px;pointer-events:none;
+  border-radius:8px;padding:2px 7px 2px 4px;height:28px;pointer-events:none;
 }
-.res-pill img{width:18px;height:18px;image-rendering:pixelated;object-fit:contain;flex-shrink:0}
-.res-pill b{font:800 12px/1 system-ui;color:#fff6de;text-shadow:1px 1px 0 #000;margin-left:auto}
-.cast-wrap{display:flex;flex-direction:column;gap:2px;pointer-events:none}
+#gold.res-pill{width:calc(100% - 16px)}
+.grace-pill{width:46px;padding:2px 5px 2px 3px;justify-content:space-between}
+.res-pill img{width:17px;height:17px;image-rendering:pixelated;object-fit:contain;flex-shrink:0}
+.res-pill b{font:800 11.5px/1 system-ui;color:#fff6de;text-shadow:1px 1px 0 #000;margin-left:auto}
+.cast-wrap{width:110px;display:flex;flex-direction:column;gap:2px;pointer-events:none}
 #cast-bar{
-  position:relative;height:14px;background:#1a1712d8;border:1px solid #4d4536;
+  position:relative;height:13px;background:#1a1712d8;border:1px solid #4d4536;
   border-radius:4px;overflow:hidden;
 }
 #cast-bar i{
@@ -284,16 +303,18 @@ output{
 }
 #cast-bar span{
   position:relative;z-index:1;display:block;text-align:center;
-  font:700 10px/13px system-ui;color:#fff;text-shadow:1px 1px 0 #000;
+  font:700 9px/12px system-ui;color:#fff;text-shadow:1px 1px 0 #000;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 3px;
 }
 #cast-name{
-  background:#1a1712cc;border:1px solid #40392c;border-radius:4px;
-  text-align:center;font:700 10px/13px system-ui;letter-spacing:.4px;
-  color:#e9dfc4;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px;
+  height:13px;background:#1a1712cc;border:1px solid #40392c;border-radius:4px;
+  text-align:center;font:700 9px/12px system-ui;letter-spacing:.3px;
+  color:#e9dfc4;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 3px;
 }
 
-/* Row 3: Bottom Character Bar (faithful proportions to Botrun 3D concept art) */
+/* Row 3: Bottom Character Bar (narrowed centered RPG frame) */
 #char-frame{
+  width:min(308px,calc(100% - 26px));margin:0 auto;
   background:linear-gradient(180deg,#3a2f23e6,#231c15f2);
   border:1.5px solid #6b5d47;border-radius:8px;overflow:hidden;
   box-shadow:0 -2px 12px #0009;pointer-events:auto;
@@ -343,21 +364,53 @@ output{
 #run-over h2{margin:0;font:800 22px/1.1 system-ui;color:#ffb499;letter-spacing:.5px}
 #run-over p{margin:0;color:#e5dec8;font:600 13px/1.4 system-ui}
 #run-over button{background:#4fd632;color:#0e1c0a;border:2px solid #16360e;border-radius:6px;padding:10px 20px;font:900 14px/1 system-ui;text-shadow:none;box-shadow:0 2px 0 #16360e}
+
+/* Startup Loading Screen */
+#loading-screen{
+  position:absolute;inset:0;z-index:40;
+  background:radial-gradient(circle at 50% 38%,#243223 0%,#121912 72%,#0b0f0b 100%);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+  padding:24px;text-align:center;
+  transition:opacity .32s ease;
+}
+#loading-screen.fade-out{opacity:0;pointer-events:none}
+#loading-screen[hidden]{display:none}
+#loading-screen h1{
+  margin:0;font:900 30px/1 system-ui;letter-spacing:3px;color:#ffe69e;
+  text-shadow:0 3px 12px #000c,0 1px 0 #4a2e08;
+}
+#loading-screen .load-sub{
+  margin:0;font:700 12px/1.2 system-ui;color:#c7bfa3;letter-spacing:.6px;min-height:15px;
+}
+#loading-bar{
+  width:min(240px,78%);height:12px;border-radius:6px;overflow:hidden;
+  background:#0d120d;border:1.5px solid #8a7547;box-shadow:inset 0 2px 6px #000a,0 2px 10px #0008;
+}
+#loading-bar i{
+  display:block;height:100%;width:6%;
+  background:linear-gradient(90deg,#c88b26,#ffe074);
+  transition:width .18s ease-out;
+}
 </style></head><body><main>
 <canvas aria-label="Wildflower Meadow"></canvas>
+<canvas id="fog-overlay" width="220" height="412" hidden></canvas>
 <div id="float-layer"></div>
 <div id="smite-flash"></div>
 <div id="grace-flash"></div>
 <img id="grace-feather-fall" src="./hud/grace-feather.png" alt="" hidden>
 
 <div id="top-left">
-  <span id="run-dist">0m · St.1</span>
+  <div class="top-meta">
+    <span id="run-dist">0m · St.1</span>
+    <span id="fps-readout">60 FPS</span>
+  </div>
   <div id="status-bar"></div>
 </div>
 
 <div id="top-right">
-  <button id="pause-btn" type="button" aria-label="Pause" title="Pause / Resume"><span data-pause-lbl>PAUSE</span><span class="p-glyph"><b></b><b></b></span></button>
   <button id="menu-btn" type="button" aria-label="Menu"><span>MENU</span><i></i><i></i><i></i></button>
+  <button id="mute-top" type="button" aria-label="Toggle Sound" title="Mute / Unmute Sound"><span data-mute-lbl>SOUND</span><span class="m-glyph"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg></span></button>
+  <button id="pause-btn" type="button" aria-label="Pause" title="Pause / Resume"><span data-pause-lbl>PAUSE</span><span class="p-glyph"><b></b><b></b></span></button>
 </div>
 <button id="pause-banner" type="button" hidden>PAUSED · TAP TO RESUME</button>
 <div id="menu-pop" hidden>
@@ -365,7 +418,8 @@ output{
   <button id="dev-gear" type="button" hidden>Load 3★ Test Gear</button>
   <button id="res" type="button">Res</button>
   <button id="fullscreen" type="button">Full screen</button>
-  <button id="night" type="button">Night</button>
+  <button id="night" type="button">Time: Day</button>
+  <button id="fog" type="button">Fog: Mid</button>
   <button id="mute" type="button">Audio: On</button>
 </div>
 
@@ -377,7 +431,7 @@ output{
   <div class="cook-head"><b>CAMPFIRE COOKING</b><button id="cook-close" class="cook-close" type="button" aria-label="Close cooking">×</button></div>
   <div id="cook-list" class="cook-list"></div>
   <div class="cook-gauge-wrap">
-    <div class="cook-labels"><span>BURN</span><span>1★</span><span>2★</span><span style="color:#ffe26b">3★</span><span>2★</span><span>1★</span><span>BURN</span></div>
+    <div class="cook-labels"><span>BURN</span><span>0★</span><span>1★</span><span style="color:#ffe26b">2·3★</span><span>1★</span><span>0★</span><span>BURN</span></div>
     <div class="cook-bar"><div id="cook-cursor"></div></div>
   </div>
   <div class="cook-foot"><button id="cook-act" type="button">PUT ON FIRE 🔥</button></div>
@@ -386,48 +440,59 @@ output{
 <output>Loading meadow…</output>
 
 <div id="hud-lower">
-  <div class="action-row">
-    <button id="btn-goldshot" class="act-btn" type="button" title="Gold Shots: 2× damage for gold per hit">
-      <img src="./hud/gold-shot.png" alt="Gold Shots">
-      <span class="act-cost" data-gs-cost>2G</span>
-    </button>
-    <button id="btn-food" class="empty" type="button" title="Food Action Slot (uses highest-HP food in bag)">
-      <img data-food-icon src="" alt="Food" hidden>
-      <span class="food-empty-lbl" data-food-empty>FOOD</span>
-      <span class="food-star" data-food-star hidden></span>
-      <span class="food-cnt" data-food-cnt hidden></span>
-    </button>
-    <button id="btn-drink" class="empty" type="button" title="Drink Action Slot (uses highest-EP drink in bag)">
-      <img data-drink-icon src="" alt="Drink" hidden>
-      <span class="food-empty-lbl" data-drink-empty>DRINK</span>
-      <span class="food-cnt" data-drink-cnt hidden></span>
-    </button>
-    <button id="btn-potion" class="act-btn" type="button" title="Golden Potion: restore HP & EP for gold">
-      <img src="./hud/golden-potion.png" alt="Golden Potion">
-      <span class="act-cost" data-pot-cost>5G</span>
-      <span class="act-cd" data-pot-cd hidden></span>
-    </button>
-    <button id="btn-w1" class="act-btn big" type="button" title="Main-hand Weapon Special">
-      <img data-w1-icon src="./hud/ab-slam.png" alt="W1 Special">
-      <span class="act-cd" data-w1-cd hidden></span>
-    </button>
-    <button id="btn-w2" class="act-btn big empty" type="button" title="Off-hand Weapon Special">
-      <img data-w2-icon src="" alt="W2 Special" hidden>
-      <span class="act-cd" data-w2-cd hidden></span>
-    </button>
-    <button id="btn-rescue" class="act-btn" type="button" title="Rescue Strike: spend 1 Grace to wipe enemies on screen">
-      <img src="./hud/rescue-strike.png" alt="Rescue Strike">
-      <span class="act-cd" data-rescue-cd hidden></span>
-    </button>
-  </div>
-
-  <div class="mid-row">
-    <div class="res-pill" id="gold" aria-label="Gold"><img alt="G"><b>0</b></div>
-    <div class="cast-wrap">
-      <div id="cast-bar"><i></i><span>READY</span></div>
-      <div id="cast-name">CRUSHING BLOW</div>
+  <div class="hud-groups">
+    <div class="hud-grp">
+      <div class="hud-grp-row">
+        <button id="btn-goldshot" class="act-btn" type="button" title="Gold Shots: 2× damage for gold per hit">
+          <img src="./hud/gold-shot.png" alt="Gold Shots">
+          <span class="act-cost" data-gs-cost>2G</span>
+        </button>
+        <button id="btn-food" class="empty" type="button" title="Food Action Slot (uses highest-HP food in bag)">
+          <img data-food-icon src="" alt="Food" hidden>
+          <span class="food-empty-lbl" data-food-empty>FOOD</span>
+          <span class="food-star" data-food-star hidden></span>
+          <span class="food-cnt" data-food-cnt hidden></span>
+        </button>
+        <button id="btn-drink" class="empty" type="button" title="Drink Action Slot (uses highest-EP drink in bag)">
+          <img data-drink-icon src="" alt="Drink" hidden>
+          <span class="food-empty-lbl" data-drink-empty>DRINK</span>
+          <span class="food-cnt" data-drink-cnt hidden></span>
+        </button>
+        <button id="btn-potion" class="act-btn" type="button" title="Golden Potion: restore HP & EP for gold">
+          <img src="./hud/golden-potion.png" alt="Golden Potion">
+          <span class="act-cost" data-pot-cost>5G</span>
+          <span class="act-cd" data-pot-cd hidden></span>
+        </button>
+      </div>
+      <div class="res-pill" id="gold" aria-label="Gold"><img alt="G"><b>0</b></div>
     </div>
-    <div class="res-pill" aria-label="Grace"><img src="./hud/grace-feather.png" alt="Grace"><b id="grace-count">1</b></div>
+
+    <div class="hud-grp">
+      <div class="hud-grp-row">
+        <button id="btn-w1" class="act-btn big" type="button" title="Main-hand Weapon Special">
+          <img data-w1-icon src="./hud/ab-slam.png" alt="W1 Special">
+          <span class="act-cd" data-w1-cd hidden></span>
+        </button>
+        <button id="btn-w2" class="act-btn big empty" type="button" title="Off-hand Weapon Special">
+          <img data-w2-icon src="" alt="W2 Special" hidden>
+          <span class="act-cd" data-w2-cd hidden></span>
+        </button>
+      </div>
+      <div class="cast-wrap">
+        <div id="cast-bar"><i></i><span>READY</span></div>
+        <div id="cast-name">CRUSHING BLOW</div>
+      </div>
+    </div>
+
+    <div class="hud-grp">
+      <div class="hud-grp-row">
+        <button id="btn-rescue" class="act-btn" type="button" title="Rescue Strike: spend 1 Grace to wipe enemies on screen">
+          <img src="./hud/rescue-strike.png" alt="Rescue Strike">
+          <span class="act-cd" data-rescue-cd hidden></span>
+        </button>
+      </div>
+      <div class="res-pill grace-pill" aria-label="Grace"><img src="./hud/grace-feather.png" alt="Grace"><b id="grace-count">1</b></div>
+    </div>
   </div>
 
   <div id="char-frame">
@@ -440,7 +505,7 @@ output{
       </div>
       <button id="bag" type="button" aria-label="Inventory">
         <img src="./hud/bag-pouch.png" alt="Bag">
-        <small id="bag-count">0 / 36</small>
+        <small id="bag-count">0 / 25</small>
       </button>
     </div>
     <div id="xp-bar"><i></i></div>
@@ -452,4 +517,9 @@ output{
   <p data-summary></p>
   <button id="new-bot" type="button">Start New Bot</button>
 </section>
+<div id="loading-screen" role="status" aria-live="polite">
+  <h1>BOTRUN</h1>
+  <div id="loading-bar"><i></i></div>
+  <p class="load-sub" id="loading-text">Preparing Wildflower Meadow…</p>
+</div>
 </main><script type="module" src="./experiment/main.ts"></script></body></html>
