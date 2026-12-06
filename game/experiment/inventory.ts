@@ -10,7 +10,9 @@ import {
   LOOT,
   RIGHT_SLOTS,
   ShopCategory,
+  canAddToBag,
   combineThree,
+  countBagSlots,
   drawPrototypeIcon,
   findCombinableGroups,
   getItemPrice,
@@ -18,6 +20,7 @@ import {
   getWeaponAbility,
   isChest,
   isLoot,
+  isStackableItem,
   openChest,
   rollShopStock,
   sumEquipmentStats,
@@ -48,7 +51,7 @@ const STYLES = `
 }
 .inv-head{
   width:100%;display:flex;align-items:center;justify-content:center;padding:2px 6px;min-height:20px;
-  background:rgba(42,32,22,0.88);border:1px solid #6b563c;border-radius:4px;
+  background:rgba(0,0,0,0.7);border:1px solid #6b563c;border-radius:4px;
 }
 .inv-title{display:flex;align-items:baseline;justify-content:center;gap:6px;flex:1}
 .inv-title b{font-size:12.5px;letter-spacing:.2px;color:#fff4d8;text-shadow:1px 1px 0 #000}
@@ -63,7 +66,7 @@ const STYLES = `
 }
 .inv-preview{
   position:static;width:152px;height:152px;image-rendering:pixelated;
-  background:radial-gradient(circle at 50% 62%,rgba(44,34,24,0.80) 0%,rgba(8,7,6,0.78) 76%);
+  background:radial-gradient(circle at 50% 62%,rgba(22,22,22,0.7) 0%,rgba(0,0,0,0.7) 76%);
   border:1.5px solid #7d6644;border-radius:5px;box-shadow:inset 0 0 12px #000a;
 }
 .inv-side-col{
@@ -71,13 +74,13 @@ const STYLES = `
 }
 .inv-stats{
   display:grid;grid-template-columns:1fr 1fr;gap:3px;width:100%;max-width:176px;
-  background:rgba(16,13,10,0.82);padding:4px 5px;border:1.5px solid #6b563c;border-radius:5px;
+  background:rgba(0,0,0,0.7);padding:4px 5px;border:1.5px solid #6b563c;border-radius:5px;
   box-shadow:0 3px 10px #0008;
 }
 .inv-stat-row{
   display:flex;align-items:center;justify-content:space-between;gap:3px;
   font:800 10px/1.15 system-ui;text-shadow:1px 1px 0 #000;
-  padding:2px 5px;border-radius:3px;background:rgba(0,0,0,0.56);
+  padding:2px 5px;border-radius:3px;background:rgba(0,0,0,0.7);
 }
 .inv-stat-row.st-pwr{color:#ffaa4c;border-left:2px solid #f07b26}
 .inv-stat-row.st-spd{color:#d7a3ff;border-left:2px solid #a864f5}
@@ -85,33 +88,33 @@ const STYLES = `
 .inv-stat-row small{opacity:.88;font-size:8.5px;letter-spacing:.3px}
 .inv-slot{
   position:relative;width:42px;height:42px;padding:0;border-radius:4px;
-  background:rgba(0,0,0,0.68);border:1.5px solid #6b5a42;color:#b8aa8f;
+  background:rgba(0,0,0,0.7);border:1.5px solid #6b5a42;color:#b8aa8f;
   display:flex;align-items:center;justify-content:center;
   font:600 8.5px/1 system-ui;text-shadow:1px 1px 0 #000;cursor:pointer;touch-action:none;
   overflow:visible;
 }
-.inv-slot.filled{background:rgba(0,0,0,0.68);border-color:#8f7a58}
-/* Equipment rarity/quality colored BGs and outlines */
-.inv-slot.eq-q0{background:rgba(28,30,34,0.74);border-color:#8a9099}
-.inv-slot.eq-q1{background:rgba(18,48,22,0.76);border-color:#5ed44e;box-shadow:inset 0 0 8px #49c43833}
-.inv-slot.eq-q2{background:rgba(16,34,68,0.78);border-color:#4fa8ff;box-shadow:inset 0 0 9px #3b96ff44}
-.inv-slot.eq-q3{background:rgba(66,46,10,0.78);border-color:#f7c948;box-shadow:inset 0 0 11px #ffd44d55,0 0 6px #f7c94844}
+.inv-slot.filled{background:rgba(0,0,0,0.7);border-color:#8f7a58}
+/* Equipment rarity/quality colored BGs and outlines (80% opaque dark base) */
+.inv-slot.eq-q0{background:rgba(20,22,26,0.7);border-color:#8a9099}
+.inv-slot.eq-q1{background:rgba(12,34,15,0.7);border-color:#5ed44e;box-shadow:inset 0 0 8px #49c43833}
+.inv-slot.eq-q2{background:rgba(10,24,48,0.7);border-color:#4fa8ff;box-shadow:inset 0 0 9px #3b96ff44}
+.inv-slot.eq-q3{background:rgba(46,32,6,0.7);border-color:#f7c948;box-shadow:inset 0 0 11px #ffd44d55,0 0 6px #f7c94844}
 /* Visibly distinct Consumable slots (rounded pill corners, sheen, corner badge, quality border) */
 .inv-slot.cons-slot{
   border-radius:10px;
-  background:linear-gradient(145deg,rgba(40,32,20,0.78),rgba(0,0,0,0.72));
+  background:linear-gradient(145deg,rgba(26,22,16,0.7),rgba(0,0,0,0.7));
 }
-.inv-slot.cons-hp{background:linear-gradient(145deg,rgba(20,56,26,0.80),rgba(8,20,10,0.74));border-color:#63db57}
-.inv-slot.cons-ep{background:linear-gradient(145deg,rgba(14,46,70,0.80),rgba(6,16,28,0.74));border-color:#4cc6ff}
-.inv-slot.cons-buff{background:linear-gradient(145deg,rgba(56,22,66,0.80),rgba(18,8,24,0.74));border-color:#d47cff}
-.inv-slot.cons-raw{background:linear-gradient(145deg,rgba(66,36,16,0.78),rgba(18,10,6,0.72));border-color:#e08a42}
+.inv-slot.cons-hp{background:linear-gradient(145deg,rgba(14,40,18,0.7),rgba(4,12,6,0.7));border-color:#63db57}
+.inv-slot.cons-ep{background:linear-gradient(145deg,rgba(10,34,52,0.7),rgba(4,10,18,0.7));border-color:#4cc6ff}
+.inv-slot.cons-buff{background:linear-gradient(145deg,rgba(40,16,48,0.7),rgba(12,4,16,0.7));border-color:#d47cff}
+.inv-slot.cons-raw{background:linear-gradient(145deg,rgba(48,26,10,0.7),rgba(12,6,4,0.7));border-color:#e08a42}
 .inv-slot.cons-q0{border-color:#989ca3}
 .inv-slot.cons-q1{border-color:#5ed44e}
 .inv-slot.cons-q2{border-color:#4fa8ff;box-shadow:inset 0 0 8px #3b96ff38}
 .inv-slot.cons-q3{border-color:#f7c948;box-shadow:inset 0 0 10px #ffd44d55}
 .inv-cons-tag{
   position:absolute;top:1px;right:1px;padding:1px 3px;border-radius:3px;
-  font:800 7px/1 system-ui;letter-spacing:.2px;color:#fff;background:rgba(0,0,0,0.72);
+  font:800 7px/1 system-ui;letter-spacing:.2px;color:#fff;background:rgba(0,0,0,0.7);
   pointer-events:none;z-index:2;
 }
 .inv-cons-tag.hp{color:#8bf77e;border:1px solid #4cc43f88}
@@ -121,16 +124,16 @@ const STYLES = `
 /* Loot Chest inviting shimmer + floating particle VFX */
 .inv-slot.chest-slot{
   border-color:#f7c948;
-  background:radial-gradient(circle at 50% 55%,rgba(110,76,18,0.68),rgba(20,14,6,0.62));
+  background:radial-gradient(circle at 50% 55%,rgba(84,58,14,0.7),rgba(10,8,4,0.7));
   animation:chestPulse 1.8s ease-in-out infinite;
 }
 .inv-slot.chest-red{
   border-color:#ff7b4a;
-  background:radial-gradient(circle at 50% 55%,rgba(124,34,20,0.72),rgba(24,10,8,0.64));
+  background:radial-gradient(circle at 50% 55%,rgba(96,26,14,0.7),rgba(14,6,4,0.7));
 }
 .inv-slot.chest-prism{
   border-color:#9be8ff;
-  background:radial-gradient(circle at 50% 55%,rgba(74,46,122,0.72),rgba(14,22,42,0.66));
+  background:radial-gradient(circle at 50% 55%,rgba(56,34,94,0.7),rgba(10,14,26,0.7));
   animation:chestPrism 2.2s linear infinite;
 }
 .chest-spark{
@@ -165,9 +168,13 @@ const STYLES = `
   position:absolute;left:2px;bottom:1px;font:700 9px/1 system-ui;
   text-shadow:1px 1px 0 #000,-1px 0 0 #000,0 -1px 0 #000;pointer-events:none;z-index:2;
 }
+.inv-qty{
+  position:absolute;right:2px;bottom:1px;font:800 9.5px/1 system-ui;color:#fff6de;
+  text-shadow:1px 1px 0 #000,-1px 0 0 #000,0 -1px 0 #000;pointer-events:none;z-index:2;
+}
 .inv-bar{
   display:flex;align-items:center;justify-content:space-between;gap:6px;
-  background:rgba(42,32,22,0.82);border:1px solid #6b563c;border-radius:4px;
+  background:rgba(0,0,0,0.7);border:1px solid #6b563c;border-radius:4px;
   padding:2px 6px;flex:0 0 auto;
 }
 .inv-bar h3{margin:0;font:700 11px/1 system-ui;letter-spacing:.5px;color:#fff0cc}
@@ -178,7 +185,7 @@ const STYLES = `
 }
 .inv-info{
   display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;
-  padding:2px 5px;background:rgba(34,26,18,0.84);border:1px solid #5e4b36;
+  padding:2px 5px;background:rgba(0,0,0,0.7);border:1px solid #5e4b36;
   border-radius:4px;font-size:9.5px;color:#f0e5cc;
 }
 .inv-combine{
@@ -189,7 +196,7 @@ const STYLES = `
 .inv-grid{
   display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:repeat(5,minmax(0,1fr));gap:3px;
   width:100%;height:100%;margin:0;
-  padding:4px;background:rgba(0,0,0,0.28);border:1px solid rgba(107,86,60,0.72);border-radius:4px;
+  padding:4px;background:rgba(0,0,0,0.7);border:1px solid #6b563c;border-radius:4px;
 }
 .inv-grid .inv-slot{width:100%;height:100%;min-width:0;min-height:0}
 
@@ -220,7 +227,7 @@ const STYLES = `
 /* Pull-down Shop Drawer covering ONLY the 5x5 inventory grid area */
 .shop-drawer{
   position:absolute;inset:0;z-index:25;
-  background:#282018fa;border:1.5px solid #7a6346;border-radius:4px;color:#f5efe0;
+  background:rgba(0,0,0,0.7);border:1.5px solid #7a6346;border-radius:4px;color:#f5efe0;
   display:flex;flex-direction:column;gap:3px;
   padding:4px 5px 22px;
   box-shadow:0 6px 18px #000000aa;
@@ -250,19 +257,19 @@ const STYLES = `
 }
 .shop-card{
   position:relative;display:flex;flex-direction:column;padding:0;
-  background:rgba(0,0,0,0.68);border:1px solid #6b5a42;border-radius:3px;color:#f5efe0;
+  background:rgba(0,0,0,0.7);border:1px solid #6b5a42;border-radius:3px;color:#f5efe0;
   cursor:pointer;overflow:hidden;text-shadow:none;
 }
 .shop-card:disabled{opacity:.42;cursor:default}
 .shop-card-art{
   position:relative;height:48px;width:100%;display:flex;align-items:center;justify-content:center;
-  background:radial-gradient(circle at 50% 50%,rgba(54,44,32,0.55) 0%,rgba(16,13,10,0.65) 85%);
+  background:radial-gradient(circle at 50% 50%,rgba(26,26,26,0.7) 0%,rgba(0,0,0,0.7) 85%);
 }
 .shop-card-art canvas,.shop-card-art img{
   position:static;width:32px;height:32px;object-fit:contain;image-rendering:pixelated;display:block;pointer-events:none;
 }
 .shop-price{
-  background:#120f0b;color:#fff4d4;padding:2px;font:800 9.5px/1 system-ui;
+  background:rgba(0,0,0,0.7);color:#fff4d4;padding:2px;font:800 9.5px/1 system-ui;
   display:flex;align-items:center;justify-content:center;gap:2px;border-top:1px solid #4a3d2d;
 }
 .shop-foot{
@@ -270,17 +277,17 @@ const STYLES = `
 }
 .shop-note{font-size:9px;color:#d6d0be;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .shop-refresh{
-  background:#121312;color:#fff7e2;border:1.5px solid #f7c948;border-radius:10px;
+  background:rgba(0,0,0,0.7);color:#fff7e2;border:1.5px solid #f7c948;border-radius:10px;
   padding:3px 9px;font:800 9.5px/1 system-ui;letter-spacing:.3px;cursor:pointer;text-shadow:none;
   display:inline-flex;align-items:center;gap:3px;flex-shrink:0;
 }
 .inv-ghost{
   position:fixed;z-index:60;width:52px;height:52px;pointer-events:none;
   transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center;
-  background:#232623c8;border:2px solid #f7c948;border-radius:6px;
+  background:rgba(0,0,0,0.7);border:2px solid #f7c948;border-radius:6px;
   box-shadow:0 6px 16px #00000099;transition:transform .08s ease;
 }
-.inv-ghost.hot{transform:translate(-50%,-50%) scale(1.14);border-color:#ffe87a;background:#3a3214d8}
+.inv-ghost.hot{transform:translate(-50%,-50%) scale(1.14);border-color:#ffe87a;background:rgba(48,38,10,0.84)}
 .inv-ghost canvas,.inv-ghost img{
   position:static;width:88%;height:88%;object-fit:contain;image-rendering:pixelated;
   filter:drop-shadow(0 2px 3px #000000aa);pointer-events:none;
@@ -292,14 +299,14 @@ const STYLES = `
 }
 .inv-card-backdrop[hidden]{display:none}
 .inv-card{
-  width:100%;max-width:258px;background:linear-gradient(180deg,#262824,#191b18);
+  width:100%;max-width:258px;background:rgba(0,0,0,0.7);
   border:2px solid #d4b054;border-radius:8px;box-shadow:0 10px 28px #000000cc;
   padding:10px 11px;color:#f5efe0;display:flex;flex-direction:column;gap:7px;
   font:12px/1.3 system-ui,sans-serif;
 }
 .inv-card-top{display:flex;align-items:center;gap:9px}
 .inv-card-icon{
-  width:46px;height:46px;flex:0 0 46px;background:#1d201c;border:1px solid #6b6e68;
+  width:46px;height:46px;flex:0 0 46px;background:rgba(16,16,16,0.7);border:1px solid #6b5a42;
   border-radius:5px;display:flex;align-items:center;justify-content:center;position:relative;
 }
 .inv-card-icon img,.inv-card-icon canvas{width:86%;height:86%;object-fit:contain;image-rendering:pixelated}
@@ -307,19 +314,19 @@ const STYLES = `
 .inv-card-name{font:800 13px/1.15 system-ui;color:#fff7de}
 .inv-card-sub{font:700 10px/1.1 system-ui;color:#c9be9e;text-transform:uppercase;letter-spacing:.4px}
 .inv-card-x{
-  align-self:flex-start;background:#1b1d1a;border:1px solid #595d57;color:#e6dec8;
+  align-self:flex-start;background:rgba(16,16,16,0.7);border:1px solid #6b5a42;color:#e6dec8;
   width:22px;height:22px;border-radius:4px;padding:0;font:700 14px/1 system-ui;cursor:pointer;
 }
 .inv-card-stats{display:flex;flex-wrap:wrap;gap:4px}
 .inv-card-chip{
-  background:#2d322a;border:1px solid #51584d;border-radius:4px;padding:2px 6px;
+  background:rgba(24,24,24,0.7);border:1px solid #595042;border-radius:4px;padding:2px 6px;
   font:700 10px/1.2 system-ui;color:#b8f397;
 }
 .inv-card-chip.ep{color:#7cd8ff}
 .inv-card-chip.pwr{color:#ffcf70}
 .inv-card-chip.spd{color:#e6d5ff}
 .inv-card-desc{
-  font:500 11px/1.35 system-ui;color:#dfd8c4;background:#141613;border:1px solid #353832;
+  font:500 11px/1.35 system-ui;color:#dfd8c4;background:rgba(14,14,14,0.7);border:1px solid #3f382e;
   border-radius:5px;padding:6px 7px;
 }
 .inv-card-skill{
@@ -944,7 +951,7 @@ export function createInventoryUI(options: {
         }
         priceBar.innerHTML = `<img class="inv-coin" data-coin src="${COIN_FRAMES[0]}" alt="G"><span>${price}</span>`;
         attachHoldOrTap(card, id, () => {
-          if (bag.length >= BAG_SLOTS) {
+          if (!canAddToBag(bag, id, BAG_SLOTS)) {
             shopNote = "Bag is full. Sell or combine items first.";
             shopNoteEl.textContent = shopNote;
             return;
@@ -972,8 +979,31 @@ export function createInventoryUI(options: {
     shopGrid.replaceChildren(...cards);
   }
 
+  /** Group flat `bag` array into visual slots: non-equipment stacks by id, gear stays 1-per-slot. */
+  function getBagEntries(): Array<{ id: string; indices: number[]; count: number }> {
+    const entries: Array<{ id: string; indices: number[]; count: number }> = [];
+    const stackMap = new Map<string, { id: string; indices: number[]; count: number }>();
+    for (let i = 0; i < bag.length; i++) {
+      const id = bag[i];
+      if (!id) continue;
+      if (isStackableItem(id)) {
+        let entry = stackMap.get(id);
+        if (!entry) {
+          entry = { id, indices: [], count: 0 };
+          stackMap.set(id, entry);
+          entries.push(entry);
+        }
+        entry.indices.push(i);
+        entry.count++;
+      } else {
+        entries.push({ id, indices: [i], count: 1 });
+      }
+    }
+    return entries;
+  }
+
   /** Attach drag-to-sell onto any filled bag slot while preserving instant tap behavior. */
-  function attachDragToSell(btn: HTMLButtonElement, bagIndex: number, itemId: string, onTap: () => void) {
+  function attachDragToSell(btn: HTMLButtonElement, bagIndices: number[], itemId: string, onTap: () => void) {
     btn.addEventListener("pointerdown", e => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
       e.preventDefault();
@@ -988,7 +1018,9 @@ export function createInventoryUI(options: {
       let dragging = false;
       let held = false;
       let ghost: HTMLDivElement | null = null;
+      const count = bagIndices.length;
       const sellVal = getSellPrice(itemId);
+      const totalSellVal = sellVal * count;
       const holdTimer = window.setTimeout(() => {
         if (dragging) return;
         held = true;
@@ -1029,9 +1061,16 @@ export function createInventoryUI(options: {
             star.textContent = `${starVal}★`;
             ghost.appendChild(star);
           }
+          if (count > 1) {
+            const qty = document.createElement("span");
+            qty.className = "inv-qty";
+            qty.textContent = `×${count}`;
+            ghost.appendChild(qty);
+          }
           // Mount inside #inv-overlay so the sprite stays visible even in fullscreen mode.
           root.appendChild(ghost);
-          sellLeft.textContent = `DROP TO SELL (+${sellVal}G)`;
+          sellLeft.textContent =
+            count > 1 ? `DROP TO SELL ×${count} (+${totalSellVal}G)` : `DROP TO SELL (+${totalSellVal}G)`;
           sellRight.textContent = "";
         }
         if (dragging) positionGhost(ev);
@@ -1066,10 +1105,11 @@ export function createInventoryUI(options: {
           const soldName = ITEMS[itemId]
             ? `${ITEMS[itemId].name} (${ITEMS[itemId].star}★)`
             : CHESTS[itemId]?.name ?? LOOT[itemId]?.name ?? itemId;
-          bag.splice(bagIndex, 1);
-          applyGoldDelta(sellVal);
+          const descIndices = [...bagIndices].sort((a, b) => b - a);
+          for (const idx of descIndices) bag.splice(idx, 1);
+          applyGoldDelta(totalSellVal);
           sfx.play("coin_pickup");
-          note = `Sold ${soldName} for +${sellVal}G`;
+          note = `Sold ${soldName}${count > 1 ? ` ×${count}` : ""} for +${totalSellVal}G`;
           onChange();
           refresh();
         } else if (!wasDragging && !wasHeld) {
@@ -1105,7 +1145,7 @@ export function createInventoryUI(options: {
       star.textContent = `${item.star}★`;
       btn.appendChild(star);
       attachHoldOrTap(btn, id, () => {
-        if (bag.length >= BAG_SLOTS) {
+        if (!canAddToBag(bag, id, BAG_SLOTS)) {
           note = "Bag is full.";
           refresh();
           return;
@@ -1147,7 +1187,8 @@ export function createInventoryUI(options: {
     `;
     goldEl.textContent = String(gold);
     shopGoldEl.textContent = String(gold);
-    countEl.textContent = `${bag.length}/${BAG_SLOTS}`;
+    const entries = getBagEntries();
+    countEl.textContent = `${entries.length}/${BAG_SLOTS}`;
 
     const combinable = findCombinableGroups(bag, equipped);
     const matchBagSet = new Set(combinable.flatMap(g => g.bagIndices));
@@ -1183,32 +1224,39 @@ export function createInventoryUI(options: {
       combineSlot.appendChild(btn);
     }
 
-    const totalCells = Math.max(BAG_SLOTS, Math.ceil(bag.length / 5) * 5);
+    const totalCells = Math.max(BAG_SLOTS, Math.ceil(entries.length / 5) * 5);
     const cells: HTMLButtonElement[] = [];
     for (let i = 0; i < totalCells; i++) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "inv-slot";
-      const id = bag[i];
-      if (id && isChest(id)) {
+      const entry = entries[i];
+      const id = entry?.id;
+      if (entry && id && isChest(id)) {
         const chest = CHESTS[id];
         btn.classList.add("filled", "chest-slot");
         if (id.includes("red")) btn.classList.add("chest-red");
         else if (id.includes("prismatic")) btn.classList.add("chest-prism");
-        btn.title = `${chest.name} (tap to open, drag down to sell for ${chest.sellPrice}G)`;
+        btn.title = `${chest.name}${entry.count > 1 ? ` ×${entry.count}` : ""} (tap to open, drag to sell for ${chest.sellPrice}G each)`;
         btn.appendChild(renderIcon(id));
         for (const cls of ["s1", "s2", "s3"]) {
           const sp = document.createElement("span");
           sp.className = `chest-spark ${cls}`;
           btn.appendChild(sp);
         }
-        attachDragToSell(btn, i, id, () => {
-          bag.splice(i, 1);
+        if (entry.count > 1) {
+          const qty = document.createElement("span");
+          qty.className = "inv-qty";
+          qty.textContent = `×${entry.count}`;
+          btn.appendChild(qty);
+        }
+        attachDragToSell(btn, entry.indices, id, () => {
+          bag.splice(entry.indices[0], 1);
           sfx.play("chest_open");
           const reward = openChest(id);
           const gained: string[] = [];
           for (const itemId of reward.items) {
-            if (bag.length < BAG_SLOTS) {
+            if (canAddToBag(bag, itemId, BAG_SLOTS)) {
               bag.push(itemId);
               const it = ITEMS[itemId];
               gained.push(`${it.name} (${it.star}★)`);
@@ -1224,7 +1272,7 @@ export function createInventoryUI(options: {
           onChange();
           refresh();
         });
-      } else if (id && isLoot(id)) {
+      } else if (entry && id && isLoot(id)) {
         const loot = LOOT[id];
         const canConsume = Boolean(loot.healHp || loot.restoreEp || loot.speedBoostSec || loot.powerBoostSec);
         btn.classList.add("filled");
@@ -1251,7 +1299,7 @@ export function createInventoryUI(options: {
           if (loot.star !== undefined) btn.classList.add(`cons-q${loot.star}`);
           btn.appendChild(tag);
         }
-        btn.title = `${loot.name} — ${loot.description} (${canConsume ? "tap to use, " : ""}hold for info, drag down to sell for ${loot.sellPrice}G)`;
+        btn.title = `${loot.name}${entry.count > 1 ? ` ×${entry.count}` : ""} — ${loot.description} (${canConsume ? "tap to use 1, " : ""}hold for info, drag to sell for ${loot.sellPrice}G each)`;
         btn.appendChild(renderIcon(id));
         if (loot.star !== undefined) {
           const star = document.createElement("span");
@@ -1260,21 +1308,28 @@ export function createInventoryUI(options: {
           star.textContent = `${loot.star}★`;
           btn.appendChild(star);
         }
-        attachDragToSell(btn, i, id, () => {
+        if (entry.count > 1) {
+          const qty = document.createElement("span");
+          qty.className = "inv-qty";
+          qty.textContent = `×${entry.count}`;
+          btn.appendChild(qty);
+        }
+        attachDragToSell(btn, entry.indices, id, () => {
           if (!canConsume) {
-            note = `${loot.name}: drag down to sell for ${loot.sellPrice}G.`;
+            note = `${loot.name}: drag to yellow Sell Area for ${loot.sellPrice}G${entry.count > 1 ? ` each` : ""}.`;
             refresh();
             return;
           }
-          bag.splice(i, 1);
+          bag.splice(entry.indices[0], 1);
           note = onConsume ? onConsume(id) : `Used ${loot.name} (${loot.description})`;
           onChange();
           refresh();
         });
-      } else if (id && ITEMS[id]) {
+      } else if (entry && id && ITEMS[id]) {
+        const bagIdx = entry.indices[0];
         const item = ITEMS[id];
         btn.classList.add("filled", `eq-q${item.star}`);
-        if (matchBagSet.has(i)) btn.classList.add("match");
+        if (matchBagSet.has(bagIdx)) btn.classList.add("match");
         btn.title = `${item.name} (${item.star}★) ${formatStats(id)} · Sell ${item.sellPrice}G`;
         btn.appendChild(renderIcon(id));
         const star = document.createElement("span");
@@ -1282,7 +1337,7 @@ export function createInventoryUI(options: {
         star.style.color = STAR_COLOR[item.star];
         star.textContent = `${item.star}★`;
         btn.appendChild(star);
-        attachDragToSell(btn, i, id, () => {
+        attachDragToSell(btn, entry.indices, id, () => {
           let targetSlot: EquipSlot = item.slot;
           // Fill W2 offhand automatically when equipping a second weapon while W1 is occupied.
           if (item.slot === "weapon1" && equipped.weapon1 && !equipped.weapon2) {
@@ -1290,8 +1345,8 @@ export function createInventoryUI(options: {
           }
           const prev = equipped[targetSlot];
           equipped[targetSlot] = id;
-          if (prev) bag[i] = prev;
-          else bag.splice(i, 1);
+          if (prev) bag[bagIdx] = prev;
+          else bag.splice(bagIdx, 1);
           sfx.play("equip_gear");
           note = `Equipped ${item.name} (${item.star}★) · ${formatStats(id)}`;
           onChange();
@@ -1316,7 +1371,7 @@ export function createInventoryUI(options: {
     root.hidden = !open;
     mount.classList.toggle("inv-open", open);
     const hudBagCount = document.querySelector<HTMLElement>("#bag-count");
-    if (hudBagCount) hudBagCount.textContent = open ? "CLOSE ×" : `${bag.length} / ${BAG_SLOTS}`;
+    if (hudBagCount) hudBagCount.textContent = open ? "CLOSE ×" : `${countBagSlots(bag)} / ${BAG_SLOTS}`;
     if (open) refresh();
   };
 
@@ -1348,7 +1403,7 @@ export function createInventoryUI(options: {
       return !root.hidden;
     },
     addItem(itemId: string) {
-      if (bag.length >= BAG_SLOTS || (!ITEMS[itemId] && !isChest(itemId) && !isLoot(itemId))) return false;
+      if (!canAddToBag(bag, itemId, BAG_SLOTS)) return false;
       bag.push(itemId);
       note = isChest(itemId)
         ? `Picked up ${CHESTS[itemId].name}`

@@ -41,6 +41,7 @@ import {
   type EquippedMap,
   ITEMS,
   LOOT,
+  countBagSlots,
   drawPrototypeIcon,
   getWeaponAbility,
   rollChestId,
@@ -638,7 +639,7 @@ async function play() {
   const updateBagLabel = () => {
     bagVersion++;
     if (!viewport.classList.contains("inv-open")) {
-      bagCountEl.textContent = `${bag.length} / 25`;
+      bagCountEl.textContent = `${countBagSlots(bag)} / 25`;
     }
   };
 

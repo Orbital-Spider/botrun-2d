@@ -328,6 +328,36 @@ export function isLoot(id: string): boolean {
   return id in LOOT;
 }
 
+/** Everything in the inventory stacks except gear/equipment (ITEMS). */
+export function isStackableItem(id: string): boolean {
+  return isLoot(id) || isChest(id);
+}
+
+/** Count how many visual bag slots `bag` occupies (non-equipment stacks by id, gear is 1 per slot). */
+export function countBagSlots(bag: readonly string[]): number {
+  let slots = 0;
+  const seenStacks = new Set<string>();
+  for (let i = 0; i < bag.length; i++) {
+    const id = bag[i];
+    if (isStackableItem(id)) {
+      if (!seenStacks.has(id)) {
+        seenStacks.add(id);
+        slots++;
+      }
+    } else {
+      slots++;
+    }
+  }
+  return slots;
+}
+
+/** Whether `itemId` can fit into `bag` within `maxSlots` visual slots. */
+export function canAddToBag(bag: readonly string[], itemId: string, maxSlots = 25): boolean {
+  if (!ITEMS[itemId] && !isChest(itemId) && !isLoot(itemId)) return false;
+  if (isStackableItem(itemId) && bag.includes(itemId)) return true;
+  return countBagSlots(bag) < maxSlots;
+}
+
 export interface WeaponAbility {
   name: string;
   epCost: number;
