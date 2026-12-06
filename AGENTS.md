@@ -1,6 +1,6 @@
 # Botrun 2D
 
-Read [BOTRUN_DESIGN.md](BOTRUN_DESIGN.md) before planning or changing gameplay, progression, art, or UI. It records the current design, earlier variants, and open questions. Follow the project owner's latest decisions when they update the guide.
+Read [BOTRUN_DESIGN.md](BOTRUN_DESIGN.md) before planning or changing gameplay, progression, art, or UI. It records the current design, earlier variants, and open questions. Follow the project owner's latest decisions when they update the guide. Check [ARCHITECTURE.md](ARCHITECTURE.md) for code layout, rendering invariants, and the handoff checklist.
 
 Keep responses concise. Show code only when asked.
 

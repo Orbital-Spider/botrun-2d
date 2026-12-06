@@ -1,20 +1,455 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>Botrun 2D</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; height: 100dvh; display: grid; place-items: center; background: #111717; }
-    #game { position: relative; width: 100vw; height: 100dvh; overflow: hidden; touch-action: none; }
-    canvas { display: block; image-rendering: pixelated; }
-    #fullscreen { position: fixed; top: max(8px, env(safe-area-inset-top)); right: 8px; z-index: 1; }
-    #fullscreen { min-height: 36px; appearance: none; background: transparent; border: 1px solid #fff3d4; color: #fff3d4; text-shadow: 0 1px 2px #17170f; }
-    :fullscreen #fullscreen { display: none; }
-  </style>
-</head>
-<body><main id="game" aria-label="Botrun 2D portrait touch preview"></main>
-<button id="fullscreen" type="button">Full screen</button>
-<script type="module" src="./main.js"></script></body>
-</html>
+﻿<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Botrun 2.5D · Wildflower Meadow</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#171e18;color:#fff7e4;font:13px system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+main{position:relative;overflow:hidden;margin:auto;width:min(100vw,65dvh);height:100dvh}
+canvas{position:absolute;width:100%;height:100%;display:block;touch-action:none;image-rendering:pixelated}
+main:fullscreen,main.expanded{width:100vw;height:100dvh}
+button{background:none;border:0;color:#fff4d8;padding:0;font:700 12px system-ui;cursor:pointer}
+
+/* Upper-left status effects + distance */
+#top-left{position:absolute;left:8px;top:max(8px,env(safe-area-inset-top));display:flex;flex-direction:column;gap:5px;z-index:6;pointer-events:none}
+#run-dist{font:700 11px/1.15 system-ui;color:#fff4d8;text-shadow:1px 0 #000,-1px 0 #000,0 1px #000,0 -1px #000}
+#status-bar{display:flex;flex-direction:column;gap:4px}
+.status-chip{position:relative;width:30px;height:32px;background:#181a17cc;border:1px solid #8a8268;border-radius:3px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px 2px 5px;box-shadow:0 2px 5px #0008}
+.status-chip img{width:22px;height:22px;image-rendering:pixelated;object-fit:contain;display:block}
+.status-chip i{position:absolute;left:2px;right:2px;bottom:2px;height:3px;background:#0d0e0d;display:block;overflow:hidden}
+.status-chip b{display:block;height:100%;background:#6ef278;width:100%}
+.status-chip.gold b{background:#ffd74a}
+
+/* Upper-right Pause + MENU buttons & popover */
+#top-right{
+  position:absolute;right:8px;top:max(8px,env(safe-area-inset-top));z-index:8;
+  display:flex;align-items:center;gap:6px;
+}
+#pause-btn,#menu-btn{
+  width:46px;height:42px;padding:3px 5px;
+  background:#231f16c8;border:2px solid #d4b66a;border-radius:4px;
+  display:flex;flex-direction:column;align-items:center;justify-content:space-between;
+  box-shadow:0 2px 8px #0009;
+}
+#pause-btn span,#menu-btn span{font:800 8.5px/1 system-ui;letter-spacing:.5px;color:#f6e2a7;text-shadow:1px 1px 0 #000}
+#pause-btn .p-glyph{display:flex;align-items:center;justify-content:center;gap:5px;height:21px;width:100%}
+#pause-btn .p-glyph b{display:block;width:5px;height:17px;background:#d4b66a;border-radius:1px;box-shadow:0 1px 0 #000}
+#pause-btn.paused{background:#2d4a23e8;border-color:#84e86c}
+#pause-btn.paused span{color:#e7ffd9}
+#pause-btn.paused .p-glyph b{display:none}
+#pause-btn.paused .p-glyph::after{
+  content:"";display:block;width:0;height:0;margin-left:3px;
+  border-top:8px solid transparent;border-bottom:8px solid transparent;border-left:14px solid #a8f58f;
+}
+#menu-btn i{display:block;width:100%;height:3px;background:#d4b66a;border-radius:1px;box-shadow:0 1px 0 #000}
+#pause-banner{
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:9;
+  background:#191d17e0;border:2px solid #d4b66a;border-radius:8px;
+  padding:8px 18px;font:800 14px/1.2 system-ui;letter-spacing:1.2px;color:#fff4d4;
+  text-shadow:1px 1px 0 #000;box-shadow:0 6px 20px #000b;cursor:pointer;
+}
+#pause-banner[hidden]{display:none}
+#menu-pop{
+  position:absolute;right:8px;top:calc(max(8px,env(safe-area-inset-top)) + 45px);z-index:12;
+  min-width:154px;background:#1e211cf2;border:2px solid #b59b5c;border-radius:6px;
+  padding:5px;display:flex;flex-direction:column;gap:4px;box-shadow:0 8px 20px #000c;
+}
+#menu-pop[hidden]{display:none}
+#menu-pop button{
+  text-align:left;padding:7px 9px;border-radius:4px;background:#2a2e27;border:1px solid #494e45;
+  color:#fff4d8;font:700 12px/1.1 system-ui;text-shadow:none;
+}
+#menu-pop button:active{background:#3a4036}
+
+/* Toast + Camp buttons + Cooking popup + Screen flashes */
+output{
+  position:absolute;bottom:176px;left:50%;transform:translateX(-50%);
+  max-width:calc(100% - 20px);text-align:center;
+  background:#20281ee0;color:#fff4d8;border:1px solid #d4b66a99;border-radius:4px;
+  padding:5px 10px;font:600 11px/1.2 system-ui;pointer-events:none;z-index:7;
+}
+#camp-actions{
+  position:absolute;bottom:214px;left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;gap:10px;z-index:8;
+}
+#camp-actions[hidden]{display:none}
+#camp-btn,#cook-btn{
+  background:#2a2315eb;border:2.5px solid #f7c948;color:#fff4d8;
+  min-height:58px;padding:14px 20px;border-radius:10px;font:900 16px/1.1 system-ui;letter-spacing:.35px;
+  box-shadow:0 4px 14px #000a;text-shadow:1px 1px 0 #000;white-space:nowrap;
+}
+#camp-btn[hidden],#cook-btn[hidden]{display:none}
+#camp-btn.resting{background:#2c4d24ee;border-color:#84e86c}
+#cook-btn{background:#472210eb;border-color:#ff9442;color:#ffe9c8}
+
+/* Compact Campfire Cooking Popup (thumb-friendly 2x buttons) */
+#cook-pop{
+  position:absolute;left:50%;bottom:184px;transform:translateX(-50%);z-index:16;
+  width:min(334px,calc(100% - 14px));background:linear-gradient(180deg,#2b2017f5,#191410f7);
+  border:2.5px solid #e09a43;border-radius:11px;box-shadow:0 10px 28px #000d;
+  padding:11px 12px;display:flex;flex-direction:column;gap:10px;color:#fff2d6;
+}
+#cook-pop[hidden]{display:none}
+.cook-head{display:flex;align-items:center;justify-content:space-between}
+.cook-head b{font:900 14px/1 system-ui;letter-spacing:.6px;color:#ffd585}
+.cook-close{
+  width:42px;height:42px;border-radius:7px;background:#1c1611;border:2px solid #6b563c;
+  color:#f5e4c2;font:800 22px/1 system-ui;display:flex;align-items:center;justify-content:center;
+}
+.cook-list{display:flex;gap:8px;flex-wrap:wrap;min-height:68px;align-items:center}
+.cook-item{
+  position:relative;width:68px;height:68px;border-radius:8px;
+  background:#231b14;border:2px solid #5e4b36;display:flex;align-items:center;justify-content:center;
+}
+.cook-item.sel{border-color:#ffcf54;background:#3a2a19;box-shadow:0 0 10px #ffb93877}
+.cook-item img{width:82%;height:82%;image-rendering:pixelated;object-fit:contain;pointer-events:none}
+.cook-item small{
+  position:absolute;right:4px;bottom:3px;font:900 13px/1 system-ui;color:#fff4d4;
+  text-shadow:1px 1px 0 #000,-1px 0 0 #000;pointer-events:none;
+}
+.cook-empty{font:600 12px/1.3 system-ui;color:#bfb095}
+.cook-gauge-wrap{display:flex;flex-direction:column;gap:4px}
+.cook-labels{display:flex;justify-content:space-between;font:800 10.5px/1 system-ui;color:#cbbba0;letter-spacing:.3px}
+.cook-bar{
+  position:relative;height:26px;border-radius:6px;overflow:hidden;border:2px solid #69543a;
+  background:linear-gradient(90deg,
+    #4b1510 0%,#4b1510 14%,
+    #94561b 14%,#94561b 30%,
+    #448f2a 30%,#448f2a 45%,
+    #f7ca3e 45%,#ffe878 55%,
+    #448f2a 55%,#448f2a 70%,
+    #94561b 70%,#94561b 84%,
+    #4b1510 84%,#4b1510 100%);
+  box-shadow:inset 0 2px 5px #0008;
+}
+#cook-cursor{
+  position:absolute;top:-1px;bottom:-1px;left:0%;width:6px;transform:translateX(-50%);
+  background:#ffffff;border:1px solid #2b1400;border-radius:2px;
+  box-shadow:0 0 8px #fff59d,0 0 4px #ffffff;
+}
+.cook-foot{display:flex;align-items:center;gap:8px}
+#cook-act{
+  flex:1;min-height:60px;padding:16px 14px;border-radius:10px;font:900 17px/1.1 system-ui;letter-spacing:.45px;
+  background:linear-gradient(180deg,#f59a38,#c95f18);border:2px solid #ffe094;color:#1f0d02;
+  text-shadow:none;box-shadow:0 3px 0 #572304;
+}
+#cook-act.sizzling{
+  background:linear-gradient(180deg,#6ce048,#37961b);border-color:#d6ffbd;color:#081c04;
+  box-shadow:0 3px 0 #113607;
+}
+#cook-act:disabled{opacity:.42;cursor:default}
+#cook-result{
+  min-height:28px;display:flex;align-items:center;gap:7px;padding:5px 8px;
+  background:#14100d;border:1px solid #3c3125;border-radius:6px;font:700 12px/1.25 system-ui;color:#f3e5c6;
+}
+#cook-result img{width:24px;height:24px;image-rendering:pixelated;object-fit:contain}
+
+/* WoW-style Food & Drink Action Bar Slots (inline between Gold Shots & Golden Potion) */
+#btn-food,#btn-drink{
+  position:relative;pointer-events:auto;flex:0 0 auto;
+  width:44px;height:44px;border-radius:6px;margin-bottom:2px;
+  background:linear-gradient(180deg,#2c271f,#171410);
+  border:2px solid #8a7852;box-shadow:0 3px 8px #000b,inset 0 0 0 1.5px #100e0b;
+  display:flex;align-items:center;justify-content:center;overflow:hidden;
+  transition:transform .08s ease,border-color .15s ease;
+}
+#btn-drink{border-color:#4d86a8}
+#btn-food:active:not(:disabled),#btn-drink:active:not(:disabled){transform:scale(.92)}
+#btn-food.empty,#btn-drink.empty{background:#15130fc8;border-color:#3d3629;opacity:.55;cursor:default}
+#btn-food img,#btn-drink img{width:82%;height:82%;image-rendering:pixelated;object-fit:contain;pointer-events:none;display:block}
+#btn-food img[hidden],#btn-drink img[hidden]{display:none}
+#btn-food .food-star,#btn-drink .food-star{
+  position:absolute;left:2px;bottom:1px;font:800 9px/1 system-ui;
+  text-shadow:1px 1px 0 #000,-1px 0 0 #000,0 -1px 0 #000;pointer-events:none;
+}
+#btn-food .food-cnt,#btn-drink .food-cnt{
+  position:absolute;right:3px;top:2px;font:800 9.5px/1 system-ui;color:#fff6de;
+  text-shadow:1px 1px 0 #000,-1px 0 0 #000;pointer-events:none;
+}
+#btn-food .food-empty-lbl,#btn-drink .food-empty-lbl{font:800 8px/1 system-ui;color:#7a705c;letter-spacing:.3px;pointer-events:none}
+#btn-food .food-empty-lbl[hidden],#btn-drink .food-empty-lbl[hidden]{display:none}
+
+#smite-flash,#grace-flash{
+  position:absolute;inset:0;z-index:15;pointer-events:none;opacity:0;
+  transition:opacity .45s ease-out;
+}
+#smite-flash{
+  background:radial-gradient(circle at 50% 45%,#ffffff 0%,#fff3a6cc 45%,#f7c94866 85%,transparent 100%);
+}
+#grace-flash{
+  background:radial-gradient(circle at 50% 50%,#ff4d4d33 0%,#c91414aa 55%,#5a0404dd 100%);
+}
+#grace-feather-fall{
+  position:absolute;left:50%;top:30%;width:40px;height:40px;z-index:16;pointer-events:none;
+  image-rendering:pixelated;object-fit:contain;
+  filter:drop-shadow(0 0 8px #ff3333) drop-shadow(0 0 3px #ffb3b3);
+  transform:translate(-50%,-50%);
+}
+#grace-feather-fall[hidden]{display:none}
+#float-layer{position:absolute;inset:0;z-index:6;pointer-events:none;overflow:hidden}
+.dmg-pop{
+  position:absolute;transform:translate(-50%,-50%);font:900 14px/1 system-ui;color:#fff8e6;
+  text-shadow:1.5px 0 #000,-1.5px 0 #000,0 1.5px #000,0 -1.5px #000,0 2px 4px #000c;
+  animation:popJuicy .82s cubic-bezier(.16,1,.3,1) forwards;white-space:nowrap;
+  will-change:transform,opacity;
+}
+.dmg-pop.gold{
+  font-size:18px;color:#ffea66;
+  text-shadow:1.5px 0 #4d2800,-1.5px 0 #4d2800,0 1.5px #4d2800,0 -1.5px #4d2800,0 0 10px #ffd23f;
+}
+.dmg-pop.crit{
+  font-size:21px;color:#ffbe3b;letter-spacing:.3px;
+  text-shadow:2px 0 #4a0a00,-2px 0 #4a0a00,0 2px #4a0a00,0 -2px #4a0a00,0 0 12px #ff5a1f,0 0 4px #fff2a6;
+  animation:popCrit .95s cubic-bezier(.12,1,.25,1) forwards;
+}
+.dmg-pop.heal{color:#74f788;font-size:15px}
+.dmg-pop.hurt{color:#ff7b6b;font-size:15px}
+@keyframes popJuicy{
+  0%{opacity:0;transform:translate(-50%,-30%) scale(.45)}
+  16%{opacity:1;transform:translate(calc(-50% + var(--dx,0px) * .35),-95%) scale(1.28)}
+  34%{opacity:1;transform:translate(calc(-50% + var(--dx,0px) * .65),-115%) scale(.96)}
+  70%{opacity:1;transform:translate(calc(-50% + var(--dx,0px) * .9),-155%) scale(1)}
+  100%{opacity:0;transform:translate(calc(-50% + var(--dx,0px)),-205%) scale(.84)}
+}
+@keyframes popCrit{
+  0%{opacity:0;transform:translate(-50%,-20%) scale(.35) rotate(-8deg)}
+  14%{opacity:1;transform:translate(calc(-50% + var(--dx,0px) * .3),-115%) scale(1.68) rotate(4deg)}
+  30%{opacity:1;transform:translate(calc(-50% + var(--dx,0px) * .55),-135%) scale(1.06) rotate(-2deg)}
+  72%{opacity:1;transform:translate(calc(-50% + var(--dx,0px) * .85),-175%) scale(1.12) rotate(0deg)}
+  100%{opacity:0;transform:translate(calc(-50% + var(--dx,0px)),-235%) scale(.88) rotate(0deg)}
+}
+
+/* Lower Running HUD (faithful proportions to Botrun 3D concept art) */
+#hud-lower{
+  position:absolute;left:0;right:0;bottom:0;z-index:6;
+  padding:0 3px max(5px,env(safe-area-inset-bottom));
+  display:flex;flex-direction:column;gap:5px;pointer-events:none;
+}
+
+/* Row 1: 7 tightly-spaced larger action buttons (Gold Shots, Food, Drink, Golden Potion, W1, W2, Rescue) */
+.action-row{
+  display:flex;align-items:flex-end;justify-content:center;gap:2px;padding:0;
+}
+.act-btn{
+  position:relative;border-radius:50%;pointer-events:auto;flex:0 0 auto;
+  width:48px;height:48px;background:radial-gradient(circle at 35% 30%,#433c30,#1d1a15 80%);
+  border:2px solid #595042;box-shadow:0 3px 8px #000b,inset 0 0 0 2px #14120e;
+  display:flex;align-items:center;justify-content:center;overflow:hidden;
+  transition:transform .08s ease,border-color .15s ease,box-shadow .15s ease;
+}
+.act-btn:active:not(:disabled){transform:scale(.93)}
+.act-btn:disabled{opacity:.48;cursor:default}
+.act-btn.big{width:55px;height:55px;border-width:2.5px;margin-bottom:4px}
+.act-btn.big.ready{border-color:#34a8ff;box-shadow:0 0 10px #2a9cff66,0 3px 8px #000b,inset 0 0 0 2px #102030}
+.act-btn.empty{background:#15130fc8;border-color:#3b3429;box-shadow:inset 0 2px 6px #000c;opacity:.5}
+.act-btn img{width:80%;height:80%;image-rendering:pixelated;object-fit:contain;pointer-events:none;display:block}
+.act-btn img[hidden]{display:none}
+#btn-goldshot.active{
+  border:2.5px dashed #ffe66d;
+  box-shadow:0 0 12px #ffd84a,0 0 4px #fff7c2,0 3px 8px #000b;
+}
+#btn-rescue.ready{
+  border-color:#ffdd70;
+  box-shadow:0 0 10px #ffcf4d88,0 3px 8px #000b;
+}
+.act-cost{
+  position:absolute;bottom:1px;left:50%;transform:translateX(-50%);
+  background:#12100cd8;color:#ffe07a;font:800 9px/1 system-ui;
+  padding:1px 4px;border-radius:6px;pointer-events:none;white-space:nowrap;
+}
+.act-cd{
+  position:absolute;inset:0;background:#0a0b0acc;color:#fff6dc;
+  font:800 13px/1 system-ui;display:flex;align-items:center;justify-content:center;
+  text-shadow:1px 1px 0 #000;pointer-events:none;
+}
+.act-cd[hidden]{display:none}
+
+/* Row 2: Gold pill (left) + Cast/Cooldown bar (center) + Grace Feather (right) */
+.mid-row{
+  display:grid;grid-template-columns:1fr 1.35fr 0.72fr;align-items:center;gap:6px;padding:0 2px;
+}
+.res-pill{
+  display:flex;align-items:center;gap:4px;background:#1a1712cc;border:1px solid #4c4435;
+  border-radius:10px;padding:2px 7px 2px 3px;min-height:22px;pointer-events:none;
+}
+.res-pill img{width:18px;height:18px;image-rendering:pixelated;object-fit:contain;flex-shrink:0}
+.res-pill b{font:800 12px/1 system-ui;color:#fff6de;text-shadow:1px 1px 0 #000;margin-left:auto}
+.cast-wrap{display:flex;flex-direction:column;gap:2px;pointer-events:none}
+#cast-bar{
+  position:relative;height:14px;background:#1a1712d8;border:1px solid #4d4536;
+  border-radius:4px;overflow:hidden;
+}
+#cast-bar i{
+  position:absolute;inset:0 auto 0 0;width:100%;display:block;
+  background:linear-gradient(90deg,#1a48c8,#278bff);transition:width .08s linear;
+}
+#cast-bar span{
+  position:relative;z-index:1;display:block;text-align:center;
+  font:700 10px/13px system-ui;color:#fff;text-shadow:1px 1px 0 #000;
+}
+#cast-name{
+  background:#1a1712cc;border:1px solid #40392c;border-radius:4px;
+  text-align:center;font:700 10px/13px system-ui;letter-spacing:.4px;
+  color:#e9dfc4;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px;
+}
+
+/* Row 3: Bottom Character Bar (faithful proportions to Botrun 3D concept art) */
+#char-frame{
+  background:linear-gradient(180deg,#3a2f23e6,#231c15f2);
+  border:1.5px solid #6b5d47;border-radius:8px;overflow:hidden;
+  box-shadow:0 -2px 12px #0009;pointer-events:auto;
+}
+.char-main{display:grid;grid-template-columns:58px 1fr 60px;align-items:stretch}
+#lvl-box{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:5px 2px;background:#261f17cc;border-right:1px solid #4e4334;
+}
+#lvl-num{font:900 25px/1 system-ui;color:#fff7e2;text-shadow:1px 2px 0 #000}
+#lvl-box small{font:700 8.5px/1 system-ui;letter-spacing:.7px;color:#d6ccb4;margin-top:3px}
+#bars-mid{display:flex;flex-direction:column;justify-content:space-between;padding:4px 0 0}
+#bot-name{text-align:center;font:700 12px/15px system-ui;color:#f5ebd2;text-shadow:1px 1px 0 #000;padding-bottom:3px}
+.meter{position:relative;height:19px;background:#14120fe6;border-top:1px solid #3c3428;overflow:hidden}
+.meter i{position:absolute;inset:0 auto 0 0;display:block;width:100%}
+.meter span{position:relative;z-index:1;display:block;text-align:center;font:800 11px/18px system-ui;color:#fff;text-shadow:1px 1px 0 #000}
+#hp-bar i{background:linear-gradient(180deg,#6ce03d,#3eb31e)}
+/* Subtle thin varied-height dividers faithful to the 3D concept art HP bar */
+#hp-bar::before{
+  content:"";position:absolute;inset:auto 0 0 0;height:8px;z-index:2;pointer-events:none;
+  background:repeating-linear-gradient(90deg,transparent 0,transparent calc(25% - 1.5px),#0f2b06a8 calc(25% - 1.5px),#0f2b06a8 25%);
+}
+#hp-bar::after{
+  content:"";position:absolute;inset:auto 0 0 0;height:4px;z-index:2;pointer-events:none;
+  background:repeating-linear-gradient(90deg,transparent 0,transparent calc(10% - 1px),#12310880 calc(10% - 1px),#12310880 10%);
+}
+#ep-bar i{background:linear-gradient(180deg,#3bc6ff,#1089d8)}
+#bag{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  padding:5px 2px;background:#261f17cc;border-left:1px solid #4e4334;
+}
+#bag:active{background:#3a3124}
+#bag img{width:31px;height:31px;image-rendering:pixelated;object-fit:contain;display:block}
+#bag small{font:700 9.5px/1 system-ui;color:#ede2c8;text-shadow:1px 1px 0 #000}
+#xp-bar{
+  position:relative;height:8px;background:#171512;border-top:1px solid #4f4638;overflow:hidden;
+}
+#xp-bar i{position:absolute;inset:0 auto 0 0;width:0%;background:linear-gradient(90deg,#d8d1be,#fff7d6);display:block}
+#xp-bar::after{
+  content:"";position:absolute;inset:0;z-index:2;pointer-events:none;
+  background:repeating-linear-gradient(90deg,transparent 0,transparent calc(10% - 1px),#1d1a16cc calc(10% - 1px),#1d1a16cc 10%);
+}
+
+/* Bot Lost overlay */
+#run-over{position:absolute;inset:0;z-index:30;background:#121512e6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:20px;text-align:center}
+#run-over[hidden]{display:none}
+#run-over h2{margin:0;font:800 22px/1.1 system-ui;color:#ffb499;letter-spacing:.5px}
+#run-over p{margin:0;color:#e5dec8;font:600 13px/1.4 system-ui}
+#run-over button{background:#4fd632;color:#0e1c0a;border:2px solid #16360e;border-radius:6px;padding:10px 20px;font:900 14px/1 system-ui;text-shadow:none;box-shadow:0 2px 0 #16360e}
+</style></head><body><main>
+<canvas aria-label="Wildflower Meadow"></canvas>
+<div id="float-layer"></div>
+<div id="smite-flash"></div>
+<div id="grace-flash"></div>
+<img id="grace-feather-fall" src="./hud/grace-feather.png" alt="" hidden>
+
+<div id="top-left">
+  <span id="run-dist">0m · St.1</span>
+  <div id="status-bar"></div>
+</div>
+
+<div id="top-right">
+  <button id="pause-btn" type="button" aria-label="Pause" title="Pause / Resume"><span data-pause-lbl>PAUSE</span><span class="p-glyph"><b></b><b></b></span></button>
+  <button id="menu-btn" type="button" aria-label="Menu"><span>MENU</span><i></i><i></i><i></i></button>
+</div>
+<button id="pause-banner" type="button" hidden>PAUSED · TAP TO RESUME</button>
+<div id="menu-pop" hidden>
+  <button id="mode" type="button">Mode: Play</button>
+  <button id="dev-gear" type="button" hidden>Load 3★ Test Gear</button>
+  <button id="res" type="button">Res</button>
+  <button id="fullscreen" type="button">Full screen</button>
+  <button id="night" type="button">Night</button>
+  <button id="mute" type="button">Audio: On</button>
+</div>
+
+<div id="camp-actions" hidden>
+  <button id="camp-btn" type="button">Rest at Camp</button>
+  <button id="cook-btn" type="button">Cook 🔥</button>
+</div>
+<div id="cook-pop" hidden>
+  <div class="cook-head"><b>CAMPFIRE COOKING</b><button id="cook-close" class="cook-close" type="button" aria-label="Close cooking">×</button></div>
+  <div id="cook-list" class="cook-list"></div>
+  <div class="cook-gauge-wrap">
+    <div class="cook-labels"><span>BURN</span><span>1★</span><span>2★</span><span style="color:#ffe26b">3★</span><span>2★</span><span>1★</span><span>BURN</span></div>
+    <div class="cook-bar"><div id="cook-cursor"></div></div>
+  </div>
+  <div class="cook-foot"><button id="cook-act" type="button">PUT ON FIRE 🔥</button></div>
+  <div id="cook-result">Pick raw meat, heat it over the fire, and pull off on gold!</div>
+</div>
+<output>Loading meadow…</output>
+
+<div id="hud-lower">
+  <div class="action-row">
+    <button id="btn-goldshot" class="act-btn" type="button" title="Gold Shots: 2× damage for gold per hit">
+      <img src="./hud/gold-shot.png" alt="Gold Shots">
+      <span class="act-cost" data-gs-cost>2G</span>
+    </button>
+    <button id="btn-food" class="empty" type="button" title="Food Action Slot (uses highest-HP food in bag)">
+      <img data-food-icon src="" alt="Food" hidden>
+      <span class="food-empty-lbl" data-food-empty>FOOD</span>
+      <span class="food-star" data-food-star hidden></span>
+      <span class="food-cnt" data-food-cnt hidden></span>
+    </button>
+    <button id="btn-drink" class="empty" type="button" title="Drink Action Slot (uses highest-EP drink in bag)">
+      <img data-drink-icon src="" alt="Drink" hidden>
+      <span class="food-empty-lbl" data-drink-empty>DRINK</span>
+      <span class="food-cnt" data-drink-cnt hidden></span>
+    </button>
+    <button id="btn-potion" class="act-btn" type="button" title="Golden Potion: restore HP & EP for gold">
+      <img src="./hud/golden-potion.png" alt="Golden Potion">
+      <span class="act-cost" data-pot-cost>5G</span>
+      <span class="act-cd" data-pot-cd hidden></span>
+    </button>
+    <button id="btn-w1" class="act-btn big" type="button" title="Main-hand Weapon Special">
+      <img data-w1-icon src="./hud/ab-slam.png" alt="W1 Special">
+      <span class="act-cd" data-w1-cd hidden></span>
+    </button>
+    <button id="btn-w2" class="act-btn big empty" type="button" title="Off-hand Weapon Special">
+      <img data-w2-icon src="" alt="W2 Special" hidden>
+      <span class="act-cd" data-w2-cd hidden></span>
+    </button>
+    <button id="btn-rescue" class="act-btn" type="button" title="Rescue Strike: spend 1 Grace to wipe enemies on screen">
+      <img src="./hud/rescue-strike.png" alt="Rescue Strike">
+      <span class="act-cd" data-rescue-cd hidden></span>
+    </button>
+  </div>
+
+  <div class="mid-row">
+    <div class="res-pill" id="gold" aria-label="Gold"><img alt="G"><b>0</b></div>
+    <div class="cast-wrap">
+      <div id="cast-bar"><i></i><span>READY</span></div>
+      <div id="cast-name">CRUSHING BLOW</div>
+    </div>
+    <div class="res-pill" aria-label="Grace"><img src="./hud/grace-feather.png" alt="Grace"><b id="grace-count">1</b></div>
+  </div>
+
+  <div id="char-frame">
+    <div class="char-main">
+      <div id="lvl-box"><span id="lvl-num">1</span><small>LEVEL</small></div>
+      <div id="bars-mid">
+        <div id="bot-name">Bot</div>
+        <div class="meter" id="hp-bar"><i></i><span>100 / 100</span></div>
+        <div class="meter" id="ep-bar"><i></i><span>50 / 50</span></div>
+      </div>
+      <button id="bag" type="button" aria-label="Inventory">
+        <img src="./hud/bag-pouch.png" alt="Bag">
+        <small id="bag-count">0 / 36</small>
+      </button>
+    </div>
+    <div id="xp-bar"><i></i></div>
+  </div>
+</div>
+
+<section id="run-over" hidden>
+  <h2>Bot Lost</h2>
+  <p data-summary></p>
+  <button id="new-bot" type="button">Start New Bot</button>
+</section>
+</main><script type="module" src="./experiment/main.ts"></script></body></html>

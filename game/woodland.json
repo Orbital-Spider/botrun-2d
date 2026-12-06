@@ -1,25 +1,131 @@
 {
   "scenery": [
-{"id":"8ff76fd8-641a-42c0-888c-8f12fcd9f764","size":256,"kind":"tree","family":"warm green tree","file":"meadow/woodland/8ff76fd8-641a-42c0-888c-8f12fcd9f764.png"},
-{"id":"6ca35eca-a36d-45d4-aa0f-9252135762ba","size":256,"kind":"tree","family":"warm green tree","file":"meadow/woodland/6ca35eca-a36d-45d4-aa0f-9252135762ba.png"},
-{"id":"0bd7dcfa-c160-4727-a42e-460d1cb0fc4e","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/0bd7dcfa-c160-4727-a42e-460d1cb0fc4e.png"},
-{"id":"45548c96-25d6-4c6c-9060-6e8aa02cc895","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/45548c96-25d6-4c6c-9060-6e8aa02cc895.png"},
-{"id":"34102d92-a333-40ca-9f8f-a6e85dbc11c7","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/34102d92-a333-40ca-9f8f-a6e85dbc11c7.png"},
-{"id":"71b36549-5e94-4071-8ebc-f4c0f62b2625","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/71b36549-5e94-4071-8ebc-f4c0f62b2625.png"},
-{"id":"d9a548b2-9c24-4947-bd4a-2b93012a4676","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/d9a548b2-9c24-4947-bd4a-2b93012a4676.png"},
-{"id":"e9643779-bdd3-4744-9edf-cbc3a4cfcf3c","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/e9643779-bdd3-4744-9edf-cbc3a4cfcf3c.png"},
-{"id":"ef404bd7-14a2-43d1-aea2-b18f8082987a","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/ef404bd7-14a2-43d1-aea2-b18f8082987a.png"},
-{"id":"c7addcec-a7e2-4112-b46b-acf661864083","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/c7addcec-a7e2-4112-b46b-acf661864083.png"},
-{"id":"682d4abe-d6e8-4729-9e94-3ed9d809ba50","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/682d4abe-d6e8-4729-9e94-3ed9d809ba50.png"},
-{"id":"9b5fdabc-2a15-4ad5-a45b-2d2b2ba85e78","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/9b5fdabc-2a15-4ad5-a45b-2d2b2ba85e78.png"},
-{"id":"a024456d-cf03-41c0-9053-14fdfe53ebb0","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/a024456d-cf03-41c0-9053-14fdfe53ebb0.png"},
-{"id":"f75ac1e6-1297-4dad-9986-731690aa169f","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/f75ac1e6-1297-4dad-9986-731690aa169f.png"},
-{"id":"f64534fb-17e7-4a6a-84c2-ae74b7c31b5e","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/f64534fb-17e7-4a6a-84c2-ae74b7c31b5e.png"},
-{"id":"93412b2a-6831-44bd-8ee3-541953814cac","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/93412b2a-6831-44bd-8ee3-541953814cac.png"},
-{"id":"b767e728-de5c-4294-bc0a-d7d9ab11f67a","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/b767e728-de5c-4294-bc0a-d7d9ab11f67a.png"},
-{"id":"a549ea7e-997b-490b-b8cb-46af2295ec24","size":32,"kind":"log","family":"fallen log","file":"meadow/woodland/a549ea7e-997b-490b-b8cb-46af2295ec24.png"},
-{"id":"f8469a76-22b0-4769-8fd9-b413549fe18f","size":256,"kind":"tree","family":"warm green tree","file":"meadow/woodland/f8469a76-22b0-4769-8fd9-b413549fe18f.png"},
-{"id":"f31800a4-22a4-44c3-9a7b-1eed5f99c53f","size":256,"kind":"tree","family":"warm green tree","file":"meadow/woodland/f31800a4-22a4-44c3-9a7b-1eed5f99c53f.png"},
+    {
+      "id": "8ff76fd8-641a-42c0-888c-8f12fcd9f764",
+      "size": 256,
+      "kind": "tree",
+      "family": "warm green tree",
+      "file": "meadow/woodland/8ff76fd8-641a-42c0-888c-8f12fcd9f764.png"
+    },
+    {
+      "id": "6ca35eca-a36d-45d4-aa0f-9252135762ba",
+      "size": 256,
+      "kind": "tree",
+      "family": "warm green tree",
+      "file": "meadow/woodland/6ca35eca-a36d-45d4-aa0f-9252135762ba.png"
+    },
+    {
+      "id": "0bd7dcfa-c160-4727-a42e-460d1cb0fc4e",
+      "size": 32,
+      "kind": "log",
+      "family": "fallen log",
+      "file": "meadow/woodland/0bd7dcfa-c160-4727-a42e-460d1cb0fc4e.png"
+    },
+    {
+      "id": "45548c96-25d6-4c6c-9060-6e8aa02cc895",
+      "size": 32,
+      "kind": "log",
+      "family": "fallen log",
+      "file": "meadow/woodland/45548c96-25d6-4c6c-9060-6e8aa02cc895.png"
+    },
+    {
+      "id": "34102d92-a333-40ca-9f8f-a6e85dbc11c7",
+      "size": 32,
+      "kind": "log",
+      "family": "fallen log",
+      "file": "meadow/woodland/34102d92-a333-40ca-9f8f-a6e85dbc11c7.png"
+    },
+    {
+      "id": "71b36549-5e94-4071-8ebc-f4c0f62b2625",
+      "size": 32,
+      "kind": "log",
+      "family": "fallen log",
+      "file": "meadow/woodland/71b36549-5e94-4071-8ebc-f4c0f62b2625.png"
+    },
+    {
+      "id": "d9a548b2-9c24-4947-bd4a-2b93012a4676",
+      "size": 32,
+      "kind": "log",
+      "family": "fallen log",
+      "file": "meadow/woodland/d9a548b2-9c24-4947-bd4a-2b93012a4676.png"
+    },
+    {
+      "id": "e9643779-bdd3-4744-9edf-cbc3a4cfcf3c",
+      "size": 32,
+      "kind": "log",
+      "family": "fallen log",
+      "file": "meadow/woodland/e9643779-bdd3-4744-9edf-cbc3a4cfcf3c.png"
+    },
+    {
+      "id": "ef404bd7-14a2-43d1-aea2-b18f8082987a",
+      "size": 32,
+      "kind": "log",
+      "family": "fallen log",
+      "file": "meadow/woodland/ef404bd7-14a2-43d1-aea2-b18f8082987a.png"
+    },
+    {
+      "id": "c7addcec-a7e2-4112-b46b-acf661864083",
+      "size": 32,
+      "kind": "log",
+      "family": "fallen log",
+      "file": "meadow/woodland/c7addcec-a7e2-4112-b46b-acf661864083.png"
+    },
+    {
+      "id": "682d4abe-d6e8-4729-9e94-3ed9d809ba50",
+      "size": 32,
+      "kind": "log",
+      "family": "fallen log",
+      "file": "meadow/woodland/682d4abe-d6e8-4729-9e94-3ed9d809ba50.png"
+    },
+    {
+      "id": "9b5fdabc-2a15-4ad5-a45b-2d2b2ba85e78",
+      "size": 32,
+      "kind": "log",
+      "family": "fallen log",
+      "file": "meadow/woodland/9b5fdabc-2a15-4ad5-a45b-2d2b2ba85e78.png"
+    },
+    {
+      "id": "a024456d-cf03-41c0-9053-14fdfe53ebb0",
+      "size": 32,
+      "kind": "log",
+      "family": "fallen log",
+      "file": "meadow/woodland/a024456d-cf03-41c0-9053-14fdfe53ebb0.png"
+    },
+    {
+      "id": "f75ac1e6-1297-4dad-9986-731690aa169f",
+      "size": 32,
+      "kind": "log",
+      "family": "fallen log",
+      "file": "meadow/woodland/f75ac1e6-1297-4dad-9986-731690aa169f.png"
+    },
+    {
+      "id": "f64534fb-17e7-4a6a-84c2-ae74b7c31b5e",
+      "size": 32,
+      "kind": "log",
+      "family": "fallen log",
+      "file": "meadow/woodland/f64534fb-17e7-4a6a-84c2-ae74b7c31b5e.png"
+    },
+    {
+      "id": "b767e728-de5c-4294-bc0a-d7d9ab11f67a",
+      "size": 32,
+      "kind": "log",
+      "family": "fallen log",
+      "file": "meadow/woodland/b767e728-de5c-4294-bc0a-d7d9ab11f67a.png"
+    },
+    {
+      "id": "a549ea7e-997b-490b-b8cb-46af2295ec24",
+      "size": 32,
+      "kind": "log",
+      "family": "fallen log",
+      "file": "meadow/woodland/a549ea7e-997b-490b-b8cb-46af2295ec24.png"
+    },
+    {
+      "id": "f31800a4-22a4-44c3-9a7b-1eed5f99c53f",
+      "size": 256,
+      "kind": "tree",
+      "family": "warm green tree",
+      "file": "meadow/woodland/f31800a4-22a4-44c3-9a7b-1eed5f99c53f.png"
+    },
     {
       "id": "cf68a6a9-b59d-4559-a5da-219afad286e7",
       "file": "meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png",
@@ -29,7 +135,6 @@
     },
     {
       "id": "9286cb08-a7de-4d9e-bdc2-9af17c250a5d",
-      "abandoned": true,
       "abandoned": true,
       "file": "meadow/woodland/9286cb08-a7de-4d9e-bdc2-9af17c250a5d.png",
       "kind": "prop",
@@ -338,25 +443,11 @@
       "size": 24
     },
     {
-      "id": "f5d4bcdc-0bc2-4ad2-a1f6-b01d73e697a1",
-      "file": "meadow/woodland/f5d4bcdc-0bc2-4ad2-a1f6-b01d73e697a1.png",
-      "kind": "grass",
-      "family": "dark-ish warm green grass",
-      "size": 16
-    },
-    {
       "id": "a91851d2-4329-491d-a70e-a741424b1046",
       "file": "meadow/woodland/a91851d2-4329-491d-a70e-a741424b1046.png",
       "kind": "grass",
       "family": "warm green grass tufts",
       "size": 24
-    },
-    {
-      "id": "c8e7b436-e3ff-41c1-98ed-d7800050a36b",
-      "file": "meadow/woodland/c8e7b436-e3ff-41c1-98ed-d7800050a36b.png",
-      "kind": "grass",
-      "family": "dark-ish warm green grass",
-      "size": 16
     },
     {
       "id": "d5ac2f9a-cd88-4cb5-b420-be838f9ed5e6",
@@ -375,13 +466,6 @@
     {
       "id": "745a246b-d2a4-4a0d-97c7-7fac034cd7bf",
       "file": "meadow/woodland/745a246b-d2a4-4a0d-97c7-7fac034cd7bf.png",
-      "kind": "grass",
-      "family": "dark-ish warm green grass",
-      "size": 16
-    },
-    {
-      "id": "7f9244d3-2514-4fd7-9394-ed2de4732b52",
-      "file": "meadow/woodland/7f9244d3-2514-4fd7-9394-ed2de4732b52.png",
       "kind": "grass",
       "family": "dark-ish warm green grass",
       "size": 16
@@ -608,13 +692,6 @@
       "file": "meadow/woodland/b6b28c54-4511-43d4-afd5-eedf8eb58ba9.png",
       "kind": "tree",
       "family": "a green birch",
-      "size": 168
-    },
-    {
-      "id": "c53d6862-53f3-4657-9532-f0638c2a1c56",
-      "file": "meadow/woodland/c53d6862-53f3-4657-9532-f0638c2a1c56.png",
-      "kind": "tree",
-      "family": "a green tree",
       "size": 168
     },
     {
