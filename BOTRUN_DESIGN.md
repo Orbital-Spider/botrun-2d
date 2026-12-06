@@ -48,7 +48,7 @@ The gameplay HUD keeps the center clear and stays faithful to the proportions of
 
 ### Audio direction
 - Full medieval fantasy RPG soundscape: melee/weapon hits, Gold Shot charge + golden crystalline burst impact (Lineage 2 Soulshot-inspired), Golden Potion drink, Rescue Strike thunder/smite, Slime/Wolf/Bandit SFX, loot coin clinks, chest open, equip/combine/level-up chimes, and UI clicks.
-- **Ambience-first:** continuous daytime meadow breeze/birdsong, nighttime crickets/wind, and proximity campfire crackle; **music plays only occasionally** (soft medieval lute/flute/strings cues separated by long ambient stretches).
+- **Ambience-first:** continuous daytime meadow breeze/birdsong, nighttime crickets/wind, and proximity campfire crackle; **music plays only occasionally** (soft medieval lute/flute/strings cues separated by ambient stretches). All audio (SFX, ambience, and travel music) runs strictly through the Web Audio API (no `HTMLAudioElement` background media session) and immediately silences/suspends when switching apps, losing focus, dimming/locking the screen, or closing the tab/app. Travel music fades out on permanent Bot death and resumes cadence shortly after starting a new Bot run.
 
 ### Death and Grace
 
@@ -136,11 +136,11 @@ The playable Wildflower Meadow encounter is the project's first alpha. It is a t
 
 ## Current work
 
-**Stopped at (2026-12-06, 18:21):** Completed 3× larger 3D arcing combat text, softened Level-Up thunder + restored holy chants per level, soft bass on Gold Shots, and Drink HUD action slot with tighter enlarged buttons:
-- **3× Bigger 3D Arcing Combat Text (`game/experiment/main.ts`):** Scaled 3D combat text billboards 3× larger (`108–138` units wide on `320×112` crisp textures) with wider parabolic 3D arcs around targets.
-- **Level-Up & Gold Shots Audio Tuning (`game/experiment/audio.ts`, `game/experiment/main.ts`):** Dropped `level-holy.wav` fanfare to bare minimum (`0.07`) and balanced the angelic **"ahhhh" holy choir** (`level-choir.wav`, `0.52`, −30%, both playing once per level-up), while a soft, powerful **distant rolling thunder** (`level-thunder.wav`, `volume 0.78`, `+4 dB` lowshelf + `480 Hz` lowpass) rumbles once for each staggered level cast. Added soft bass warmth (`+4.5 dB` lowshelf) to `goldshot_hit` and `goldshot_charge`. Doubled camp & cooking UI button sizes (`58–68px`) for effortless mobile thumb tapping.
-- **Drink HUD Action Slot & Tighter Larger Action Row (`game/index.html`, `game/experiment/equipment.ts`, `game/experiment/main.ts`):** Added a WoW-style `#btn-drink` square action slot right beside `#btn-food` (auto-loads highest-EP drink in bag: `Fresh Milk` / `Slime Gel`, or shows empty `DRINK` when out) and enlarged all 7 `.action-row` buttons (`48px` circles, `44px` Food/Drink squares, `55px` `W1`/`W2`) with tight `2px` gaps spanning `3..357px` cleanly inside `360px`.
-- `npm run build` passed and live `360×675` mobile smoke verification passed (`0` console errors, `0` 404s).
+**Stopped at (2026-12-06, 20:55):** Fixed mobile background audio leak and unreliable/missing travel music playback (`game/experiment/audio.ts`, `game/experiment/main.ts`):
+- **Web Audio Music & Lifecycle Suspend (`game/experiment/audio.ts`):** Replaced `HTMLAudioElement` music playback with Web Audio API (`AudioBufferSourceNode` routed through the single master gain node) so mobile browsers never create a lingering OS background media session or reject delayed `Audio.play()` calls via autoplay policy. Added `visibilitychange`, `blur`/`focus`, `pagehide`/`pageshow`, `freeze`/`resume`, `beforeunload`, and `AudioContext.onstatechange` guards to immediately zero master gain and suspend/teardown audio when alt-tabbing, switching apps, dimming/locking the screen, or closing the tab/app. Also fixed `loadBuffer` so failed fetches clear from `loading` and can retry.
+- **Death & New-Bot Music Reset (`game/experiment/audio.ts`, `game/experiment/main.ts`):** Travel music now fades out cleanly on permanent Bot death (`sfx.onPlayerDeath()`), does not trigger while dead, and resets its cue timer (`sfx.onNewRun()`, ~8s into a new run; ~16s initial, 45–80s between cues) when starting a new Bot.
+- Previous slice (18:21) completed 3× larger 3D arcing combat text, softened Level-Up thunder + restored holy chants per level, soft bass on Gold Shots, and Drink HUD action slot with tighter enlarged buttons.
+- `npm run build` passed.
 
 **Next:**
 - Owner playtest of the `Play` mode MVP loop on phone to evaluate fun, pacing, steering feel, abilities, and loot economy.

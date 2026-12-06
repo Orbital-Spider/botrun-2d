@@ -75,25 +75,65 @@ class AudioEngine {
   private loading = new Map<string, Promise<AudioBuffer | null>>();
   private muted = false;
   private unlocked = false;
+  private backgrounded = false;
 
   // Ambience looping channels
   private ambGains: Partial<Record<keyof typeof AMBIENCE_FILES, GainNode>> = {};
+  private ambSources: AudioBufferSourceNode[] = [];
   private ambStarted = false;
 
-  // Occasional music state
-  private musicEl: HTMLAudioElement | null = null;
+  // Occasional music state (Web Audio API so mobile browsers never hold an OS media session or block autoplay)
+  private musicSource: AudioBufferSourceNode | null = null;
+  private musicGain: GainNode | null = null;
   private musicTrackIdx = 0;
   private musicPlaying = false;
-  private nextMusicAt = 32; // start with ~32s of pure meadow ambience before first cue
+  private musicLoading = false;
+  private musicToken = 0;
+  private nextMusicAt = 16; // start with ~16s of meadow ambience before first cue
   private elapsed = 0;
   private stepTimer = 0;
 
   constructor() {
     const unlock = () => {
+      if (document.hidden) return;
+      this.backgrounded = false;
       this.unlock();
+      this.resumeFromBackground();
     };
     window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("touchstart", unlock, { passive: true });
     window.addEventListener("keydown", unlock, { passive: true });
+
+    // Suspend audio immediately whenever the app is backgrounded, alt-tabbed, screen dims/locks, or closed.
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden || document.visibilityState !== "visible") {
+        this.suspendForBackground();
+      } else {
+        this.resumeFromBackground();
+      }
+    });
+    window.addEventListener("blur", () => {
+      this.suspendForBackground();
+    });
+    window.addEventListener("focus", () => {
+      if (!document.hidden) this.resumeFromBackground();
+    });
+    window.addEventListener("pagehide", (e) => {
+      this.suspendForBackground();
+      if (!e.persisted) this.teardown();
+    });
+    window.addEventListener("pageshow", () => {
+      if (!document.hidden) this.resumeFromBackground();
+    });
+    document.addEventListener("freeze", () => {
+      this.suspendForBackground();
+    });
+    document.addEventListener("resume", () => {
+      if (!document.hidden) this.resumeFromBackground();
+    });
+    window.addEventListener("beforeunload", () => {
+      this.teardown();
+    });
   }
 
   private ensureContext(): AudioContext | null {
@@ -102,16 +142,78 @@ class AudioEngine {
     if (!AudioCtx) return null;
     this.ctx = new AudioCtx();
     this.master = this.ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : 1;
+    this.master.gain.value = this.muted || this.backgrounded ? 0 : 1;
     this.master.connect(this.ctx.destination);
+    this.ctx.onstatechange = () => {
+      if (!this.ctx) return;
+      if ((this.backgrounded || document.hidden) && this.ctx.state === "running") {
+        void this.ctx.suspend().catch(() => {});
+      }
+    };
     return this.ctx;
   }
 
+  private suspendForBackground() {
+    this.backgrounded = true;
+    if (this.master && this.ctx) {
+      try {
+        this.master.gain.cancelScheduledValues(this.ctx.currentTime);
+        this.master.gain.setValueAtTime(0, this.ctx.currentTime);
+      } catch {
+        // ignore if context is already closed
+      }
+    }
+    if (this.ctx && this.ctx.state === "running") {
+      void this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  private resumeFromBackground() {
+    if (document.hidden || document.visibilityState !== "visible") return;
+    this.backgrounded = false;
+    if (!this.ctx || !this.master) return;
+    try {
+      const now = this.ctx.currentTime;
+      this.master.gain.cancelScheduledValues(now);
+      this.master.gain.setTargetAtTime(this.muted ? 0 : 1, now, 0.04);
+    } catch {
+      // ignore
+    }
+    if (this.ctx.state !== "running" && this.ctx.state !== "closed") {
+      void this.ctx.resume().catch(() => {});
+    }
+  }
+
+  private teardown() {
+    this.suspendForBackground();
+    this.stopMusic(0);
+    for (const src of this.ambSources) {
+      try {
+        src.stop();
+        src.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    this.ambSources = [];
+    this.ambGains = {};
+    this.ambStarted = false;
+    if (this.ctx && this.ctx.state !== "closed") {
+      void this.ctx.close().catch(() => {});
+    }
+    this.ctx = null;
+    this.master = null;
+    this.unlocked = false;
+    this.buffers.clear();
+    this.loading.clear();
+  }
+
   unlock() {
+    if (document.hidden || this.backgrounded) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
-    if (ctx.state === "suspended") {
-      void ctx.resume();
+    if (ctx.state !== "running" && ctx.state !== "closed") {
+      void ctx.resume().catch(() => {});
     }
     if (!this.unlocked) {
       this.unlocked = true;
@@ -129,11 +231,8 @@ class AudioEngine {
 
   setMuted(muted: boolean) {
     this.muted = muted;
-    if (this.master && this.ctx) {
+    if (this.master && this.ctx && !this.backgrounded) {
       this.master.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.05);
-    }
-    if (this.musicEl) {
-      this.musicEl.muted = muted;
     }
   }
 
@@ -152,27 +251,34 @@ class AudioEngine {
 
     const p = fetch(url)
       .then(res => (res.ok ? res.arrayBuffer() : null))
-      .then(arr => (arr ? ctx.decodeAudioData(arr) : null))
+      .then(arr => (arr && this.ctx === ctx ? ctx.decodeAudioData(arr) : null))
       .then(buf => {
-        if (buf) this.buffers.set(url, buf);
-        return buf;
+        if (buf && this.ctx === ctx) {
+          this.buffers.set(url, buf);
+          return buf;
+        }
+        this.loading.delete(url);
+        return null;
       })
-      .catch(() => null);
+      .catch(() => {
+        this.loading.delete(url);
+        return null;
+      });
     this.loading.set(url, p);
     return p;
   }
 
   play(name: SfxName, volumeScale = 1) {
-    if (this.muted) return;
+    if (this.muted || this.backgrounded || document.hidden) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.master) return;
-    if (ctx.state === "suspended") void ctx.resume();
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
 
     const spec = SFX_FILES[name];
     const cached = this.buffers.get(spec.url);
     if (!cached) {
       void this.loadBuffer(spec.url).then(buf => {
-        if (buf && !this.muted) {
+        if (buf && !this.muted && !this.backgrounded && !document.hidden) {
           this.fireBuffer(buf, spec.volume * volumeScale, spec.jitter ?? 0, spec.bassBoost ?? 0, spec.lowpassHz);
         }
       });
@@ -182,7 +288,7 @@ class AudioEngine {
   }
 
   private fireBuffer(buf: AudioBuffer, volume: number, jitter: number, bassBoost = 0, lowpassHz?: number) {
-    if (!this.ctx || !this.master) return;
+    if (!this.ctx || !this.master || this.backgrounded || document.hidden) return;
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
     if (jitter > 0) {
@@ -219,7 +325,7 @@ class AudioEngine {
 
     for (const [key, url] of Object.entries(AMBIENCE_FILES) as [keyof typeof AMBIENCE_FILES, string][]) {
       const buf = await this.loadBuffer(url);
-      if (!buf || !this.ctx || !this.master) continue;
+      if (!buf || !this.ctx || this.ctx !== ctx || !this.master) continue;
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
       src.loop = true;
@@ -229,43 +335,104 @@ class AudioEngine {
       gain.connect(this.master);
       src.start();
       this.ambGains[key] = gain;
+      this.ambSources.push(src);
     }
   }
 
+  private stopMusic(fadeSeconds = 0.8) {
+    this.musicToken++;
+    this.musicLoading = false;
+    this.musicPlaying = false;
+    const src = this.musicSource;
+    const gain = this.musicGain;
+    this.musicSource = null;
+    this.musicGain = null;
+    if (!src) return;
+    try {
+      if (gain && this.ctx && fadeSeconds > 0 && this.ctx.state === "running") {
+        const now = this.ctx.currentTime;
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(gain.gain.value, now);
+        gain.gain.linearRampToValueAtTime(0, now + fadeSeconds);
+        src.stop(now + fadeSeconds + 0.05);
+      } else {
+        src.stop();
+        src.disconnect();
+      }
+    } catch {
+      // ignore if already stopped
+    }
+  }
+
+  /** Fade out travel music when the Bot dies permanently. */
+  onPlayerDeath() {
+    this.stopMusic(1.2);
+  }
+
+  /** Reset music cadence when starting a new Bot run so travel music plays shortly after setting out. */
+  onNewRun() {
+    this.unlock();
+    this.stopMusic(0.4);
+    this.nextMusicAt = this.elapsed + 8;
+  }
+
   private triggerMusicCue() {
-    if (this.musicPlaying || this.muted) return;
+    if (this.musicPlaying || this.musicLoading || this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
     const url = MUSIC_TRACKS[this.musicTrackIdx % MUSIC_TRACKS.length];
     this.musicTrackIdx++;
-    const el = new Audio(url);
-    el.volume = 0;
-    el.muted = this.muted;
-    this.musicEl = el;
-    this.musicPlaying = true;
-    el.onended = () => {
-      this.musicPlaying = false;
-      this.musicEl = null;
-      // Rest in pure meadow ambience for 75-125s before next occasional music cue.
-      this.nextMusicAt = this.elapsed + 75 + Math.random() * 50;
-    };
-    el.onerror = () => {
-      this.musicPlaying = false;
-      this.musicEl = null;
-      this.nextMusicAt = this.elapsed + 90;
-    };
-    void el.play().catch(() => {
-      this.musicPlaying = false;
-      this.musicEl = null;
-      this.nextMusicAt = this.elapsed + 30;
+    this.musicLoading = true;
+    const token = ++this.musicToken;
+
+    void this.loadBuffer(url).then(buf => {
+      if (token !== this.musicToken) return;
+      this.musicLoading = false;
+      if (!buf || !this.ctx || this.ctx !== ctx || !this.master || this.muted || this.backgrounded || document.hidden) {
+        this.nextMusicAt = this.elapsed + 12;
+        return;
+      }
+      if (ctx.state !== "running" && ctx.state !== "closed") {
+        void ctx.resume().catch(() => {});
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const gain = ctx.createGain();
+      const now = ctx.currentTime;
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(0.22, now + 3.0);
+      src.connect(gain);
+      gain.connect(this.master);
+      this.musicSource = src;
+      this.musicGain = gain;
+      this.musicPlaying = true;
+      src.onended = () => {
+        if (this.musicSource !== src) return;
+        this.musicSource = null;
+        this.musicGain = null;
+        this.musicPlaying = false;
+        // Rest in meadow ambience for 45-80s before next occasional travel music cue.
+        this.nextMusicAt = this.elapsed + 45 + Math.random() * 35;
+      };
+      try {
+        src.start();
+      } catch {
+        this.musicSource = null;
+        this.musicGain = null;
+        this.musicPlaying = false;
+        this.nextMusicAt = this.elapsed + 15;
+      }
     });
   }
 
   /** Call once per frame from the render loop to smoothly crossfade ambience, footsteps, and occasional music. */
-  update(options: { dt: number; isNight: boolean; campfireDist: number; running: boolean }) {
-    this.elapsed += options.dt;
+  update(options: { dt: number; isNight: boolean; campfireDist: number; running: boolean; alive?: boolean }) {
+    if (document.hidden || this.backgrounded) return;
     if (!this.unlocked) return;
+    this.elapsed += options.dt;
 
     // Crossfade Day / Night meadow ambience + proximity campfire crackle
-    if (this.ctx) {
+    if (this.ctx && this.ctx.state === "running") {
       const now = this.ctx.currentTime;
       const dayGain = this.ambGains.day;
       const nightGain = this.ambGains.night;
@@ -289,13 +456,9 @@ class AudioEngine {
       this.stepTimer = 0.08;
     }
 
-    // Occasional gentle travel music cue with soft fade-in
-    if (this.musicPlaying && this.musicEl) {
-      const targetVol = this.muted ? 0 : 0.22;
-      if (this.musicEl.volume < targetVol) {
-        this.musicEl.volume = Math.min(targetVol, this.musicEl.volume + options.dt * 0.08);
-      }
-    } else if (!this.muted && this.elapsed >= this.nextMusicAt) {
+    // Occasional gentle travel music cue (only while alive and unmuted)
+    const alive = options.alive ?? true;
+    if (alive && !this.muted && !this.musicPlaying && !this.musicLoading && this.elapsed >= this.nextMusicAt) {
       this.triggerMusicCue();
     }
   }

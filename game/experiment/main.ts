@@ -2004,6 +2004,7 @@ async function play() {
     updateBagLabel();
     updateRunHud();
     inventory.refresh();
+    sfx.onNewRun();
     sfx.play("ui_click");
     void hero.sheet!.compose(hero.equipped);
     showToast("New Bot begins the run!");
@@ -2237,6 +2238,7 @@ async function play() {
         campTarget = null;
         closeCookingUI();
         goldShotsOn = false;
+        sfx.onPlayerDeath();
         sfx.play("player_death");
         spawnSplatter(hero.x, hero.z, "blood", 32, 1.2);
         pose(hero, "death", t);
@@ -2965,6 +2967,7 @@ async function play() {
       isNight: nightBtn.textContent === "Day",
       campfireDist: campDist,
       running: !paused && heroRunning && hero.hp > 0,
+      alive: hero.hp > 0,
     });
 
     updateRunHud();
