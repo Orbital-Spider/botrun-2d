@@ -1,4 +1,5 @@
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
+import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
@@ -6,35 +7,121 @@ import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTextur
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
-import {V,camera,fires,fireMaterials,height,scene,sky,sun,depth,footOf,props,type FireSpot} from "./world";
+import {V,camera,fires,fireMaterials,height,scene,sky,sun,sunShadows,setSunDirection,depth,footOf,props,type FireSpot} from "./world";
 
-function fireLight(name:string,position:InstanceType<typeof V>,range:number,emitter:string){
-  const light=new PointLight(name,position.clone(),scene);
-  light.diffuse=new Color3(1,.38,.09);
-  light.range=range;
-  light.shadowMinZ=2;
-  light.shadowMaxZ=range;
-  const shadows=new ShadowGenerator(256,light);
-  shadows.bias=.002;
-  shadows.setDarkness(.325);
-  const map=shadows.getShadowMap()!;
-  map.refreshRate=2;
-  map.renderList=sun.getShadowGenerator()!.getShadowMap()!.renderList;
-  let nearby:AbstractMesh[]=[];
-  map.getCustomRenderList=(face,casters)=>{
-    if(face===0)nearby=(casters??[]).filter(mesh=>{
-      if(mesh.name===emitter)return false;
-      const bounds=mesh.getBoundingInfo().boundingSphere;
-      return V.DistanceSquared(bounds.centerWorld,light.position)<(range+bounds.radiusWorld)**2;
-    });
-    return nearby;
+export type TimePhase = "Day" | "Dusk" | "Night" | "Dawn";
+
+// Natural 10-minute cycle: 4m Day, 1m Dusk (Golden Hour), 4m Night, 1m Dawn (Golden Hour)
+// (5 min day-half + 5 min night-half with romantic golden hour transitions)
+const CYCLE_DURATION = 600;
+const PHASE_JUMPS: { phase: TimePhase; sec: number }[] = [
+  { phase: "Day", sec: 20 },
+  { phase: "Dusk", sec: 258 },
+  { phase: "Night", sec: 320 },
+  { phase: "Dawn", sec: 562 },
+];
+
+interface Keyframe {
+  t: number; // 0..600
+  sunDx: number; sunDy: number; sunDz: number; // 3D sun angle (low Y = long romantic shadows!)
+  sunI: number;
+  sunR: number; sunG: number; sunB: number;
+  skyI: number;
+  skyR: number; skyG: number; skyB: number;
+  tintR: number; tintG: number; tintB: number;
+  shadowDark: number; // 0 = deepest shadows, 1 = no shadow
+  night: number;  // 0 = brightest noon, 1 = deepest night
+  dusk: number;   // 0..1 evening golden orange
+  dawn: number;   // 0..1 morning romantic blue
+  fireWarmth: number;
+}
+
+const KEYFRAMES: Keyframe[] = [
+  // Bright summer day (0..230s): sun slowly arcs from morning -> high noon -> warm afternoon
+  { t: 0,   sunDx:  0.18, sunDy: -0.92, sunDz: -0.33, sunI: 1.32, sunR: 0.98, sunG: 0.98, sunB: 0.96, skyI: 0.84, skyR: 0.96, skyG: 0.99, skyB: 1.00, tintR: 0.99, tintG: 1.00, tintB: 1.01, shadowDark: 0.22, night: 0.04, dusk: 0.00, dawn: 0.08, fireWarmth: 0.12 },
+  { t: 120, sunDx:  0.36, sunDy: -1.00, sunDz: -0.33, sunI: 1.38, sunR: 1.00, sunG: 0.98, sunB: 0.93, skyI: 0.86, skyR: 1.00, skyG: 1.00, skyB: 1.00, tintR: 1.00, tintG: 1.00, tintB: 1.00, shadowDark: 0.22, night: 0.00, dusk: 0.00, dawn: 0.00, fireWarmth: 0.12 },
+  { t: 228, sunDx:  0.54, sunDy: -0.80, sunDz: -0.34, sunI: 1.48, sunR: 1.00, sunG: 0.90, sunB: 0.76, skyI: 0.76, skyR: 0.95, skyG: 0.91, skyB: 0.96, tintR: 1.03, tintG: 0.97, tintB: 0.90, shadowDark: 0.18, night: 0.08, dusk: 0.20, dawn: 0.00, fireWarmth: 0.18 },
+  // Dusk Golden Hour (240..300s): intense low fiery orange sun + long dramatic shadows + deep violet-blue sky fill!
+  { t: 256, sunDx:  0.88, sunDy: -0.34, sunDz: -0.36, sunI: 2.15, sunR: 1.00, sunG: 0.46, sunB: 0.12, skyI: 0.38, skyR: 0.40, skyG: 0.34, skyB: 0.72, tintR: 1.12, tintG: 0.82, tintB: 0.62, shadowDark: 0.10, night: 0.42, dusk: 1.00, dawn: 0.00, fireWarmth: 0.38 },
+  { t: 280, sunDx:  0.94, sunDy: -0.26, sunDz: -0.34, sunI: 1.35, sunR: 1.00, sunG: 0.30, sunB: 0.14, skyI: 0.28, skyR: 0.30, skyG: 0.26, skyB: 0.66, tintR: 0.88, tintG: 0.62, tintB: 0.66, shadowDark: 0.08, night: 0.76, dusk: 0.75, dawn: 0.00, fireWarmth: 0.56 },
+  // Deep Diablo-2 Moonlit Night (300..540s): moon arcs gently, deepest darkness at midnight (420s)
+  { t: 306, sunDx:  0.42, sunDy: -0.78, sunDz: -0.32, sunI: 0.22, sunR: 0.48, sunG: 0.62, sunB: 1.00, skyI: 0.24, skyR: 0.28, skyG: 0.38, skyB: 0.74, tintR: 0.46, tintG: 0.50, tintB: 0.65, shadowDark: 0.18, night: 0.94, dusk: 0.00, dawn: 0.00, fireWarmth: 0.70 },
+  { t: 420, sunDx:  0.00, sunDy: -0.88, sunDz: -0.32, sunI: 0.17, sunR: 0.44, sunG: 0.58, sunB: 1.00, skyI: 0.20, skyR: 0.24, skyG: 0.34, skyB: 0.68, tintR: 0.42, tintG: 0.46, tintB: 0.62, shadowDark: 0.16, night: 1.00, dusk: 0.00, dawn: 0.00, fireWarmth: 0.76 },
+  { t: 534, sunDx: -0.45, sunDy: -0.75, sunDz: -0.32, sunI: 0.22, sunR: 0.48, sunG: 0.62, sunB: 1.00, skyI: 0.24, skyR: 0.28, skyG: 0.38, skyB: 0.74, tintR: 0.46, tintG: 0.50, tintB: 0.65, shadowDark: 0.18, night: 0.92, dusk: 0.00, dawn: 0.00, fireWarmth: 0.70 },
+  // Dawn Blue Hour -> Crisp Morning (540..600s): intense low cool-blue/silver morning sun from the east + long westward shadows!
+  { t: 558, sunDx: -0.90, sunDy: -0.30, sunDz: -0.34, sunI: 1.45, sunR: 0.58, sunG: 0.78, sunB: 1.00, skyI: 0.42, skyR: 0.34, skyG: 0.54, skyB: 0.96, tintR: 0.74, tintG: 0.86, tintB: 1.08, shadowDark: 0.12, night: 0.58, dusk: 0.00, dawn: 1.00, fireWarmth: 0.44 },
+  { t: 580, sunDx: -0.72, sunDy: -0.44, sunDz: -0.34, sunI: 1.78, sunR: 0.84, sunG: 0.92, sunB: 1.00, skyI: 0.66, skyR: 0.64, skyG: 0.80, skyB: 1.00, tintR: 0.92, tintG: 0.97, tintB: 1.06, shadowDark: 0.16, night: 0.24, dusk: 0.00, dawn: 0.70, fireWarmth: 0.24 },
+  { t: 600, sunDx:  0.18, sunDy: -0.92, sunDz: -0.33, sunI: 1.32, sunR: 0.98, sunG: 0.98, sunB: 0.96, skyI: 0.84, skyR: 0.96, skyG: 0.99, skyB: 1.00, tintR: 0.99, tintG: 1.00, tintB: 1.01, shadowDark: 0.22, night: 0.04, dusk: 0.00, dawn: 0.08, fireWarmth: 0.12 },
+];
+
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+
+function sampleSky(sec: number) {
+  const t = ((sec % CYCLE_DURATION) + CYCLE_DURATION) % CYCLE_DURATION;
+  let i = 0;
+  while (i < KEYFRAMES.length - 2 && KEYFRAMES[i + 1].t < t) i++;
+  const a = KEYFRAMES[i];
+  const b = KEYFRAMES[i + 1];
+  const k = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0;
+  const s = k * k * (3 - 2 * k); // smoothstep for silky lighting transitions
+  const phase: TimePhase = t < 240 ? "Day" : t < 300 ? "Dusk" : t < 540 ? "Night" : "Dawn";
+  return {
+    phase,
+    sunDx: lerp(a.sunDx, b.sunDx, s),
+    sunDy: lerp(a.sunDy, b.sunDy, s),
+    sunDz: lerp(a.sunDz, b.sunDz, s),
+    sunI: lerp(a.sunI, b.sunI, s),
+    sunR: lerp(a.sunR, b.sunR, s),
+    sunG: lerp(a.sunG, b.sunG, s),
+    sunB: lerp(a.sunB, b.sunB, s),
+    skyI: lerp(a.skyI, b.skyI, s),
+    skyR: lerp(a.skyR, b.skyR, s),
+    skyG: lerp(a.skyG, b.skyG, s),
+    skyB: lerp(a.skyB, b.skyB, s),
+    tintR: lerp(a.tintR, b.tintR, s),
+    tintG: lerp(a.tintG, b.tintG, s),
+    tintB: lerp(a.tintB, b.tintB, s),
+    shadowDark: lerp(a.shadowDark, b.shadowDark, s),
+    night: lerp(a.night, b.night, s),
+    dusk: lerp(a.dusk, b.dusk, s),
+    dawn: lerp(a.dawn, b.dawn, s),
+    fireWarmth: lerp(a.fireWarmth, b.fireWarmth, s),
   };
-  return light;
 }
 
 export function campfire(){
   const dot=new DynamicTexture("Particle",{width:8,height:8},scene,false,Texture.NEAREST_SAMPLINGMODE);
   const ctx=dot.getContext();ctx.fillStyle="white";ctx.fillRect(2,1,4,6);ctx.fillRect(1,2,6,4);dot.update();
+
+  // Single always-enabled shared campfire PointLight so Babylon NEVER recompiles PBR shaders mid-run!
+  const sharedLight = new PointLight("CampfireLight", new V(320, 30, 0), scene);
+  sharedLight.diffuse = new Color3(1, 0.38, 0.09);
+  sharedLight.range = 225;
+  sharedLight.intensity = 0;
+  sharedLight.shadowMinZ = 2;
+  sharedLight.shadowMaxZ = 225;
+  const sharedShadows = new ShadowGenerator(256, sharedLight);
+  sharedShadows.bias = 0.002;
+  sharedShadows.setDarkness(0.08);
+  const shadowMap = sharedShadows.getShadowMap()!;
+  shadowMap.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
+  shadowMap.renderList = sun.getShadowGenerator()!.getShadowMap()!.renderList;
+  let activeEmitterKey = "";
+  let shadowsEnabledNow = false;
+  let nearbyCasters: AbstractMesh[] = [];
+  shadowMap.getCustomRenderList = (face, casters) => {
+    if (!shadowsEnabledNow) return [];
+    if (face === 0) {
+      const range = sharedLight.range;
+      nearbyCasters = (casters ?? []).filter(mesh => {
+        if (mesh.name === activeEmitterKey) return false;
+        const bounds = mesh.getBoundingInfo().boundingSphere;
+        return V.DistanceSquared(bounds.centerWorld, sharedLight.position) < (range + bounds.radiusWorld) ** 2;
+      });
+    }
+    return nearbyCasters;
+  };
+
   function plume(origin:InstanceType<typeof V>,name:string,rate:number,life:number,colour:Color4,end:Color4){
     const p=new ParticleSystem(name,64,scene);p.particleTexture=dot;p.emitter=origin;
     p.direction1=new V(-.15,1,-.1);p.direction2=new V(.25,1,.1);p.updateSpeed=1/60;
@@ -43,37 +130,44 @@ export function campfire(){
     if(name==="Smoke")p.blendMode=ParticleSystem.BLENDMODE_STANDARD;
     p.start();return p;
   }
-  // Each fire is placed from its placement alone: position, scale, and where its painted
-  // flame sits in the sprite (measured from the emission mask).
+
+  // Each fire owns its particles & computed light anchor; the single shared PointLight hops to the closest visible fire.
   function build(spot:FireSpot){
     const embers=spot.key==="93630188-d917-47ba-8e0a-1092b6c8bbe2";
-    const origin=new V(),smoke=new V();
-    const light=fireLight(spot.key,origin.clone(),embers?145:225,spot.key);
+    const origin=new V(),smoke=new V(),lightPos=new V();
     const sparks=plume(origin,"Sparks",embers?2:6,1.1,new Color4(1,.68,.13,.9),new Color4(1,.15,.01,0));
     const fume=plume(smoke,"Smoke",embers?3:5,1.7,new Color4(.45,.43,.4,.18),new Color4(.5,.5,.5,0));
     const flame=embers?null:plume(origin,"Flame",12,.45,new Color4(1,.56,.11,.7),new Color4(1,.22,.02,0));
-    const source={light,embers,scale:1,spot,systems:[sparks,fume,flame].filter(Boolean) as ParticleSystem[],place(s:FireSpot){
-      source.spot=s;const scale=source.scale=Math.sqrt(s.sx*s.sy);
-      const size=64,foot=footOf(s.key,size),a=anchors.get(s.key)??{x:size/2,y:foot-(embers?9:21)};
-      const z=depth(s.row),x=s.x+(a.x-size/2)*s.sx,ground=height(x,z);
-      // Sprite rows above the foot become world height through the card's 1/slope stretch.
-      const up=(foot-a.y)*s.sy/Math.SQRT1_2;
-      origin.set(x,ground+up,z-1.5);
-      smoke.set(x,ground+up+(embers?4:18)*s.sy,z-1.5);
-      // The glow sits over the painted bed: a ground-level pit reads its embers as depth, not height.
-      // Tall flames start lower, at the logs, so the lit fire moves back less.
-      light.position.set(x,ground+(embers?12:30)*s.sy,z+(foot-a.y)*(embers?1:.4)*s.sy/Math.SQRT1_2);
-      light.range=(embers?145:225)*scale;light.shadowMaxZ=light.range;
-      for(const [p,size,speed] of [[sparks,2,embers?18:35],[fume,9,14],[flame,5,18]] as const){
-        if(!p)continue;
-        p.minEmitBox=new V(-4*s.sx,0,-2*scale);p.maxEmitBox=new V(4*s.sx,2*s.sy,2*scale);
-        p.minEmitPower=speed*scale;p.maxEmitPower=speed*1.6*scale;p.minSize=size*.5*scale;p.maxSize=size*scale;
-      }
-    },dispose(){light.getShadowGenerator()?.dispose();light.dispose();source.systems.forEach(p=>p.dispose(false))}};
+    const source={
+      embers,
+      scale:1,
+      range:embers?145:225,
+      lightPos,
+      origin,
+      spot,
+      active:true,
+      systems:[sparks,fume,flame].filter((p):p is ParticleSystem=>p!==null).map(p=>({p,rate:p.emitRate})),
+      place(s:FireSpot){
+        source.spot=s;const scale=source.scale=Math.sqrt(s.sx*s.sy);
+        const size=64,foot=footOf(s.key,size),a=anchors.get(s.key)??{x:size/2,y:foot-(embers?9:21)};
+        const z=depth(s.row),x=s.x+(a.x-size/2)*s.sx,ground=height(x,z);
+        const up=(foot-a.y)*s.sy/Math.SQRT1_2;
+        origin.set(x,ground+up,z-1.5);
+        smoke.set(x,ground+up+(embers?4:18)*s.sy,z-1.5);
+        lightPos.set(x,ground+(embers?12:30)*s.sy,z+(foot-a.y)*(embers?1:.4)*s.sy/Math.SQRT1_2);
+        source.range=(embers?145:225)*scale;
+        for(const [p,size,speed] of [[sparks,2,embers?18:35],[fume,9,14],[flame,5,18]] as const){
+          if(!p)continue;
+          p.minEmitBox=new V(-4*s.sx,0,-2*scale);p.maxEmitBox=new V(4*s.sx,2*s.sy,2*scale);
+          p.minEmitPower=speed*scale;p.maxEmitPower=speed*1.6*scale;p.minSize=size*.5*scale;p.maxSize=size*scale;
+        }
+      },
+      dispose(){source.systems.forEach(({p})=>p.dispose(false))}
+    };
     source.place(spot);
-    (light.getShadowGenerator() as ShadowGenerator).setDarkness(night?.05:.325);
     return source;
   }
+
   const anchors=new Map<string,{x:number,y:number}>();
   for(const key of new Set(fires.map(f=>f.key)))measure(key);
   function measure(key:string){
@@ -91,14 +185,14 @@ export function campfire(){
       if(w){anchors.set(key,{x:sx/w,y:sy/w});sources.forEach(s=>s.place(s.spot))}
     }).catch(()=>{});
   }
-  let night=false;
+
   let sources=fires.map(build);
-  // The editor calls this after every change so fires follow moves, scaling and undo live.
   function sync(spots:FireSpot[]){
     spots.forEach(s=>measure(s.key));
     if(spots.length===sources.length&&spots.every((s,i)=>s.key===sources[i].spot.key)){spots.forEach((s,i)=>sources[i].place(s));return}
     sources.forEach(s=>s.dispose());sources=spots.map(build);
   }
+
   const bugs=new ParticleSystem("Fireflies",12,scene);
   bugs.particleTexture=dot;const swarm=new V();bugs.emitter=swarm;
   bugs.minEmitBox=new V(-25,0,-12);bugs.maxEmitBox=new V(25,6,12);
@@ -108,37 +202,137 @@ export function campfire(){
   bugs.addColorGradient(0,new Color4(.8,1,.28,0));bugs.addColorGradient(.45,new Color4(.88,1,.4,.9));
   bugs.addColorGradient(1,new Color4(.8,1,.28,0));bugs.emitRate=0;bugs.start();
   let nextSwarm=0,swarmEnd=0;
-  const button=document.querySelector<HTMLButtonElement>("#night")!;
-  button.onclick=()=>{
-    night=!night;button.textContent=night?"Day":"Night";sun.intensity=night?.18:1.35;
-    for(const {light} of sources)(light.getShadowGenerator() as ShadowGenerator).setDarkness(night?.05:.325);
-    for(const material of fireMaterials){
-      material.albedoColor.setAll(night?.90:1);
-      material.emissiveColor.set(night?.55:.12,night?.46:.10,night?.31:.07);
+
+  // Natural 10-minute cycle offset; Menu button jumps directly between Day -> Dusk -> Night -> Dawn
+  let cycleOffset = 0;
+  let lastTime = 0;
+  let nextSkyApply = -1;
+  let skyState = sampleSky(0);
+  let lastPhaseLabel: TimePhase | "" = "";
+
+  const button=document.querySelector<HTMLButtonElement>("#night");
+  if (button) {
+    button.textContent = "Time: Day";
+    button.onclick = () => {
+      const curIdx = PHASE_JUMPS.findIndex(p => p.phase === skyState.phase);
+      const next = PHASE_JUMPS[(curIdx + 1) % PHASE_JUMPS.length];
+      cycleOffset = next.sec - lastTime;
+      nextSkyApply = -1;
+      applySky(next.sec);
+    };
+  }
+
+  function applySky(cycleSec: number) {
+    skyState = sampleSky(cycleSec);
+    setSunDirection(skyState.sunDx, skyState.sunDy, skyState.sunDz);
+    sun.intensity = skyState.sunI;
+    sun.diffuse.set(skyState.sunR, skyState.sunG, skyState.sunB);
+    sunShadows.setDarkness(skyState.shadowDark);
+    sky.intensity = skyState.skyI;
+    sky.diffuse.set(skyState.skyR, skyState.skyG, skyState.skyB);
+
+    const n = skyState.night;
+    sharedShadows.setDarkness(lerp(0.32, 0.05, n));
+    for (const material of fireMaterials) {
+      const alb = lerp(1.0, 0.90, n);
+      material.albedoColor.set(alb, alb, alb);
+      material.emissiveColor.set(
+        lerp(0.12, 0.55, n),
+        lerp(0.10, 0.46, n),
+        lerp(0.07, 0.31, n)
+      );
     }
-    if(!night){bugs.reset();bugs.emitRate=0;swarmEnd=0}
-    sky.intensity=night?.30:.85;sky.diffuse=night?new Color3(.47,.57,.9):Color3.White();
-  };
+    if (n < 0.25) {
+      bugs.reset();
+      bugs.emitRate = 0;
+      swarmEnd = 0;
+    }
+    if (button && skyState.phase !== lastPhaseLabel) {
+      lastPhaseLabel = skyState.phase;
+      button.textContent = `Time: ${skyState.phase}`;
+    }
+  }
+
   function tint(color:Color3,x:number,z:number){
-    const base=night?.48:1;
-    color.set(base,night?.49:1,night?.59:1);
-    for(const {light} of sources){
-      const distance=Math.hypot(x-light.position.x,z-light.position.z);
-      const warmth=Math.max(0,1-distance/light.range)**2*(night?.60:.12);
+    color.set(skyState.tintR, skyState.tintG, skyState.tintB);
+    for(const s of sources){
+      if (!s.active) continue;
+      const distance=Math.hypot(x-s.lightPos.x,z-s.lightPos.z);
+      if (distance >= s.range) continue;
+      const warmth=Math.max(0,1-distance/s.range)**2 * skyState.fireWarmth;
       color.r+=warmth;color.g+=warmth*.49;color.b+=warmth*.12;
     }
   }
+
   function update(time:number){
-    for(const {light} of sources){
-      const distance=Math.abs(light.position.z-camera.position.z-800)*Math.SQRT1_2;
-      light.setEnabled(distance<camera.orthoTop!+light.range*Math.SQRT1_2+32);
+    lastTime = time;
+    if (time >= nextSkyApply || nextSkyApply < 0) {
+      nextSkyApply = time + 0.2;
+      applySky(time + cycleOffset);
     }
-    for(const {light,embers,scale} of sources)light.intensity=scale*(embers?2300+180*Math.sin(time*8):6800+850*Math.sin(time*19)+650*Math.sin(time*8));
-    if(night&&time>=nextSwarm){
-      swarm.set(camera.position.x+(Math.random()-.5)*camera.orthoRight!*1.6,8,camera.position.z+800+(Math.random()-.5)*camera.orthoTop!);
+
+    const camZ=camera.position.z+800;
+    const viewHalfH=camera.orthoTop!;
+    let nearestFire: (typeof sources)[number] | null = null;
+    let nearestDist = Infinity;
+
+    for(const s of sources){
+      const distance=Math.abs(s.lightPos.z-camZ)*Math.SQRT1_2;
+      const active=distance<viewHalfH+s.range*Math.SQRT1_2+32;
+      if(active!==s.active){
+        s.active=active;
+        for(const {p,rate} of s.systems){
+          p.emitRate=active?rate:0;
+          if(!active)p.reset();
+        }
+      }
+      if(active && distance < nearestDist){
+        nearestDist = distance;
+        nearestFire = s;
+      }
+    }
+
+    if (nearestFire) {
+      sharedLight.position.copyFrom(nearestFire.lightPos);
+      sharedLight.range = nearestFire.range;
+      sharedLight.shadowMaxZ = nearestFire.range;
+      activeEmitterKey = nearestFire.spot.key;
+      const flicker = nearestFire.embers
+        ? 2300 + 180 * Math.sin(time * 8)
+        : 6800 + 850 * Math.sin(time * 19) + 650 * Math.sin(time * 8);
+      // Warmer, brighter firelight at Dusk/Night/Dawn; gentler glow by Day
+      sharedLight.intensity = nearestFire.scale * flicker * lerp(0.75, 1.15, skyState.night);
+      // Only render 6-face campfire cube shadows when dusk/night/dawn (saves huge GPU work in bright daylight!)
+      const wantShadows = skyState.night > 0.25;
+      if (wantShadows !== shadowsEnabledNow) {
+        shadowsEnabledNow = wantShadows;
+        shadowMap.refreshRate = wantShadows ? 4 : RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
+      }
+    } else {
+      sharedLight.intensity = 0;
+      if (shadowsEnabledNow) {
+        shadowsEnabledNow = false;
+        shadowMap.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
+      }
+    }
+
+    if(skyState.night >= 0.35 && time >= nextSwarm){
+      swarm.set(camera.position.x+(Math.random()-.5)*camera.orthoRight!*1.6,8,camZ+(Math.random()-.5)*viewHalfH);
       swarmEnd=time+3;nextSwarm=time+12+Math.random()*18;
     }
-    bugs.emitRate=night&&time<swarmEnd?2:0;
+    bugs.emitRate=skyState.night >= 0.35 && time < swarmEnd ? 2 : 0;
   }
-  return {update,tint,sync};
+
+  function getSkyState() {
+    return {
+      phase: skyState.phase,
+      nightFactor: skyState.night,
+      duskFactor: skyState.dusk,
+      dawnFactor: skyState.dawn,
+      activeFires: sources.filter(s => s.active).map(s => ({ x: s.origin.x, z: s.origin.z, range: s.range, embers: s.embers })),
+    };
+  }
+
+  applySky(0);
+  return {update,tint,sync,getSkyState};
 }

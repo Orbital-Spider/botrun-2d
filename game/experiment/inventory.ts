@@ -1,4 +1,5 @@
 import { sfx } from "./audio";
+import { getResolutionInfo } from "./world";
 import {
   ActorSheet,
   CHESTS,
@@ -23,7 +24,7 @@ import {
 } from "./equipment";
 
 const STAR_COLOR = ["#9a9a9a", "#d9dde2", "#f0c84b", "#ff9e2c"] as const;
-const BAG_SLOTS = 36; // 6 columns x 6 rows
+const BAG_SLOTS = 25; // 5 columns x 5 rows
 const REFRESH_COST = 10;
 const COIN_FRAMES = Array.from(
   { length: 9 },
@@ -32,159 +33,246 @@ const COIN_FRAMES = Array.from(
 
 const STYLES = `
 #inv-overlay{
-  position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;
-  background:#2d2f2de8;color:#f5efe0;font:12px/1.2 system-ui,sans-serif;
-  padding:max(4px,env(safe-area-inset-top)) 8px 0;
-  user-select:none;-webkit-user-select:none;gap:3px;overflow:hidden;
+  position:absolute;inset:0;z-index:20;display:flex;align-items:flex-start;gap:4px;
+  background:transparent;color:#f5efe0;font:12px/1.2 system-ui,sans-serif;
+  padding:max(4px,env(safe-area-inset-top)) 4px 162px;
+  user-select:none;-webkit-user-select:none;overflow:hidden;
+}
+@media (pointer: coarse){
+  #inv-overlay{padding-bottom:max(232px,calc(env(safe-area-inset-bottom) + 220px))}
 }
 #inv-overlay[hidden]{display:none}
-.inv-head{display:flex;align-items:center;justify-content:space-between;padding:0 2px;min-height:24px}
-.inv-title{display:flex;align-items:baseline;justify-content:center;gap:6px;flex:1}
-.inv-title b{font-size:13px;letter-spacing:.2px}
-.inv-title small{color:#c9c4b6;font-size:11px}
-.inv-close{
-  background:#1f211f;border:1px solid #6b6e68;color:#fff4d8;
-  width:24px;height:24px;padding:0;font:700 15px/1 system-ui;text-shadow:none;cursor:pointer;
+.inv-left-stack{
+  width:min(304px,calc(100% - 76px));flex:0 0 auto;height:100%;
+  display:flex;flex-direction:column;gap:3px;
 }
+.inv-head{
+  width:100%;display:flex;align-items:center;justify-content:center;padding:2px 6px;min-height:20px;
+  background:rgba(42,32,22,0.88);border:1px solid #6b563c;border-radius:4px;
+}
+.inv-title{display:flex;align-items:baseline;justify-content:center;gap:6px;flex:1}
+.inv-title b{font-size:12.5px;letter-spacing:.2px;color:#fff4d8;text-shadow:1px 1px 0 #000}
+.inv-title small{color:#d8c49c;font-size:10.5px;text-shadow:1px 1px 0 #000}
 .inv-paperdoll{
-  display:grid;grid-template-columns:40px 1fr 40px;gap:5px;align-items:start;flex:0 0 auto;
+  display:grid;grid-template-columns:42px 1fr 42px;
+  gap:4px;align-items:start;flex:0 0 auto;width:100%;
 }
 .inv-col{display:flex;flex-direction:column;gap:3px;align-items:center}
-.inv-center{
-  display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:4px;min-width:0;padding-top:2px;
+.inv-hero-col{
+  display:flex;flex-direction:column;align-items:center;gap:3px;width:100%;min-width:0;
 }
 .inv-preview{
-  position:static;width:102px;height:102px;image-rendering:pixelated;
-  background:radial-gradient(circle at 50% 65%,#434942 0%,#262926 70%);
-  border:1px solid #4d514b;
+  position:static;width:152px;height:152px;image-rendering:pixelated;
+  background:radial-gradient(circle at 50% 62%,rgba(44,34,24,0.80) 0%,rgba(8,7,6,0.78) 76%);
+  border:1.5px solid #7d6644;border-radius:5px;box-shadow:inset 0 0 12px #000a;
 }
-.inv-vitals{width:100%;max-width:176px;display:flex;flex-direction:column;gap:2px}
-.inv-meter{position:relative;height:12px;background:#161816;border:1px solid #454843;border-radius:2px;overflow:hidden}
-.inv-meter i{position:absolute;inset:0 auto 0 0;display:block;width:100%}
-.inv-meter span{position:relative;z-index:1;display:block;text-align:center;font:700 9px/11px system-ui;color:#fff;text-shadow:1px 1px 0 #000}
-.inv-meter.hp i{background:linear-gradient(180deg,#6ce03d,#3eb31e)}
-.inv-meter.ep i{background:linear-gradient(180deg,#3bc6ff,#1089d8)}
-.inv-meter.xp{height:5px}
-.inv-meter.xp i{background:linear-gradient(90deg,#d8d1be,#fff7d6)}
+.inv-side-col{
+  display:flex;flex-direction:column;gap:5px;padding-top:144px;width:70px;flex:0 0 70px;
+}
 .inv-stats{
-  display:flex;flex-wrap:wrap;justify-content:center;gap:4px;font-size:10px;color:#d8d2c2;
-  background:#1e201ecc;padding:2px 6px;border:1px solid #454843;
+  display:grid;grid-template-columns:1fr 1fr;gap:3px;width:100%;max-width:176px;
+  background:rgba(16,13,10,0.82);padding:4px 5px;border:1.5px solid #6b563c;border-radius:5px;
+  box-shadow:0 3px 10px #0008;
 }
+.inv-stat-row{
+  display:flex;align-items:center;justify-content:space-between;gap:3px;
+  font:800 10px/1.15 system-ui;text-shadow:1px 1px 0 #000;
+  padding:2px 5px;border-radius:3px;background:rgba(0,0,0,0.56);
+}
+.inv-stat-row.st-pwr{color:#ffaa4c;border-left:2px solid #f07b26}
+.inv-stat-row.st-spd{color:#d7a3ff;border-left:2px solid #a864f5}
+.inv-stat-row.st-enr{color:#4b84ff;border-left:2px solid #1e50db;grid-column:1 / -1}
+.inv-stat-row small{opacity:.88;font-size:8.5px;letter-spacing:.3px}
 .inv-slot{
-  position:relative;width:36px;height:36px;padding:0;
-  background:#232523;border:1px solid #595d57;color:#8e938b;
+  position:relative;width:42px;height:42px;padding:0;border-radius:4px;
+  background:rgba(0,0,0,0.68);border:1.5px solid #6b5a42;color:#b8aa8f;
   display:flex;align-items:center;justify-content:center;
-  font:600 9px/1 system-ui;text-shadow:none;cursor:pointer;touch-action:none;
+  font:600 8.5px/1 system-ui;text-shadow:1px 1px 0 #000;cursor:pointer;touch-action:none;
+  overflow:visible;
 }
-.inv-slot.filled{background:#2a2d29;border-color:#8a8e84}
-.inv-slot.match{border-color:#5ce03c;box-shadow:inset 0 0 0 1px #5ce03c}
+.inv-slot.filled{background:rgba(0,0,0,0.68);border-color:#8f7a58}
+/* Equipment rarity/quality colored BGs and outlines */
+.inv-slot.eq-q0{background:rgba(28,30,34,0.74);border-color:#8a9099}
+.inv-slot.eq-q1{background:rgba(18,48,22,0.76);border-color:#5ed44e;box-shadow:inset 0 0 8px #49c43833}
+.inv-slot.eq-q2{background:rgba(16,34,68,0.78);border-color:#4fa8ff;box-shadow:inset 0 0 9px #3b96ff44}
+.inv-slot.eq-q3{background:rgba(66,46,10,0.78);border-color:#f7c948;box-shadow:inset 0 0 11px #ffd44d55,0 0 6px #f7c94844}
+/* Visibly distinct Consumable slots (rounded pill corners, sheen, corner badge, quality border) */
+.inv-slot.cons-slot{
+  border-radius:10px;
+  background:linear-gradient(145deg,rgba(40,32,20,0.78),rgba(0,0,0,0.72));
+}
+.inv-slot.cons-hp{background:linear-gradient(145deg,rgba(20,56,26,0.80),rgba(8,20,10,0.74));border-color:#63db57}
+.inv-slot.cons-ep{background:linear-gradient(145deg,rgba(14,46,70,0.80),rgba(6,16,28,0.74));border-color:#4cc6ff}
+.inv-slot.cons-buff{background:linear-gradient(145deg,rgba(56,22,66,0.80),rgba(18,8,24,0.74));border-color:#d47cff}
+.inv-slot.cons-raw{background:linear-gradient(145deg,rgba(66,36,16,0.78),rgba(18,10,6,0.72));border-color:#e08a42}
+.inv-slot.cons-q0{border-color:#989ca3}
+.inv-slot.cons-q1{border-color:#5ed44e}
+.inv-slot.cons-q2{border-color:#4fa8ff;box-shadow:inset 0 0 8px #3b96ff38}
+.inv-slot.cons-q3{border-color:#f7c948;box-shadow:inset 0 0 10px #ffd44d55}
+.inv-cons-tag{
+  position:absolute;top:1px;right:1px;padding:1px 3px;border-radius:3px;
+  font:800 7px/1 system-ui;letter-spacing:.2px;color:#fff;background:rgba(0,0,0,0.72);
+  pointer-events:none;z-index:2;
+}
+.inv-cons-tag.hp{color:#8bf77e;border:1px solid #4cc43f88}
+.inv-cons-tag.ep{color:#7cd8ff;border:1px solid #3bb2eb88}
+.inv-cons-tag.buff{color:#e6a8ff;border:1px solid #bf66f288}
+.inv-cons-tag.raw{color:#ffbe78;border:1px solid #e0863a88}
+/* Loot Chest inviting shimmer + floating particle VFX */
+.inv-slot.chest-slot{
+  border-color:#f7c948;
+  background:radial-gradient(circle at 50% 55%,rgba(110,76,18,0.68),rgba(20,14,6,0.62));
+  animation:chestPulse 1.8s ease-in-out infinite;
+}
+.inv-slot.chest-red{
+  border-color:#ff7b4a;
+  background:radial-gradient(circle at 50% 55%,rgba(124,34,20,0.72),rgba(24,10,8,0.64));
+}
+.inv-slot.chest-prism{
+  border-color:#9be8ff;
+  background:radial-gradient(circle at 50% 55%,rgba(74,46,122,0.72),rgba(14,22,42,0.66));
+  animation:chestPrism 2.2s linear infinite;
+}
+.chest-spark{
+  position:absolute;width:4px;height:4px;border-radius:50%;pointer-events:none;z-index:3;
+  background:#fff4a8;box-shadow:0 0 6px #ffd44d,0 0 2px #fff;
+  animation:chestSparkFloat 1.6s ease-out infinite;
+}
+.chest-spark.s1{left:14%;bottom:18%;animation-delay:0s}
+.chest-spark.s2{right:14%;bottom:24%;animation-delay:.55s;width:3px;height:3px}
+.chest-spark.s3{left:48%;bottom:10%;animation-delay:1.1s;width:3.5px;height:3.5px}
+.inv-slot.chest-prism .chest-spark{background:#b8f5ff;box-shadow:0 0 7px #d08aff,0 0 3px #fff}
+@keyframes chestPulse{
+  0%,100%{box-shadow:inset 0 0 8px #ffd44d44,0 0 5px #f7c94855}
+  50%{box-shadow:inset 0 0 14px #ffe47a88,0 0 11px #ffd44daa}
+}
+@keyframes chestPrism{
+  0%{box-shadow:inset 0 0 10px #6ef0ff66,0 0 9px #c97bffaa;border-color:#8ae8ff}
+  50%{box-shadow:inset 0 0 14px #ff9be888,0 0 11px #75d6ffaa;border-color:#f0a3ff}
+  100%{box-shadow:inset 0 0 10px #6ef0ff66,0 0 9px #c97bffaa;border-color:#8ae8ff}
+}
+@keyframes chestSparkFloat{
+  0%{opacity:0;transform:translateY(2px) scale(.5)}
+  25%{opacity:1;transform:translateY(-5px) scale(1.15)}
+  100%{opacity:0;transform:translateY(-20px) scale(.3)}
+}
+.inv-slot.match{border-color:#5ce03c;box-shadow:inset 0 0 0 1.5px #5ce03c,0 0 8px #5ce03c66}
 .inv-slot.dragging{opacity:.35}
 .inv-slot canvas,.inv-slot img{
-  position:static;width:86%;height:86%;object-fit:contain;image-rendering:pixelated;display:block;pointer-events:none;
+  position:static;width:32px;height:32px;object-fit:contain;image-rendering:pixelated;display:block;pointer-events:none;
 }
 .inv-star{
   position:absolute;left:2px;bottom:1px;font:700 9px/1 system-ui;
-  text-shadow:1px 1px 0 #000,-1px 0 0 #000,0 -1px 0 #000;pointer-events:none;
+  text-shadow:1px 1px 0 #000,-1px 0 0 #000,0 -1px 0 #000;pointer-events:none;z-index:2;
 }
 .inv-bar{
   display:flex;align-items:center;justify-content:space-between;gap:6px;
-  border-top:2px solid #171917;padding-top:4px;flex:0 0 auto;
+  background:rgba(42,32,22,0.82);border:1px solid #6b563c;border-radius:4px;
+  padding:2px 6px;flex:0 0 auto;
 }
-.inv-bar h3{margin:0;font:700 12px/1 system-ui;letter-spacing:.5px}
-.inv-meta{display:flex;align-items:center;gap:8px;font-size:11px;color:#e5dec8}
+.inv-bar h3{margin:0;font:700 11px/1 system-ui;letter-spacing:.5px;color:#fff0cc}
+.inv-meta{display:flex;align-items:center;gap:8px;font-size:11px;color:#f0e3c4}
 .inv-coin{
-  width:16px;height:16px;image-rendering:pixelated;object-fit:contain;
+  width:15px;height:15px;image-rendering:pixelated;object-fit:contain;
   display:inline-block;vertical-align:-3px;margin-right:3px;pointer-events:none;
 }
 .inv-info{
-  display:flex;align-items:center;justify-content:space-between;gap:8px;flex:0 0 auto;
-  min-height:24px;padding:3px 6px;background:#1f211f;border:1px solid #454843;font-size:11px;
+  display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;
+  padding:2px 5px;background:rgba(34,26,18,0.84);border:1px solid #5e4b36;
+  border-radius:4px;font-size:9.5px;color:#f0e5cc;
 }
 .inv-combine{
-  background:#4fd632;color:#0e1c0a;border:2px solid #16360e;padding:9px 18px;
-  min-height:38px;font:900 15px/1 system-ui;letter-spacing:.5px;text-shadow:none;
-  border-radius:6px;cursor:pointer;flex-shrink:0;box-shadow:0 2px 0 #16360e;
+  background:#4fd632;color:#0e1c0a;border:2px solid #16360e;padding:5px 10px;
+  min-height:28px;font:900 12px/1 system-ui;letter-spacing:.4px;text-shadow:none;
+  border-radius:5px;cursor:pointer;flex-shrink:0;box-shadow:0 2px 0 #16360e;width:100%;
 }
 .inv-grid{
-  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;
-  padding:3px;background:#1a1c1a;border:1px solid #3f423d;
-  flex:1 1 auto;min-height:0;overflow-y:auto;align-content:start;
+  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:repeat(5,minmax(0,1fr));gap:3px;
+  width:100%;height:100%;margin:0;
+  padding:4px;background:rgba(0,0,0,0.28);border:1px solid rgba(107,86,60,0.72);border-radius:4px;
 }
-.inv-grid .inv-slot{width:100%;height:auto;aspect-ratio:1;min-width:28px}
+.inv-grid .inv-slot{width:100%;height:100%;min-width:0;min-height:0}
 
-/* Yellow Sell Area + Pull-up Shop handle along bottom */
+/* Compact Yellow Sell Area with non-overlapping handle above 5x5 Bag Grid */
+.inv-sell-wrap{
+  display:flex;flex-direction:column;align-items:center;width:100%;flex:0 0 auto;z-index:26;
+}
 .inv-sellbar{
-  position:relative;margin:3px -8px 0;flex:0 0 auto;min-height:58px;
-  padding:20px 10px max(18px,env(safe-area-inset-bottom));
-  background:#f7c948;color:#14120c;border-top:2px solid #161510;
-  display:flex;align-items:center;justify-content:space-between;gap:8px;
-  font:800 12px/1.1 system-ui;letter-spacing:.3px;touch-action:none;
+  position:relative;width:100%;min-height:28px;flex:0 0 auto;
+  padding:3px 8px;border-radius:3px;
+  background:#f7c948;color:#14120c;border:1.5px solid #161510;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  text-align:center;font:800 10.5px/1.05 system-ui;letter-spacing:.35px;touch-action:none;
   transition:background .12s ease;
 }
+.inv-sellbar [data-sell-right]{font-size:8.5px;opacity:.82}
 .inv-sellbar.hot{background:#ffe066;box-shadow:inset 0 0 0 2px #14120c}
 .inv-sell-handle{
-  position:absolute;left:50%;top:-13px;transform:translateX(-50%);
-  width:56px;height:18px;background:#f7c948;border:2px solid #161510;
-  color:#14120c;font:900 11px/1 system-ui;display:flex;align-items:center;justify-content:center;
+  position:static;margin-top:-1px;
+  width:56px;height:14px;background:#f7c948;border:1.5px solid #161510;border-top:none;border-radius:0 0 4px 4px;
+  color:#14120c;font:900 10px/1 system-ui;display:flex;align-items:center;justify-content:center;
   cursor:pointer;padding:0;text-shadow:none;touch-action:none;
 }
+.inv-bag-stage{
+  position:relative;width:100%;flex:1 1 auto;min-height:190px;overflow:hidden;border-radius:4px;
+}
 
-/* Pull-up Full Shop Drawer */
+/* Pull-down Shop Drawer covering ONLY the 5x5 inventory grid area */
 .shop-drawer{
-  position:absolute;left:0;right:0;bottom:0;top:30%;z-index:25;
-  background:#313330f6;border-top:2px solid #141512;color:#f5efe0;
-  display:flex;flex-direction:column;gap:6px;
-  padding:14px 10px max(10px,env(safe-area-inset-bottom));
-  box-shadow:0 -8px 24px #00000088;
+  position:absolute;inset:0;z-index:25;
+  background:#282018fa;border:1.5px solid #7a6346;border-radius:4px;color:#f5efe0;
+  display:flex;flex-direction:column;gap:3px;
+  padding:4px 5px 22px;
+  box-shadow:0 6px 18px #000000aa;
   will-change:transform;
 }
 .shop-drawer.animating{transition:transform .22s cubic-bezier(.22,1,.36,1)}
 .shop-drawer[hidden]{display:none}
 .shop-handle{
-  position:absolute;left:50%;top:-13px;transform:translateX(-50%);
-  width:56px;height:18px;background:#f7c948;border:2px solid #161510;
+  position:absolute;left:50%;bottom:2px;transform:translateX(-50%);
+  width:64px;height:18px;background:#f7c948;border:1.5px solid #161510;border-radius:3px;
   color:#14120c;font:900 11px/1 system-ui;display:flex;align-items:center;justify-content:center;
   cursor:grab;padding:0;text-shadow:none;touch-action:none;
 }
 .shop-handle:active,.inv-sell-handle:active{cursor:grabbing}
 .shop-head{display:flex;align-items:center;justify-content:space-between;padding:0 2px;touch-action:none}
-.shop-head h3{margin:0;font:800 14px/1 system-ui;letter-spacing:.5px;color:#fff7e2}
-.shop-tabs{display:flex;gap:0;border-bottom:2px solid #171917}
+.shop-head h3{margin:0;font:800 11px/1 system-ui;letter-spacing:.5px;color:#fff7e2}
+.shop-tabs{display:flex;gap:0;border-bottom:1.5px solid #171917}
 .shop-tab{
-  flex:1;padding:6px 4px;border:1px solid #171917;border-bottom:none;
-  background:#f7c948;color:#14120c;font:800 11px/1 system-ui;letter-spacing:.4px;
+  flex:1;padding:3px 2px;border:1px solid #171917;border-bottom:none;
+  background:#f7c948;color:#14120c;font:800 9px/1 system-ui;letter-spacing:.3px;
   cursor:pointer;text-shadow:none;
 }
-.shop-tab.active{background:#242624;color:#fff7e2}
+.shop-tab.active{background:#241c14;color:#fff7e2}
 .shop-grid{
-  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;
-  flex:1;min-height:0;align-content:start;
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;
+  flex:1;min-height:0;align-content:center;
 }
 .shop-card{
   position:relative;display:flex;flex-direction:column;padding:0;
-  background:#232523;border:1px solid #595d57;color:#f5efe0;
+  background:rgba(0,0,0,0.68);border:1px solid #6b5a42;border-radius:3px;color:#f5efe0;
   cursor:pointer;overflow:hidden;text-shadow:none;
 }
 .shop-card:disabled{opacity:.42;cursor:default}
 .shop-card-art{
-  position:relative;aspect-ratio:1;width:100%;display:flex;align-items:center;justify-content:center;
-  background:radial-gradient(circle at 50% 50%,#363936 0%,#1f211f 80%);
+  position:relative;height:48px;width:100%;display:flex;align-items:center;justify-content:center;
+  background:radial-gradient(circle at 50% 50%,rgba(54,44,32,0.55) 0%,rgba(16,13,10,0.65) 85%);
 }
 .shop-card-art canvas,.shop-card-art img{
-  position:static;width:80%;height:80%;object-fit:contain;image-rendering:pixelated;display:block;pointer-events:none;
+  position:static;width:32px;height:32px;object-fit:contain;image-rendering:pixelated;display:block;pointer-events:none;
 }
 .shop-price{
-  background:#0f100f;color:#fff4d4;padding:4px 3px;font:800 11px/1 system-ui;
-  display:flex;align-items:center;justify-content:center;gap:2px;border-top:1px solid #3f423d;
+  background:#120f0b;color:#fff4d4;padding:2px;font:800 9.5px/1 system-ui;
+  display:flex;align-items:center;justify-content:center;gap:2px;border-top:1px solid #4a3d2d;
 }
 .shop-foot{
-  display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:auto;
+  display:flex;align-items:center;justify-content:space-between;gap:4px;margin-top:1px;
 }
-.shop-note{font-size:11px;color:#d6d0be;min-height:14px;text-align:center}
+.shop-note{font-size:9px;color:#d6d0be;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .shop-refresh{
-  background:#121312;color:#fff7e2;border:2px solid #f7c948;border-radius:14px;
-  padding:5px 16px;font:800 11px/1 system-ui;letter-spacing:.4px;cursor:pointer;text-shadow:none;
-  display:inline-flex;align-items:center;gap:4px;
+  background:#121312;color:#fff7e2;border:1.5px solid #f7c948;border-radius:10px;
+  padding:3px 9px;font:800 9.5px/1 system-ui;letter-spacing:.3px;cursor:pointer;text-shadow:none;
+  display:inline-flex;align-items:center;gap:3px;flex-shrink:0;
 }
 .inv-ghost{
   position:fixed;z-index:60;width:52px;height:52px;pointer-events:none;
@@ -289,59 +377,56 @@ export function createInventoryUI(options: {
   root.setAttribute("aria-label", "Inventory");
   root.addEventListener("pointerdown", e => e.stopPropagation());
   root.innerHTML = `
-    <header class="inv-head">
-      <span style="width:28px"></span>
-      <div class="inv-title"><b>Bot</b><small>Lv. 1</small></div>
-      <button type="button" class="inv-close" aria-label="Close inventory">×</button>
-    </header>
-    <div class="inv-paperdoll">
-      <div class="inv-col" data-col="left"></div>
-      <div class="inv-center">
-        <canvas class="inv-preview" width="96" height="96"></canvas>
-        <div class="inv-vitals">
-          <div class="inv-meter hp"><i data-inv-hp></i><span data-inv-hp-txt>100 / 100</span></div>
-          <div class="inv-meter ep"><i data-inv-ep></i><span data-inv-ep-txt>50 / 50</span></div>
-          <div class="inv-meter xp"><i data-inv-xp></i></div>
+    <div class="inv-left-stack">
+      <div class="inv-paperdoll">
+        <div class="inv-col" data-col="left"></div>
+        <div class="inv-hero-col">
+          <header class="inv-head">
+            <div class="inv-title"><b>Bot</b><small>Lv. 1</small></div>
+          </header>
+          <canvas class="inv-preview" width="152" height="152"></canvas>
+          <div class="inv-stats"></div>
         </div>
-        <div class="inv-stats"></div>
+        <div class="inv-col" data-col="right"></div>
       </div>
-      <div class="inv-col" data-col="right"></div>
-    </div>
-    <div class="inv-bar">
-      <h3>INVENTORY</h3>
-      <div class="inv-meta">
-        <span><img class="inv-coin" data-coin src="${COIN_FRAMES[0]}" alt="G"><b data-gold>0</b></span>
-        <span data-count>0/${BAG_SLOTS}</span>
+      <div class="inv-sell-wrap">
+        <div class="inv-sellbar" data-sellbar>
+          <span data-sell-left>SELL AREA</span>
+          <span data-sell-right>DRAG DOWN FOR SHOP</span>
+        </div>
+        <button type="button" class="inv-sell-handle" data-shop-open aria-label="Open shop">▼</button>
       </div>
+      <div class="inv-bag-stage" data-bag-stage>
+        <div class="inv-grid"></div>
+        <div class="shop-drawer" data-shop hidden>
+          <div class="shop-head">
+            <h3>SHOP</h3>
+            <div class="inv-meta"><span><img class="inv-coin" data-coin src="${COIN_FRAMES[0]}" alt="G"><b data-shop-gold>0</b></span></div>
+          </div>
+          <div class="shop-tabs">
+            <button type="button" class="shop-tab active" data-tab="weapon">WEAPON</button>
+            <button type="button" class="shop-tab" data-tab="armor">ARMOR</button>
+            <button type="button" class="shop-tab" data-tab="misc">MISC</button>
+          </div>
+          <div class="shop-grid" data-shop-grid></div>
+          <div class="shop-foot">
+            <div class="shop-note" data-shop-note>Tap an item to buy.</div>
+            <button type="button" class="shop-refresh" data-shop-refresh>
+              REFRESH <img class="inv-coin" data-coin src="${COIN_FRAMES[0]}" alt="G"><span>${REFRESH_COST}</span>
+            </button>
+          </div>
+          <button type="button" class="shop-handle" data-shop-close aria-label="Close shop">▲</button>
+        </div>
+      </div>
+      <div class="inv-info"><span data-note>Tap: equip/use · Hold: info · Drag to yellow: sell</span></div>
     </div>
-    <div class="inv-info"><span data-note>Tap gear to equip · Hold for info · Drag down to sell.</span></div>
-    <div class="inv-grid"></div>
+    <div class="inv-side-col">
+      <div data-combine-slot></div>
+    </div>
+    <span data-gold hidden>0</span>
+    <span data-count hidden>0/${BAG_SLOTS}</span>
     <div class="inv-card-backdrop" data-item-card-wrap hidden>
       <div class="inv-card" data-item-card role="dialog" aria-label="Item details"></div>
-    </div>
-    <div class="inv-sellbar" data-sellbar>
-      <button type="button" class="inv-sell-handle" data-shop-open aria-label="Open full shop">▲</button>
-      <span data-sell-left>SELL AREA</span>
-      <span data-sell-right>DRAG UP FOR FULL SHOP</span>
-    </div>
-    <div class="shop-drawer" data-shop hidden>
-      <button type="button" class="shop-handle" data-shop-close aria-label="Close shop">▼</button>
-      <div class="shop-head">
-        <h3>SHOP</h3>
-        <div class="inv-meta"><span><img class="inv-coin" data-coin src="${COIN_FRAMES[0]}" alt="G"><b data-shop-gold>0</b></span></div>
-      </div>
-      <div class="shop-tabs">
-        <button type="button" class="shop-tab active" data-tab="weapon">WEAPON</button>
-        <button type="button" class="shop-tab" data-tab="armor">ARMOR</button>
-        <button type="button" class="shop-tab" data-tab="misc">MISC</button>
-      </div>
-      <div class="shop-grid" data-shop-grid></div>
-      <div class="shop-foot">
-        <div class="shop-note" data-shop-note>Tap an item to buy it.</div>
-        <button type="button" class="shop-refresh" data-shop-refresh>
-          REFRESH <img class="inv-coin" data-coin src="${COIN_FRAMES[0]}" alt="G"><span>${REFRESH_COST}</span>
-        </button>
-      </div>
     </div>
   `;
   mount.appendChild(root);
@@ -350,19 +435,15 @@ export function createInventoryUI(options: {
   const rightCol = root.querySelector<HTMLElement>('[data-col="right"]')!;
   const preview = root.querySelector<HTMLCanvasElement>(".inv-preview")!;
   const previewCtx = preview.getContext("2d")!;
-  const invHpFill = root.querySelector<HTMLElement>("[data-inv-hp]")!;
-  const invHpTxt = root.querySelector<HTMLElement>("[data-inv-hp-txt]")!;
-  const invEpFill = root.querySelector<HTMLElement>("[data-inv-ep]")!;
-  const invEpTxt = root.querySelector<HTMLElement>("[data-inv-ep-txt]")!;
-  const invXpFill = root.querySelector<HTMLElement>("[data-inv-xp]")!;
   const statsEl = root.querySelector<HTMLElement>(".inv-stats")!;
   const goldEl = root.querySelector<HTMLElement>("[data-gold]")!;
   const levelEl = root.querySelector<HTMLElement>(".inv-title small")!;
   const shopGoldEl = root.querySelector<HTMLElement>("[data-shop-gold]")!;
   const countEl = root.querySelector<HTMLElement>("[data-count]")!;
   const infoEl = root.querySelector<HTMLElement>(".inv-info")!;
+  const bagStage = root.querySelector<HTMLElement>("[data-bag-stage]")!;
   const gridEl = root.querySelector<HTMLElement>(".inv-grid")!;
-  const closeBtn = root.querySelector<HTMLButtonElement>(".inv-close")!;
+  const combineSlot = root.querySelector<HTMLElement>("[data-combine-slot]")!;
   const sellBar = root.querySelector<HTMLElement>("[data-sellbar]")!;
   const sellLeft = root.querySelector<HTMLElement>("[data-sell-left]")!;
   const sellRight = root.querySelector<HTMLElement>("[data-sell-right]")!;
@@ -644,16 +725,15 @@ export function createInventoryUI(options: {
   let shopAnimToken = 0;
 
   function getShopTravel(): number {
-    // Distance from the open drawer top (30%) down to the sell bar top so the ▲/▼ tab tracks 1:1.
-    const openTop = shopDrawer.offsetTop || root.clientHeight * 0.3;
-    const closedTop = sellBar.offsetTop || Math.max(openTop + 120, root.clientHeight - 36);
-    return Math.max(40, closedTop - openTop);
+    // Full height of the 5x5 bag grid area so the shop slides smoothly down from above to cover only the bag.
+    return Math.max(120, bagStage.clientHeight || gridEl.clientHeight || 234);
   }
 
   function applyShopOffset(offset: number, travel: number) {
-    const clamped = Math.max(0, Math.min(travel, offset));
+    // offset: -travel (closed above bag) -> 0 (open covering bag)
+    const clamped = Math.max(-travel, Math.min(0, offset));
     shopDrawer.style.transform = `translateY(${clamped}px)`;
-    shopCloseBtn.textContent = clamped < travel * 0.5 ? "▼" : "▲";
+    shopCloseBtn.textContent = clamped > -travel * 0.5 ? "▲" : "▼";
   }
 
   function setShopOpen(open: boolean, animate = false) {
@@ -668,7 +748,7 @@ export function createInventoryUI(options: {
       if (animate) {
         if (wasHidden) {
           shopDrawer.classList.remove("animating");
-          applyShopOffset(travel, travel);
+          applyShopOffset(-travel, travel);
           void shopDrawer.offsetHeight;
         }
         shopDrawer.classList.add("animating");
@@ -691,26 +771,26 @@ export function createInventoryUI(options: {
       shopDrawer.style.transform = "";
       shopDrawer.hidden = true;
       shopOpenBtn.style.visibility = "";
-      shopCloseBtn.textContent = "▼";
+      shopCloseBtn.textContent = "▲";
       return;
     }
 
     const travel = getShopTravel();
     shopDrawer.classList.add("animating");
-    applyShopOffset(travel, travel);
+    applyShopOffset(-travel, travel);
     const finishClose = () => {
       if (token !== shopAnimToken) return;
       shopDrawer.classList.remove("animating");
       shopDrawer.style.transform = "";
       shopDrawer.hidden = true;
       shopOpenBtn.style.visibility = "";
-      shopCloseBtn.textContent = "▼";
+      shopCloseBtn.textContent = "▲";
     };
     shopDrawer.addEventListener("transitionend", finishClose, { once: true });
     window.setTimeout(finishClose, 260);
   }
 
-  // Interactive 1:1 pointer-tracked Shop drawer drag (up from ▲/sellbar, down from ▼/header).
+  // Interactive 1:1 pointer-tracked Shop drawer drag (DOWN from ▼/sellbar to open over bag, UP from ▲/header to close).
   function attachShopDrag(el: HTMLElement, mode: "open" | "close", tapToggles: boolean) {
     el.addEventListener("pointerdown", e => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -734,7 +814,7 @@ export function createInventoryUI(options: {
       const onMove = (ev: PointerEvent) => {
         if (ev.pointerId !== pointerId) return;
         const dy = ev.clientY - startY;
-        const started = mode === "open" ? dy < -3 : dy > 3;
+        const started = mode === "open" ? dy > 3 : dy < -3;
         if (!dragging && started) {
           dragging = true;
           ++shopAnimToken;
@@ -753,8 +833,8 @@ export function createInventoryUI(options: {
         lastY = ev.clientY;
         lastT = now;
 
-        const baseOffset = mode === "open" ? travel : 0;
-        currentOffset = Math.max(0, Math.min(travel, baseOffset + dy));
+        const baseOffset = mode === "open" ? -travel : 0;
+        currentOffset = Math.max(-travel, Math.min(0, baseOffset + dy));
         applyShopOffset(currentOffset, travel);
       };
 
@@ -774,10 +854,10 @@ export function createInventoryUI(options: {
             return;
           }
           let shouldOpen: boolean;
-          if (velocity < -0.35) shouldOpen = true;
-          else if (velocity > 0.35) shouldOpen = false;
-          else if (mode === "open") shouldOpen = currentOffset < travel * 0.72;
-          else shouldOpen = currentOffset < travel * 0.28;
+          if (velocity > 0.35) shouldOpen = true;
+          else if (velocity < -0.35) shouldOpen = false;
+          else if (mode === "open") shouldOpen = currentOffset > -travel * 0.72;
+          else shouldOpen = currentOffset > -travel * 0.28;
           setShopOpen(shouldOpen, true);
         } else if (!cancelled && tapToggles) {
           suppressCloseUntil = performance.now() + 180;
@@ -801,7 +881,7 @@ export function createInventoryUI(options: {
   }
 
   attachShopDrag(shopOpenBtn, "open", true);
-  attachShopDrag(sellBar, "open", false);
+  attachShopDrag(sellBar, "open", true);
   attachShopDrag(shopCloseBtn, "close", true);
   attachShopDrag(shopHead, "close", false);
 
@@ -972,7 +1052,7 @@ export function createInventoryUI(options: {
         ghost = null;
         sellBar.classList.remove("hot");
         sellLeft.textContent = "SELL AREA";
-        sellRight.textContent = "DRAG UP FOR FULL SHOP";
+        sellRight.textContent = "DRAG DOWN FOR SHOP";
       };
 
       const onUp = (ev: PointerEvent) => {
@@ -1015,7 +1095,7 @@ export function createInventoryUI(options: {
     const id = equipped[slot];
     if (id && ITEMS[id]) {
       const item = ITEMS[id];
-      btn.classList.add("filled");
+      btn.classList.add("filled", `eq-q${item.star}`);
       if (matched) btn.classList.add("match");
       btn.title = `${item.name} (${item.star}★) ${formatStats(id)}`;
       btn.appendChild(renderIcon(id));
@@ -1043,11 +1123,28 @@ export function createInventoryUI(options: {
     return btn;
   }
 
+  function sizePreviewTo2xGamePixels() {
+    // Dynamically match #hud-lower's real height so Inventory NEVER intersects or overlaps the HUD on any device.
+    const hudLower = document.querySelector<HTMLElement>("#hud-lower");
+    if (hudLower && hudLower.offsetHeight > 0) {
+      root.style.paddingBottom = `${hudLower.offsetHeight + 8}px`;
+    }
+    // Keep preview at exact integer 2x scale (152px CSS for 152px canvas cropping 76x76 art px -> 2x64 = 128px char, zero fractional scaling).
+    preview.style.width = "152px";
+    preview.style.height = "152px";
+    statsEl.style.maxWidth = "152px";
+  }
+
   function refresh() {
+    sizePreviewTo2xGamePixels();
     sheet.drawSouthIdle(previewCtx, preview.width, preview.height);
 
     const totals = sumEquipmentStats(equipped);
-    statsEl.textContent = `HP ${100 + totals.hp} · EP ${50 + totals.ep} · PWR ${totals.power} · SPD ${totals.speed}`;
+    statsEl.innerHTML = `
+      <div class="inv-stat-row st-pwr"><small>PWR</small><span>${totals.power}</span></div>
+      <div class="inv-stat-row st-spd"><small>SPD</small><span>${totals.speed}</span></div>
+      <div class="inv-stat-row st-enr"><small>ENR</small><span>${totals.ep}</span></div>
+    `;
     goldEl.textContent = String(gold);
     shopGoldEl.textContent = String(gold);
     countEl.textContent = `${bag.length}/${BAG_SLOTS}`;
@@ -1061,8 +1158,9 @@ export function createInventoryUI(options: {
 
     infoEl.replaceChildren();
     const noteSpan = document.createElement("span");
-    noteSpan.textContent = note;
+    noteSpan.textContent = "Tap: equip/use · Hold: info · Drag to yellow: sell";
     infoEl.appendChild(noteSpan);
+    combineSlot.replaceChildren();
     if (combinable.length > 0) {
       const first = combinable[0];
       const next = ITEMS[ITEMS[first.itemId].nextId!];
@@ -1082,10 +1180,10 @@ export function createInventoryUI(options: {
           refresh();
         }
       };
-      infoEl.appendChild(btn);
+      combineSlot.appendChild(btn);
     }
 
-    const totalCells = Math.max(BAG_SLOTS, Math.ceil(bag.length / 6) * 6);
+    const totalCells = Math.max(BAG_SLOTS, Math.ceil(bag.length / 5) * 5);
     const cells: HTMLButtonElement[] = [];
     for (let i = 0; i < totalCells; i++) {
       const btn = document.createElement("button");
@@ -1094,9 +1192,16 @@ export function createInventoryUI(options: {
       const id = bag[i];
       if (id && isChest(id)) {
         const chest = CHESTS[id];
-        btn.classList.add("filled");
+        btn.classList.add("filled", "chest-slot");
+        if (id.includes("red")) btn.classList.add("chest-red");
+        else if (id.includes("prismatic")) btn.classList.add("chest-prism");
         btn.title = `${chest.name} (tap to open, drag down to sell for ${chest.sellPrice}G)`;
         btn.appendChild(renderIcon(id));
+        for (const cls of ["s1", "s2", "s3"]) {
+          const sp = document.createElement("span");
+          sp.className = `chest-spark ${cls}`;
+          btn.appendChild(sp);
+        }
         attachDragToSell(btn, i, id, () => {
           bag.splice(i, 1);
           sfx.play("chest_open");
@@ -1123,6 +1228,29 @@ export function createInventoryUI(options: {
         const loot = LOOT[id];
         const canConsume = Boolean(loot.healHp || loot.restoreEp || loot.speedBoostSec || loot.powerBoostSec);
         btn.classList.add("filled");
+        if (canConsume) {
+          btn.classList.add("cons-slot");
+          const tag = document.createElement("span");
+          if (loot.cookable) {
+            btn.classList.add("cons-raw");
+            tag.className = "inv-cons-tag raw";
+            tag.textContent = "RAW";
+          } else if (loot.isDrink) {
+            btn.classList.add("cons-ep");
+            tag.className = "inv-cons-tag ep";
+            tag.textContent = "EP";
+          } else if (loot.isFood) {
+            btn.classList.add("cons-hp");
+            tag.className = "inv-cons-tag hp";
+            tag.textContent = "HP";
+          } else {
+            btn.classList.add("cons-buff");
+            tag.className = "inv-cons-tag buff";
+            tag.textContent = "BUFF";
+          }
+          if (loot.star !== undefined) btn.classList.add(`cons-q${loot.star}`);
+          btn.appendChild(tag);
+        }
         btn.title = `${loot.name} — ${loot.description} (${canConsume ? "tap to use, " : ""}hold for info, drag down to sell for ${loot.sellPrice}G)`;
         btn.appendChild(renderIcon(id));
         if (loot.star !== undefined) {
@@ -1145,7 +1273,7 @@ export function createInventoryUI(options: {
         });
       } else if (id && ITEMS[id]) {
         const item = ITEMS[id];
-        btn.classList.add("filled");
+        btn.classList.add("filled", `eq-q${item.star}`);
         if (matchBagSet.has(i)) btn.classList.add("match");
         btn.title = `${item.name} (${item.star}★) ${formatStats(id)} · Sell ${item.sellPrice}G`;
         btn.appendChild(renderIcon(id));
@@ -1180,10 +1308,16 @@ export function createInventoryUI(options: {
     if (!root.hidden) sheet.drawSouthIdle(previewCtx, preview.width, preview.height);
   });
 
-  closeBtn.onclick = () => {
-    closeItemCard();
-    setShopOpen(false);
-    root.hidden = true;
+  const setInvVisible = (open: boolean) => {
+    if (!open) {
+      closeItemCard();
+      setShopOpen(false);
+    }
+    root.hidden = !open;
+    mount.classList.toggle("inv-open", open);
+    const hudBagCount = document.querySelector<HTMLElement>("#bag-count");
+    if (hudBagCount) hudBagCount.textContent = open ? "CLOSE ×" : `${bag.length} / ${BAG_SLOTS}`;
+    if (open) refresh();
   };
 
   // Tapping empty space inside the inventory overlay (not on slots/buttons/panels) closes it.
@@ -1193,27 +1327,22 @@ export function createInventoryUI(options: {
     const target = e.target as HTMLElement | null;
     if (!target) return;
     if (
-      target.closest("button, .inv-slot, .inv-grid, .inv-sellbar, .shop-drawer, .inv-info, .inv-stats, .inv-preview, .inv-card-backdrop")
+      target.closest("button, .inv-slot, .inv-grid, .inv-sellbar, .shop-drawer, .inv-info, .inv-stats, .inv-preview, .inv-card-backdrop, .inv-left-stack")
     ) {
       return;
     }
-    setShopOpen(false);
-    root.hidden = true;
+    setInvVisible(false);
   });
 
   return {
     open() {
-      root.hidden = false;
-      refresh();
+      setInvVisible(true);
     },
     close() {
-      setShopOpen(false);
-      root.hidden = true;
+      setInvVisible(false);
     },
     toggle() {
-      if (!root.hidden) setShopOpen(false);
-      root.hidden = !root.hidden;
-      if (!root.hidden) refresh();
+      setInvVisible(Boolean(root.hidden));
     },
     isOpen() {
       return !root.hidden;
@@ -1239,12 +1368,8 @@ export function createInventoryUI(options: {
     setLevel(level: number) {
       levelEl.textContent = `Lv. ${level}`;
     },
-    setVitals(v: InventoryVitals) {
-      invHpFill.style.width = `${Math.max(0, Math.min(100, (v.hp / Math.max(1, v.maxHp)) * 100))}%`;
-      invHpTxt.textContent = `HP ${Math.ceil(v.hp)} / ${v.maxHp}`;
-      invEpFill.style.width = `${Math.max(0, Math.min(100, (v.ep / Math.max(1, v.maxEp)) * 100))}%`;
-      invEpTxt.textContent = `EP ${Math.floor(v.ep)} / ${v.maxEp}`;
-      invXpFill.style.width = `${Math.max(0, Math.min(100, (v.xp / Math.max(1, v.xpNeed)) * 100))}%`;
+    setVitals(_v: InventoryVitals) {
+      // HP/EP/XP bars are shown live on the bottom HUD character bar.
     },
     refresh,
   };

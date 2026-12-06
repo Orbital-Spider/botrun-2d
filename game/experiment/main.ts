@@ -24,6 +24,7 @@ import {
   texture,
   trackSun,
   setupWorld,
+  waitForWorldReady,
   followCamera,
   desktopPointer,
   fires,
@@ -60,6 +61,35 @@ const resBtn = document.querySelector<HTMLButtonElement>("#res")!;
 const modeBtn = document.querySelector<HTMLButtonElement>("#mode")!;
 const devGearBtn = document.querySelector<HTMLButtonElement>("#dev-gear")!;
 const nightBtn = document.querySelector<HTMLButtonElement>("#night")!;
+const fogBtn = document.querySelector<HTMLButtonElement>("#fog")!;
+const fogCanvas = document.querySelector<HTMLCanvasElement>("#fog-overlay")!;
+const fogCtx = fogCanvas.getContext("2d")!;
+const FOG_MODES = ["Off", "Low", "Mid", "High"] as const;
+let fogModeIdx = 2; // Default to Mid fog of war
+fogBtn.onclick = () => {
+  fogModeIdx = (fogModeIdx + 1) % FOG_MODES.length;
+  fogBtn.textContent = `Fog: ${FOG_MODES[fogModeIdx]}`;
+  sfx.play("ui_click");
+};
+// Pre-baked 64x64 fine dither grain pattern to break up 8-bit gradient banding on phone screens.
+const fogDitherPattern = (() => {
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 64;
+  const g = c.getContext("2d")!;
+  const img = g.createImageData(64, 64);
+  let seed = 0x9e3779b9;
+  for (let i = 0; i < img.data.length; i += 4) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const v = (seed >>> 24) & 255;
+    img.data[i] = v;
+    img.data[i + 1] = v;
+    img.data[i + 2] = v;
+    img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return fogCtx.createPattern(c, "repeat");
+})();
 const muteBtn = document.querySelector<HTMLButtonElement>("#mute")!;
 const campActionsEl = document.querySelector<HTMLElement>("#camp-actions")!;
 const campBtn = document.querySelector<HTMLButtonElement>("#camp-btn")!;
@@ -131,11 +161,50 @@ function updateFullscreen() {
 }
 updateResButton();
 window.addEventListener("resize", updateResButton);
+// On mobile touch devices, default to fullscreen and automatically re-enter fullscreen after screen lock/unlock or app switch.
+let userExitedFullscreen = false;
+if (!desktopPointer.matches) {
+  viewport.classList.add("expanded");
+  updateFullscreen();
+  const tryMobileFullscreen = () => {
+    if (userExitedFullscreen || document.fullscreenElement || document.hidden) return;
+    const req =
+      viewport.requestFullscreen?.bind(viewport) ??
+      (viewport as unknown as { webkitRequestFullscreen?: () => Promise<void> }).webkitRequestFullscreen?.bind(viewport) ??
+      document.documentElement.requestFullscreen?.bind(document.documentElement);
+    if (!req) return;
+    Promise.resolve(req()).catch(() => {});
+  };
+  // Keep listeners active so unlocking the phone or returning from another app restores fullscreen on the very next tap.
+  window.addEventListener("touchend", tryMobileFullscreen);
+  window.addEventListener("click", tryMobileFullscreen);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      if (!userExitedFullscreen) viewport.classList.add("expanded");
+      tryMobileFullscreen();
+    }
+  });
+  window.addEventListener("focus", () => {
+    if (!userExitedFullscreen) viewport.classList.add("expanded");
+    tryMobileFullscreen();
+  });
+}
 full.onclick = async () => {
   sfx.play("ui_click");
-  if (document.fullscreenElement) await document.exitFullscreen();
-  else if (viewport.classList.contains("expanded")) viewport.classList.remove("expanded");
-  else try { await viewport.requestFullscreen(); } catch { viewport.classList.add("expanded"); }
+  if (document.fullscreenElement) {
+    userExitedFullscreen = true;
+    await document.exitFullscreen();
+  } else if (viewport.classList.contains("expanded")) {
+    userExitedFullscreen = true;
+    viewport.classList.remove("expanded");
+  } else {
+    userExitedFullscreen = false;
+    try {
+      await viewport.requestFullscreen();
+    } catch {
+      viewport.classList.add("expanded");
+    }
+  }
   updateFullscreen();
 };
 document.addEventListener("fullscreenchange", updateFullscreen);
@@ -150,11 +219,25 @@ window.addEventListener("pointerdown", e => {
     menuPop.hidden = true;
   }
 });
-muteBtn.onclick = () => {
-  const muted = sfx.toggleMute();
+const muteTopBtn = document.querySelector<HTMLButtonElement>("#mute-top")!;
+const muteTopLbl = muteTopBtn.querySelector<HTMLElement>("[data-mute-lbl]")!;
+const muteTopGlyph = muteTopBtn.querySelector<HTMLElement>(".m-glyph")!;
+const fpsEl = document.querySelector<HTMLElement>("#fps-readout")!;
+const SOUND_ON_SVG = `<svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>`;
+const SOUND_OFF_SVG = `<svg viewBox="0 0 24 24"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>`;
+function syncMuteButtons(muted: boolean) {
   muteBtn.textContent = muted ? "Audio: Off" : "Audio: On";
+  muteTopBtn.classList.toggle("muted", muted);
+  muteTopLbl.textContent = muted ? "MUTED" : "SOUND";
+  muteTopGlyph.innerHTML = muted ? SOUND_OFF_SVG : SOUND_ON_SVG;
+}
+const toggleMuteAll = () => {
+  const muted = sfx.toggleMute();
+  syncMuteButtons(muted);
   if (!muted) sfx.play("ui_click");
 };
+muteBtn.onclick = toggleMuteAll;
+muteTopBtn.onclick = toggleMuteAll;
 
 const atlas = new URL("../human-combat.png", import.meta.url).href;
 const directions = ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"];
@@ -364,8 +447,24 @@ function makeStarburstTexture(name: string): DynamicTexture {
   return tex;
 }
 
+const loadingScreen = document.querySelector<HTMLElement>("#loading-screen");
+const loadingBarFill = document.querySelector<HTMLElement>("#loading-bar i");
+const loadingText = document.querySelector<HTMLElement>("#loading-text");
+function setLoadProgress(pct: number, label: string) {
+  if (loadingBarFill) loadingBarFill.style.width = `${Math.max(4, Math.min(100, Math.round(pct * 100)))}%`;
+  if (loadingText) loadingText.textContent = label;
+}
+function hideLoadingScreen() {
+  if (!loadingScreen) return;
+  loadingScreen.classList.add("fade-out");
+  window.setTimeout(() => {
+    loadingScreen.hidden = true;
+  }, 340);
+}
+
 async function play() {
-  const animateScenery = await setupWorld();
+  setLoadProgress(0.05, "Preparing Wildflower Meadow…");
+  const animateScenery = await setupWorld(setLoadProgress);
   const baseHumanTex = texture(atlas);
   baseHumanTex.anisotropicFilteringLevel = 1;
   if (!baseHumanTex.isReady()) await new Promise<void>(resolve => baseHumanTex.onLoadObservable.addOnce(() => resolve()));
@@ -379,6 +478,7 @@ async function play() {
     t.wrapV = Texture.CLAMP_ADDRESSMODE;
     sharedMobTex[kind] = t;
   }
+  await waitForWorldReady(setLoadProgress);
 
   function makeActor(options: {
     name: string;
@@ -428,7 +528,8 @@ async function play() {
       part.isPickable = false;
     }
     const equipped = options.equipped ?? {};
-    const maxHp = (options.baseHp ?? 100) + sumEquipmentStats(equipped).hp;
+    const equipStats = sumEquipmentStats(equipped);
+    const maxHp = (options.baseHp ?? 100) + equipStats.hp;
     const x = Math.max(40, Math.min(600, road(options.row) + (options.offsetX ?? 0)));
     return {
       name: options.name,
@@ -437,10 +538,12 @@ async function play() {
       mat,
       sheet: actorSheet,
       equipped,
+      equipStats,
       mesh,
       bar,
       fill,
       baseUV,
+      uvBuf: new Float32Array(baseUV.length),
       cell: -1,
       spawnRow: options.row,
       offsetX: options.offsetX ?? 0,
@@ -499,6 +602,7 @@ async function play() {
     pauseLbl.textContent = paused ? "PLAY" : "PAUSE";
     pauseBtn.classList.toggle("paused", paused);
     pauseBanner.hidden = !paused;
+    sfx.setPaused(paused);
   }
   pauseBtn.onclick = () => {
     sfx.play("ui_click");
@@ -530,12 +634,17 @@ async function play() {
   const goldShotCost = () => 1 + level; // Flat cost scaling with level (per Botrun_Description.txt)
   const goldenPotionCost = () => Math.max(5, Math.round(getGold() * 0.15)); // % of current gold (min 5G)
 
+  let bagVersion = 1;
   const updateBagLabel = () => {
-    bagCountEl.textContent = `${bag.length} / 36`;
+    bagVersion++;
+    if (!viewport.classList.contains("inv-open")) {
+      bagCountEl.textContent = `${bag.length} / 25`;
+    }
   };
 
   function recalcHeroCaps(keepRatio = false) {
     const eq = sumEquipmentStats(hero.equipped);
+    hero.equipStats = eq;
     const prevMaxHp = hero.maxHp;
     const prevMaxEp = maxEp;
     hero.maxHp = 100 + (level - 1) * 12 + eq.hp;
@@ -556,17 +665,40 @@ async function play() {
     toastUntil = time + duration;
   }
 
-  // Visual additive multi-plane Starburst flashes for Gold Shot & Rescue Strike (100% transparent, zero black box)
+  // Visual additive multi-plane Starburst flashes for Gold Shot & Rescue Strike (pooled to avoid GPU/GC churn)
   const starTex = makeStarburstTexture("GoldShotStar");
-  const activeFlashes: {
+  interface FlashSlot {
     mesh: Mesh;
     mat: StandardMaterial;
     born: number;
     dur: number;
+    baseSize: number;
     maxScale: number;
     rotSpeed: number;
-    flat?: boolean;
-  }[] = [];
+  }
+  const activeFlashes: FlashSlot[] = [];
+  const flashPool: { mesh: Mesh; mat: StandardMaterial }[] = [];
+
+  function acquireFlash(): { mesh: Mesh; mat: StandardMaterial } {
+    const recycled = flashPool.pop();
+    if (recycled) {
+      recycled.mesh.isVisible = true;
+      return recycled;
+    }
+    const mesh = MeshBuilder.CreatePlane("GoldFlash", { size: 1 }, scene);
+    const mat = new StandardMaterial("GoldFlashMat", scene);
+    mat.diffuseTexture = starTex;
+    mat.diffuseTexture.hasAlpha = true;
+    mat.useAlphaFromDiffuseTexture = true;
+    mat.opacityTexture = starTex;
+    mat.alphaMode = Engine.ALPHA_ADD;
+    mat.disableDepthWrite = true;
+    mat.disableLighting = true;
+    mat.backFaceCulling = false;
+    mesh.material = mat;
+    mesh.isPickable = false;
+    return { mesh, mat };
+  }
 
   function spawnFlashCard(
     x: number,
@@ -580,26 +712,17 @@ async function play() {
     rotSpeed = 1.2,
     flat = false
   ) {
-    const mesh = MeshBuilder.CreatePlane("GoldFlash", { size }, scene);
+    const { mesh, mat } = acquireFlash();
     mesh.position.set(x, y, z - (flat ? 0 : 2.5));
-    if (flat) mesh.rotation.x = Math.PI / 2;
+    mesh.rotation.x = flat ? Math.PI / 2 : 0;
     mesh.rotation.z = initRot;
-    const mat = new StandardMaterial("GoldFlashMat", scene);
-    mat.diffuseTexture = starTex;
-    mat.diffuseTexture.hasAlpha = true;
-    mat.useAlphaFromDiffuseTexture = true;
-    mat.opacityTexture = starTex;
-    mat.alphaMode = Engine.ALPHA_ADD;
-    mat.disableDepthWrite = true;
+    mesh.scaling.set(size * 0.55, size * 0.55, 1);
     mat.emissiveColor = Color3.FromHexString(tint);
-    mat.disableLighting = true;
-    mat.backFaceCulling = false;
-    mesh.material = mat;
-    mesh.isPickable = false;
-    activeFlashes.push({ mesh, mat, born: time, dur, maxScale, rotSpeed, flat });
+    mat.alpha = 1;
+    activeFlashes.push({ mesh, mat, born: time, dur, baseSize: size, maxScale, rotSpeed });
   }
 
-  // True 3D Babylon.js Arcing Combat Text (flows out in a parabolic 3D arc around target!)
+  // True 3D Babylon.js Arcing Combat Text (pooled billboards, zero per-hit texture/mesh/material alloc)
   interface CombatText3D {
     mesh: Mesh;
     mat: StandardMaterial;
@@ -613,77 +736,29 @@ async function play() {
     vy: number;
     vz: number;
     gravity: number;
+    sizeMult: number;
     peakScale: number;
     tilt: number;
   }
   const activeCombatTexts: CombatText3D[] = [];
-  let textArcSide = 1;
+  const combatTextPool: { mesh: Mesh; mat: StandardMaterial; tex: DynamicTexture }[] = [];
+  const TEXT_TEX_W = 320;
+  const TEXT_TEX_H = 112;
+  const TEXT_BASE_W = 108;
+  const TEXT_BASE_H = TEXT_BASE_W * (TEXT_TEX_H / TEXT_TEX_W);
 
-  function spawnFloatingText(
-    wx: number,
-    wy: number,
-    wz: number,
-    text: string,
-    kind: "normal" | "gold" | "crit" | "heal" | "hurt" = "normal"
-  ) {
-    const texW = 320;
-    const texH = 112;
-    const tex = new DynamicTexture("DmgText3D", { width: texW, height: texH }, scene, false, Texture.BILINEAR_SAMPLINGMODE);
-    tex.hasAlpha = true;
-    const g = tex.getContext() as unknown as CanvasRenderingContext2D;
-    g.clearRect(0, 0, texW, texH);
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.lineJoin = "round";
-
-    const fontSize = kind === "crit" ? 72 : kind === "gold" ? 62 : kind === "heal" || kind === "hurt" ? 54 : 52;
-    g.font = `900 ${fontSize}px system-ui, sans-serif`;
-
-    if (kind === "crit") {
-      g.shadowColor = "#ff5a1f";
-      g.shadowBlur = 18;
-      g.strokeStyle = "#4a0a00";
-      g.lineWidth = 14;
-      g.fillStyle = "#ffbe3b";
-    } else if (kind === "gold") {
-      g.shadowColor = "#ffd23f";
-      g.shadowBlur = 14;
-      g.strokeStyle = "#4d2800";
-      g.lineWidth = 12;
-      g.fillStyle = "#ffea66";
-    } else if (kind === "heal") {
-      g.shadowColor = "#000000";
-      g.shadowBlur = 6;
-      g.strokeStyle = "#08290e";
-      g.lineWidth = 10;
-      g.fillStyle = "#74f788";
-    } else if (kind === "hurt") {
-      g.shadowColor = "#000000";
-      g.shadowBlur = 6;
-      g.strokeStyle = "#2b0704";
-      g.lineWidth = 10;
-      g.fillStyle = "#ff7b6b";
-    } else {
-      g.shadowColor = "#000000";
-      g.shadowBlur = 6;
-      g.strokeStyle = "#000000";
-      g.lineWidth = 10;
-      g.fillStyle = "#fff8e6";
+  function acquireCombatText(): { mesh: Mesh; mat: StandardMaterial; tex: DynamicTexture } {
+    const recycled = combatTextPool.pop();
+    if (recycled) {
+      recycled.mesh.isVisible = true;
+      return recycled;
     }
-    g.strokeText(text, texW / 2, texH / 2);
-    g.shadowBlur = 0;
-    g.fillText(text, texW / 2, texH / 2);
-    tex.update(true);
-
-    // 3× larger 3D billboards for crisp mobile readability
-    const planeW = kind === "crit" ? 138 : kind === "gold" ? 123 : 108;
-    const planeH = planeW * (texH / texW);
-    const mesh = MeshBuilder.CreatePlane("CombatText3D", { width: planeW, height: planeH }, scene);
-    // Align with the 45° orthographic camera so the 3D text stays razor-sharp in world space
+    const tex = new DynamicTexture("DmgText3D", { width: TEXT_TEX_W, height: TEXT_TEX_H }, scene, false, Texture.BILINEAR_SAMPLINGMODE);
+    tex.hasAlpha = true;
+    const mesh = MeshBuilder.CreatePlane("CombatText3D", { width: TEXT_BASE_W, height: TEXT_BASE_H }, scene);
     mesh.rotation.x = Math.PI / 4;
     mesh.renderingGroupId = 1;
     mesh.isPickable = false;
-
     const mat = new StandardMaterial("CombatText3DMat", scene);
     mat.diffuseTexture = tex;
     mat.diffuseTexture.hasAlpha = true;
@@ -694,6 +769,68 @@ async function play() {
     mat.disableDepthWrite = true;
     mat.backFaceCulling = false;
     mesh.material = mat;
+    return { mesh, mat, tex };
+  }
+
+  let textArcSide = 1;
+
+  function spawnFloatingText(
+    wx: number,
+    wy: number,
+    wz: number,
+    text: string,
+    kind: "normal" | "gold" | "crit" | "heal" | "hurt" = "normal"
+  ) {
+    // Cap concurrent active combat texts so mobile stays smooth in large AoE packs
+    if (activeCombatTexts.length >= 14) {
+      const oldest = activeCombatTexts.shift()!;
+      oldest.mesh.isVisible = false;
+      combatTextPool.push({ mesh: oldest.mesh, mat: oldest.mat, tex: oldest.tex });
+    }
+    const { mesh, mat, tex } = acquireCombatText();
+    const g = tex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(0, 0, TEXT_TEX_W, TEXT_TEX_H);
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.lineJoin = "round";
+
+    const fontSize = kind === "crit" ? 68 : kind === "gold" ? 58 : kind === "heal" || kind === "hurt" ? 52 : 50;
+    g.font = `600 ${fontSize}px system-ui, sans-serif`;
+
+    // Fast double-stroke glow (avoids slow mobile Canvas2D shadowBlur Gaussian passes)
+    if (kind === "crit") {
+      g.strokeStyle = "rgba(255,90,31,0.42)";
+      g.lineWidth = 15;
+      g.strokeText(text, TEXT_TEX_W / 2, TEXT_TEX_H / 2);
+      g.strokeStyle = "#4a0a00";
+      g.lineWidth = 9;
+      g.fillStyle = "#ffbe3b";
+    } else if (kind === "gold") {
+      g.strokeStyle = "rgba(255,210,63,0.38)";
+      g.lineWidth = 13;
+      g.strokeText(text, TEXT_TEX_W / 2, TEXT_TEX_H / 2);
+      g.strokeStyle = "#4d2800";
+      g.lineWidth = 8;
+      g.fillStyle = "#ffea66";
+    } else if (kind === "heal") {
+      g.strokeStyle = "#08290e";
+      g.lineWidth = 7;
+      g.fillStyle = "#74f788";
+    } else if (kind === "hurt") {
+      g.strokeStyle = "#2b0704";
+      g.lineWidth = 7;
+      g.fillStyle = "#ff7b6b";
+    } else {
+      g.strokeStyle = "#000000";
+      g.lineWidth = 7;
+      g.fillStyle = "#fff8e6";
+    }
+    g.strokeText(text, TEXT_TEX_W / 2, TEXT_TEX_H / 2);
+    g.fillText(text, TEXT_TEX_W / 2, TEXT_TEX_H / 2);
+    tex.update(true);
+
+    const sizeMult = kind === "crit" ? 138 / TEXT_BASE_W : kind === "gold" ? 123 / TEXT_BASE_W : 1;
+    mat.alpha = 1;
 
     // Alternating outward 3D ballistic arc around the target
     textArcSide = -textArcSide;
@@ -705,6 +842,7 @@ async function play() {
     const startY = height(wx, wz) + Math.max(24, wy * 0.62);
     const startZ = wz - 8;
     mesh.position.set(startX, startY, startZ);
+    mesh.scaling.set(0.4 * sizeMult, 0.4 * sizeMult, 1);
 
     activeCombatTexts.push({
       mesh,
@@ -719,6 +857,7 @@ async function play() {
       vy,
       vz,
       gravity: kind === "crit" ? -235 : -215,
+      sizeMult,
       peakScale: kind === "crit" ? 1.48 : kind === "gold" ? 1.24 : 1.15,
       tilt: side * (kind === "crit" ? -0.14 : -0.07),
     });
@@ -756,31 +895,46 @@ async function play() {
     dur: number;
     spinSpeed: number;
     baseScale: number;
+    flipY: number;
   }[] = [];
+  const swooshPool: { mesh: Mesh; mat: StandardMaterial }[] = [];
+
+  function acquireSwoosh(): { mesh: Mesh; mat: StandardMaterial } {
+    const recycled = swooshPool.pop();
+    if (recycled) {
+      recycled.mesh.isVisible = true;
+      return recycled;
+    }
+    const mesh = MeshBuilder.CreatePlane("WeaponSwoosh", { size: 1 }, scene);
+    mesh.rotation.x = Math.PI / 2.25;
+    const mat = new StandardMaterial("WeaponSwooshMat", scene);
+    mat.diffuseTexture = swooshTex;
+    mat.diffuseTexture.hasAlpha = true;
+    mat.useAlphaFromDiffuseTexture = true;
+    mat.opacityTexture = swooshTex;
+    mat.alphaMode = Engine.ALPHA_ADD;
+    mat.disableDepthWrite = true;
+    mat.emissiveColor = new Color3(1, 1, 1);
+    mat.disableLighting = true;
+    mat.backFaceCulling = false;
+    mesh.material = mat;
+    mesh.isPickable = false;
+    return { mesh, mat };
+  }
 
   let swooshFlip = 1;
   function spawnWeaponSwoosh(x: number, z: number, aimX: number, aimZ: number, dual = false, size = 34) {
     const baseAngle = Math.atan2(-(aimZ - z) * Math.SQRT1_2, aimX - x);
     const makeOne = (sign: number, offsetAngle: number, scale: number, dur: number) => {
-      const mesh = MeshBuilder.CreatePlane("WeaponSwoosh", { size }, scene);
+      const { mesh, mat } = acquireSwoosh();
       const ang = baseAngle + offsetAngle;
       mesh.position.set(x + Math.cos(ang) * 9, height(x, z) + 15, z - Math.sin(ang) * 9 * Math.SQRT2 - 1.5);
-      mesh.rotation.x = Math.PI / 2.25;
       mesh.rotation.z = ang - sign * 0.65;
-      if (sign < 0) mesh.scaling.y = -1;
-      const mat = new StandardMaterial("WeaponSwooshMat", scene);
-      mat.diffuseTexture = swooshTex;
-      mat.diffuseTexture.hasAlpha = true;
-      mat.useAlphaFromDiffuseTexture = true;
-      mat.opacityTexture = swooshTex;
-      mat.alphaMode = Engine.ALPHA_ADD;
-      mat.disableDepthWrite = true;
-      mat.emissiveColor = new Color3(1, 1, 1);
-      mat.disableLighting = true;
-      mat.backFaceCulling = false;
-      mesh.material = mat;
-      mesh.isPickable = false;
-      activeSwooshes.push({ mesh, mat, born: time, dur, spinSpeed: sign * 9.5, baseScale: scale });
+      const flipY = sign < 0 ? -1 : 1;
+      const s = size * scale * 0.78;
+      mesh.scaling.set(s, flipY * s, 1);
+      mat.alpha = 0.92;
+      activeSwooshes.push({ mesh, mat, born: time, dur, spinSpeed: sign * 9.5, baseScale: size * scale, flipY });
     };
     swooshFlip = -swooshFlip;
     makeOne(swooshFlip, 0, 1.0, 0.16);
@@ -1116,104 +1270,163 @@ async function play() {
       .join("");
   }
 
-  function updateRunHud() {
-    runDistEl.textContent = `${Math.floor(distanceMeters)}m · St.${stretch}`;
-    lvlNumEl.textContent = String(level);
-    graceCountEl.textContent = String(grace);
+  const hudCache: Record<string, string | number | boolean> = {};
+  const hudChanged = (key: string, val: string | number | boolean) => {
+    if (hudCache[key] === val) return false;
+    hudCache[key] = val;
+    return true;
+  };
 
-    hpFill.style.width = `${Math.max(0, Math.min(100, (hero.hp / hero.maxHp) * 100))}%`;
-    hpText.textContent = `${Math.ceil(hero.hp)} / ${hero.maxHp}`;
-    epFill.style.width = `${Math.max(0, Math.min(100, (ep / maxEp) * 100))}%`;
-    epText.textContent = `${Math.floor(ep)} / ${maxEp}`;
+  function updateRunHud() {
+    const distInt = Math.floor(distanceMeters);
+    if (hudChanged("dist", `${distInt}:${stretch}`)) runDistEl.textContent = `${distInt}m · St.${stretch}`;
+    if (hudChanged("lvl", level)) lvlNumEl.textContent = String(level);
+    if (hudChanged("grace", grace)) graceCountEl.textContent = String(grace);
+
+    const hpCeil = Math.ceil(hero.hp);
+    const hpPct = Math.round(Math.max(0, Math.min(100, (hero.hp / hero.maxHp) * 100)) * 2) / 2;
+    if (hudChanged("hpPct", hpPct)) hpFill.style.width = `${hpPct}%`;
+    if (hudChanged("hpTxt", `${hpCeil}/${hero.maxHp}`)) hpText.textContent = `${hpCeil} / ${hero.maxHp}`;
+
+    const epFloor = Math.floor(ep);
+    const epPct = Math.round(Math.max(0, Math.min(100, (ep / maxEp) * 100)) * 2) / 2;
+    if (hudChanged("epPct", epPct)) epFill.style.width = `${epPct}%`;
+    if (hudChanged("epTxt", `${epFloor}/${maxEp}`)) epText.textContent = `${epFloor} / ${maxEp}`;
+
     const xpNeed = 40 + (level - 1) * 30;
-    xpFill.style.width = `${Math.max(0, Math.min(100, (xp / xpNeed) * 100))}%`;
-    inventory.setVitals({ hp: hero.hp, maxHp: hero.maxHp, ep, maxEp, xp, xpNeed });
+    const xpPct = Math.round(Math.max(0, Math.min(100, (xp / xpNeed) * 100)) * 2) / 2;
+    if (hudChanged("xpPct", xpPct)) xpFill.style.width = `${xpPct}%`;
+
+    if (inventory.isOpen()) {
+      const invSig = `${hpCeil}/${hero.maxHp}|${epFloor}/${maxEp}|${xp}/${xpNeed}`;
+      if (hudChanged("invVitals", invSig)) {
+        inventory.setVitals({ hp: hero.hp, maxHp: hero.maxHp, ep, maxEp, xp, xpNeed });
+      }
+    }
+
+    const curGold = getGold();
+    const alive = hero.hp > 0;
 
     // Gold Shots button
     const gsCost = goldShotCost();
-    gsCostEl.textContent = `${gsCost}G`;
-    goldShotBtn.classList.toggle("active", goldShotsOn);
-    goldShotBtn.disabled = hero.hp <= 0 || (!goldShotsOn && getGold() < gsCost);
+    if (hudChanged("gsCost", gsCost)) gsCostEl.textContent = `${gsCost}G`;
+    if (hudChanged("gsOn", goldShotsOn)) goldShotBtn.classList.toggle("active", goldShotsOn);
+    const gsDis = !alive || (!goldShotsOn && curGold < gsCost);
+    if (hudChanged("gsDis", gsDis)) goldShotBtn.disabled = gsDis;
 
     // Golden Potion button
     const potCost = goldenPotionCost();
     const potCd = Math.max(0, potionReadyAt - time);
-    potCostEl.textContent = `${potCost}G`;
-    potCdEl.hidden = potCd <= 0.05;
-    if (!potCdEl.hidden) potCdEl.textContent = `${Math.ceil(potCd)}`;
-    potionBtn.disabled = hero.hp <= 0 || potCd > 0.05 || getGold() < potCost || (hero.hp >= hero.maxHp && ep >= maxEp);
+    const potCdHidden = potCd <= 0.05;
+    const potCdText = potCdHidden ? "" : `${Math.ceil(potCd)}`;
+    if (hudChanged("potCost", potCost)) potCostEl.textContent = `${potCost}G`;
+    if (hudChanged("potCdH", potCdHidden)) potCdEl.hidden = potCdHidden;
+    if (!potCdHidden && hudChanged("potCdT", potCdText)) potCdEl.textContent = potCdText;
+    const potDis = !alive || !potCdHidden || curGold < potCost || (hero.hp >= hero.maxHp && ep >= maxEp);
+    if (hudChanged("potDis", potDis)) potionBtn.disabled = potDis;
 
     // Dual Weapon Specials (W1 & W2) — ONLY shown when a weapon granting that skill is equipped in that hand
     const ab1 = getWeaponAbility(hero.equipped.weapon1);
     const ab2 = getWeaponAbility(hero.equipped.weapon2);
 
     const cd1 = Math.max(0, w1ReadyAt - time);
+    const cd1Hidden = cd1 <= 0.05;
+    const cd1Text = cd1Hidden ? "" : cd1.toFixed(1);
+    const w1Id = ab1?.name ?? "";
+    if (hudChanged("w1Id", w1Id)) {
+      if (ab1) {
+        w1Btn.classList.remove("empty");
+        w1IconEl.hidden = false;
+        if (w1IconEl.getAttribute("src") !== ab1.icon) w1IconEl.src = ab1.icon;
+        w1Btn.title = `${ab1.name} (${ab1.epCost} EP)`;
+      } else {
+        w1Btn.classList.add("empty");
+        w1Btn.classList.remove("ready");
+        w1IconEl.hidden = true;
+        w1CdEl.hidden = true;
+        w1Btn.disabled = true;
+        w1Btn.title = "Equip a main-hand weapon for a special skill";
+      }
+    }
     if (ab1) {
-      w1Btn.classList.remove("empty");
-      w1IconEl.hidden = false;
-      if (w1IconEl.getAttribute("src") !== ab1.icon) w1IconEl.src = ab1.icon;
-      w1Btn.title = `${ab1.name} (${ab1.epCost} EP)`;
-      w1CdEl.hidden = cd1 <= 0.05;
-      if (!w1CdEl.hidden) w1CdEl.textContent = cd1.toFixed(1);
-      w1Btn.disabled = hero.hp <= 0 || cd1 > 0.05 || ep < ab1.epCost;
-      w1Btn.classList.toggle("ready", !w1Btn.disabled);
-    } else {
-      w1Btn.classList.add("empty");
-      w1Btn.classList.remove("ready");
-      w1IconEl.hidden = true;
-      w1CdEl.hidden = true;
-      w1Btn.disabled = true;
-      w1Btn.title = "Equip a main-hand weapon for a special skill";
+      if (hudChanged("w1CdH", cd1Hidden)) w1CdEl.hidden = cd1Hidden;
+      if (!cd1Hidden && hudChanged("w1CdT", cd1Text)) w1CdEl.textContent = cd1Text;
+      const w1Dis = !alive || !cd1Hidden || ep < ab1.epCost;
+      if (hudChanged("w1Dis", w1Dis)) {
+        w1Btn.disabled = w1Dis;
+        w1Btn.classList.toggle("ready", !w1Dis);
+      }
     }
 
     const cd2 = Math.max(0, w2ReadyAt - time);
+    const cd2Hidden = cd2 <= 0.05;
+    const cd2Text = cd2Hidden ? "" : cd2.toFixed(1);
+    const w2Id = ab2?.name ?? "";
+    if (hudChanged("w2Id", w2Id)) {
+      if (ab2) {
+        w2Btn.classList.remove("empty");
+        w2IconEl.hidden = false;
+        if (w2IconEl.getAttribute("src") !== ab2.icon) w2IconEl.src = ab2.icon;
+        w2Btn.title = `${ab2.name} (${ab2.epCost} EP)`;
+      } else {
+        w2Btn.classList.add("empty");
+        w2Btn.classList.remove("ready");
+        w2IconEl.hidden = true;
+        w2CdEl.hidden = true;
+        w2Btn.disabled = true;
+        w2Btn.title = "Equip a second weapon to dual-wield a 2nd special";
+      }
+    }
     if (ab2) {
-      w2Btn.classList.remove("empty");
-      w2IconEl.hidden = false;
-      if (w2IconEl.getAttribute("src") !== ab2.icon) w2IconEl.src = ab2.icon;
-      w2Btn.title = `${ab2.name} (${ab2.epCost} EP)`;
-      w2CdEl.hidden = cd2 <= 0.05;
-      if (!w2CdEl.hidden) w2CdEl.textContent = cd2.toFixed(1);
-      w2Btn.disabled = hero.hp <= 0 || cd2 > 0.05 || ep < ab2.epCost;
-      w2Btn.classList.toggle("ready", !w2Btn.disabled);
-    } else {
-      w2Btn.classList.add("empty");
-      w2Btn.classList.remove("ready");
-      w2IconEl.hidden = true;
-      w2CdEl.hidden = true;
-      w2Btn.disabled = true;
-      w2Btn.title = "Equip a second weapon to dual-wield a 2nd special";
+      if (hudChanged("w2CdH", cd2Hidden)) w2CdEl.hidden = cd2Hidden;
+      if (!cd2Hidden && hudChanged("w2CdT", cd2Text)) w2CdEl.textContent = cd2Text;
+      const w2Dis = !alive || !cd2Hidden || ep < ab2.epCost;
+      if (hudChanged("w2Dis", w2Dis)) {
+        w2Btn.disabled = w2Dis;
+        w2Btn.classList.toggle("ready", !w2Dis);
+      }
     }
 
     const activeHand = lastCastHand === "w2" && ab2 ? "w2" : ab1 ? "w1" : ab2 ? "w2" : null;
     const activeAb = activeHand === "w1" ? ab1 : activeHand === "w2" ? ab2 : null;
     const activeCd = activeHand === "w1" ? cd1 : activeHand === "w2" ? cd2 : 0;
     if (activeAb) {
-      castNameEl.textContent = activeAb.name;
+      if (hudChanged("castN", activeAb.name)) castNameEl.textContent = activeAb.name;
       if (activeCd > 0.05) {
-        const pct = Math.max(0, Math.min(100, (activeCd / Math.max(0.1, lastCastTotal)) * 100));
-        castFill.style.width = `${pct}%`;
-        castText.textContent = `${activeCd.toFixed(1)} s`;
+        const pct = Math.round(Math.max(0, Math.min(100, (activeCd / Math.max(0.1, lastCastTotal)) * 100)));
+        const txt = `${activeCd.toFixed(1)} s`;
+        if (hudChanged("castW", pct)) castFill.style.width = `${pct}%`;
+        if (hudChanged("castT", txt)) castText.textContent = txt;
       } else {
-        castFill.style.width = ep >= activeAb.epCost ? "100%" : `${Math.min(100, (ep / activeAb.epCost) * 100)}%`;
-        castText.textContent = ep >= activeAb.epCost ? `${activeAb.epCost} EP · READY` : `NEED ${activeAb.epCost} EP`;
+        const ready = ep >= activeAb.epCost;
+        const pct = ready ? 100 : Math.round(Math.min(100, (ep / activeAb.epCost) * 100));
+        const txt = ready ? `${activeAb.epCost} EP · READY` : `NEED ${activeAb.epCost} EP`;
+        if (hudChanged("castW", pct)) castFill.style.width = `${pct}%`;
+        if (hudChanged("castT", txt)) castText.textContent = txt;
       }
     } else {
-      castNameEl.textContent = "NO WEAPON SKILL";
-      castFill.style.width = "0%";
-      castText.textContent = "—";
+      if (hudChanged("castN", "NO WEAPON SKILL")) castNameEl.textContent = "NO WEAPON SKILL";
+      if (hudChanged("castW", 0)) castFill.style.width = "0%";
+      if (hudChanged("castT", "—")) castText.textContent = "—";
     }
 
     // Rescue Strike button (1 Grace, once per stretch)
     const rescueUsed = rescueUsedStretch === stretch;
-    rescueCdEl.hidden = !rescueUsed;
-    if (rescueUsed) rescueCdEl.textContent = "USED";
-    rescueBtn.disabled = hero.hp <= 0 || grace < 1 || rescueUsed;
-    rescueBtn.classList.toggle("ready", !rescueBtn.disabled);
+    if (hudChanged("resUsed", rescueUsed)) {
+      rescueCdEl.hidden = !rescueUsed;
+      if (rescueUsed) rescueCdEl.textContent = "USED";
+    }
+    const rescueDis = !alive || grace < 1 || rescueUsed;
+    if (hudChanged("resDis", rescueDis)) {
+      rescueBtn.disabled = rescueDis;
+      rescueBtn.classList.toggle("ready", !rescueDis);
+    }
 
-    // WoW-style Food & Drink Action Bar Slots
-    updateFoodHudSlot();
-    updateDrinkHudSlot();
+    // WoW-style Food & Drink Action Bar Slots (only rescan bag when bagVersion or alive state changes)
+    if (hudChanged("bagSlots", `${bagVersion}:${alive}`)) {
+      updateFoodHudSlot();
+      updateDrinkHudSlot();
+    }
 
     renderStatusChips();
   }
@@ -1426,6 +1639,7 @@ async function play() {
     );
   }
 
+  setLoadProgress(0.74, "Dressing characters & gear…");
   await Promise.all([hero.sheet!.compose(hero.equipped), ...enemies.filter(e => e.sheet).map(e => e.sheet!.compose(e.equipped))]);
 
   gold.textContent = "25";
@@ -1739,10 +1953,13 @@ async function play() {
   const steerRing = makeGroundRing("Steer ring", "#f7d45c", 14);
   const focusRing = makeGroundRing("Focus ring", "#ff5e4d", 18);
 
+  const hasRawMeatInBag = () => bag.some(id => Boolean(LOOT[id]?.cookable));
+
   function closeCookingUI() {
     cookOpen = false;
     cookSizzling = false;
     cookPos = 0;
+    sfx.stopCookSizzle();
     cookPopEl.hidden = true;
     cookCursorEl.style.left = "0%";
     cookActBtn.classList.remove("sizzling");
@@ -1811,32 +2028,36 @@ async function play() {
 
     let outcomeId: string | null = null;
     let tierLabel = "";
-    if (pos < 0.14 || pos > 0.84) {
+    if (pos < 0.12 || pos > 0.88) {
       // Destroyed / burnt to ash
-      sfx.play("hit_punch", 0.75);
+      sfx.playCookOutcome("burn");
       spawnBurst(hero.x, hero.z, new Color4(0.35, 0.32, 0.3, 0.9), 14, 12, new Color4(0.85, 0.32, 0.12, 0.9));
       cookResultEl.innerHTML = `<span style="color:#ff8672">Burnt to ash! ${def.name} was destroyed.</span>`;
       showToast(`Burnt ${def.name} to ash!`, 1.8);
-    } else if (pos >= 0.45 && pos <= 0.55) {
-      outcomeId = def.cookedTiers[2];
+    } else if (pos >= 0.475 && pos <= 0.525) {
+      outcomeId = def.cookedTiers[3];
       tierLabel = "3★ PERFECT!";
-      sfx.play("combine_upgrade", 0.9);
+      sfx.playCookOutcome(3);
       spawnBurst(hero.x, hero.z, new Color4(1, 0.86, 0.3, 1), 24, 16, new Color4(1, 1, 0.9, 1));
-    } else if (pos >= 0.30 && pos <= 0.70) {
-      outcomeId = def.cookedTiers[1];
+    } else if (pos >= 0.43 && pos <= 0.57) {
+      outcomeId = def.cookedTiers[2];
       tierLabel = "2★ SAVORY!";
-      sfx.play("golden_potion", 0.8);
+      sfx.playCookOutcome(2);
       spawnBurst(hero.x, hero.z, new Color4(1, 0.68, 0.25, 1), 16, 12, new Color4(1, 0.9, 0.55, 1));
+    } else if (pos >= 0.34 && pos <= 0.66) {
+      outcomeId = def.cookedTiers[1];
+      tierLabel = "1★ CHARRED";
+      sfx.playCookOutcome(1);
     } else {
       outcomeId = def.cookedTiers[0];
-      tierLabel = "1★ CHARRED";
-      sfx.play("equip_gear", 0.8);
+      tierLabel = "0★ LUKEWARM";
+      sfx.playCookOutcome(0);
     }
 
     if (outcomeId) {
       bag.push(outcomeId);
       const outDef = LOOT[outcomeId];
-      const color = FOOD_STAR_COLORS[outDef.star ?? 1];
+      const color = FOOD_STAR_COLORS[outDef.star ?? 0];
       cookResultEl.innerHTML = `<img src="${outDef.icon}" alt=""><span style="color:${color}">${tierLabel}</span> <span>${outDef.name} (+${outDef.healHp} HP)</span>`;
       showToast(`Cooked ${outDef.name} (${outDef.star}★ · +${outDef.healHp} HP)`, 2.0);
     }
@@ -1845,7 +2066,11 @@ async function play() {
     updateBagLabel();
     updateRunHud();
     inventory.refresh();
-    renderCookingUI();
+    if (!hasRawMeatInBag()) {
+      closeCookingUI();
+    } else {
+      renderCookingUI();
+    }
   }
 
   cookBtn.onclick = () => {
@@ -1874,7 +2099,7 @@ async function play() {
       cookPos = 0;
       cookSpeed = 0.54 + Math.random() * 0.14;
       cookCursorEl.style.left = "0%";
-      sfx.play("ui_click", 0.8);
+      sfx.startCookSizzle();
       renderCookingUI();
     } else {
       resolveCookAttempt(cookPos);
@@ -1943,7 +2168,8 @@ async function play() {
       e.aggro = st.aggro;
       e.xpReward = st.xp;
       e.equipped = e.kind === "human" ? rollNpcEquipment(Math.min(1, danger + (currentStretch - 1) * 0.18)) : {};
-      e.maxHp = e.baseHp + sumEquipmentStats(e.equipped).hp;
+      e.equipStats = sumEquipmentStats(e.equipped);
+      e.maxHp = e.baseHp + e.equipStats.hp;
       e.hp = e.maxHp;
       e.x = Math.max(40, Math.min(600, road(e.spawnRow) + e.offsetX));
       e.z = depth(e.spawnRow);
@@ -2163,7 +2389,8 @@ async function play() {
       worn.forEach(([slot, id], i) => {
         const angle = (i / Math.max(1, worn.length)) * Math.PI * 2;
         // ~50% of worn bandit equipment is damaged in battle and drops as Battle Scraps instead!
-        const dropId = Math.random() < 0.5 ? id : "loot-scraps";
+        const scrapIds = ["loot-scraps", "loot-scraps-2", "loot-scraps-3"] as const;
+        const dropId = Math.random() < 0.5 ? id : scrapIds[Math.floor(Math.random() * scrapIds.length)];
         itemDrops.push(dropItem(dropId, b.x + 10 + Math.cos(angle) * 6, b.z + Math.sin(angle) * 4));
         delete b.equipped[slot];
       });
@@ -2209,7 +2436,7 @@ async function play() {
       }
       if (rawDamage < 5000) {
         if (isCrit) {
-          spawnFloatingText(target.x, 42, target.z, `${rawDamage}★`, "crit");
+          spawnFloatingText(target.x, 42, target.z, `${rawDamage}!`, "crit");
         } else if (empowered) {
           spawnFloatingText(target.x, 38, target.z, `${rawDamage}!`, "gold");
         } else {
@@ -2274,7 +2501,7 @@ async function play() {
     a.start = t;
     a.next = t + baseCd * hasteMult;
     const pwrBuff = a === hero && t < powerBoostUntil ? 5 : 0;
-    const bonus = sumEquipmentStats(a.equipped).power + (a === hero ? (level - 1) * 2 + pwrBuff : 0);
+    const bonus = a.equipStats.power + (a === hero ? (level - 1) * 2 + pwrBuff : 0);
     let totalDamage = damage + bonus;
 
     // Player basic melee attacks cleave multiple nearby mobs in an AoE!
@@ -2380,7 +2607,7 @@ async function play() {
     hero.next = Math.max(hero.next, time + 0.55);
 
     const pwrBuff = time < powerBoostUntil ? 5 : 0;
-    let dmg = Math.round((hero.baseDmg + sumEquipmentStats(hero.equipped).power + (level - 1) * 2 + pwrBuff) * ab.damageMult);
+    let dmg = Math.round((hero.baseDmg + hero.equipStats.power + (level - 1) * 2 + pwrBuff) * ab.damageMult);
     let gsTriggered = false;
     if (goldShotsOn && getGold() >= goldShotCost()) {
       setGold(getGold() - goldShotCost());
@@ -2417,18 +2644,28 @@ async function play() {
   w2Btn.onclick = () => triggerWeaponSpecial("w2");
 
   function draw(a: Actor, t: number) {
+    const x = a.x;
+    const z = a.z;
+    if (a !== hero && Math.abs(z - lastCamZ) * Math.SQRT1_2 > camera.orthoTop! + 160) {
+      a.mesh.isVisible = a.bar.isVisible = a.fill.isVisible = false;
+      return;
+    }
+    a.mesh.isVisible = true;
     const clip = a.spec.clips[a.action];
     const step = Math.floor((t - a.start) * clip.fps);
     const column = clip.column + (a.hp > 0 ? step % clip.count : Math.min(step, clip.count - 1));
     const row = directions.indexOf(a.dir);
     const cell = row * a.spec.cols + column;
     if (cell !== a.cell) {
-      const uv = Array.from(a.baseUV, (value, i) => (i % 2 ? (7 - row + value) / 8 : (column + value) / a.spec.cols));
+      const uv = a.uvBuf;
+      const base = a.baseUV;
+      const cols = a.spec.cols;
+      for (let i = 0; i < base.length; i++) {
+        uv[i] = i % 2 ? (7 - row + base[i]) / 8 : (column + base[i]) / cols;
+      }
       a.mesh.updateVerticesData(VertexBuffer.UVKind, uv);
       a.cell = cell;
     }
-    const x = a.x;
-    const z = a.z;
     const y = height(x, z);
     fire.tint(a.mat.albedoColor, x, z);
     if (t < a.hitFlashUntil) {
@@ -2450,17 +2687,74 @@ async function play() {
     a.bar.isVisible = a.fill.isVisible = a.hp > 0;
   }
 
+  // Pre-warm initial scenery instances, campfire lights, actor poses, and GPU shaders before revealing gameplay.
+  setLoadProgress(0.88, "Warming up shaders & lighting…");
+  await new Promise(r => requestAnimationFrame(r));
+  {
+    const limit = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+    const initCx = camera.orthoRight! >= 320 ? 320 : limit(hero.x, camera.orthoRight!, 640 - camera.orthoRight!);
+    const initCz =
+      camera.orthoTop! * Math.SQRT2 >= maxWorldZ / 2
+        ? maxWorldZ / 2
+        : limit(hero.z, camera.orthoTop! * Math.SQRT2, maxWorldZ - camera.orthoTop! * Math.SQRT2);
+    lastCamX = initCx;
+    lastCamZ = initCz;
+    followCamera(initCx, initCz);
+    trackSun(initCx, initCz);
+    animateScenery(0, initCx, initCz);
+    draw(hero, 0);
+    for (const en of enemies) draw(en, 0);
+    fire.update(0);
+    updateRunHud();
+    // Pre-warm 1 pooled instance of combat text, flash, and swoosh so the first combat hit never hitches on shader compile.
+    const warmText = acquireCombatText();
+    warmText.mesh.position.set(hero.x, 30, hero.z);
+    warmText.mat.alpha = 0.01;
+    const warmFlash = acquireFlash();
+    warmFlash.mesh.position.set(hero.x, 20, hero.z);
+    warmFlash.mat.alpha = 0.01;
+    const warmSwoosh = acquireSwoosh();
+    warmSwoosh.mesh.position.set(hero.x, 20, hero.z);
+    warmSwoosh.mat.alpha = 0.01;
+    await Promise.race([scene.whenReadyAsync(), new Promise(r => window.setTimeout(r, 4000))]);
+    // Render 2 warm-up frames while covered so WebGL finishes pipeline compilation with zero visible hitch.
+    scene.render();
+    await new Promise(r => requestAnimationFrame(r));
+    scene.render();
+    warmText.mesh.isVisible = false;
+    combatTextPool.push(warmText);
+    warmFlash.mesh.isVisible = false;
+    flashPool.push(warmFlash);
+    warmSwoosh.mesh.isVisible = false;
+    swooshPool.push(warmSwoosh);
+  }
+  setLoadProgress(1, "Ready!");
+  hideLoadingScreen();
+
   output.hidden = true;
   showToast("Tap ground to steer · Tap Gold Shots for 2× gold hits!", 3.2);
 
+  let lastFpsUpdate = 0;
+  let fogFrameTick = 0;
+  let perfFrames = 0;
+  let perfSim = 0;
+  let perfScenery = 0;
+  let perfHud = 0;
+  let perfFire = 0;
+  let perfFog = 0;
+  let perfRender = 0;
+  let perfTotal = 0;
+  let perfMaxFrame = 0;
+
   engine.runRenderLoop(() => {
+    const t0 = performance.now();
     const rawDt = Math.min(desktopPointer.matches ? 0.15 : 0.07, engine.getDeltaTime() / 1000);
     const dt = paused ? 0 : rawDt;
     time += dt;
 
     const distTo = (a: Actor, b: Actor) => Math.hypot(a.x - b.x, (a.z - b.z) * Math.SQRT1_2);
     const hasteSpeed = time < hasteUntil ? 26 : 0;
-    const heroSpeed = 92 + sumEquipmentStats(hero.equipped).speed * 4 + hasteSpeed;
+    const heroSpeed = 92 + hero.equipStats.speed * 4 + hasteSpeed;
     const heroRange = hero.equipped.weapon1 === "weapon-bow-0" ? 122 : 24;
 
     if (priorityTarget && priorityTarget.hp <= 0) priorityTarget = null;
@@ -2533,17 +2827,27 @@ async function play() {
               heroRunning = move(hero, combatTarget.x, combatTarget.z, heroSpeed, dt);
             }
           } else {
-            let dropPos: { x: number; z: number } | null = null;
+            let dropX = 0;
+            let dropZ = 0;
+            let hasDrop = false;
             let bestDropD = 54;
-            for (const d of [...itemDrops, ...chestDrops, ...goldDrops]) {
-              const dist = Math.hypot(hero.x - d.mesh.position.x, (hero.z - d.mesh.position.z) * Math.SQRT1_2);
-              if (dist < bestDropD) {
-                bestDropD = dist;
-                dropPos = { x: d.mesh.position.x, z: d.mesh.position.z };
+            const scanDrops = (arr: { mesh: Mesh }[]) => {
+              for (let i = 0; i < arr.length; i++) {
+                const pos = arr[i].mesh.position;
+                const dist = Math.hypot(hero.x - pos.x, (hero.z - pos.z) * Math.SQRT1_2);
+                if (dist < bestDropD) {
+                  bestDropD = dist;
+                  dropX = pos.x;
+                  dropZ = pos.z;
+                  hasDrop = true;
+                }
               }
-            }
-            if (dropPos) {
-              heroRunning = move(hero, dropPos.x, dropPos.z, heroSpeed, dt);
+            };
+            scanDrops(itemDrops);
+            scanDrops(chestDrops);
+            scanDrops(goldDrops);
+            if (hasDrop) {
+              heroRunning = move(hero, dropX, dropZ, heroSpeed, dt);
             } else {
               const curRow = 3648 - hero.z * Math.SQRT1_2;
               if (curRow <= MAP_MIN_ROW + 220) {
@@ -2575,30 +2879,37 @@ async function play() {
     }
 
     const { dist: campDist } = nearestCampfireDist();
-    if (hero.hp > 0 && !inventory.isOpen()) {
-      const nearFire = campDist < 95 || atCamp;
-      if (mode === "play" && nearFire) {
+    const canCook = hasRawMeatInBag();
+    const campState =
+      hero.hp > 0 && !invOpen
+        ? mode === "play" && (campDist < 95 || atCamp)
+          ? `${atCamp ? "play-rest" : "play-near"}:${canCook ? 1 : 0}`
+          : mode === "dev" && campDist < 95 && canCook
+            ? "dev-near:1"
+            : "hide"
+        : "hide";
+    if (hudChanged("campUI", campState)) {
+      if (campState.startsWith("play-rest")) {
         campActionsEl.hidden = false;
         campBtn.hidden = false;
-        cookBtn.hidden = false;
-        if (atCamp) {
-          campBtn.textContent = "Continue Run ▶";
-          campBtn.classList.add("resting");
-        } else {
-          campBtn.textContent = "Rest at Camp";
-          campBtn.classList.remove("resting");
-        }
-      } else if (mode === "dev" && campDist < 95) {
+        cookBtn.hidden = !canCook;
+        campBtn.textContent = "Continue Run ▶";
+        campBtn.classList.add("resting");
+      } else if (campState.startsWith("play-near")) {
+        campActionsEl.hidden = false;
+        campBtn.hidden = false;
+        cookBtn.hidden = !canCook;
+        campBtn.textContent = "Rest at Camp";
+        campBtn.classList.remove("resting");
+      } else if (campState === "dev-near:1") {
         campActionsEl.hidden = false;
         campBtn.hidden = true;
         cookBtn.hidden = false;
       } else {
         campActionsEl.hidden = true;
-        if (cookOpen && campDist > 130) closeCookingUI();
       }
-    } else {
-      campActionsEl.hidden = true;
     }
+    if (cookOpen && (!canCook || (campState === "hide" && campDist > 130))) closeCookingUI();
 
     let nearestInRange: Actor | null = null;
     let nearestDist = Infinity;
@@ -2606,7 +2917,8 @@ async function play() {
       if (!en.hp && en.respawnAt && time >= en.respawnAt) {
         const st = buildEnemyStats(en.kind, en.danger, stretch);
         en.equipped = en.kind === "human" ? rollNpcEquipment(en.danger) : {};
-        en.maxHp = st.baseHp + sumEquipmentStats(en.equipped).hp;
+        en.equipStats = sumEquipmentStats(en.equipped);
+        en.maxHp = st.baseHp + en.equipStats.hp;
         en.hp = en.maxHp;
         en.x = Math.max(40, Math.min(600, road(en.spawnRow) + en.offsetX));
         en.z = depth(en.spawnRow);
@@ -2619,7 +2931,7 @@ async function play() {
       }
 
       const d = distTo(hero, en);
-      const mobSpeed = en.baseSpeed + sumEquipmentStats(en.equipped).speed * 2;
+      const mobSpeed = en.baseSpeed + en.equipStats.speed * 2;
       const canAggro = en.hp > 0 && hero.hp > 0 && !paused && !atCamp;
       const chasing = canAggro && d <= en.aggro && d > 22 && move(en, hero.x, hero.z, mobSpeed, dt);
       if (canAggro && d <= 24) {
@@ -2672,11 +2984,11 @@ async function play() {
       const fl = activeFlashes[i];
       const age = (time - fl.born) / fl.dur;
       if (age >= 1) {
-        fl.mesh.dispose();
-        fl.mat.dispose();
+        fl.mesh.isVisible = false;
+        flashPool.push({ mesh: fl.mesh, mat: fl.mat });
         activeFlashes.splice(i, 1);
       } else {
-        const s = 0.55 + age * fl.maxScale;
+        const s = fl.baseSize * (0.55 + age * fl.maxScale);
         fl.mesh.scaling.set(s, s, 1);
         fl.mesh.rotation.z += fl.rotSpeed * dt;
         fl.mat.alpha = Math.max(0, 1 - age * age);
@@ -2687,13 +2999,13 @@ async function play() {
       const sw = activeSwooshes[i];
       const age = (time - sw.born) / sw.dur;
       if (age >= 1) {
-        sw.mesh.dispose();
-        sw.mat.dispose();
+        sw.mesh.isVisible = false;
+        swooshPool.push({ mesh: sw.mesh, mat: sw.mat });
         activeSwooshes.splice(i, 1);
       } else {
         const s = sw.baseScale * (0.78 + age * 0.42);
         sw.mesh.scaling.x = s;
-        sw.mesh.scaling.y = sw.mesh.scaling.y < 0 ? -s : s;
+        sw.mesh.scaling.y = sw.flipY * s;
         sw.mesh.rotation.z += sw.spinSpeed * dt;
         sw.mat.alpha = Math.max(0, (1 - age) * (1 - age) * 0.92);
       }
@@ -2704,9 +3016,8 @@ async function play() {
       const ct = activeCombatTexts[i];
       const age = (time - ct.born) / ct.dur;
       if (age >= 1) {
-        ct.mesh.dispose();
-        ct.mat.dispose();
-        ct.tex.dispose();
+        ct.mesh.isVisible = false;
+        combatTextPool.push({ mesh: ct.mesh, mat: ct.mat, tex: ct.tex });
         activeCombatTexts.splice(i, 1);
       } else {
         ct.vy += ct.gravity * dt;
@@ -2725,7 +3036,8 @@ async function play() {
         } else {
           s = 1.0 - Math.max(0, (age - 0.72) / 0.28) * 0.16;
         }
-        ct.mesh.scaling.set(s, s, 1);
+        const scaled = s * ct.sizeMult;
+        ct.mesh.scaling.set(scaled, scaled, 1);
         ct.mesh.rotation.z = ct.tilt * Math.max(0, 1 - age * 1.4);
         ct.mat.alpha = age > 0.7 ? Math.max(0, 1 - (age - 0.7) / 0.3) : Math.min(1, age * 10);
       }
@@ -2902,9 +3214,11 @@ async function play() {
       cz += (Math.random() * 2 - 1) * shakeMag;
       shakeMag = Math.max(0, shakeMag - rawDt * 22);
     }
+    const tScenery0 = performance.now();
     followCamera(cx, cz);
     trackSun(cx, cz);
     animateScenery(time, cx, cz);
+    const tScenery1 = performance.now();
 
     const coinFrame = Math.min(8, Math.floor(time * 8) % 34);
     if (coinFrame !== lastCoin) {
@@ -2962,27 +3276,205 @@ async function play() {
       }
     }
 
+    const skyState = fire.getSkyState();
     sfx.update({
       dt: rawDt,
-      isNight: nightBtn.textContent === "Day",
+      isNight: skyState.nightFactor > 0.5,
+      nightFactor: skyState.nightFactor,
       campfireDist: campDist,
       running: !paused && heroRunning && hero.hp > 0,
       alive: hero.hp > 0,
     });
 
+    const tFog0 = performance.now();
+    // Diablo 2-style Fog of War (Off / Low / Mid / High)
+    // Tied smoothly to time of day (minimal at bright noon, heavy dark at night),
+    // multi-color dithered to eliminate phone banding, and dynamically lit by campfires & bright VFX!
+    const fogMode = FOG_MODES[fogModeIdx];
+    const fw = fogCanvas.width;
+    const fh = fogCanvas.height;
+    fogFrameTick++;
+    // On mobile, update soft fog canvas at 30 Hz (every 2nd frame) to halve 2D->GPU compositor uploads.
+    const shouldDrawFog = desktopPointer.matches || fogFrameTick % 2 === 0;
+    if (fogMode !== "Off") {
+      if (fogCanvas.hidden) fogCanvas.hidden = false;
+      if (shouldDrawFog) {
+      const nf = skyState.nightFactor; // 0 = brightest noon, 1 = deepest night
+      const duskF = skyState.duskFactor;
+      const dawnF = skyState.dawnFactor;
+      // Time of day continuously drives fog density & visibility radius; Low/Mid/High scales base strength.
+      const strengthMult = fogMode === "Low" ? 0.68 : fogMode === "Mid" ? 1.0 : 1.32;
+      const timeCurve = Math.pow(nf, 0.72); // gently present at noon, noticeably richer in Dusk/Dawn, heavy at Night
+      const darkness = Math.min(0.99, (0.24 + timeCurve * 0.72) * (fogMode === "Low" ? 0.8 : fogMode === "Mid" ? 1.0 : 1.08));
+      const edgeDarkness = Math.min(0.995, darkness + (0.14 + timeCurve * 0.08));
+      // Visibility radius shrinks continuously from daytime through Dusk/Dawn into deep Night
+      const dayRad = 1.18 / Math.sqrt(strengthMult);
+      const nightRad = 0.62 / Math.sqrt(strengthMult);
+      const radFactor = dayRad + (nightRad - dayRad) * timeCurve;
+
+      const projectX = (wx: number) => (0.5 + (wx - lastCamX) / (2 * camera.orthoRight!)) * fw;
+      const projectY = (wz: number, wyOff = 18) =>
+        (0.5 - ((wz - lastCamZ) * Math.SQRT1_2 + wyOff * Math.SQRT1_2) / (2 * camera.orthoTop!)) * fh;
+
+      const hx = projectX(hero.x);
+      const hy = projectY(hero.z, 22);
+      const minDim = Math.min(fw, fh);
+      const maxDim = Math.max(fw, fh);
+      const gsBoost = goldShotsOn && hero.hp > 0 ? 1.15 : 1;
+      const baseR = minDim * radFactor * gsBoost * (1 + Math.sin(time * 7.5) * 0.012);
+
+      // Rich multi-color atmospheric darkness gradient that keeps deepening toward the outer screen edges
+      const midR = Math.round(14 + duskF * 34 + dawnF * 12 - nf * 8);
+      const midG = Math.round(20 + duskF * 10 + dawnF * 24 - nf * 10);
+      const midB = Math.round(24 + duskF * 20 + dawnF * 48 + nf * 16);
+      const edgeR = Math.round(3 + duskF * 10 + dawnF * 3 - nf * 2);
+      const edgeG = Math.round(5 + duskF * 3 + dawnF * 8 - nf * 3);
+      const edgeB = Math.round(8 + duskF * 8 + dawnF * 18 + nf * 4);
+
+      fogCtx.globalCompositeOperation = "source-over";
+      fogCtx.globalAlpha = 1;
+      fogCtx.clearRect(0, 0, fw, fh);
+
+      const outerR = Math.max(baseR * 1.45, maxDim * 0.85);
+      const stopMid = Math.min(0.82, (baseR * 0.62) / outerR);
+      const stopBase = Math.min(0.92, baseR / outerR);
+      const bgGrad = fogCtx.createRadialGradient(hx, hy, baseR * 0.22, hx, hy, outerR);
+      bgGrad.addColorStop(0, `rgba(${midR},${midG},${midB},0)`);
+      bgGrad.addColorStop(stopMid * 0.5, `rgba(${midR},${midG},${midB},${(darkness * 0.16).toFixed(3)})`);
+      bgGrad.addColorStop(stopMid, `rgba(${midR},${midG},${midB},${(darkness * 0.56).toFixed(3)})`);
+      bgGrad.addColorStop(stopBase, `rgba(${edgeR},${edgeG},${edgeB},${(darkness * 0.92).toFixed(3)})`);
+      bgGrad.addColorStop(1, `rgba(1,2,5,${edgeDarkness.toFixed(3)})`);
+      fogCtx.fillStyle = bgGrad;
+      fogCtx.fillRect(0, 0, fw, fh);
+
+      // Carve light pools with destination-out (campfires + bright combat/level/grace VFX)
+      fogCtx.globalCompositeOperation = "destination-out";
+      const carveLight = (cx: number, cy: number, r: number, strength: number) => {
+        if (r <= 1 || strength <= 0.01) return;
+        const g = fogCtx.createRadialGradient(cx, cy, r * 0.12, cx, cy, r);
+        g.addColorStop(0, `rgba(0,0,0,${Math.min(1, strength).toFixed(3)})`);
+        g.addColorStop(0.45, `rgba(0,0,0,${Math.min(1, strength * 0.72).toFixed(3)})`);
+        g.addColorStop(0.78, `rgba(0,0,0,${Math.min(1, strength * 0.26).toFixed(3)})`);
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        fogCtx.fillStyle = g;
+        fogCtx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      };
+
+      // Lit campfires glow like Diablo 2 waypoints in the dark
+      for (const f of skyState.activeFires) {
+        const fx = projectX(f.x);
+        const fy = projectY(f.z, 10);
+        const fr = minDim * (f.embers ? 0.34 : 0.52) * (1 + Math.sin(time * 13 + f.x) * 0.03);
+        carveLight(fx, fy, fr, 0.96);
+      }
+
+      // Bright VFX illuminate the fog dynamically!
+      for (const fl of activeFlashes) {
+        const fx = projectX(fl.mesh.position.x);
+        const fy = projectY(fl.mesh.position.z, fl.mesh.position.y);
+        const fr = minDim * Math.min(0.85, 0.24 + fl.baseSize * 0.012);
+        carveLight(fx, fy, fr, fl.mat.alpha * 0.95);
+      }
+      for (const sw of activeSwooshes) {
+        const sx = projectX(sw.mesh.position.x);
+        const sy = projectY(sw.mesh.position.z, sw.mesh.position.y);
+        carveLight(sx, sy, minDim * 0.24, sw.mat.alpha * 0.55);
+      }
+      for (const p of activeLvlPillars) {
+        const px = projectX(hero.x + p.ox);
+        const py = projectY(hero.z + p.oz, 36);
+        carveLight(px, py, minDim * 0.95, Math.min(1, p.outerMat.alpha * 1.9));
+      }
+      if (graceAnim) {
+        const gAge = (time - graceAnim.born) / graceAnim.dur;
+        const gStrength = Math.max(0, 1 - gAge * 0.9);
+        carveLight(hx, hy, minDim * 0.82, gStrength);
+      }
+
+      // Fine dither grain masked onto the fog darkness to eliminate 8-bit gradient banding on phone screens
+      if (fogDitherPattern) {
+        fogCtx.globalCompositeOperation = "source-atop";
+        fogCtx.globalAlpha = 0.045;
+        fogCtx.fillStyle = fogDitherPattern;
+        fogCtx.fillRect(0, 0, fw, fh);
+        fogCtx.globalAlpha = 1;
+      }
+      }
+    } else if (!fogCanvas.hidden) {
+      fogCanvas.hidden = true;
+    }
+
+    const tFog1 = performance.now();
+    const tHud0 = performance.now();
     updateRunHud();
     if (toastUntil && time >= toastUntil) {
       output.hidden = true;
       toastUntil = 0;
     }
+    const tFire0 = performance.now();
     fire.update(time);
+    const tRender0 = performance.now();
     scene.render();
+    const tEnd = performance.now();
+    if (tEnd - lastFpsUpdate >= 450) {
+      lastFpsUpdate = tEnd;
+      const curFps = Math.round(engine.getFps());
+      if (hudChanged("fps", curFps)) fpsEl.textContent = `${curFps} FPS`;
+    }
+
+    if (import.meta.env.DEV) {
+      const frameMs = tEnd - t0;
+      perfFrames++;
+      perfSim += (tScenery0 - t0) + (tFog0 - tScenery1);
+      perfScenery += tScenery1 - tScenery0;
+      perfFog += tFog1 - tFog0;
+      perfHud += tFire0 - tHud0;
+      perfFire += tRender0 - tFire0;
+      perfRender += tEnd - tRender0;
+      perfTotal += frameMs;
+      if (frameMs > perfMaxFrame) perfMaxFrame = frameMs;
+      if (perfFrames >= 30) {
+        const res = getResolutionInfo();
+        const enabledLights = scene.lights.filter(l => l.isEnabled());
+        const shadowCasters = enabledLights.reduce((acc, l) => acc + (l.getShadowGenerator()?.getShadowMap()?.renderList?.length ?? 0), 0);
+        const perf = {
+          fps: +engine.getFps().toFixed(1),
+          avgFrameMs: +(perfTotal / perfFrames).toFixed(2),
+          maxFrameMs: +perfMaxFrame.toFixed(2),
+          simMs: +(perfSim / perfFrames).toFixed(2),
+          sceneryMs: +(perfScenery / perfFrames).toFixed(2),
+          fogMs: +(perfFog / perfFrames).toFixed(2),
+          hudMs: +(perfHud / perfFrames).toFixed(2),
+          fireMs: +(perfFire / perfFrames).toFixed(2),
+          renderMs: +(perfRender / perfFrames).toFixed(2),
+          activeMeshes: scene.getActiveMeshes().length,
+          totalMeshes: scene.meshes.length,
+          totalMaterials: scene.materials.length,
+          enabledLights: enabledLights.length,
+          shadowCasters,
+          totalParticles: scene.particleSystems.length,
+          renderW: res.renderWidth,
+          renderH: res.renderHeight,
+          artW: res.artWidth,
+          artH: res.artHeight,
+          scale: res.scale,
+          pixelsPerUnit: res.pixelsPerUnit,
+        };
+        (window as unknown as Record<string, unknown>).__botrunPerf = perf;
+        document.body.dataset.perf = JSON.stringify(perf);
+        perfFrames = perfSim = perfScenery = perfFog = perfHud = perfFire = perfRender = perfTotal = perfMaxFrame = 0;
+      }
+    }
   });
 }
 
 // The map editor exists only on the dev server (?editor). Production builds drop it.
-const start = import.meta.env.DEV && new URLSearchParams(location.search).has("editor") ? import("./editor").then(m => m.edit()) : play();
+const start =
+  import.meta.env.DEV && new URLSearchParams(location.search).has("editor")
+    ? (hideLoadingScreen(), import("./editor").then(m => m.edit()))
+    : play();
 start.catch(e => {
+  hideLoadingScreen();
   output.hidden = false;
   output.textContent = "Meadow could not load: " + e.message;
   console.error(e);
