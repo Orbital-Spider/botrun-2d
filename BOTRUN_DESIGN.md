@@ -92,6 +92,8 @@ A suggested first playable test is one loop: lobby, Run, encounter, intervene, e
 
 The phone preview (`Preview on phone.cmd`, `npm run phone`) runs the Vite dev server on all interfaces, port 4173. Open its Network URL on the phone over the same Wi-Fi (currently http://192.168.1.121:4173/). It reloads automatically on every change, and a reload starts a fresh encounter. Vite allows only one dev server per project, so a running `npm run dev` blocks the phone preview. Close it first.
 
+**Public play link.** Every push to `main` builds the game and publishes it to GitHub Pages at https://orbital-spider.github.io/botrun-2d/ (`.github/workflows/deploy-pages.yml`, built with `--base ./` so assets load under the subpath). The map editor is not included.
+
 **Map editor (dev only, desktop).** Open the running dev server with `?editor` on the PC (http://127.0.0.1:4173/?editor). It edits the live meadow scene, so lighting, shadows, depth and night look final.
 - **Palette:** every placeable PixelLab object, grouped by category and group, with thumbnails.
 - **Tools:**
@@ -133,6 +135,7 @@ The playable Wildflower Meadow encounter is the project's first alpha. It is a t
 - **2026-12-06** — Wearable equipment prototype: offscreen per-actor sprite-sheet compositor (`game/experiment/equipment.ts`), prototype portrait inventory (`game/experiment/inventory.ts`, 6-column grid with proportional slot scaling, live Bot preview, 3-of-a-kind Combine, tap-to-open spinning chests), `tools/pack-equipment.ps1`, and all 4 Cloth Hands tiers (`0★–3★`) dressed across all 160 frames (`game/public/equipment/`). Added 7 respawning road bandits (30 s, randomized gear, visible 2× ground gear drops + random spinning 8-dir chest drops) and slow out-of-combat player HP regen.
 
 - **2026-12-06** — Full Cloth armor set (`0★–3★`, all 6 slots: Head, Shoulders, Chest, Hands, Legs, Feet = 24 animated sheets at 160/160 frames each), 34 finalized 32×32 PixelLab inventory icons (10 starter weapons + all 24 Cloth armor pieces in `game/public/equipment/icons/`), EP + HP/PWR/SPD armor stats, multi-piece Cloth bandit loadouts, and Inventory Sell Area + pull-up Shop UI (`WEAPON` / `ARMOR` / `MISC` tabs, drag-to-sell, buy, 10G refresh).
+- **2026-12-06** — GitHub Pages deploy workflow: shareable phone-playable link, auto-published on push to `main`.
 
 ## Current work
 
