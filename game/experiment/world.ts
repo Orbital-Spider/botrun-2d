@@ -155,18 +155,18 @@ export function followCamera(x:number,z:number){
     canvas.style.transform=`translate3d(${dx}px,${dy}px,0)`;
   }
 }
-const SHADOW_MAP_SIZE=768;
+const SHADOW_MAP_SIZE=2048;
 export const sun=new DirectionalLight("Daylight",new V(.36,-1,-.33),scene);
-sun.intensity=.58;sun.shadowFrustumSize=1120;sun.shadowMinZ=1;sun.shadowMaxZ=2600;
+sun.intensity=.58;sun.shadowFrustumSize=1120;sun.shadowMinZ=200;sun.shadowMaxZ=2200;
 sunReady=true;
 syncSunFrustum();
 export const sky=new HemisphericLight("Sky",V.Up(),scene);sky.intensity=.44;
 sky.groundColor=new Color3(.68,.68,.70);
 const shadows=new ShadowGenerator(SHADOW_MAP_SIZE,sun);
-// Crisp 1-tap hard pixel-art shadows on both desktop & mobile (zero PCF blur, full-viewport frustum so shadows never pop).
+// Crisp 1-tap high-res pixel-art shadows rendered strictly onto flat ground (zero self-shadowing on sprites, zero PCF blur).
 shadows.usePercentageCloserFiltering=false;
 export const sunShadows=shadows;
-// Anchor the shadow texel grid in light space as its coverage follows the player.
+// Anchor the shadow texel grid in light space as its coverage follows the player so shadow edges never crawl or flicker.
 const lightForward=sun.direction.normalizeToNew();
 const lightRight=V.Cross(V.Up(),lightForward).normalize();
 const lightUp=V.Cross(lightForward,lightRight);
@@ -187,7 +187,8 @@ export function trackSun(x:number,z:number){
     lightRight.y*u+lightUp.y*v+lightForward.y*d,
     lightRight.z*u+lightUp.z*v+lightForward.z*d);
 }
-shadows.bias=-.002;shadows.normalBias=0;shadows.setDarkness(.24);
+// Tiny positive bias is acne-free and grounded because only flat ground receives shadows (never self-casting).
+shadows.bias=.0002;shadows.normalBias=0;shadows.setDarkness(.24);
 const textures=new Map<string,Texture>();
 export function texture(url:string){
   if(!textures.has(url))textures.set(url,new Texture(url,scene,true,true,Texture.NEAREST_SAMPLINGMODE));
@@ -203,11 +204,12 @@ export function spriteMaterial(id:string,url:string){
 export function upright(id:string,size:number,foot:number,mat:StandardMaterial){
   const m=MeshBuilder.CreatePlane(id,{size},scene);
   m.bakeTransformIntoVertices(Matrix.Translation(0,foot,0));
-  // Upward normals (0, 1, 0) match the meadow ground so painted sprites stay evenly lit across a full 360° sun/moon orbit and around campfires.
+  // Upward normals (0, 1, 0) keep painted sprites evenly lit across the 360° sun/moon orbit and around campfires.
+  // Only the flat ground receives shadows (receiveShadows = false on all upright cards) to eliminate self-shadowing & flicker.
   const nrm=m.getVerticesData(VertexBuffer.NormalKind)!;
   for(let i=0;i<nrm.length;i+=3){nrm[i]=0;nrm[i+1]=1;nrm[i+2]=0;}
   m.setVerticesData(VertexBuffer.NormalKind,nrm);
-  m.scaling.y=1/slope;m.material=mat;m.isPickable=false;m.receiveShadows=true;
+  m.scaling.y=1/slope;m.material=mat;m.isPickable=false;m.receiveShadows=false;
   return m;
 }
 export function cast(m:Mesh|InstancedMesh){shadows.addShadowCaster(m,false)}
@@ -552,7 +554,7 @@ async function scenery(){
     fm.disableDepthWrite=true;
     list=frames.map((f,i)=>{
       const c=f.clone(key+" fade frame "+i,null,true)!;
-      c.material=fm;c.isVisible=false;c.isPickable=false;c.receiveShadows=true;
+      c.material=fm;c.isVisible=false;c.isPickable=false;c.receiveShadows=false;
       return c;
     });
     fadedSources.set(key,list);
@@ -670,8 +672,7 @@ async function scenery(){
     };
   };
 
-  let grassBatch:SpriteBatch|null=null;
-  let propBatch:SpriteBatch|null=null;
+  let sceneryBatch:SpriteBatch|null=null;
   let shadowBatch:SpriteBatch|null=null;
 
   if(!isEditorMode){
@@ -751,8 +752,9 @@ async function scenery(){
         else m.twoSidedLighting=true;
         return m;
       };
-      grassBatch=createSpriteBatch("AtlasGrassBatch",makeAtlasMat("AtlasGrassMat",false),false,false,768);
-      propBatch=createSpriteBatch("AtlasPropBatch",makeAtlasMat("AtlasPropMat",false),true,false,256);
+      // All <=64px visible scenery shares ONE draw call (receiveShadows = false on sprites, only flat ground receives shadows)
+      // plus ONE SHADOW_ONLY draw call for casting props (rocks, bushes, saplings, straight logs).
+      sceneryBatch=createSpriteBatch("AtlasSceneryBatch",makeAtlasMat("AtlasSceneryMat",false),false,false,1024);
       shadowBatch=createSpriteBatch("AtlasShadowBatch",makeAtlasMat("AtlasShadowMat",true),false,true,256);
       cast(shadowBatch.mesh);
     }
@@ -823,12 +825,11 @@ async function scenery(){
     const z=depth(row)+((index*0.6180339)%1)*.1;
     const start=rhythm?rhythm[1]+Math.random()*(rhythm[2]-rhythm[1]):0;
     const casts=kind!=="campfire"&&kind!=="grass"&&kind!=="flowers"&&!("abandoned" in prop&&prop.abandoned);
-    const batchGroup:"grass"|"prop"|null=atlasFrames?(kind==="grass"||kind==="flowers"?"grass":"prop"):null;
     const shadowSpec=atlasFrames&&casts?shadowOf(key):null;
     const contour=!atlasFrames&&casts&&contourKind(prop)?contourCaster(key,prop.file.replace(".png",key.slice(prop.id.length)+".png"),prop.size,foot):null;
     return {
       key,x,row,sx,sy,index,z,contour,shadow:null as InstancedMesh|null,casts,y:height(x,z),frames,rhythm,start,phase:Math.floor(Math.random()*5),
-      atlasFrames,batchGroup,shadowSpec,
+      atlasFrames,shadowSpec,
       instance:null as InstancedMesh|null,fireSpot,
       isTree,treeShape,size:prop.size,foot,
       occluded:false,occludedTime:0,fadeAlpha:1,fadeFrame:-1,lastFrame:0,fadeMesh:null as Mesh|null,
@@ -926,7 +927,7 @@ async function scenery(){
     const fm=fSource.clone(item.key+" fade",null,true)!;
     fm.isVisible=true;
     fm.position.set(item.x,item.y,item.z);grow(fm,item);
-    fm.isPickable=false;fm.receiveShadows=true;
+    fm.isPickable=false;fm.receiveShadows=false;
     fm.alphaIndex=Math.round(-item.z*10);
     fm.visibility=item.fadeAlpha;
     fm.freezeWorldMatrix();
@@ -1001,19 +1002,17 @@ async function scenery(){
       const x0=item.x-halfW,x1=item.x+halfW;
       const y0=item.y+((item.foot-item.size)*item.sy)/slope;
       const y1=item.y+(item.foot*item.sy)/slope;
-      if(item.batchGroup==="grass"&&grassBatch){
-        grassBatch.push(x0,x1,y0,y1,item.z,uv,item.index,frame);
-      }else if(propBatch){
-        propBatch.push(x0,x1,y0,y1,item.z,uv,item.index,frame);
-        if(item.casts&&shadowBatch){
-          const spec=item.shadowSpec;
-          const shH=spec?spec.height:1;
-          const shD=spec?spec.depth:0;
-          const ys0=item.y+((item.foot-item.size)*item.sy*shH)/slope;
-          const ys1=item.y+(item.foot*item.sy*shH)/slope;
-          const zS=item.z+(shD*item.sy)/slope;
-          shadowBatch.push(x0,x1,ys0,ys1,zS,uv,item.index,frame);
-        }
+      if(sceneryBatch){
+        sceneryBatch.push(x0,x1,y0,y1,item.z,uv,item.index,frame);
+      }
+      if(item.casts&&shadowBatch){
+        const spec=item.shadowSpec;
+        const shH=spec?spec.height:1;
+        const shD=spec?spec.depth:0;
+        const ys0=item.y+((item.foot-item.size)*item.sy*shH)/slope;
+        const ys1=item.y+(item.foot*item.sy*shH)/slope;
+        const zS=item.z+(shD*item.sy)/slope;
+        shadowBatch.push(x0,x1,ys0,ys1,zS,uv,item.index,frame);
       }
       return;
     }
@@ -1085,16 +1084,14 @@ async function scenery(){
       const padZ=item.casts?320:80;
       if(Math.abs(item.x-cx)>=viewX+padX || Math.abs(item.z-cz)*slope>=viewZ+padZ)release(item);
     }
-    grassBatch?.begin();
-    propBatch?.begin();
+    sceneryBatch?.begin();
     shadowBatch?.begin();
     for(let b=minB;b<=maxB;b++){
       const list=buckets.get(b);
       if(!list)continue;
       for(let i=0;i<list.length;i++)updateItem(list[i],time,cx,cz,viewX,viewZ,heroX,heroZ);
     }
-    grassBatch?.commit();
-    propBatch?.commit();
+    sceneryBatch?.commit();
     shadowBatch?.commit();
   };
 }

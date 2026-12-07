@@ -23,7 +23,7 @@ const PHASE_JUMPS: { phase: TimePhase; sec: number }[] = [
 
 interface Keyframe {
   t: number; // 0..600
-  sunElev: number; // elevation angle above horizon (radians; low = long dramatic shadows, high = compact midday shadows)
+  sunDx: number; sunDy: number; sunDz: number; // 3D sun angle (low Y = long romantic shadows!)
   sunI: number;
   sunR: number; sunG: number; sunB: number;
   skyI: number;
@@ -37,22 +37,22 @@ interface Keyframe {
 }
 
 const KEYFRAMES: Keyframe[] = [
-  // Full 360° far-away orbital sun/moon across 10-minute cycle so shadows rotate smoothly around the entire map.
-  // Bright summer day (0..230s): morning -> high midday -> warm afternoon
-  { t: 0,   sunElev: 0.90, sunI: 0.62, sunR: 0.98, sunG: 0.98, sunB: 0.95, skyI: 0.44, skyR: 0.96, skyG: 0.99, skyB: 1.00, tintR: 0.99, tintG: 1.00, tintB: 1.00, shadowDark: 0.25, night: 0.04, dusk: 0.00, dawn: 0.08, fireWarmth: 0.12 },
-  { t: 120, sunElev: 0.98, sunI: 0.62, sunR: 1.00, sunG: 0.98, sunB: 0.92, skyI: 0.45, skyR: 1.00, skyG: 1.00, skyB: 1.00, tintR: 1.00, tintG: 1.00, tintB: 1.00, shadowDark: 0.25, night: 0.00, dusk: 0.00, dawn: 0.00, fireWarmth: 0.12 },
-  { t: 228, sunElev: 0.72, sunI: 0.72, sunR: 1.00, sunG: 0.90, sunB: 0.74, skyI: 0.40, skyR: 0.94, skyG: 0.90, skyB: 0.96, tintR: 1.00, tintG: 0.94, tintB: 0.86, shadowDark: 0.20, night: 0.08, dusk: 0.20, dawn: 0.00, fireWarmth: 0.18 },
-  // Dusk Golden Hour (240..300s): low fiery orange sun + long rotating shadows + deep violet-blue sky fill
-  { t: 256, sunElev: 0.34, sunI: 1.18, sunR: 1.00, sunG: 0.48, sunB: 0.14, skyI: 0.34, skyR: 0.42, skyG: 0.36, skyB: 0.76, tintR: 1.00, tintG: 0.78, tintB: 0.58, shadowDark: 0.12, night: 0.42, dusk: 1.00, dawn: 0.00, fireWarmth: 0.38 },
-  { t: 280, sunElev: 0.30, sunI: 0.82, sunR: 1.00, sunG: 0.34, sunB: 0.16, skyI: 0.28, skyR: 0.32, skyG: 0.28, skyB: 0.68, tintR: 0.84, tintG: 0.60, tintB: 0.64, shadowDark: 0.10, night: 0.76, dusk: 0.75, dawn: 0.00, fireWarmth: 0.56 },
-  // Deep Diablo-2 Moonlit Night (300..540s): moon continues rotating shadows smoothly across the night sky
-  { t: 306, sunElev: 0.64, sunI: 0.19, sunR: 0.48, sunG: 0.62, sunB: 1.00, skyI: 0.26, skyR: 0.28, skyG: 0.38, skyB: 0.74, tintR: 0.48, tintG: 0.52, tintB: 0.68, shadowDark: 0.20, night: 0.94, dusk: 0.00, dawn: 0.00, fireWarmth: 0.65 },
-  { t: 420, sunElev: 0.78, sunI: 0.16, sunR: 0.44, sunG: 0.58, sunB: 1.00, skyI: 0.22, skyR: 0.24, skyG: 0.34, skyB: 0.68, tintR: 0.44, tintG: 0.48, tintB: 0.64, shadowDark: 0.18, night: 1.00, dusk: 0.00, dawn: 0.00, fireWarmth: 0.72 },
-  { t: 534, sunElev: 0.62, sunI: 0.19, sunR: 0.48, sunG: 0.62, sunB: 1.00, skyI: 0.26, skyR: 0.28, skyG: 0.38, skyB: 0.74, tintR: 0.48, tintG: 0.52, tintB: 0.68, shadowDark: 0.20, night: 0.92, dusk: 0.00, dawn: 0.00, fireWarmth: 0.65 },
-  // Dawn Blue Hour -> Crisp Morning (540..600s): low cool-blue morning sun casting long rotating shadows
-  { t: 558, sunElev: 0.32, sunI: 0.96, sunR: 0.60, sunG: 0.80, sunB: 1.00, skyI: 0.36, skyR: 0.36, skyG: 0.56, skyB: 0.96, tintR: 0.74, tintG: 0.86, tintB: 1.00, shadowDark: 0.14, night: 0.58, dusk: 0.00, dawn: 1.00, fireWarmth: 0.44 },
-  { t: 580, sunElev: 0.52, sunI: 0.86, sunR: 0.84, sunG: 0.92, sunB: 1.00, skyI: 0.42, skyR: 0.64, skyG: 0.80, skyB: 1.00, tintR: 0.92, tintG: 0.97, tintB: 1.00, shadowDark: 0.18, night: 0.24, dusk: 0.00, dawn: 0.70, fireWarmth: 0.24 },
-  { t: 600, sunElev: 0.90, sunI: 0.62, sunR: 0.98, sunG: 0.98, sunB: 0.95, skyI: 0.44, skyR: 0.96, skyG: 0.99, skyB: 1.00, tintR: 0.99, tintG: 1.00, tintB: 1.00, shadowDark: 0.25, night: 0.04, dusk: 0.00, dawn: 0.08, fireWarmth: 0.12 },
+  // Calibrated for fast matte StandardMaterial Lambert lighting (with ground-only shadows)
+  // Bright summer day (0..230s): sun arcs gently from morning -> high noon -> warm afternoon
+  { t: 0,   sunDx:  0.18, sunDy: -0.92, sunDz: -0.33, sunI: 0.56, sunR: 0.98, sunG: 0.98, sunB: 0.95, skyI: 0.44, skyR: 0.96, skyG: 0.99, skyB: 1.00, tintR: 0.99, tintG: 1.00, tintB: 1.00, shadowDark: 0.25, night: 0.04, dusk: 0.00, dawn: 0.08, fireWarmth: 0.12 },
+  { t: 120, sunDx:  0.36, sunDy: -1.00, sunDz: -0.33, sunI: 0.58, sunR: 1.00, sunG: 0.98, sunB: 0.92, skyI: 0.45, skyR: 1.00, skyG: 1.00, skyB: 1.00, tintR: 1.00, tintG: 1.00, tintB: 1.00, shadowDark: 0.25, night: 0.00, dusk: 0.00, dawn: 0.00, fireWarmth: 0.12 },
+  { t: 228, sunDx:  0.54, sunDy: -0.80, sunDz: -0.34, sunI: 0.64, sunR: 1.00, sunG: 0.90, sunB: 0.74, skyI: 0.40, skyR: 0.94, skyG: 0.90, skyB: 0.96, tintR: 1.00, tintG: 0.94, tintB: 0.86, shadowDark: 0.20, night: 0.08, dusk: 0.20, dawn: 0.00, fireWarmth: 0.18 },
+  // Dusk Golden Hour (240..300s): intense low fiery orange sun + long dramatic shadows + deep violet-blue sky fill!
+  { t: 256, sunDx:  0.88, sunDy: -0.34, sunDz: -0.36, sunI: 1.18, sunR: 1.00, sunG: 0.48, sunB: 0.14, skyI: 0.34, skyR: 0.42, skyG: 0.36, skyB: 0.76, tintR: 1.00, tintG: 0.78, tintB: 0.58, shadowDark: 0.12, night: 0.42, dusk: 1.00, dawn: 0.00, fireWarmth: 0.38 },
+  { t: 280, sunDx:  0.94, sunDy: -0.26, sunDz: -0.34, sunI: 0.80, sunR: 1.00, sunG: 0.34, sunB: 0.16, skyI: 0.28, skyR: 0.32, skyG: 0.28, skyB: 0.68, tintR: 0.84, tintG: 0.60, tintB: 0.64, shadowDark: 0.10, night: 0.76, dusk: 0.75, dawn: 0.00, fireWarmth: 0.56 },
+  // Deep Diablo-2 Moonlit Night (300..540s): moon arcs gently, deepest darkness at midnight (420s)
+  { t: 306, sunDx:  0.42, sunDy: -0.78, sunDz: -0.32, sunI: 0.18, sunR: 0.48, sunG: 0.62, sunB: 1.00, skyI: 0.26, skyR: 0.28, skyG: 0.38, skyB: 0.74, tintR: 0.48, tintG: 0.52, tintB: 0.68, shadowDark: 0.20, night: 0.94, dusk: 0.00, dawn: 0.00, fireWarmth: 0.65 },
+  { t: 420, sunDx:  0.00, sunDy: -0.88, sunDz: -0.32, sunI: 0.15, sunR: 0.44, sunG: 0.58, sunB: 1.00, skyI: 0.22, skyR: 0.24, skyG: 0.34, skyB: 0.68, tintR: 0.44, tintG: 0.48, tintB: 0.64, shadowDark: 0.18, night: 1.00, dusk: 0.00, dawn: 0.00, fireWarmth: 0.72 },
+  { t: 534, sunDx: -0.45, sunDy: -0.75, sunDz: -0.32, sunI: 0.18, sunR: 0.48, sunG: 0.62, sunB: 1.00, skyI: 0.26, skyR: 0.28, skyG: 0.38, skyB: 0.74, tintR: 0.48, tintG: 0.52, tintB: 0.68, shadowDark: 0.20, night: 0.92, dusk: 0.00, dawn: 0.00, fireWarmth: 0.65 },
+  // Dawn Blue Hour -> Crisp Morning (540..600s): intense low cool-blue/silver morning sun from the east + long westward shadows!
+  { t: 558, sunDx: -0.90, sunDy: -0.30, sunDz: -0.34, sunI: 0.95, sunR: 0.60, sunG: 0.80, sunB: 1.00, skyI: 0.36, skyR: 0.36, skyG: 0.56, skyB: 0.96, tintR: 0.74, tintG: 0.86, tintB: 1.00, shadowDark: 0.14, night: 0.58, dusk: 0.00, dawn: 1.00, fireWarmth: 0.44 },
+  { t: 580, sunDx: -0.72, sunDy: -0.44, sunDz: -0.34, sunI: 0.82, sunR: 0.84, sunG: 0.92, sunB: 1.00, skyI: 0.42, skyR: 0.64, skyG: 0.80, skyB: 1.00, tintR: 0.92, tintG: 0.97, tintB: 1.00, shadowDark: 0.18, night: 0.24, dusk: 0.00, dawn: 0.70, fireWarmth: 0.24 },
+  { t: 600, sunDx:  0.18, sunDy: -0.92, sunDz: -0.33, sunI: 0.56, sunR: 0.98, sunG: 0.98, sunB: 0.95, skyI: 0.44, skyR: 0.96, skyG: 0.99, skyB: 1.00, tintR: 0.99, tintG: 1.00, tintB: 1.00, shadowDark: 0.25, night: 0.04, dusk: 0.00, dawn: 0.08, fireWarmth: 0.12 },
 ];
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -66,16 +66,11 @@ function sampleSky(sec: number) {
   const k = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0;
   const s = k * k * (3 - 2 * k); // smoothstep for silky lighting transitions
   const phase: TimePhase = t < 240 ? "Day" : t < 300 ? "Dusk" : t < 540 ? "Night" : "Dawn";
-  // Continuous 360° circular orbit around the map: starts casting shadows toward lower-right (-42°) at t=0
-  // and rotates smoothly clockwise around the entire compass over the 10-minute cycle.
-  const orbitAngle = -0.733 + (t / CYCLE_DURATION) * Math.PI * 2;
-  const sunElev = lerp(a.sunElev, b.sunElev, s);
-  const horiz = Math.cos(sunElev);
   return {
     phase,
-    sunDx: Math.cos(orbitAngle) * horiz,
-    sunDy: -Math.sin(sunElev),
-    sunDz: Math.sin(orbitAngle) * horiz,
+    sunDx: lerp(a.sunDx, b.sunDx, s),
+    sunDy: lerp(a.sunDy, b.sunDy, s),
+    sunDz: lerp(a.sunDz, b.sunDz, s),
     sunI: lerp(a.sunI, b.sunI, s),
     sunR: lerp(a.sunR, b.sunR, s),
     sunG: lerp(a.sunG, b.sunG, s),
@@ -295,7 +290,7 @@ export function campfire(){
   function update(time:number){
     lastTime = time;
     if (time >= nextSkyApply || nextSkyApply < 0) {
-      nextSkyApply = time + 0.05;
+      nextSkyApply = time + 0.25;
       applySky(time + cycleOffset);
     }
 
