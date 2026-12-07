@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Botrun 2D · Asset Library</title>
+<!-- Template for tools/build-asset-library.mjs. The build fills in the asset list and PixelLab notes. -->
+<style>
+  :root { --bg:#17150f; --panel:#221f17; --line:#3a3427; --text:#ece3cf; --dim:#a89c82; --accent:#d9a441; --green:#6f8a4a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  a { color:var(--accent); }
+  header { padding:20px 24px 8px; display:flex; flex-wrap:wrap; gap:8px 24px; align-items:baseline; }
+  h1 { margin:0; font-size:24px; letter-spacing:.5px; }
+  .meta { color:var(--dim); font-size:13px; }
+  nav { display:flex; gap:6px; padding:0 24px; border-bottom:1px solid var(--line); }
+  nav button { background:none; border:0; color:var(--dim); font:inherit; padding:10px 14px; cursor:pointer; border-bottom:2px solid transparent; }
+  nav button.on { color:var(--text); border-color:var(--accent); }
+  .controls { position:sticky; top:0; z-index:5; background:var(--bg); padding:12px 24px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; border-bottom:1px solid var(--line); }
+  input, select { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px 10px; font:inherit; }
+  input[type=search] { flex:1 1 220px; }
+  .seg { display:flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .seg button { background:var(--panel); color:var(--dim); border:0; padding:7px 10px; font:inherit; cursor:pointer; }
+  .seg button.on { background:var(--accent); color:#1b1408; }
+  main { padding:16px 24px 60px; }
+  h2.cat { font-size:16px; margin:28px 0 10px; color:var(--accent); font-weight:600; }
+  h2.cat span { color:var(--dim); font-weight:400; font-size:13px; margin-left:6px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:12px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:hidden; cursor:pointer; display:flex; flex-direction:column; }
+  .card:hover { border-color:var(--accent); }
+  .thumb { height:180px; display:flex; align-items:center; justify-content:center; overflow:hidden; }
+  .px { image-rendering:pixelated; image-rendering:crisp-edges; background-repeat:no-repeat; flex:none; }
+  .info { padding:8px 10px 10px; border-top:1px solid var(--line); }
+  .name { font-weight:600; font-size:14px; }
+  .dims { font:600 13px ui-monospace, Consolas, monospace; color:var(--accent); }
+  .sub { color:var(--dim); font-size:12px; word-break:break-all; }
+  .bg-checker { background-color:#cfcfcf; background-image:linear-gradient(45deg,#a9a9a9 25%,transparent 25%,transparent 75%,#a9a9a9 75%),linear-gradient(45deg,#a9a9a9 25%,transparent 25%,transparent 75%,#a9a9a9 75%); background-size:16px 16px; background-position:0 0,8px 8px; }
+  .bg-dark { background:#0d0c09; } .bg-light { background:#f2efe6; } .bg-grass { background:#4f6233; }
+  #style { max-width:820px; }
+  #style h3 { color:var(--accent); margin:26px 0 6px; }
+  blockquote { margin:12px 0; padding:12px 16px; background:var(--panel); border-left:3px solid var(--accent); border-radius:4px; font-size:17px; }
+  code { background:#0004; padding:1px 5px; border-radius:4px; font-size:13px; }
+  .tpl { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin:10px 0; }
+  .tpl pre { white-space:pre-wrap; margin:6px 0 10px; font:14px/1.5 ui-monospace, Consolas, monospace; }
+  .tpl button, .modal button { background:var(--accent); color:#1b1408; border:0; border-radius:6px; padding:6px 12px; font:inherit; font-weight:600; cursor:pointer; }
+  .modal { position:fixed; inset:0; background:#000c; z-index:20; display:none; align-items:flex-start; justify-content:center; overflow:auto; padding:30px 12px; }
+  .modal.open { display:flex; }
+  .box { background:var(--panel); border:1px solid var(--line); border-radius:10px; width:min(1100px, 100%); padding:18px; }
+  .box .top { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; }
+  .stage { margin:14px 0; min-height:200px; display:flex; align-items:center; justify-content:center; border-radius:6px; overflow:auto; padding:16px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
+  .kv { display:grid; grid-template-columns:max-content 1fr; gap:2px 14px; font-size:14px; }
+  .kv dt { color:var(--dim); } .kv dd { margin:0; font-family:ui-monospace, Consolas, monospace; word-break:break-all; }
+  .empty { color:var(--dim); padding:40px 0; }
+  @media (max-width: 640px) {
+    header, nav, .controls, main { padding-left:12px; padding-right:12px; }
+    .controls { position:static; }
+    .grid { grid-template-columns:repeat(2, 1fr); gap:8px; }
+    .thumb { height:140px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Botrun 2D · Asset Library</h1>
+  <span class="meta"><!--COUNT--> assets · built <!--BUILT--> from the game files · <a href="../">Play the game</a></span>
+</header>
+<nav><button data-tab="assets" class="on">Assets</button><button data-tab="style">PixelLab style</button></nav>
+
+<section id="assets-tab">
+  <div class="controls">
+    <input type="search" id="q" placeholder="Search name, file, size (e.g. 64x64)…">
+    <select id="cat"></select>
+    <div class="seg" id="zoom" title="Zoom (whole pixels only)"><button data-z="1">1×</button><button data-z="2" class="on">2×</button><button data-z="3">3×</button><button data-z="4">4×</button></div>
+    <div class="seg" id="bg" title="Background"><button data-bg="checker" class="on">▦</button><button data-bg="dark">Dark</button><button data-bg="light">Light</button><button data-bg="grass">Grass</button></div>
+    <select id="sort"><option value="cat">Group by category</option><option value="size">Sort by size</option><option value="name">Sort by name</option></select>
+  </div>
+  <main id="list"></main>
+</section>
+
+<section id="style-tab" hidden>
+  <main id="style">
+    <h3>Prompt template</h3>
+    <p>Every PixelLab prompt follows the same pattern. Fill in the brackets, keep the style words as they are.</p>
+    <div class="tpl"><b>Environment objects</b> (grass, rocks, trees, props)
+      <pre>[subject], [main color as "warm" + hue, e.g. a dark-ish warm green]. semi-realism. summer time. slightly desaturated colors. warm lighting.</pre><button data-copy>Copy</button></div>
+    <div class="tpl"><b>Characters, creatures, items and icons</b>
+      <pre>[subject], [main color as "warm" + hue]. semi-realism. slightly desaturated colors. warm lighting.</pre><button data-copy>Copy</button></div>
+    <div class="tpl"><b>Very big trees</b> (256×256 canvas)
+      <pre>warm green tree. semi-realism. summer time. slightly desaturated colors. warm lighting. no ground under tree.</pre><button data-copy>Copy</button></div>
+    <p>Tip from Justin: adding the word <b>"warm"</b> in front of the colour you want gives the best results for this style.</p>
+    <h3>From the design guide</h3>
+    <!--PIXELLAB-->
+    <h3>Look and feel</h3>
+    <!--LOOK-->
+    <h3>Size conventions in the game</h3>
+    <ul>
+      <li>Art is shown at native pixel scale, never resized. Larger objects simply use a bigger canvas.</li>
+      <li>Grass tufts and rocks: 48×48 or 64×64. Trees: 256×256. Item icons: 32×32.</li>
+      <li>Humans: 64×64 PixelLab character, packed into 96×96 cells (27 columns × 8 direction rows). Equipment layers use the same grid so they line up frame for frame.</li>
+      <li>Creatures: 8 direction rows per sheet; cell size is listed on each sheet in the Assets tab.</li>
+      <li>View: top-down, front three-quarter. Light comes from the upper left.</li>
+    </ul>
+  </main>
+</section>
+
+<div class="modal" id="modal"><div class="box">
+  <div class="top"><div><div class="name" id="m-name" style="font-size:18px"></div><div class="sub" id="m-cat"></div></div><button id="m-close">Close ✕</button></div>
+  <div class="row" id="m-controls"></div>
+  <div class="stage" id="m-stage"></div>
+  <dl class="kv" id="m-kv"></dl>
+</div></div>
+
+<script>
+const ASSETS = /*ASSETS*/[];
+const state = { q: "", cat: "", zoom: 2, bg: "checker", sort: "cat", under: true };
+const $ = s => document.querySelector(s);
+const url = f => "../" + f.split("/").map(encodeURIComponent).join("/");
+const dims = a => a.sheet ? `${a.w}×${a.h} sheet · ${a.fw}×${a.fh} frames` : `${a.w}×${a.h} px`;
+
+// A pixelated view of one frame (or a whole image) at integer zoom.
+function pixel(a, zoom, file, col = 0, row = 0, whole = false) {
+  const el = document.createElement("div");
+  el.className = "px";
+  const fw = whole ? a.w : a.fw, fh = whole ? a.h : a.fh;
+  el.style.width = fw * zoom + "px"; el.style.height = fh * zoom + "px";
+  const layers = [file || a.file].concat(a.under && state.under ? [a.under] : []);
+  el.style.backgroundImage = layers.map(f => `url("${url(f)}")`).join(",");
+  el.style.backgroundSize = `${a.w * zoom}px ${a.h * zoom}px`;
+  setFrame(el, a, zoom, col, row);
+  return el;
+}
+function setFrame(el, a, zoom, col, row) { el.style.backgroundPosition = `${-col * a.fw * zoom}px ${-row * a.fh * zoom}px`; }
+const south = a => a.sheet ? Math.max(0, a.sheet.dirs.indexOf("South")) : 0;
+const fitZoom = (a, z, max) => Math.max(1, Math.min(z, Math.floor(max / Math.max(a.fw, a.fh)) || 1));
+
+const cats = [...new Set(ASSETS.map(a => a.category))];
+$("#cat").innerHTML = `<option value="">All categories (${ASSETS.length})</option>` +
+  cats.map(c => `<option>${c} (${ASSETS.filter(a => a.category === c).length})</option>`).join("");
+
+function render() {
+  const q = state.q.toLowerCase().replace(/\s*[x×]\s*/g, "x");
+  let list = ASSETS.filter(a => (!state.cat || a.category === state.cat) &&
+    (!q || `${a.name} ${a.file} ${a.category} ${a.w}x${a.h} ${a.fw}x${a.fh} ${a.note || ""}`.toLowerCase().includes(q)));
+  if (state.sort === "size") list = [...list].sort((a, b) => a.fw * a.fh - b.fw * b.fh);
+  if (state.sort === "name") list = [...list].sort((a, b) => a.name.localeCompare(b.name));
+  const groups = state.sort === "cat" ? cats.map(c => [c, list.filter(a => a.category === c)]).filter(g => g[1].length) : [["", list]];
+  const main = $("#list"); main.innerHTML = "";
+  if (!list.length) main.innerHTML = `<p class="empty">No assets match.</p>`;
+  for (const [c, items] of groups) {
+    if (c) main.insertAdjacentHTML("beforeend", `<h2 class="cat">${c}<span>${items.length}</span></h2>`);
+    const grid = document.createElement("div"); grid.className = "grid";
+    for (const a of items) {
+      const card = document.createElement("div"); card.className = "card";
+      const t = document.createElement("div"); t.className = "thumb bg-" + state.bg;
+      t.append(pixel(a, fitZoom(a, state.zoom, 170), a.file, 0, south(a)));
+      card.append(t);
+      card.insertAdjacentHTML("beforeend", `<div class="info"><div class="name"></div><div class="dims">${dims(a)}</div>` +
+        `<div class="sub">${a.anim ? a.anim + " · " : ""}${a.frames > 1 ? a.frames + " frames" : "single image"}</div><div class="sub">${a.file}</div></div>`);
+      card.querySelector(".name").textContent = a.name;
+      card.onclick = () => open(a);
+      grid.append(card);
+    }
+    main.append(grid);
+  }
+}
+
+let timer = 0;
+function open(a) {
+  clearInterval(timer);
+  $("#m-name").textContent = a.name; $("#m-cat").textContent = a.category;
+  const stage = $("#m-stage"); stage.className = "stage bg-" + state.bg;
+  const ctl = $("#m-controls"); ctl.innerHTML = "";
+  let zoom = fitZoom(a, 4, 512), view = "anim", dir = south(a), clip = a.sheet ? a.sheet.clips[Math.min(1, a.sheet.clips.length - 1)] : null, fps = 8;
+  const btn = (label, fn) => { const b = document.createElement("button"); b.textContent = label; b.onclick = fn; ctl.append(b); return b; };
+  const sel = (opts, val, fn) => { const s = document.createElement("select"); s.innerHTML = opts.map((o, i) => `<option value="${i}">${o}</option>`).join(""); s.value = val; s.onchange = () => fn(+s.value); ctl.append(s); };
+  function draw() {
+    clearInterval(timer); stage.innerHTML = "";
+    if (view === "whole") { stage.append(pixel(a, Math.max(1, Math.min(zoom, Math.floor(1000 / a.w) || 1)), a.file, 0, 0, true)); return; }
+    let f = 0;
+    if (a.sheet) {
+      const el = pixel(a, zoom, a.file, clip.col, dir); stage.append(el);
+      if (clip.count > 1) timer = setInterval(() => { f = (f + 1) % clip.count; setFrame(el, a, zoom, clip.col + f, dir); }, 1000 / fps);
+    } else {
+      const el = pixel(a, zoom, a.files[0]); stage.append(el);
+      if (a.files.length > 1) timer = setInterval(() => { f = (f + 1) % a.files.length; stage.firstChild.style.backgroundImage = `url("${url(a.files[f])}")`; }, 1000 / fps);
+    }
+  }
+  sel([1, 2, 3, 4, 6, 8].map(z => z + "× zoom"), [1, 2, 3, 4, 6, 8].indexOf(zoom) < 0 ? 0 : [1, 2, 3, 4, 6, 8].indexOf(zoom), i => { zoom = [1, 2, 3, 4, 6, 8][i]; draw(); });
+  if (a.sheet) {
+    sel(a.sheet.clips.map(c => `${c.name} (${c.count})`), a.sheet.clips.indexOf(clip), i => { clip = a.sheet.clips[i]; view = "anim"; draw(); });
+    sel(a.sheet.dirs, dir, i => { dir = i; view = "anim"; draw(); });
+  }
+  if (a.frames > 1) sel(["4 fps", "8 fps", "12 fps"], 1, i => { fps = [4, 8, 12][i]; draw(); });
+  if (a.under) btn("Body underneath: " + (state.under ? "on" : "off"), e => { state.under = !state.under; e.target.textContent = "Body underneath: " + (state.under ? "on" : "off"); draw(); render(); });
+  if (a.sheet) { btn("Animated frame", () => { view = "anim"; draw(); }); btn("Whole sheet", () => { view = "whole"; draw(); }); }
+  const dl = document.createElement("a"); dl.href = url(a.file); dl.download = ""; dl.textContent = "Download PNG"; dl.style.marginLeft = "auto"; ctl.append(dl);
+  const kv = [["Size", a.sheet ? `${a.w} × ${a.h} px (sheet)` : `${a.w} × ${a.h} px`]];
+  if (a.sheet) kv.push(["Frame size", `${a.fw} × ${a.fh} px`], ["Layout", `${a.sheet.cols} columns × 8 rows (rows = ${a.sheet.dirs.join(", ")})`],
+    ["Clips", a.sheet.clips.map(c => `${c.name}: ${c.count} frame${c.count > 1 ? "s" : ""} from column ${c.col}`).join(" · ")]);
+  else if (a.frames > 1) kv.push(["Frames", `${a.frames} files (${a.anim})`]);
+  kv.push(["File", a.file]); if (a.files.length > 1 && !a.sheet) kv.push(["All files", a.files.join("\n")]);
+  if (a.note) kv.push(["Note", a.note]);
+  $("#m-kv").innerHTML = ""; for (const [k, v] of kv) { const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = k; dd.textContent = v; dd.style.whiteSpace = "pre-line"; $("#m-kv").append(dt, dd); }
+  draw();
+  $("#modal").classList.add("open");
+}
+const close = () => { clearInterval(timer); $("#modal").classList.remove("open"); };
+$("#m-close").onclick = close;
+$("#modal").onclick = e => { if (e.target.id === "modal") close(); };
+addEventListener("keydown", e => { if (e.key === "Escape") close(); });
+
+$("#q").oninput = e => { state.q = e.target.value; render(); };
+$("#cat").onchange = e => { state.cat = e.target.selectedIndex ? cats[e.target.selectedIndex - 1] : ""; render(); };
+$("#sort").onchange = e => { state.sort = e.target.value; render(); };
+for (const [id, key] of [["#zoom", "z"], ["#bg", "bg"]])
+  $(id).onclick = e => { const b = e.target.closest("button"); if (!b) return; $(id).querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+    if (key === "z") state.zoom = +b.dataset.z; else state.bg = b.dataset.bg; render(); };
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  $("#assets-tab").hidden = b.dataset.tab !== "assets"; $("#style-tab").hidden = b.dataset.tab !== "style";
+});
+document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => {
+  navigator.clipboard.writeText(b.previousElementSibling.textContent.trim()); b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1200);
+});
+if (location.hash === "#style") document.querySelector('nav [data-tab="style"]').click();
+render();
+</script>
+</body>
+</html>
