@@ -752,7 +752,8 @@ async function scenery(){
         m.specularColor=Color3.Black();
         m.backFaceCulling=false;
         if(unlit)m.disableLighting=true;
-        else {m.twoSidedLighting=true;attachWorldFog(m);}
+        else m.twoSidedLighting=true;
+        attachWorldFog(m);
         return m;
       };
       // All <=64px visible scenery shares ONE draw call (receiveShadows = false on sprites, only flat ground receives shadows)
