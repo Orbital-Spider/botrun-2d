@@ -523,6 +523,28 @@ function scenery(){
   const shadowFrames=(key:string,frames:Mesh[])=>shadowSources.get(key)??shadowSources.set(key,frames.map((f,i)=>{
     const c=f.clone(key+" shadow frame "+i)!;c.isVisible=true;c.layerMask=SHADOW_ONLY;c.receiveShadows=false;c.position.set(0,-1000,0);return c;
   })).get(key)!;
+  // Shared alpha-blended source meshes for trees temporarily fading when their canopy covers the player.
+  const fadedSources=new Map<string,Mesh[]>();
+  const fadedFrames=(key:string,frames:Mesh[])=>{
+    let list=fadedSources.get(key);
+    if(list)return list;
+    const baseMat=frames[0].material as PBRMaterial;
+    const fm=new PBRMaterial(key+" fade",scene);
+    fm.albedoTexture=baseMat.albedoTexture;
+    fm.useAlphaFromAlbedoTexture=true;
+    fm.transparencyMode=PBRMaterial.PBRMATERIAL_ALPHATESTANDBLEND;
+    fm.alphaCutOff=.45;
+    fm.alpha=1;
+    fm.metallic=0;fm.roughness=1;fm.backFaceCulling=false;fm.twoSidedLighting=true;
+    fm.useSpecularOverAlpha=false;fm.useRadianceOverAlpha=false;
+    list=frames.map((f,i)=>{
+      const c=f.clone(key+" fade frame "+i,null,true)!;
+      c.material=fm;c.isVisible=false;c.isPickable=false;c.receiveShadows=true;
+      return c;
+    });
+    fadedSources.set(key,list);
+    return list;
+  };
   const ensureFrames=(key:string)=>{
     let frames=sources.get(key);
     if(frames)return frames;
@@ -578,6 +600,9 @@ function scenery(){
     const prop=props.find(p=>key.startsWith(p.id))!;
     const kind=prop.family.includes("tent")?"tent":prop.family.includes("campfire")&&!("abandoned" in prop && prop.abandoned)?"campfire":prop.kind;
     const leafy=/bush|sap/.test(prop.family);
+    const isTree=prop.kind==="tree";
+    const treeShape:"pine"|"birch"|"broad"=!isTree?"broad":prop.family.includes("pine")?"pine":prop.family.includes("birch")?"birch":"broad";
+    const foot=footOf(key,prop.size);
     const rhythm=leafy?rhythms.tree:rhythms[kind as keyof typeof rhythms];
     const frames=ensureFrames(key);
     const fireSpot=!isEditorMode&&isCampfireKey(key)?(fires.find(f=>f.x===x&&f.row===row)??null):null;
@@ -585,15 +610,55 @@ function scenery(){
     const z=depth(row)+((index*0.6180339)%1)*.1;
     const start=rhythm?rhythm[1]+Math.random()*(rhythm[2]-rhythm[1]):0;
     const casts=kind!=="campfire"&&kind!=="grass"&&kind!=="flowers"&&!("abandoned" in prop&&prop.abandoned);
-    const contour=casts&&contourKind(prop)?contourCaster(key,prop.file.replace(".png",key.slice(prop.id.length)+".png"),prop.size,footOf(key,prop.size)):null;
-    return {key,x,row,sx,sy,index,z,contour,shadow:null as InstancedMesh|null,casts,y:height(x,z),frames,rhythm,start,phase:Math.floor(Math.random()*5),instance:null as InstancedMesh|null,fireSpot};
+    const contour=casts&&contourKind(prop)?contourCaster(key,prop.file.replace(".png",key.slice(prop.id.length)+".png"),prop.size,foot):null;
+    return {
+      key,x,row,sx,sy,index,z,contour,shadow:null as InstancedMesh|null,casts,y:height(x,z),frames,rhythm,start,phase:Math.floor(Math.random()*5),
+      instance:null as InstancedMesh|null,fireSpot,
+      isTree,treeShape,size:prop.size,foot,
+      occluded:false,occludedTime:0,fadeAlpha:1,fadeFrame:-1,lastFrame:0,fadeMesh:null as Mesh|null,
+    };
   };
   type Item=ReturnType<typeof makeItem>;
   let items=initialPlacements.map(makeItem);
+  // Pre-compile the shared alpha-blended faded-tree PBR shader during startup loading so the first forest fade never hitches.
+  if(!isEditorMode){
+    const firstTree=items.find(it=>it.isTree);
+    if(firstTree){
+      const warm=fadedFrames(firstTree.key,firstTree.frames);
+      contourPromises.push((warm[0].material as PBRMaterial).forceCompilationAsync(warm[0]).catch(()=>{}));
+    }
+  }
   // Spatial row-band buckets so the 80ms scenery loop only inspects props near the camera instead of all 3,000+ items.
   const BUCKET_Z=512;
   const buckets=new Map<number,Item[]>();
   const activeItems=new Set<Item>();
+  const fadingTrees=new Set<Item>();
+  const TREE_FADE_ALPHA=0.24;
+  const TREE_ENTER_DELAY=0.26;
+  const TREE_FADE_IN_SPEED=4.2;
+  const TREE_FADE_OUT_SPEED=9.0;
+  const isTreeCoveringHero=(item:Item,heroX:number,heroZ:number):boolean=>{
+    // Both cards are upright XY planes; a tree draws in front of the player iff item.z < heroZ.
+    if(item.z>=heroZ-2)return false;
+    const dy=(heroZ-item.z)*slope; // screen px from tree base up to player feet
+    const treeH=item.foot*item.sy;
+    if(dy>treeH-8)return false;
+    const w=item.size*item.sx;
+    let halfW:number;
+    if(item.treeShape==="pine"){
+      // Conical pine: broad lower skirt tapering cleanly toward the crown tip.
+      const hFrac=Math.max(0,Math.min(1,dy/Math.max(1,treeH)));
+      halfW=w*(0.35*(1-0.74*Math.max(0,hFrac-0.14)));
+    }else if(item.treeShape==="birch"){
+      halfW=w*0.26;
+    }else{
+      // Broad oak/leafy canopy: narrow around bare trunk below lowest branches, full width across crown.
+      if(dy+48<treeH*0.30)halfW=w*0.18;
+      else if(dy>treeH*0.80)halfW=w*0.30;
+      else halfW=w*0.43;
+    }
+    return Math.abs(item.x-heroX)<halfW+6;
+  };
   const rebuildBuckets=()=>{
     buckets.clear();
     for(const item of items){
@@ -605,12 +670,82 @@ function scenery(){
   };
   rebuildBuckets();
   // Scale about the foot, which sits at the mesh origin, so scaled sprites stay grounded.
-  const grow=(m:InstancedMesh,item:Item)=>{m.scaling.x*=item.sx;m.scaling.y*=item.sy;m.scaling.z*=item.sy};
+  const grow=(m:Mesh|InstancedMesh,item:Item)=>{m.scaling.x*=item.sx;m.scaling.y*=item.sy;m.scaling.z*=item.sy};
   let nextUpdate=0;
+  let lastFadeTime=0;
   const release=(item:Item)=>{
     if(item.instance){shadows.removeShadowCaster(item.instance,false);item.instance.dispose();item.instance=null;}
+    if(item.fadeMesh){item.fadeMesh.dispose(false,false);item.fadeMesh=null;item.fadeFrame=-1;}
     if(item.shadow){shadows.removeShadowCaster(item.shadow,false);item.shadow.dispose();item.shadow=null;}
+    item.occluded=false;
+    item.occludedTime=0;
+    item.fadeAlpha=1;
+    fadingTrees.delete(item);
     activeItems.delete(item);
+  };
+  const attachShadowTwin=(item:Item,frame:number)=>{
+    if(item.shadow){shadows.removeShadowCaster(item.shadow,false);item.shadow.dispose();item.shadow=null;}
+    if(!item.casts)return;
+    const spec=shadowOf(item.key);
+    const twin=new InstancedMesh(item.key+" shadow",item.contour??shadowFrames(item.key,item.frames)[frame]);
+    twin.position.set(item.x,item.y,item.z+spec.depth*item.sy/slope);grow(twin,item);twin.scaling.y*=spec.height;
+    twin.layerMask=SHADOW_ONLY;twin.isPickable=false;twin.freezeWorldMatrix();
+    cast(twin);item.shadow=twin;
+  };
+  const ensureFadedMesh=(item:Item,frame:number)=>{
+    if(item.instance){
+      shadows.removeShadowCaster(item.instance,false);
+      item.instance.dispose();
+      item.instance=null;
+    }
+    if(item.fadeMesh&&item.fadeFrame===frame){
+      item.fadeMesh.visibility=item.fadeAlpha;
+      return;
+    }
+    if(item.fadeMesh){
+      item.fadeMesh.dispose(false,false);
+      item.fadeMesh=null;
+    }
+    const fSource=fadedFrames(item.key,item.frames)[frame];
+    const fm=fSource.clone(item.key+" fade",null,true)!;
+    fm.isVisible=true;
+    fm.position.set(item.x,item.y,item.z);grow(fm,item);
+    fm.isPickable=false;fm.receiveShadows=true;
+    fm.alphaIndex=Math.round(-item.z*10);
+    fm.visibility=item.fadeAlpha;
+    fm.freezeWorldMatrix();
+    item.fadeMesh=fm;
+    item.fadeFrame=frame;
+    activeItems.add(item);
+    // Keep crisp full-opacity silhouette shadows via SHADOW_ONLY twin while the tree canopy is translucent.
+    attachShadowTwin(item,frame);
+  };
+  const ensureOpaqueMesh=(item:Item,activeFrames:Mesh[],frame:number)=>{
+    if(item.fadeMesh){
+      item.fadeMesh.dispose(false,false);
+      item.fadeMesh=null;
+      item.fadeFrame=-1;
+      if(item.shadow){shadows.removeShadowCaster(item.shadow,false);item.shadow.dispose();item.shadow=null;}
+    }
+    const source=activeFrames[frame];
+    if(item.instance&&item.instance.sourceMesh!==source){
+      shadows.removeShadowCaster(item.instance,false);
+      item.instance.dispose();
+      item.instance=null;
+      if(item.shadow){shadows.removeShadowCaster(item.shadow,false);item.shadow.dispose();item.shadow=null;}
+    }
+    if(!item.instance){
+      const mesh=new InstancedMesh(item.key,source);
+      mesh.position.set(item.x,item.y,item.z);grow(mesh,item);
+      mesh.isPickable=false;mesh.freezeWorldMatrix();
+      item.instance=mesh;
+      activeItems.add(item);
+      if(item.casts){
+        const spec=shadowOf(item.key);
+        if(!item.contour&&!spec.depth&&spec.height===1)cast(mesh);
+        else attachShadowTwin(item,frame);
+      }
+    }
   };
   editable.add=entry=>{items.push(makeItem(entry,items.length));rebuildBuckets();nextUpdate=0};
   editable.remove=i=>{release(items[i]);items.splice(i,1);rebuildBuckets();nextUpdate=0};
@@ -618,14 +753,14 @@ function scenery(){
   editable.scale=(i,sx,sy)=>{const item=items[i];release(item);item.sx=sx;item.sy=sy;nextUpdate=0};
   editable.shadow=(key,spec)=>{if(spec)shadowSpecs[key]=spec;else delete shadowSpecs[key];shadowSpecCache.delete(key);items.forEach(i=>{if(i.key===key)release(i)});nextUpdate=0};
   editable.replace=list=>{items.forEach(release);items=list.map(makeItem);rebuildBuckets();nextUpdate=0};
-  const updateItem=(item:Item,time:number,cx:number,cz:number,viewX:number,viewZ:number)=>{
+  const updateItem=(item:Item,time:number,cx:number,cz:number,viewX:number,viewZ:number,heroX?:number,heroZ?:number)=>{
     // Tight camera view clipping: tiny non-casting grass/flowers clip tightly to viewport;
     // tall shadow casters keep extra margin only where their crowns or cast shadows reach into view.
     const padX=item.casts?155:48;
     const padZ=item.casts?210:56;
     const nearby=Math.abs(item.x-cx)<viewX+padX && Math.abs(item.z-cz)*slope<viewZ+padZ;
     if(!nearby){
-      if(item.instance)release(item);
+      if(item.instance||item.fadeMesh)release(item);
       return;
     }
     let frame=0;
@@ -644,27 +779,63 @@ function scenery(){
         else frame=Math.min(step,8-step);
       }
     }
-    const source=activeFrames[frame];
-    if(item.instance&&item.instance.sourceMesh!==source)release(item);
-    if(!item.instance){
-      const mesh=new InstancedMesh(item.key,source);
-      mesh.position.set(item.x,item.y,item.z);grow(mesh,item);
-      mesh.isPickable=false;mesh.freezeWorldMatrix();
-      item.instance=mesh;
-      activeItems.add(item);
-      if(item.casts){
-        const spec=shadowOf(item.key);
-        if(!item.contour&&!spec.depth&&spec.height===1)cast(mesh);
-        else{
-          const twin=new InstancedMesh(item.key+" shadow",item.contour??shadowFrames(item.key,item.frames)[item.frames.indexOf(source)]);
-          twin.position.set(item.x,item.y,item.z+spec.depth*item.sy/slope);grow(twin,item);twin.scaling.y*=spec.height;
-          twin.layerMask=SHADOW_ONLY;twin.isPickable=false;twin.freezeWorldMatrix();
-          cast(twin);item.shadow=twin;
+    item.lastFrame=frame;
+    if(item.isTree){
+      const nextOccluded=!isEditorMode&&heroX!==undefined&&heroZ!==undefined&&isTreeCoveringHero(item,heroX,heroZ);
+      if(nextOccluded){
+        item.occluded=true;
+        fadingTrees.add(item);
+      }else if(item.fadeAlpha<0.995){
+        item.occluded=false;
+        item.occludedTime=0;
+        fadingTrees.add(item);
+      }else{
+        item.occluded=false;
+        item.occludedTime=0;
+      }
+      if(item.fadeAlpha<0.995){
+        ensureFadedMesh(item,frame);
+        return;
+      }
+    }
+    ensureOpaqueMesh(item,activeFrames,frame);
+  };
+  return (time:number,cx:number,cz:number,heroX?:number,heroZ?:number)=>{
+    const fadeDt=Math.min(0.05,Math.max(0,time-lastFadeTime));
+    lastFadeTime=time;
+    if(fadingTrees.size>0&&fadeDt>0){
+      for(const item of fadingTrees){
+        // Re-check occlusion every frame for active/pending trees so exit restores immediately with zero 80ms lag.
+        const stillCovered=!isEditorMode&&heroX!==undefined&&heroZ!==undefined&&isTreeCoveringHero(item,heroX,heroZ);
+        item.occluded=stillCovered;
+        if(stillCovered){
+          item.occludedTime+=fadeDt;
+          if(item.occludedTime>=TREE_ENTER_DELAY){
+            if(item.fadeAlpha>TREE_FADE_ALPHA){
+              item.fadeAlpha=Math.max(TREE_FADE_ALPHA,item.fadeAlpha-TREE_FADE_IN_SPEED*fadeDt);
+            }
+            if(item.fadeAlpha<0.995){
+              if(!item.fadeMesh)ensureFadedMesh(item,item.lastFrame);
+              else item.fadeMesh.visibility=item.fadeAlpha;
+            }
+          }
+        }else{
+          item.occludedTime=0;
+          if(item.fadeAlpha>=0.995){
+            fadingTrees.delete(item);
+          }else{
+            item.fadeAlpha=Math.min(1,item.fadeAlpha+TREE_FADE_OUT_SPEED*fadeDt);
+            if(item.fadeAlpha>=0.995){
+              item.fadeAlpha=1;
+              fadingTrees.delete(item);
+              ensureOpaqueMesh(item,item.frames,Math.max(0,item.fadeFrame));
+            }else if(item.fadeMesh){
+              item.fadeMesh.visibility=item.fadeAlpha;
+            }
+          }
         }
       }
     }
-  };
-  return (time:number,cx:number,cz:number)=>{
     if(time<nextUpdate)return;
     nextUpdate=time+.08;
     const viewX=camera.orthoRight!;
@@ -680,7 +851,7 @@ function scenery(){
     for(let b=minB;b<=maxB;b++){
       const list=buckets.get(b);
       if(!list)continue;
-      for(let i=0;i<list.length;i++)updateItem(list[i],time,cx,cz,viewX,viewZ);
+      for(let i=0;i<list.length;i++)updateItem(list[i],time,cx,cz,viewX,viewZ,heroX,heroZ);
     }
   };
 }

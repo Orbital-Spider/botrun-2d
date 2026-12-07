@@ -46,8 +46,8 @@ const STYLES = `
 }
 #inv-overlay[hidden]{display:none}
 .inv-left-stack{
-  width:min(304px,calc(100% - 76px));flex:0 0 auto;height:100%;
-  display:flex;flex-direction:column;gap:3px;
+  width:min(304px,calc(100% - 76px));flex:0 0 auto;height:auto;max-height:100%;
+  display:flex;flex-direction:column;gap:3px;box-sizing:border-box;
 }
 .inv-head{
   width:100%;display:flex;align-items:center;justify-content:center;padding:2px 6px;min-height:20px;
@@ -87,11 +87,11 @@ const STYLES = `
 .inv-stat-row.st-enr{color:#4b84ff;border-left:2px solid #1e50db;grid-column:1 / -1}
 .inv-stat-row small{opacity:.88;font-size:8.5px;letter-spacing:.3px}
 .inv-slot{
-  position:relative;width:42px;height:42px;padding:0;border-radius:4px;
+  position:relative;width:42px;height:42px;flex:0 0 auto;aspect-ratio:1 / 1;padding:0;border-radius:4px;
   background:rgba(0,0,0,0.7);border:1.5px solid #6b5a42;color:#b8aa8f;
   display:flex;align-items:center;justify-content:center;
   font:600 8.5px/1 system-ui;text-shadow:1px 1px 0 #000;cursor:pointer;touch-action:none;
-  overflow:visible;
+  overflow:visible;box-sizing:border-box;
 }
 .inv-slot.filled{background:rgba(0,0,0,0.7);border-color:#8f7a58}
 /* Equipment rarity/quality colored BGs and outlines (80% opaque dark base) */
@@ -124,8 +124,11 @@ const STYLES = `
 .inv-cons-tag.fuel{color:#ffcf7a;border:1px solid #d98c3288}
 .inv-cons-tag.tinder{color:#e8d39b;border:1px solid #a8925a88}
 #inv-overlay.bag-only .inv-paperdoll{display:none}
-#inv-overlay.bag-only .inv-left-stack{height:auto;align-self:flex-end}
-#inv-overlay.bag-only .inv-bag-stage{flex:0 0 auto;aspect-ratio:1 / 1}
+#inv-overlay.bag-only .inv-left-stack{align-self:flex-end}
+#inv-overlay.no-trade .inv-sell-wrap{display:none}
+#inv-overlay.no-trade .shop-drawer{display:none}
+.shop-head-title{display:inline-flex;align-items:center;gap:5px}
+.shop-trader-ico{width:20px;height:20px;image-rendering:pixelated;object-fit:contain;pointer-events:none}
 .inv-bag-head{display:none}
 #inv-overlay.bag-only .inv-bag-head{display:flex;justify-content:space-between;padding:4px 8px}
 #inv-overlay.bag-only .inv-bag-head b{font-size:12.5px;color:#fff4d8;text-shadow:1px 1px 0 #000}
@@ -203,11 +206,13 @@ const STYLES = `
   border-radius:5px;cursor:pointer;flex-shrink:0;box-shadow:0 2px 0 #16360e;width:100%;
 }
 .inv-grid{
-  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:repeat(5,minmax(0,1fr));gap:3px;
-  width:100%;height:100%;margin:0;
+  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));
+  align-content:start;gap:3px;
+  width:100%;flex:0 1 auto;min-height:0;margin:0;overflow-y:auto;
   padding:4px;background:rgba(0,0,0,0.7);border:1px solid #6b563c;border-radius:4px;
+  box-sizing:border-box;
 }
-.inv-grid .inv-slot{width:100%;height:100%;min-width:0;min-height:0}
+.inv-grid .inv-slot{width:100%;height:auto;aspect-ratio:1 / 1;min-width:0;min-height:0}
 
 /* Compact Yellow Sell Area with non-overlapping handle above 5x5 Bag Grid */
 .inv-sell-wrap{
@@ -230,7 +235,8 @@ const STYLES = `
   cursor:pointer;padding:0;text-shadow:none;touch-action:none;
 }
 .inv-bag-stage{
-  position:relative;width:100%;flex:1 1 auto;min-height:190px;overflow:hidden;border-radius:4px;
+  position:relative;width:100%;flex:0 1 auto;min-height:0;
+  display:flex;flex-direction:column;overflow:hidden;border-radius:4px;
 }
 
 /* Pull-down Shop Drawer covering ONLY the 5x5 inventory grid area */
@@ -262,7 +268,7 @@ const STYLES = `
 .shop-tab.active{background:#241c14;color:#fff7e2}
 .shop-grid{
   display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;
-  flex:1;min-height:0;align-content:center;
+  flex:1;min-height:0;align-content:start;overflow-y:auto;
 }
 .shop-card{
   position:relative;display:flex;flex-direction:column;padding:0;
@@ -359,6 +365,7 @@ export interface InventoryVitals {
 
 export interface InventoryController {
   open(): void;
+  openWithShop(): void;
   close(): void;
   toggle(): void;
   isOpen(): boolean;
@@ -367,6 +374,7 @@ export interface InventoryController {
   setLevel(level: number): void;
   setVitals(vitals: InventoryVitals): void;
   setCanEquip(allowed: boolean): void;
+  setCanTrade(allowed: boolean): void;
   refresh(): void;
 }
 
@@ -422,7 +430,7 @@ export function createInventoryUI(options: {
         <div class="inv-grid"></div>
         <div class="shop-drawer" data-shop hidden>
           <div class="shop-head">
-            <h3>SHOP</h3>
+            <span class="shop-head-title"><img class="shop-trader-ico" src="./hud/goblin-trader.png" alt=""><h3>GOBLIN SHOP</h3></span>
             <div class="inv-meta"><span><img class="inv-coin" data-coin src="${COIN_FRAMES[0]}" alt="G"><b data-shop-gold>0</b></span></div>
           </div>
           <div class="shop-tabs">
@@ -488,7 +496,9 @@ export function createInventoryUI(options: {
   let activeTab: ShopCategory = "weapon";
   let shopOpen = false;
   let canEquip = true;
+  let canTrade = false;
   let suppressCloseUntil = 0;
+  root.classList.add("no-trade");
   const stock: Record<ShopCategory, (string | null)[]> = {
     weapon: rollShopStock("weapon", 6),
     armor: rollShopStock("armor", 6),
@@ -770,6 +780,7 @@ export function createInventoryUI(options: {
   }
 
   function setShopOpen(open: boolean, animate = false) {
+    if (open && !canTrade) return;
     const token = ++shopAnimToken;
     shopOpen = open;
     if (open) {
@@ -1072,6 +1083,10 @@ export function createInventoryUI(options: {
       const onMove = (ev: PointerEvent) => {
         if (ev.pointerId !== pointerId || held) return;
         const dist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+        if (!canTrade) {
+          if (dist > 7) window.clearTimeout(holdTimer);
+          return;
+        }
         if (!dragging && dist > 6) {
           window.clearTimeout(holdTimer);
           dragging = true;
@@ -1225,9 +1240,14 @@ export function createInventoryUI(options: {
 
     infoEl.replaceChildren();
     const noteSpan = document.createElement("span");
-    noteSpan.textContent = canEquip
-      ? "Tap: equip/use · Hold: info · Drag to yellow: sell"
-      : "Bag only (equip at Camp) · Combine 3× anytime · Hold: info";
+    noteSpan.textContent =
+      canEquip && canTrade
+        ? "Tap: equip/use · Hold: info · Drag to yellow: sell"
+        : canEquip
+          ? "Camp · Tap: equip/use · Hold: info · Find Goblin to trade"
+          : canTrade
+            ? "Trader · Drag to yellow: sell · Pull ▼ for Shop · Hold: info"
+            : "Bag only (equip at Camp · trade with Goblin) · Combine 3× anytime";
     infoEl.appendChild(noteSpan);
     combineSlot.replaceChildren();
     if (combinable.length > 0) {
@@ -1436,6 +1456,14 @@ export function createInventoryUI(options: {
     open() {
       setInvVisible(true);
     },
+    openWithShop() {
+      if (!canTrade) {
+        canTrade = true;
+        root.classList.remove("no-trade");
+      }
+      setInvVisible(true);
+      setShopOpen(true, true);
+    },
     close() {
       setInvVisible(false);
     },
@@ -1473,6 +1501,13 @@ export function createInventoryUI(options: {
       if (canEquip === allowed) return;
       canEquip = allowed;
       root.classList.toggle("bag-only", !canEquip);
+      if (!root.hidden) refresh();
+    },
+    setCanTrade(allowed: boolean) {
+      if (canTrade === allowed) return;
+      canTrade = allowed;
+      root.classList.toggle("no-trade", !canTrade);
+      if (!canTrade && shopOpen) setShopOpen(false, false);
       if (!root.hidden) refresh();
     },
     refresh,

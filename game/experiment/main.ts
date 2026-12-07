@@ -105,6 +105,7 @@ const cookBtn = document.querySelector<HTMLButtonElement>("#cook-btn")!;
 const fireBtn = document.querySelector<HTMLButtonElement>("#fire-btn")!;
 const fireBtnIcon = fireBtn.querySelector<HTMLImageElement>("img")!;
 const fireBtnLbl = fireBtn.querySelector<HTMLElement>("span")!;
+const tradeBtn = document.querySelector<HTMLButtonElement>("#trade-btn")!;
 const firePopEl = document.querySelector<HTMLElement>("#fire-pop")!;
 const fireHeadIcoEl = document.querySelector<HTMLImageElement>("#fire-head-ico")!;
 const fireTitleEl = document.querySelector<HTMLElement>("#fire-title")!;
@@ -275,7 +276,7 @@ const directions = ["east", "south-east", "south", "south-west", "west", "north-
 const face = (x: number, z: number) => directions[(Math.round(Math.atan2(-z * Math.SQRT1_2, x) / (Math.PI / 4)) + 8) % 8];
 
 type ClipDef = { column: number; count: number; fps: number };
-type MobKind = "human" | "slime" | "wolf" | "bear" | "cow" | "pig" | "boar" | "spider" | "shroom";
+type MobKind = "human" | "slime" | "wolf" | "bear" | "cow" | "pig" | "boar" | "spider" | "shroom" | "goblin_trader" | "trader_mule";
 type Action = "idle" | "move" | "attack1" | "attack2" | "death";
 
 interface MobSheetSpec {
@@ -414,6 +415,34 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
       death: { column: 17, count: 8, fps: 10 },
     },
   },
+  goblin_trader: {
+    url: "./mobs/goblin-trader.png",
+    cols: 7,
+    cardSize: 48,
+    footY: 23 * Math.SQRT2,
+    barY: 44 * Math.SQRT2,
+    clips: {
+      idle: { column: 0, count: 1, fps: 6 },
+      move: { column: 1, count: 6, fps: 9 },
+      attack1: { column: 0, count: 1, fps: 6 },
+      attack2: { column: 0, count: 1, fps: 6 },
+      death: { column: 0, count: 1, fps: 6 },
+    },
+  },
+  trader_mule: {
+    url: "./mobs/trader-mule.png",
+    cols: 7,
+    cardSize: 52,
+    footY: 24 * Math.SQRT2,
+    barY: 46 * Math.SQRT2,
+    clips: {
+      idle: { column: 0, count: 1, fps: 6 },
+      move: { column: 1, count: 6, fps: 8 },
+      attack1: { column: 0, count: 1, fps: 6 },
+      attack2: { column: 0, count: 1, fps: 6 },
+      death: { column: 0, count: 1, fps: 6 },
+    },
+  },
 };
 
 const isAttack = (a: Action) => a === "attack1" || a === "attack2";
@@ -502,7 +531,7 @@ async function play() {
   if (!baseHumanTex.isReady()) await new Promise<void>(resolve => baseHumanTex.onLoadObservable.addOnce(() => resolve()));
 
   const sharedMobTex: Partial<Record<MobKind, Texture>> = {};
-  for (const kind of ["slime", "wolf", "bear", "cow", "pig", "boar", "spider", "shroom"] as const) {
+  for (const kind of ["slime", "wolf", "bear", "cow", "pig", "boar", "spider", "shroom", "goblin_trader", "trader_mule"] as const) {
     const t = texture(MOB_SPECS[kind].url);
     t.hasAlpha = true;
     t.anisotropicFilteringLevel = 1;
@@ -524,6 +553,7 @@ async function play() {
     speed?: number;
     aggro?: number;
     xp?: number;
+    friendly?: boolean;
   }) {
     const spec = MOB_SPECS[options.kind];
     const mat = spriteMaterial(options.name, spec.url);
@@ -602,6 +632,7 @@ async function play() {
       wanderZ: depth(options.row),
       wanderNext: 1.5 + Math.random() * 5,
       wandering: false,
+      friendly: Boolean(options.friendly),
     };
   }
   type Actor = ReturnType<typeof makeActor>;
@@ -1644,6 +1675,132 @@ async function play() {
     boar: "Wild Boar",
     spider: "Forest Spider",
     shroom: "Walking Toadstool",
+    goblin_trader: "Goblin Trader",
+    trader_mule: "Trader Mule",
+  };
+
+  // Wandering Goblin Trader & Pack Mule (friendly NPC pair — random camp stays 5–20 min, mostly off-road travel with occasional road crossings)
+  const TRADER_STAY_MIN = 5 * 60;
+  const TRADER_STAY_MAX = 20 * 60;
+  const TRADER_WALK_SPEED = 36;
+  const TRADER_INTERACT_DIST = 92;
+
+  const goblinTrader = makeActor({
+    name: "Goblin Trader",
+    kind: "goblin_trader",
+    row: 2805,
+    offsetX: 34,
+    speed: TRADER_WALK_SPEED,
+    friendly: true,
+  });
+  const traderMule = makeActor({
+    name: "Trader Mule",
+    kind: "trader_mule",
+    row: 2805,
+    offsetX: 62,
+    speed: TRADER_WALK_SPEED,
+    friendly: true,
+  });
+
+  let traderState: "camp" | "travel" = "camp";
+  let traderCampIdx = 0;
+  let traderStayUntil = 0;
+  let traderWaypoints: { x: number; z: number }[] = [];
+  let tradingWithGoblin = false;
+
+  const campStandPos = (spot: FireSpot) => {
+    const side = spot.x < 320 ? 1 : -1;
+    const gx = Math.max(44, Math.min(596, spot.x + side * 34));
+    const gz = depth(spot.row) + 10;
+    const mx = Math.max(44, Math.min(596, gx + side * 28));
+    const mz = gz - 14;
+    return { gx, gz, mx, mz };
+  };
+
+  function buildTraderPath(fromX: number, fromZ: number, targetIdx: number): { x: number; z: number }[] {
+    const targetSpot = fires[targetIdx];
+    if (!targetSpot) return [];
+    const fromRow = 3648 - fromZ * Math.SQRT1_2;
+    const toRow = targetSpot.row;
+    const steps = 3 + Math.floor(Math.random() * 3); // 3–5 waypoints
+    const pts: { x: number; z: number }[] = [];
+    for (let i = 1; i < steps; i++) {
+      const k = i / steps;
+      const r = fromRow + (toRow - fromRow) * k + (Math.random() - 0.5) * 140;
+      const clampedRow = Math.max(MAP_MIN_ROW + 240, Math.min(3440, r));
+      const rx = road(clampedRow);
+      // Mostly off-road (~75%), occasionally crossing/wandering onto the road (~25%) so player can meet him mid-run!
+      let wx: number;
+      if (Math.random() < 0.28) {
+        wx = rx + (Math.random() - 0.5) * 30;
+      } else {
+        const side = Math.random() < 0.5 ? -1 : 1;
+        wx = rx + side * (74 + Math.random() * 90);
+      }
+      pts.push({ x: Math.max(46, Math.min(594, wx)), z: depth(clampedRow) });
+    }
+    const end = campStandPos(targetSpot);
+    pts.push({ x: end.gx, z: end.gz });
+    return pts;
+  }
+
+  function spawnGoblinTrader(nowSec = 0) {
+    if (fires.length === 0) return;
+    // Randomly spawn at ONE camp (~75% chance; never at all camps!) or already traveling along a wilderness/road route (~25%).
+    if (Math.random() < 0.75) {
+      // Pick randomly across available camps (weighted slightly toward south/mid on Stretch 1 so player discovers him organically)
+      traderCampIdx = Math.floor(Math.random() * fires.length);
+      const pos = campStandPos(fires[traderCampIdx]);
+      goblinTrader.x = pos.gx;
+      goblinTrader.z = pos.gz;
+      goblinTrader.dir = "south";
+      traderMule.x = pos.mx;
+      traderMule.z = pos.mz;
+      traderMule.dir = "south-west";
+      traderState = "camp";
+      traderWaypoints = [];
+      traderStayUntil = nowSec + TRADER_STAY_MIN + Math.random() * (TRADER_STAY_MAX - TRADER_STAY_MIN);
+    } else {
+      // Spawn wandering in the wilderness with an upcoming road crossing toward a random camp
+      traderCampIdx = Math.floor(Math.random() * fires.length);
+      const startRow = Math.max(MAP_MIN_ROW + 400, Math.min(3100, fires[traderCampIdx].row + (Math.random() < 0.5 ? 420 : -420)));
+      const onRoad = Math.random() < 0.45;
+      const sx = onRoad
+        ? road(startRow) + (Math.random() - 0.5) * 26
+        : Math.max(52, Math.min(588, road(startRow) + (Math.random() < 0.5 ? -1 : 1) * (80 + Math.random() * 65)));
+      goblinTrader.x = sx;
+      goblinTrader.z = depth(startRow);
+      goblinTrader.dir = "south";
+      traderMule.x = Math.max(46, Math.min(594, sx + 26));
+      traderMule.z = goblinTrader.z - 16;
+      traderMule.dir = "south";
+      traderState = "travel";
+      traderWaypoints = buildTraderPath(goblinTrader.x, goblinTrader.z, traderCampIdx);
+    }
+    goblinTrader.action = "idle";
+    goblinTrader.start = nowSec;
+    goblinTrader.animPhase = 0;
+    traderMule.action = "idle";
+    traderMule.start = nowSec;
+    traderMule.animPhase = 0;
+  }
+  spawnGoblinTrader(0);
+
+  tradeBtn.onclick = () => {
+    if (hero.hp <= 0) return;
+    const nearTrader = Math.hypot(hero.x - goblinTrader.x, (hero.z - goblinTrader.z) * Math.SQRT1_2) < TRADER_INTERACT_DIST + 16;
+    if (!nearTrader && mode !== "dev") return;
+    closeCookingUI();
+    closeFireUI();
+    menuPop.hidden = true;
+    const quip = sfx.playGoblinQuip();
+    showToast(`Goblin Trader: ${quip}`, 3.2);
+    const near = nearestCampfireDist();
+    const inCamp = Boolean(atCamp || (near.spot && near.dist < 110));
+    tradingWithGoblin = true;
+    inventory.setCanEquip(mode === "dev" || inCamp);
+    inventory.setCanTrade(true);
+    inventory.openWithShop();
   };
 
   const enemies: Actor[] = [];
@@ -1742,7 +1899,10 @@ async function play() {
   const toggleBagWithContext = () => {
     const near = nearestCampfireDist();
     const inCamp = Boolean(atCamp || (near.spot && near.dist < 110));
+    const nearTrader = Math.hypot(hero.x - goblinTrader.x, (hero.z - goblinTrader.z) * Math.SQRT1_2) < TRADER_INTERACT_DIST;
     inventory.setCanEquip(mode === "dev" || inCamp);
+    inventory.setCanTrade(mode === "dev" || nearTrader);
+    if (!inventory.isOpen()) tradingWithGoblin = false;
     inventory.toggle();
   };
 
@@ -2449,9 +2609,11 @@ async function play() {
     atCamp = false;
     campTarget = null;
     activeCampFire = null;
+    tradingWithGoblin = false;
     closeCookingUI();
     closeFireUI();
     randomizeCampfires();
+    spawnGoblinTrader(time);
     clearLevelUpVfx();
     graceAnim = null;
     graceRedRing.isVisible = false;
@@ -2595,13 +2757,13 @@ async function play() {
   });
 
   const fire = campfire();
-  const pose = (a: Actor, action: Action, t: number) => {
+  function pose(a: Actor, action: Action, t: number) {
     if (a.action !== action) {
       a.action = action;
       a.start = t;
       a.animPhase = 0;
     }
-  };
+  }
 
   function move(a: Actor, x: number, z: number, speed: number, dt: number) {
     const dx = x - a.x;
@@ -2991,7 +3153,7 @@ async function play() {
     a.fill.position.z -= 0.1;
     a.fill.scaling.x = Math.max(0, a.hp / a.maxHp);
     a.fill.position.x -= 12 * (1 - a.fill.scaling.x);
-    a.bar.isVisible = a.fill.isVisible = a.hp > 0;
+    a.bar.isVisible = a.fill.isVisible = !a.friendly && a.hp > 0;
   }
 
   // Pre-warm initial scenery instances, campfire lights, actor poses, and GPU shaders before revealing gameplay.
@@ -3008,8 +3170,10 @@ async function play() {
     lastCamZ = initCz;
     followCamera(initCx, initCz);
     trackSun(initCx, initCz);
-    animateScenery(0, initCx, initCz);
+    animateScenery(0, initCx, initCz, hero.x, hero.z);
     draw(hero, 0);
+    draw(goblinTrader, 0);
+    draw(traderMule, 0);
     for (const en of enemies) draw(en, 0);
     fire.update(0);
     updateRunHud();
@@ -3108,6 +3272,7 @@ async function play() {
     }
 
     const invOpen = inventory.isOpen();
+    if (!invOpen) tradingWithGoblin = false;
     if (cookOpen && cookSizzling && !paused) {
       cookPos += dt * cookSpeed;
       if (cookPos >= 1) {
@@ -3137,8 +3302,8 @@ async function play() {
           closeFireUI();
           showToast(fireAnchor && fireAnchor.burnRemaining <= 0 ? "Campfire went out!" : "Left camp · Continuing run!", 1.8);
         }
-      } else if (cookOpen || firePopOpen) {
-        // Cooking or Fire Lighting pauses the Bot in place; Inventory/Bag stays live while the Bot keeps running!
+      } else if (cookOpen || firePopOpen || tradingWithGoblin) {
+        // Cooking, Fire Lighting, or actively Trading with the Goblin pauses the Bot in place; regular Bag stays live while running!
         heroRunning = false;
       } else if (mode === "dev") {
         heroRunning = Boolean(devTarget && move(hero, devTarget.x, devTarget.z, heroSpeed, dt));
@@ -3201,6 +3366,7 @@ async function play() {
                 stretch++;
                 clearDrops();
                 randomizeCampfires();
+                spawnGoblinTrader(time);
                 hero.x = road(3420);
                 hero.z = depth(3420);
                 lastRow = 3420;
@@ -3236,7 +3402,62 @@ async function play() {
     const canEquipNow = mode === "dev" || atCamp || campDist < 110;
     inventory.setCanEquip(canEquipNow);
 
-    const campState =
+    // Update Wandering Goblin Trader + Pack Mule AI
+    const traderDist = distTo(hero, goblinTrader);
+    const nearTrader = traderDist < TRADER_INTERACT_DIST;
+    const canTradeNow = mode === "dev" || nearTrader;
+    inventory.setCanTrade(canTradeNow);
+    if (!nearTrader && tradingWithGoblin && mode !== "dev") tradingWithGoblin = false;
+
+    if (!paused) {
+      let goblinMoving = false;
+      if (nearTrader && invOpen) {
+        // Politely pause and face the Bot while trading (also freeze departure timer)
+        traderStayUntil += dt;
+        goblinTrader.dir = face(hero.x - goblinTrader.x, hero.z - goblinTrader.z);
+      } else if (traderState === "camp") {
+        if (nearTrader) {
+          goblinTrader.dir = face(hero.x - goblinTrader.x, hero.z - goblinTrader.z);
+        }
+        if (time >= traderStayUntil && fires.length > 1) {
+          let nextIdx = Math.floor(Math.random() * fires.length);
+          if (nextIdx === traderCampIdx) nextIdx = (nextIdx + 1) % fires.length;
+          traderCampIdx = nextIdx;
+          traderWaypoints = buildTraderPath(goblinTrader.x, goblinTrader.z, traderCampIdx);
+          traderState = "travel";
+        }
+      } else {
+        const wp = traderWaypoints[0];
+        if (!wp) {
+          traderState = "camp";
+          traderStayUntil = time + TRADER_STAY_MIN + Math.random() * (TRADER_STAY_MAX - TRADER_STAY_MIN);
+        } else {
+          goblinTrader.animScale = 0.85;
+          goblinMoving = move(goblinTrader, wp.x, wp.z, TRADER_WALK_SPEED, dt);
+          if (!goblinMoving) {
+            traderWaypoints.shift();
+            if (traderWaypoints.length === 0) {
+              traderState = "camp";
+              traderStayUntil = time + TRADER_STAY_MIN + Math.random() * (TRADER_STAY_MAX - TRADER_STAY_MIN);
+            }
+          }
+        }
+      }
+      pose(goblinTrader, goblinMoving ? "move" : "idle", time);
+
+      // Pack Mule faithfully follows 28–34px behind the Goblin Trader
+      const muleDist = distTo(goblinTrader, traderMule);
+      let muleMoving = false;
+      if (muleDist > 34) {
+        traderMule.animScale = 0.88;
+        muleMoving = move(traderMule, goblinTrader.x, goblinTrader.z, TRADER_WALK_SPEED * 1.06, dt);
+      }
+      pose(traderMule, muleMoving ? "move" : "idle", time);
+    }
+    draw(goblinTrader, time, dt);
+    draw(traderMule, time, dt);
+
+    const campBase =
       hero.hp > 0 && !invOpen && !firePopOpen && !cookOpen
         ? campDist < 95 || atCamp
           ? !campLit
@@ -3246,15 +3467,18 @@ async function play() {
               : `dev-lit:${canCook ? 1 : 0}:${canStoke ? 1 : 0}`
           : "hide"
         : "hide";
+    const showTradeBtn = hero.hp > 0 && !invOpen && !firePopOpen && !cookOpen && nearTrader;
+    const campState = `${campBase}|t:${showTradeBtn ? 1 : 0}`;
     if (hudChanged("campUI", campState)) {
-      if (campState === "cold") {
+      tradeBtn.hidden = !showTradeBtn;
+      if (campBase === "cold") {
         campActionsEl.hidden = false;
         campBtn.hidden = true;
         cookBtn.hidden = true;
         fireBtn.hidden = false;
         fireBtnIcon.src = SPRITE_FIRE_ROARING;
         fireBtnLbl.textContent = "Light Fire";
-      } else if (campState.startsWith("play-rest")) {
+      } else if (campBase.startsWith("play-rest")) {
         campActionsEl.hidden = false;
         campBtn.hidden = false;
         cookBtn.hidden = !canCook;
@@ -3263,7 +3487,7 @@ async function play() {
         fireBtnLbl.textContent = "Stoke";
         campBtnLbl.textContent = `Continue ▶ (${burnLabel})`;
         campBtn.classList.add("resting");
-      } else if (campState.startsWith("play-near")) {
+      } else if (campBase.startsWith("play-near")) {
         campActionsEl.hidden = false;
         // When player has everything ready to cook at a lit fire, show only Cook (which auto-rests).
         campBtn.hidden = canCook;
@@ -3271,18 +3495,21 @@ async function play() {
         fireBtn.hidden = true;
         campBtnLbl.textContent = `Rest (${burnLabel})`;
         campBtn.classList.remove("resting");
-      } else if (campState.startsWith("dev-lit")) {
-        campActionsEl.hidden = !(canCook || canStoke);
+      } else if (campBase.startsWith("dev-lit")) {
+        campActionsEl.hidden = !(canCook || canStoke || showTradeBtn);
         campBtn.hidden = true;
         cookBtn.hidden = !canCook;
         fireBtn.hidden = !canStoke;
         fireBtnIcon.src = SPRITE_FIREWOOD;
         fireBtnLbl.textContent = "Stoke";
       } else {
-        campActionsEl.hidden = true;
+        campBtn.hidden = true;
+        cookBtn.hidden = true;
+        fireBtn.hidden = true;
+        campActionsEl.hidden = !showTradeBtn;
       }
     }
-    if (cookOpen && (!canCook || (campState === "hide" && campDist > 130))) closeCookingUI();
+    if (cookOpen && (!canCook || (campBase === "hide" && campDist > 130))) closeCookingUI();
     if (firePopOpen && campDist > 130) closeFireUI();
 
     let nearestInRange: Actor | null = null;
@@ -3625,7 +3852,7 @@ async function play() {
     const tScenery0 = performance.now();
     followCamera(cx, cz);
     trackSun(cx, cz);
-    animateScenery(time, cx, cz);
+    animateScenery(time, cx, cz, hero.x, hero.z);
     const tScenery1 = performance.now();
 
     const coinFrame = Math.min(8, Math.floor(time * 8) % 34);

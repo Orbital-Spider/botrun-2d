@@ -16,7 +16,7 @@ button{background:none;border:0;color:#fff4d8;padding:0;font:700 12px system-ui;
 .top-meta{display:flex;align-items:baseline;gap:6px}
 #run-dist{font:700 11px/1.15 system-ui;color:#fff4d8;text-shadow:1px 0 #000,-1px 0 #000,0 1px #000,0 -1px #000}
 #fps-readout{font:700 10px/1.15 ui-monospace,monospace;color:#bfe8a4;opacity:.92;text-shadow:1px 0 #000,-1px 0 #000,0 1px #000,0 -1px #000}
-#status-bar{display:flex;flex-direction:column;gap:4px}
+#status-bar{display:flex;flex-direction:column;flex-wrap:wrap;gap:4px;max-height:152px}
 .status-chip{position:relative;width:30px;height:32px;background:#181a17cc;border:1px solid #8a8268;border-radius:3px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px 2px 5px;box-shadow:0 2px 5px #0008}
 .status-chip img{width:22px;height:22px;image-rendering:pixelated;object-fit:contain;display:block}
 .status-chip i{position:absolute;left:2px;right:2px;bottom:2px;height:3px;background:#0d0e0d;display:block;overflow:hidden}
@@ -81,15 +81,15 @@ output{
 }
 #camp-actions{
   position:absolute;bottom:var(--hud-bottom);left:50%;transform:translateX(-50%);
-  display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:nowrap;
-  max-width:calc(100% - 14px);z-index:23;
+  display:flex;align-items:center;justify-content:center;gap:5px;flex-wrap:wrap;
+  max-width:min(340px,calc(100% - 12px));z-index:23;
 }
 #camp-actions[hidden]{display:none}
-#camp-btn,#cook-btn,#fire-btn{
+#camp-btn,#cook-btn,#fire-btn,#trade-btn{
   background:rgba(0,0,0,0.7);border:1.5px solid #d4b66a;color:#fff4d8;
-  height:64px;padding:0 12px 0 8px;border-radius:6px;font:800 12.5px/1.15 system-ui;letter-spacing:.3px;
+  height:64px;padding:0 10px 0 7px;border-radius:6px;font:800 12px/1.15 system-ui;letter-spacing:.25px;
   box-shadow:0 3px 10px #0009;text-shadow:1px 1px 0 #000;white-space:nowrap;
-  display:inline-flex;align-items:center;gap:6px;
+  display:inline-flex;align-items:center;gap:5px;flex:0 1 auto;
 }
 .camp-ico{
   width:32px;height:32px;image-rendering:pixelated;object-fit:contain;flex-shrink:0;pointer-events:none;
@@ -106,25 +106,26 @@ output{
   background:rgba(0,0,0,0.7);border:1px solid #5e4b36;font:800 10px/1 system-ui;color:#ffe6a8;
   margin-left:auto;
 }
-#camp-btn:active,#cook-btn:active,#fire-btn:active{transform:scale(.96)}
-#camp-btn[hidden],#cook-btn[hidden],#fire-btn[hidden]{display:none}
+#camp-btn:active,#cook-btn:active,#fire-btn:active,#trade-btn:active{transform:scale(.96)}
+#camp-btn[hidden],#cook-btn[hidden],#fire-btn[hidden],#trade-btn[hidden]{display:none}
 #camp-btn.resting{border-color:#72db5c;color:#e7ffd9}
 #cook-btn{border-color:#f09642;color:#ffebd2}
 #fire-btn{border-color:#f7c948;color:#fff3d1}
+#trade-btn{border-color:#98db63;color:#e9ffcf}
 
-/* Compact Campfire Lighting / Stoking Popup (centered below player, strictly above HUD) */
+/* Compact Campfire Lighting / Stoking Popup (responsive, centered below player, strictly above HUD) */
 #fire-pop{
   position:absolute;left:50%;bottom:var(--hud-bottom);transform:translateX(-50%);z-index:24;
-  width:min(276px,calc(100% - 18px));background:rgba(0,0,0,0.7);
+  width:min(296px,calc(100% - 16px));background:rgba(0,0,0,0.7);
   border:1.5px solid #6b563c;border-radius:6px;box-shadow:0 6px 20px #000a;
   padding:6px 7px;display:flex;flex-direction:column;gap:5px;color:#f5efe0;
 }
 #fire-pop[hidden]{display:none}
 .fire-sub{font:700 10px/1.15 system-ui;color:#d6c6a5;text-shadow:1px 1px 0 #000}
-.fire-wood-row{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.fire-wood-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 .fire-wood-btn{
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
-  height:42px;padding:3px 4px;border-radius:4px;
+  height:42px;padding:3px 4px;border-radius:4px;min-width:0;
   background:rgba(0,0,0,0.7);border:1.5px solid #5e4b36;color:#fff4d8;
 }
 .fire-wood-top{display:inline-flex;align-items:center;gap:3px}
@@ -132,11 +133,11 @@ output{
 .fire-wood-btn:disabled{opacity:.36;cursor:default}
 .fire-wood-btn b{font:800 11px/1 system-ui;color:#ffe6a8;text-shadow:1px 1px 0 #000}
 .fire-wood-btn small{font:700 9px/1 system-ui;color:#c9b896}
-.fire-action-row{display:flex;align-items:stretch;gap:5px}
-.fire-kindling-row{display:flex;gap:4px;align-items:stretch;flex:0 0 auto}
+.fire-action-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:5px}
+.fire-kindling-row{display:flex;flex-wrap:wrap;gap:4px;align-items:stretch;flex:0 1 auto;max-width:100%}
 .fire-kindling-row[hidden]{display:none}
 .fire-kindling-btn{
-  position:relative;width:48px;height:64px;border-radius:5px;
+  position:relative;width:46px;min-height:52px;border-radius:5px;flex:0 0 auto;
   background:rgba(0,0,0,0.7);border:1.5px solid #5e4b36;
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:2px;
 }
@@ -148,24 +149,24 @@ output{
   text-shadow:1px 1px 0 #000,-1px 0 0 #000;pointer-events:none;
 }
 .fire-kindling-miss{
-  width:48px;height:64px;border-radius:5px;padding:3px;text-align:center;
+  width:52px;min-height:52px;border-radius:5px;padding:3px;text-align:center;flex:0 0 auto;
   background:rgba(36,16,12,0.7);border:1.5px dashed #8a5040;
   display:flex;align-items:center;justify-content:center;
   font:700 8.5px/1.15 system-ui;color:#e0b0a0;
 }
 #fire-act{
-  flex:1;min-width:0;height:64px;padding:0 10px;border-radius:5px;font:900 13.5px/1.15 system-ui;letter-spacing:.35px;
-  background:#f7c948;border:1.5px solid #161510;color:#14120c;
+  flex:1 1 124px;min-width:124px;height:64px;padding:0 10px;border-radius:5px;font:900 13.5px/1.15 system-ui;letter-spacing:.35px;
+  background:#f7c948;border:1.5px solid #161510;color:#14120c;white-space:nowrap;
   text-shadow:none;box-shadow:0 2px 0 #161510;
   display:inline-flex;align-items:center;justify-content:center;gap:6px;
 }
 #fire-act:active:not(:disabled){transform:translateY(1px)}
 #fire-act:disabled{opacity:.38;cursor:default}
 
-/* Compact Campfire Cooking Popup (centered below player, strictly above HUD) */
+/* Compact Campfire Cooking Popup (responsive, centered below player, strictly above HUD) */
 #cook-pop{
   position:absolute;left:50%;bottom:var(--hud-bottom);transform:translateX(-50%);z-index:24;
-  width:min(276px,calc(100% - 18px));background:rgba(0,0,0,0.7);
+  width:min(296px,calc(100% - 16px));background:rgba(0,0,0,0.7);
   border:1.5px solid #6b563c;border-radius:6px;box-shadow:0 6px 20px #000a;
   padding:6px 7px;display:flex;flex-direction:column;gap:5px;color:#f5efe0;
 }
@@ -176,10 +177,10 @@ output{
   width:24px;height:24px;border-radius:4px;background:rgba(0,0,0,0.7);border:1px solid #6b563c;
   color:#f5e4c2;font:700 15px/1 system-ui;display:flex;align-items:center;justify-content:center;flex-shrink:0;
 }
-.cook-action-row{display:flex;align-items:stretch;gap:5px}
-.cook-list{display:flex;gap:4px;align-items:stretch;flex:0 0 auto}
+.cook-action-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:5px}
+.cook-list{display:flex;flex-wrap:wrap;gap:4px;align-items:stretch;flex:0 1 auto;max-width:100%}
 .cook-item{
-  position:relative;width:48px;height:64px;border-radius:5px;
+  position:relative;width:48px;min-height:52px;border-radius:5px;flex:0 0 auto;
   background:rgba(0,0,0,0.7);border:1.5px solid #5e4b36;
   display:flex;align-items:center;justify-content:center;
 }
@@ -212,8 +213,8 @@ output{
   box-shadow:0 0 6px #fff59d,0 0 3px #ffffff;
 }
 #cook-act{
-  flex:1;min-width:0;height:64px;padding:0 10px;border-radius:5px;font:900 13.5px/1.15 system-ui;letter-spacing:.35px;
-  background:#f7c948;border:1.5px solid #161510;color:#14120c;
+  flex:1 1 124px;min-width:124px;height:64px;padding:0 10px;border-radius:5px;font:900 13.5px/1.15 system-ui;letter-spacing:.35px;
+  background:#f7c948;border:1.5px solid #161510;color:#14120c;white-space:nowrap;
   text-shadow:none;box-shadow:0 2px 0 #161510;
   display:inline-flex;align-items:center;justify-content:center;gap:6px;
 }
@@ -499,6 +500,7 @@ output{
   <button id="camp-btn" type="button"><img class="camp-ico" src="./meadow/woodland/846b006e-c814-4aeb-8f68-7455509a826b.png" alt=""><span>Rest at Camp</span></button>
   <button id="cook-btn" type="button"><img class="camp-ico" src="./equipment/icons/food-roast-3.png" alt=""><span>Cook</span></button>
   <button id="fire-btn" type="button" hidden><img class="camp-ico" src="./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png" alt=""><span>Light Fire</span></button>
+  <button id="trade-btn" type="button" hidden><img class="camp-ico" src="./hud/goblin-trader.png" alt=""><span>Trade</span></button>
 </div>
 <div id="fire-pop" hidden>
   <div class="cook-head">

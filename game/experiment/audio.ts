@@ -30,7 +30,20 @@ export type SfxName =
   | "equip_gear"
   | "combine_upgrade"
   | "ui_click"
-  | "footstep";
+  | "footstep"
+  | "goblin_quip_1"
+  | "goblin_quip_2"
+  | "goblin_quip_3"
+  | "goblin_quip_4"
+  | "goblin_quip_5";
+
+export const GOBLIN_QUIPS: readonly { sfx: SfxName; text: string }[] = [
+  { sfx: "goblin_quip_1", text: "\"Psst! Looking to trade, traveler?\"" },
+  { sfx: "goblin_quip_2", text: "\"Got fine wares... don't ask where I found 'em.\"" },
+  { sfx: "goblin_quip_3", text: "\"Coin for gear, gear for coin. Fair deal, mostly.\"" },
+  { sfx: "goblin_quip_4", text: "\"Fresh off the road! Care to take a peek?\"" },
+  { sfx: "goblin_quip_5", text: "\"Quiet out here... just you, me, and good bargains.\"" },
+];
 
 const SFX_FILES: Record<SfxName, { url: string; volume: number; jitter?: number; bassBoost?: number; lowpassHz?: number }> = {
   goldshot_charge: { url: "./audio/goldshot-charge.wav", volume: 0.46, jitter: 0.03, bassBoost: 4.5 },
@@ -58,6 +71,11 @@ const SFX_FILES: Record<SfxName, { url: string; volume: number; jitter?: number;
   combine_upgrade: { url: "./audio/combine-upgrade.wav", volume: 0.74, jitter: 0.02 },
   ui_click: { url: "./audio/ui-click.wav", volume: 0.38, jitter: 0.05 },
   footstep: { url: "./audio/footstep.wav", volume: 0.22, jitter: 0.1 },
+  goblin_quip_1: { url: "./audio/goblin-quip-1.wav", volume: 0.78, jitter: 0.02 },
+  goblin_quip_2: { url: "./audio/goblin-quip-2.wav", volume: 0.78, jitter: 0.02 },
+  goblin_quip_3: { url: "./audio/goblin-quip-3.wav", volume: 0.78, jitter: 0.02 },
+  goblin_quip_4: { url: "./audio/goblin-quip-4.wav", volume: 0.78, jitter: 0.02 },
+  goblin_quip_5: { url: "./audio/goblin-quip-5.wav", volume: 0.78, jitter: 0.02 },
 };
 
 const AMBIENCE_FILES = {
@@ -97,6 +115,7 @@ class AudioEngine {
   private nextMusicAt = 16; // start with ~16s of meadow ambience before first cue
   private elapsed = 0;
   private stepTimer = 0;
+  private lastGoblinQuip = -1;
 
   constructor() {
     const unlock = () => {
@@ -335,6 +354,18 @@ class AudioEngine {
     } catch {
       // ignore
     }
+  }
+
+  /** Play a random spoken English Goblin Trader greeting/quip and return its subtitle text. */
+  playGoblinQuip(): string {
+    let idx = Math.floor(Math.random() * GOBLIN_QUIPS.length);
+    if (GOBLIN_QUIPS.length > 1 && idx === this.lastGoblinQuip) {
+      idx = (idx + 1) % GOBLIN_QUIPS.length;
+    }
+    this.lastGoblinQuip = idx;
+    const line = GOBLIN_QUIPS[idx];
+    this.play(line.sfx, 1);
+    return line.text;
   }
 
   /** Warm whoosh + crackle burst when lighting or stoking a campfire. */

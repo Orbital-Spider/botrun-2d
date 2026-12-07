@@ -7,6 +7,8 @@ param(
   [string]$BoarId = "7a7d586e-5e23-434a-9407-08d204726315",
   [string]$SpiderId = "9d3bffa1-7d81-45d8-acdc-ca2d364eb608",
   [string]$ShroomId = "7c2288e3-d825-4218-8a13-0afda65716dc",
+  [string]$GoblinTraderId = "bceb2155-9e3f-43e6-96be-29af56a26d48",
+  [string]$TraderMuleId = "0e7701c2-5905-4955-b9c9-709feb7d8daf",
   [string]$Only = "",
   [switch]$SkipDownload
 )
@@ -180,4 +182,12 @@ Pack-Mob -Name "shroom" -CharacterId $ShroomId -Cell 64 -Cols 25 -OutFile "shroo
   @{ patterns = @("move*", "Move*", "walk*", "Walk*"); col = 1; count = 8 },
   @{ patterns = @("attack*", "Attack*"); col = 9; count = 8 },
   @{ patterns = @("death*", "Death*"); col = 17; count = 8 }
+)
+
+Pack-Mob -Name "goblin-trader" -CharacterId $GoblinTraderId -Cell 48 -Cols 7 -OutFile "goblin-trader.png" -Clips @(
+  @{ patterns = @("walk*", "Walk*"); col = 1; count = 6 }
+)
+
+Pack-Mob -Name "trader-mule" -CharacterId $TraderMuleId -Cell 52 -Cols 7 -OutFile "trader-mule.png" -Clips @(
+  @{ patterns = @("walk*", "Walk*"); col = 1; count = 6 }
 )
