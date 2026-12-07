@@ -349,6 +349,13 @@ output{
   background:rgba(0,0,0,0.7);color:#ffe07a;font:800 9px/1 system-ui;
   padding:1px 4px;border-radius:6px;pointer-events:none;white-space:nowrap;
 }
+.act-cost[hidden]{display:none}
+@keyframes hudUnlockPop{
+  0%{transform:scale(1);box-shadow:0 0 0 #ffd84a00}
+  35%{transform:scale(1.2);box-shadow:0 0 18px #ffd84a,0 0 6px #fff8c4}
+  100%{transform:scale(1);box-shadow:0 3px 8px #000b}
+}
+.hud-unlock-pop{animation:hudUnlockPop .7s cubic-bezier(.22,1,.36,1)}
 .act-cd{
   position:absolute;inset:0;background:#0a0b0acc;color:#fff6dc;
   font:800 13px/1 system-ui;display:flex;align-items:center;justify-content:center;
@@ -430,6 +437,40 @@ output{
   content:"";position:absolute;inset:0;z-index:2;pointer-events:none;
   background:repeating-linear-gradient(90deg,transparent 0,transparent calc(10% - 1px),#1d1a16cc calc(10% - 1px),#1d1a16cc 10%);
 }
+
+/* Artifact & Grace Unlock Tutorial Popup */
+#unlock-pop-wrap{
+  position:absolute;inset:0;z-index:32;background:rgba(0,0,0,0.48);
+  display:flex;align-items:center;justify-content:center;padding:14px;
+}
+#unlock-pop-wrap[hidden]{display:none}
+#unlock-pop{
+  width:min(296px,calc(100% - 20px));background:rgba(0,0,0,0.86);
+  border:2px solid #e0b44b;border-radius:10px;padding:12px 14px;
+  box-shadow:0 12px 30px #000d,0 0 20px #f7c94844,inset 0 0 12px #f7c9481a;
+  display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;color:#f5efe0;
+}
+#unlock-pop.grace-mode{
+  border-color:#eb5a50;
+  box-shadow:0 12px 30px #000d,0 0 20px #ff474744,inset 0 0 12px #ff47471f;
+}
+#unlock-ico-box{
+  width:52px;height:52px;border-radius:8px;background:rgba(0,0,0,0.75);
+  border:1.5px solid #ffd44d;display:flex;align-items:center;justify-content:center;
+  box-shadow:inset 0 0 10px #ffd44d44;
+}
+#unlock-pop.grace-mode #unlock-ico-box{border-color:#ff6b61;box-shadow:inset 0 0 10px #ff4d4544}
+#unlock-ico{width:40px;height:40px;image-rendering:pixelated;object-fit:contain;display:block}
+#unlock-title{margin:0;font:900 13.5px/1.15 system-ui;letter-spacing:.6px;color:#ffe68a;text-shadow:1px 1px 0 #000}
+#unlock-pop.grace-mode #unlock-title{color:#ffa096}
+#unlock-body{margin:0;font:600 12px/1.38 system-ui;color:#f4ecda}
+#unlock-hint{margin:0;font:600 10.5px/1.3 system-ui;color:#d6be86}
+#unlock-ok{
+  margin-top:2px;min-width:116px;padding:7px 18px;border-radius:6px;
+  background:#4fd632;color:#0e1c0a;border:2px solid #16360e;
+  font:900 12px/1 system-ui;letter-spacing:.4px;text-shadow:none;box-shadow:0 2px 0 #16360e;
+}
+#unlock-ok:active{transform:scale(.95)}
 
 /* Bot Lost overlay */
 #run-over{position:absolute;inset:0;z-index:30;background:#121512e6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:20px;text-align:center}
@@ -532,9 +573,9 @@ output{
   <div class="hud-groups">
     <div class="hud-grp">
       <div class="hud-grp-row">
-        <button id="btn-goldshot" class="act-btn" type="button" title="Gold Shots: 2× damage for gold per hit">
-          <img src="./hud/gold-shot.png" alt="Gold Shots">
-          <span class="act-cost" data-gs-cost>2G</span>
+        <button id="btn-goldshot" class="act-btn empty" type="button" title="Empty Slot — Find & use the Gold Shots Relic in your Bag to unlock" disabled>
+          <img data-gs-icon src="./hud/gold-shot.png" alt="Gold Shots" hidden>
+          <span class="act-cost" data-gs-cost hidden>2G</span>
         </button>
         <button id="btn-food" class="empty" type="button" title="Food Action Slot (uses highest-HP food in bag)">
           <img data-food-icon src="" alt="Food" hidden>
@@ -547,9 +588,9 @@ output{
           <span class="food-empty-lbl" data-drink-empty>DRINK</span>
           <span class="food-cnt" data-drink-cnt hidden></span>
         </button>
-        <button id="btn-potion" class="act-btn" type="button" title="Golden Potion: restore HP & EP for gold">
-          <img src="./hud/golden-potion.png" alt="Golden Potion">
-          <span class="act-cost" data-pot-cost>5G</span>
+        <button id="btn-potion" class="act-btn empty" type="button" title="Empty Slot — Find & use the Golden Flask in your Bag to unlock" disabled>
+          <img data-pot-icon src="./hud/golden-potion.png" alt="Golden Potion" hidden>
+          <span class="act-cost" data-pot-cost hidden>5G</span>
           <span class="act-cd" data-pot-cd hidden></span>
         </button>
       </div>
@@ -575,12 +616,12 @@ output{
 
     <div class="hud-grp">
       <div class="hud-grp-row">
-        <button id="btn-rescue" class="act-btn" type="button" title="Rescue Strike: spend 1 Grace to wipe enemies on screen">
-          <img src="./hud/rescue-strike.png" alt="Rescue Strike">
+        <button id="btn-rescue" class="act-btn empty" type="button" title="Empty Slot — Find & use the Divine Rescue Seal in your Bag to unlock" disabled>
+          <img data-rescue-icon src="./hud/rescue-strike.png" alt="Rescue Strike" hidden>
           <span class="act-cd" data-rescue-cd hidden></span>
         </button>
       </div>
-      <div class="res-pill grace-pill" aria-label="Grace"><img src="./hud/grace-feather.png" alt="Grace"><b id="grace-count">1</b></div>
+      <div class="res-pill grace-pill" aria-label="Grace"><img src="./hud/grace-feather.png" alt="Grace"><b id="grace-count">0</b></div>
     </div>
   </div>
 
@@ -601,6 +642,15 @@ output{
   </div>
 </div>
 
+<div id="unlock-pop-wrap" hidden>
+  <div id="unlock-pop" role="dialog" aria-modal="true" aria-labelledby="unlock-title">
+    <div id="unlock-ico-box"><img id="unlock-ico" src="" alt=""></div>
+    <h3 id="unlock-title">ABILITY UNLOCKED</h3>
+    <p id="unlock-body"></p>
+    <p id="unlock-hint"></p>
+    <button id="unlock-ok" type="button">GOT IT</button>
+  </div>
+</div>
 <section id="run-over" hidden>
   <h2>Bot Lost</h2>
   <p data-summary></p>

@@ -44,13 +44,17 @@ import { campfire } from "./fire";
 import {
   ActorSheet,
   CHESTS,
+  type DiscoveryCtx,
   type EquippedMap,
+  type HudArtifactKey,
   ITEMS,
   LOOT,
+  type LootDef,
   countBagSlots,
   drawPrototypeIcon,
   getWeaponAbility,
   rollChestId,
+  rollEnemyDiscoveryDrop,
   rollNpcEquipment,
   sumEquipmentStats,
 } from "./equipment";
@@ -142,8 +146,10 @@ const runDistEl = document.querySelector<HTMLElement>("#run-dist")!;
 
 // Running HUD lower controls
 const goldShotBtn = document.querySelector<HTMLButtonElement>("#btn-goldshot")!;
+const gsIconEl = goldShotBtn.querySelector<HTMLImageElement>("[data-gs-icon]")!;
 const gsCostEl = goldShotBtn.querySelector<HTMLElement>("[data-gs-cost]")!;
 const potionBtn = document.querySelector<HTMLButtonElement>("#btn-potion")!;
+const potIconEl = potionBtn.querySelector<HTMLImageElement>("[data-pot-icon]")!;
 const potCostEl = potionBtn.querySelector<HTMLElement>("[data-pot-cost]")!;
 const potCdEl = potionBtn.querySelector<HTMLElement>("[data-pot-cd]")!;
 const w1Btn = document.querySelector<HTMLButtonElement>("#btn-w1")!;
@@ -153,7 +159,16 @@ const w2Btn = document.querySelector<HTMLButtonElement>("#btn-w2")!;
 const w2IconEl = w2Btn.querySelector<HTMLImageElement>("[data-w2-icon]")!;
 const w2CdEl = w2Btn.querySelector<HTMLElement>("[data-w2-cd]")!;
 const rescueBtn = document.querySelector<HTMLButtonElement>("#btn-rescue")!;
+const rescueIconEl = rescueBtn.querySelector<HTMLImageElement>("[data-rescue-icon]")!;
 const rescueCdEl = rescueBtn.querySelector<HTMLElement>("[data-rescue-cd]")!;
+
+const unlockPopWrap = document.querySelector<HTMLElement>("#unlock-pop-wrap")!;
+const unlockPopEl = document.querySelector<HTMLElement>("#unlock-pop")!;
+const unlockIcoEl = document.querySelector<HTMLImageElement>("#unlock-ico")!;
+const unlockTitleEl = document.querySelector<HTMLElement>("#unlock-title")!;
+const unlockBodyEl = document.querySelector<HTMLElement>("#unlock-body")!;
+const unlockHintEl = document.querySelector<HTMLElement>("#unlock-hint")!;
+const unlockOkBtn = document.querySelector<HTMLButtonElement>("#unlock-ok")!;
 
 const castFill = document.querySelector<HTMLElement>("#cast-bar i")!;
 const castText = document.querySelector<HTMLElement>("#cast-bar span")!;
@@ -645,10 +660,16 @@ async function play() {
   let lastRow = 3380;
   let level = 1;
   let xp = 0;
-  let grace = 2;
+  let grace = 0;
   let kills = 0;
   let ep = 50;
   let maxEp = 50;
+  const unlockedAbilities: Record<HudArtifactKey, boolean> = {
+    goldShots: false,
+    goldenPotion: false,
+    rescueStrike: false,
+  };
+  const seenTutorials = new Set<string>();
   let goldShotsOn = false;
   let potionReadyAt = 0;
   let w1ReadyAt = 0;
@@ -1377,23 +1398,53 @@ async function play() {
     const curGold = getGold();
     const alive = hero.hp > 0;
 
-    // Gold Shots button
+    // Gold Shots button (artifact-unlocked)
+    const gsUnl = unlockedAbilities.goldShots;
     const gsCost = goldShotCost();
-    if (hudChanged("gsCost", gsCost)) gsCostEl.textContent = `${gsCost}G`;
-    if (hudChanged("gsOn", goldShotsOn)) goldShotBtn.classList.toggle("active", goldShotsOn);
-    const gsDis = !alive || (!goldShotsOn && curGold < gsCost);
-    if (hudChanged("gsDis", gsDis)) goldShotBtn.disabled = gsDis;
+    if (hudChanged("gsUnl", gsUnl)) {
+      goldShotBtn.classList.toggle("empty", !gsUnl);
+      gsIconEl.hidden = !gsUnl;
+      gsCostEl.hidden = !gsUnl;
+      goldShotBtn.title = gsUnl
+        ? "Gold Shots: 2× damage for gold per hit"
+        : "Empty Slot — Find & use the Gold Shots Relic in your Bag to unlock";
+      if (!gsUnl) {
+        goldShotBtn.classList.remove("active");
+        goldShotBtn.disabled = true;
+      }
+    }
+    if (gsUnl) {
+      if (hudChanged("gsCost", gsCost)) gsCostEl.textContent = `${gsCost}G`;
+      if (hudChanged("gsOn", `${gsUnl}:${goldShotsOn}`)) goldShotBtn.classList.toggle("active", goldShotsOn);
+      const gsDis = !alive || (!goldShotsOn && curGold < gsCost);
+      if (hudChanged("gsDis", `${gsUnl}:${gsDis}`)) goldShotBtn.disabled = gsDis;
+    }
 
-    // Golden Potion button
+    // Golden Potion button (artifact-unlocked)
+    const potUnl = unlockedAbilities.goldenPotion;
     const potCost = goldenPotionCost();
     const potCd = Math.max(0, potionReadyAt - time);
     const potCdHidden = potCd <= 0.05;
     const potCdText = potCdHidden ? "" : `${Math.ceil(potCd)}`;
-    if (hudChanged("potCost", potCost)) potCostEl.textContent = `${potCost}G`;
-    if (hudChanged("potCdH", potCdHidden)) potCdEl.hidden = potCdHidden;
-    if (!potCdHidden && hudChanged("potCdT", potCdText)) potCdEl.textContent = potCdText;
-    const potDis = !alive || !potCdHidden || curGold < potCost || (hero.hp >= hero.maxHp && ep >= maxEp);
-    if (hudChanged("potDis", potDis)) potionBtn.disabled = potDis;
+    if (hudChanged("potUnl", potUnl)) {
+      potionBtn.classList.toggle("empty", !potUnl);
+      potIconEl.hidden = !potUnl;
+      potCostEl.hidden = !potUnl;
+      potionBtn.title = potUnl
+        ? "Golden Potion: restore HP & EP for gold"
+        : "Empty Slot — Find & use the Golden Flask in your Bag to unlock";
+      if (!potUnl) {
+        potCdEl.hidden = true;
+        potionBtn.disabled = true;
+      }
+    }
+    if (potUnl) {
+      if (hudChanged("potCost", potCost)) potCostEl.textContent = `${potCost}G`;
+      if (hudChanged("potCdH", `${potUnl}:${potCdHidden}`)) potCdEl.hidden = potCdHidden;
+      if (!potCdHidden && hudChanged("potCdT", potCdText)) potCdEl.textContent = potCdText;
+      const potDis = !alive || !potCdHidden || curGold < potCost || (hero.hp >= hero.maxHp && ep >= maxEp);
+      if (hudChanged("potDis", `${potUnl}:${potDis}`)) potionBtn.disabled = potDis;
+    }
 
     // Dual Weapon Specials (W1 & W2) — ONLY shown when a weapon granting that skill is equipped in that hand
     const ab1 = getWeaponAbility(hero.equipped.weapon1);
@@ -1480,16 +1531,31 @@ async function play() {
       if (hudChanged("castT", "—")) castText.textContent = "—";
     }
 
-    // Rescue Strike button (1 Grace, once per stretch)
+    // Rescue Strike button (artifact-unlocked; 1 Grace, once per stretch)
+    const resUnl = unlockedAbilities.rescueStrike;
     const rescueUsed = rescueUsedStretch === stretch;
-    if (hudChanged("resUsed", rescueUsed)) {
-      rescueCdEl.hidden = !rescueUsed;
-      if (rescueUsed) rescueCdEl.textContent = "USED";
+    if (hudChanged("resUnl", resUnl)) {
+      rescueBtn.classList.toggle("empty", !resUnl);
+      rescueIconEl.hidden = !resUnl;
+      rescueBtn.title = resUnl
+        ? "Rescue Strike: spend 1 Grace to wipe enemies on screen"
+        : "Empty Slot — Find & use the Divine Rescue Seal in your Bag to unlock";
+      if (!resUnl) {
+        rescueCdEl.hidden = true;
+        rescueBtn.classList.remove("ready");
+        rescueBtn.disabled = true;
+      }
     }
-    const rescueDis = !alive || grace < 1 || rescueUsed;
-    if (hudChanged("resDis", rescueDis)) {
-      rescueBtn.disabled = rescueDis;
-      rescueBtn.classList.toggle("ready", !rescueDis);
+    if (resUnl) {
+      if (hudChanged("resUsed", `${resUnl}:${rescueUsed}`)) {
+        rescueCdEl.hidden = !rescueUsed;
+        if (rescueUsed) rescueCdEl.textContent = "USED";
+      }
+      const rescueDis = !alive || grace < 1 || rescueUsed;
+      if (hudChanged("resDis", `${resUnl}:${rescueDis}`)) {
+        rescueBtn.disabled = rescueDis;
+        rescueBtn.classList.toggle("ready", !rescueDis);
+      }
     }
 
     // WoW-style Food & Drink Action Bar Slots (only rescan bag when bagVersion or alive state changes)
@@ -1838,12 +1904,57 @@ async function play() {
   setLoadProgress(0.74, "Dressing characters & gear…");
   await Promise.all([hero.sheet!.compose(hero.equipped), ...enemies.filter(e => e.sheet).map(e => e.sheet!.compose(e.equipped))]);
 
+  function pulseHudUnlock(el: HTMLElement | null) {
+    if (!el) return;
+    el.classList.remove("hud-unlock-pop");
+    void el.offsetWidth;
+    el.classList.add("hud-unlock-pop");
+  }
+
+  function closeUnlockPopup() {
+    unlockPopWrap.hidden = true;
+  }
+
+  function openUnlockPopup(loot: LootDef) {
+    unlockPopEl.classList.toggle("grace-mode", Boolean(loot.grantGrace));
+    unlockIcoEl.src = loot.icon;
+    unlockIcoEl.alt = loot.name;
+    unlockTitleEl.textContent = loot.tutorialTitle ?? loot.name.toUpperCase();
+    unlockBodyEl.textContent = loot.tutorialBody ?? loot.description;
+    unlockHintEl.textContent = loot.tutorialHint ?? "";
+    unlockHintEl.hidden = !loot.tutorialHint;
+    unlockPopWrap.hidden = false;
+  }
+
+  unlockPopWrap.addEventListener("pointerdown", e => {
+    e.stopPropagation();
+    if (e.target === unlockPopWrap) {
+      sfx.play("ui_click", 0.7);
+      closeUnlockPopup();
+    }
+  });
+  unlockOkBtn.onclick = () => {
+    sfx.play("ui_click", 0.75);
+    closeUnlockPopup();
+  };
+
+  function getDiscoveryCtx(groundIds?: string[]): DiscoveryCtx {
+    return {
+      unlocked: unlockedAbilities,
+      bag,
+      groundIds,
+      kills,
+      grace,
+    };
+  }
+
   gold.textContent = "25";
   const inventory = createInventoryUI({
     mount: viewport,
     equipped: hero.equipped,
     bag,
     sheet: hero.sheet!,
+    getDiscoveryCtx: () => getDiscoveryCtx(),
     onChange: () => {
       recalcHeroCaps(true);
       updateBagLabel();
@@ -1858,6 +1969,38 @@ async function play() {
     onConsume: lootId => {
       const loot = LOOT[lootId];
       if (!loot) return "Used item.";
+      if (loot.unlockAbility) {
+        const key = loot.unlockAbility;
+        if (unlockedAbilities[key]) {
+          sfx.play("ui_click", 0.55);
+          const dupMsg = `${loot.name} already unlocked — sell duplicate to Goblin Trader (+${loot.sellPrice}G)`;
+          showToast(dupMsg, 2.2);
+          return { consumed: false, message: dupMsg };
+        }
+        unlockedAbilities[key] = true;
+        sfx.play("combine_upgrade");
+        updateRunHud();
+        const targetBtn =
+          key === "goldShots" ? goldShotBtn : key === "goldenPotion" ? potionBtn : rescueBtn;
+        pulseHudUnlock(targetBtn);
+        openUnlockPopup(loot);
+        const msg = `Unlocked ${loot.tutorialTitle ?? loot.name}!`;
+        showToast(msg, 2.2);
+        return { consumed: true, message: msg };
+      }
+      if (loot.grantGrace) {
+        grace += loot.grantGrace;
+        sfx.play("grace_revive", 0.65);
+        updateRunHud();
+        pulseHudUnlock(graceCountEl.parentElement);
+        if (!seenTutorials.has("grace")) {
+          seenTutorials.add("grace");
+          openUnlockPopup(loot);
+        }
+        const msg = `Gained +${loot.grantGrace} Grace (Total: ${grace})`;
+        showToast(msg, 2.0);
+        return { consumed: true, message: msg };
+      }
       const msgs: string[] = [];
       if (loot.healHp && hero.hp > 0) {
         const before = hero.hp;
@@ -1924,7 +2067,8 @@ async function play() {
         setPaused(!paused);
       }
     } else if (e.key === "Escape") {
-      if (firePopOpen) closeFireUI();
+      if (!unlockPopWrap.hidden) closeUnlockPopup();
+      else if (firePopOpen) closeFireUI();
       else if (cookOpen) closeCookingUI();
       else if (inventory.isOpen()) inventory.close();
     } else if (e.code === "Space" && !inventory.isOpen() && !cookOpen && !firePopOpen && !paused && runOverEl.hidden) {
@@ -1998,7 +2142,8 @@ async function play() {
     const mat = spriteMaterial("Dropped " + itemId, atlas);
     mat.albedoTexture = tex;
     mat.unlit = true;
-    const mesh = upright("Dropped " + itemId, loot ? 28 : 36, loot ? 14 : 18, mat);
+    const isSpecialDrop = Boolean(loot?.unlockAbility || loot?.grantGrace);
+    const mesh = upright("Dropped " + itemId, isSpecialDrop ? 32 : loot ? 28 : 36, isSpecialDrop ? 16 : loot ? 14 : 18, mat);
     mesh.position.set(x, height(x, z) + 0.2, z - 0.5);
     mesh.receiveShadows = false;
     if (iconUrl) {
@@ -2012,7 +2157,7 @@ async function play() {
       };
       img.src = iconUrl;
     }
-    const shine = new ParticleSystem("Gear glints", 6, scene);
+    const shine = new ParticleSystem("Gear glints", isSpecialDrop ? 10 : 6, scene);
     shine.particleTexture = glint;
     shine.emitter = new V(x, mesh.position.y + 8, z - 2);
     shine.minEmitBox = new V(-8, -4, 0);
@@ -2021,18 +2166,22 @@ async function play() {
     shine.minEmitPower = shine.maxEmitPower = 0;
     shine.gravity = V.Zero();
     shine.minSize = 2;
-    shine.maxSize = 3;
+    shine.maxSize = isSpecialDrop ? 4 : 3;
     shine.minLifeTime = 0.25;
     shine.maxLifeTime = 0.45;
-    const tint = loot?.id === "loot-slime-gel"
-      ? new Color4(0.6, 1, 0.5, 1)
-      : loot?.id === "loot-wolf-meat"
-        ? new Color4(1, 0.55, 0.45, 1)
-        : new Color4(1, 1, 0.9, 1);
+    const tint = loot?.unlockAbility
+      ? new Color4(1, 0.88, 0.3, 1)
+      : loot?.grantGrace
+        ? new Color4(1, 0.44, 0.36, 1)
+        : loot?.id === "loot-slime-gel"
+          ? new Color4(0.6, 1, 0.5, 1)
+          : loot?.id === "loot-wolf-meat"
+            ? new Color4(1, 0.55, 0.45, 1)
+            : new Color4(1, 1, 0.9, 1);
     shine.addColorGradient(0, new Color4(tint.r, tint.g, tint.b, 0));
     shine.addColorGradient(0.35, tint);
     shine.addColorGradient(1, new Color4(tint.r, tint.g, tint.b, 0));
-    shine.emitRate = 3;
+    shine.emitRate = isSpecialDrop ? 6 : 3;
     shine.blendMode = ParticleSystem.BLENDMODE_ADD;
     shine.start();
     return { itemId, mesh, mat, tex, shine };
@@ -2076,7 +2225,7 @@ async function play() {
 
   // Action button handlers: Gold Shots, Golden Potion, W1/W2 Specials, Rescue Strike
   goldShotBtn.onclick = () => {
-    if (hero.hp <= 0) return;
+    if (!unlockedAbilities.goldShots || hero.hp <= 0) return;
     if (!goldShotsOn) {
       const cost = goldShotCost();
       if (getGold() < cost) {
@@ -2096,7 +2245,7 @@ async function play() {
   };
 
   potionBtn.onclick = () => {
-    if (hero.hp <= 0 || time < potionReadyAt) return;
+    if (!unlockedAbilities.goldenPotion || hero.hp <= 0 || time < potionReadyAt) return;
     const cost = goldenPotionCost();
     if (getGold() < cost) {
       showToast(`Need ${cost}G for Golden Potion`, 1.4);
@@ -2116,7 +2265,7 @@ async function play() {
   };
 
   rescueBtn.onclick = () => {
-    if (hero.hp <= 0 || grace < 1 || rescueUsedStretch === stretch) return;
+    if (!unlockedAbilities.rescueStrike || hero.hp <= 0 || grace < 1 || rescueUsedStretch === stretch) return;
     const onScreen = enemies.filter(en => {
       if (en.hp <= 0) return false;
       const dx = Math.abs(en.x - camera.position.x);
@@ -2546,10 +2695,13 @@ async function play() {
       "cloth-head-1", "cloth-shoulders-1", "cloth-chest-1", "cloth-hands-1", "cloth-pants-1", "cloth-boots-1",
       "cloth-head-2", "cloth-shoulders-2", "cloth-chest-2", "cloth-hands-2", "cloth-pants-2", "cloth-boots-2",
       "cloth-head-0", "loot-bear-fur", "loot-cow-milk", "loot-pork-chop", "loot-boar-tusk", "loot-spider-silk", "loot-shroom-cap", "weapon-bow-0",
-      "loot-firewood", "loot-firewood", "loot-firewood", "loot-dry-grass", "loot-dry-grass"
+      "loot-firewood", "loot-firewood", "loot-firewood", "loot-dry-grass", "loot-dry-grass", "loot-grace-feather"
     );
     setGold(Math.max(getGold(), 120));
     grace = Math.max(grace, 3);
+    unlockedAbilities.goldShots = true;
+    unlockedAbilities.goldenPotion = true;
+    unlockedAbilities.rescueStrike = true;
     recalcHeroCaps(false);
     hero.hp = hero.maxHp;
     ep = maxEp;
@@ -2559,7 +2711,7 @@ async function play() {
     menuPop.hidden = true;
     sfx.play("equip_gear");
     void hero.sheet!.compose(hero.equipped);
-    showToast("Loaded 3★ Cloth + Dual Weapons + 120G");
+    showToast("Loaded 3★ Cloth + Dual Weapons + All Relics + 120G");
   };
 
   resBtn.onclick = () => {
@@ -2602,8 +2754,13 @@ async function play() {
     lastRow = 3380;
     level = 1;
     xp = 0;
-    grace = 2;
+    grace = 0;
     kills = 0;
+    unlockedAbilities.goldShots = false;
+    unlockedAbilities.goldenPotion = false;
+    unlockedAbilities.rescueStrike = false;
+    seenTutorials.clear();
+    closeUnlockPopup();
     goldShotsOn = false;
     rescueUsedStretch = 0;
     atCamp = false;
@@ -2614,6 +2771,7 @@ async function play() {
     closeFireUI();
     randomizeCampfires();
     spawnGoblinTrader(time);
+    inventory.restockShop();
     clearLevelUpVfx();
     graceAnim = null;
     graceRedRing.isVisible = false;
@@ -2864,6 +3022,20 @@ async function play() {
       itemDrops.push(dropItem("loot-firewood", b.x - 10, b.z + 4));
     } else if (Math.random() < grassChance) {
       itemDrops.push(dropItem("loot-dry-grass", b.x - 10, b.z + 4));
+    }
+
+    // Rare artifact & stackable Grace Feather discovery drops (tiny lucky odds on weak wildlife, reliable on toughest threats)
+    const dropTier =
+      b.kind === "bear"
+        ? "boss"
+        : b.kind === "human"
+          ? "bandit"
+          : b.kind === "boar" || b.kind === "wolf" || b.kind === "spider" || b.kind === "shroom"
+            ? "mid"
+            : "weak";
+    const discoveryDrop = rollEnemyDiscoveryDrop(dropTier, getDiscoveryCtx(itemDrops.map(d => d.itemId)));
+    if (discoveryDrop) {
+      itemDrops.push(dropItem(discoveryDrop, b.x + 12, b.z - 6));
     }
 
     // Reduced chest odds by 50% (Bears keep higher mini-boss chest odds)
@@ -3879,9 +4051,18 @@ async function play() {
         if (inventory.addItem(g.itemId)) {
           const item = ITEMS[g.itemId];
           const loot = LOOT[g.itemId];
-          sfx.play("equip_gear", 0.7);
+          sfx.play(loot?.unlockAbility || loot?.grantGrace ? "combine_upgrade" : "equip_gear", 0.72);
           updateBagLabel();
-          showToast(item ? `Looted ${item.name} (${item.star}★)` : `Looted ${loot?.name ?? g.itemId}`);
+          showToast(
+            item
+              ? `Looted ${item.name} (${item.star}★)`
+              : loot?.unlockAbility
+                ? `Found ${loot.name}! Tap in Bag to unlock.`
+                : loot?.grantGrace
+                  ? `Found ${loot.name}! Tap in Bag for +1 Grace.`
+                  : `Looted ${loot?.name ?? g.itemId}`,
+            loot?.unlockAbility || loot?.grantGrace ? 2.6 : 1.8
+          );
           g.shine.dispose(false);
           g.mesh.dispose();
           g.mat.dispose();

@@ -107,6 +107,22 @@ export function isChest(id: string): boolean {
   return id in CHESTS;
 }
 
+export type HudArtifactKey = "goldShots" | "goldenPotion" | "rescueStrike";
+
+export const ARTIFACT_ORDER: readonly { id: string; key: HudArtifactKey }[] = [
+  { id: "artifact-gold-shots", key: "goldShots" },
+  { id: "artifact-golden-potion", key: "goldenPotion" },
+  { id: "artifact-rescue-strike", key: "rescueStrike" },
+];
+
+export interface DiscoveryCtx {
+  unlocked: Record<HudArtifactKey, boolean>;
+  bag: readonly string[];
+  groundIds?: readonly string[];
+  kills?: number;
+  grace?: number;
+}
+
 export interface LootDef {
   id: string;
   name: string;
@@ -124,10 +140,63 @@ export interface LootDef {
   powerBoostSec?: number;
   isFuel?: boolean;
   isKindling?: boolean;
+  unlockAbility?: HudArtifactKey;
+  grantGrace?: number;
+  tutorialTitle?: string;
+  tutorialBody?: string;
+  tutorialHint?: string;
   description: string;
 }
 
 export const LOOT: Record<string, LootDef> = {
+  "artifact-gold-shots": {
+    id: "artifact-gold-shots",
+    name: "Gold Shots Relic",
+    icon: "./hud/gold-shot.png",
+    price: 45,
+    sellPrice: 18,
+    unlockAbility: "goldShots",
+    tutorialTitle: "GOLD SHOTS UNLOCKED",
+    tutorialBody: "Toggle Gold Shots on your lower HUD to deal 2× attack damage at a small gold cost per hit.",
+    tutorialHint: "Switch it ON for tough fights and OFF when saving gold.",
+    description: "HUD Artifact · Tap in bag to permanently unlock Gold Shots on this Bot",
+  },
+  "artifact-golden-potion": {
+    id: "artifact-golden-potion",
+    name: "Golden Flask",
+    icon: "./hud/golden-potion.png",
+    price: 55,
+    sellPrice: 22,
+    unlockAbility: "goldenPotion",
+    tutorialTitle: "GOLDEN POTION UNLOCKED",
+    tutorialBody: "Tap Golden Potion on your lower HUD to instantly restore 55% HP & EP using gold.",
+    tutorialHint: "Keep some gold in reserve as an instant emergency heal.",
+    description: "HUD Artifact · Tap in bag to permanently unlock Golden Potion on this Bot",
+  },
+  "artifact-rescue-strike": {
+    id: "artifact-rescue-strike",
+    name: "Divine Rescue Seal",
+    icon: "./hud/rescue-strike.png",
+    price: 65,
+    sellPrice: 26,
+    unlockAbility: "rescueStrike",
+    tutorialTitle: "DIVINE RESCUE UNLOCKED",
+    tutorialBody: "Tap Divine Rescue on your lower HUD to spend 1 Grace and smite every enemy on screen.",
+    tutorialHint: "Usable once per stretch — all loot drops stay untouched!",
+    description: "HUD Artifact · Tap in bag to permanently unlock Divine Rescue on this Bot",
+  },
+  "loot-grace-feather": {
+    id: "loot-grace-feather",
+    name: "Grace Feather",
+    icon: "./hud/grace-feather.png",
+    price: 48,
+    sellPrice: 18,
+    grantGrace: 1,
+    tutorialTitle: "GRACE GAINED",
+    tutorialBody: "Each Grace is an extra life — at 0 HP it revives your Bot automatically in crimson light.",
+    tutorialHint: "Once you unlock the Divine Rescue Seal artifact, Grace can also smite all enemies on screen.",
+    description: "Stackable · Tap in bag for +1 Grace (extra life; also fuels Divine Rescue once unlocked)",
+  },
   "loot-firewood": {
     id: "loot-firewood",
     name: "Firewood",
@@ -711,20 +780,49 @@ export function rollChestId(danger = 0): string {
   return "chest-wooden";
 }
 
-/** Open a chest into zero, one, or several items (plus optional bonus gold and camp fuel/kindling). */
-export function openChest(chestId: string): { items: string[]; gold: number } {
+/** Pick an artifact not yet unlocked or held by this Bot (70% gentle tutorial order, 30% lucky surprise). */
+export function pickDiscoverableArtifact(ctx?: DiscoveryCtx): string | null {
+  if (!ctx) return null;
+  const missing = ARTIFACT_ORDER.filter(
+    a => !ctx.unlocked[a.key] && !ctx.bag.includes(a.id) && !(ctx.groundIds?.includes(a.id))
+  );
+  if (missing.length === 0) return null;
+  if (Math.random() < 0.7) return missing[0].id;
+  return pick(missing).id;
+}
+
+export type EnemyDropTier = "weak" | "mid" | "bandit" | "boss";
+
+/** Roll a rare artifact or Grace Feather bonus drop from a defeated enemy (tiny lucky odds on weak wildlife, reliable on toughest threats). */
+export function rollEnemyDiscoveryDrop(tier: EnemyDropTier, ctx: DiscoveryCtx): string | null {
+  const artifactChance =
+    tier === "boss" ? 0.35 : tier === "bandit" ? 0.22 : tier === "mid" ? 0.04 : 0.015;
+  const art = pickDiscoverableArtifact(ctx);
+  if (art && Math.random() < artifactChance) return art;
+
+  const graceChance =
+    tier === "boss" ? 0.25 : tier === "bandit" ? 0.14 : tier === "mid" ? 0.03 : 0.012;
+  if (Math.random() < graceChance) return "loot-grace-feather";
+  return null;
+}
+
+/** Open a chest into zero, one, or several items (plus optional bonus gold, fuel/kindling, rare artifacts, and Grace). */
+export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[]; gold: number } {
   const chest = CHESTS[chestId];
   if (!chest) return { items: [], gold: 0 };
   const r = Math.random();
   let items: string[] = [];
   let gold = 0;
   if (chest.tier === "wooden") {
-    if (r < 0.1) return { items: [], gold: 0 }; // rarely empty
+    if (r < 0.1) { items = []; gold = 0; }
     else if (r < 0.65) { items = [clothId(0)]; gold = 1; }
     else if (r < 0.85) { items = [clothId(1)]; gold = 2; }
     else if (r < 0.96) { items = [pick(WEAPON_IDS)]; gold = 2; }
     else { items = [r < 0.985 ? clothId(2) : clothId(3)]; gold = 3; }
     if (Math.random() < 0.48) items.push(Math.random() < 0.62 ? "loot-firewood" : "loot-dry-grass");
+    const art = pickDiscoverableArtifact(ctx);
+    if (art && Math.random() < 0.03) items.push(art);
+    if (Math.random() < 0.025) items.push("loot-grace-feather");
     return { items, gold };
   }
   if (chest.tier === "red") {
@@ -736,13 +834,19 @@ export function openChest(chestId: string): { items: string[]; gold: number } {
       items.push("loot-firewood");
       if (Math.random() < 0.45) items.push("loot-dry-grass");
     }
+    const art = pickDiscoverableArtifact(ctx);
+    if (art && Math.random() < 0.12) items.push(art);
+    if (Math.random() < 0.09) items.push("loot-grace-feather");
     return { items, gold };
   }
-  // Prismatic
+  // Prismatic (highest-quality chest: reliable source of relics & Grace)
   if (r < 0.38) { items = [clothId(2), clothId(2)]; gold = 6; }
   else if (r < 0.78) { items = [clothId(3)]; gold = 8; }
   else { items = [clothId(3), clothId(2)]; gold = 10; }
   if (Math.random() < 0.6) items.push("loot-firewood", "loot-firewood");
+  const art = pickDiscoverableArtifact(ctx);
+  if (art && Math.random() < 0.55) items.push(art);
+  if (Math.random() < 0.40) items.push("loot-grace-feather");
   return { items, gold };
 }
 
@@ -779,7 +883,7 @@ export function getItemPrice(id: string): number {
   return 10;
 }
 
-export function rollShopStock(tab: ShopCategory, count = 6): string[] {
+export function rollShopStock(tab: ShopCategory, count = 6, ctx?: DiscoveryCtx): string[] {
   if (tab === "misc") {
     const pool = [
       "loot-firewood",
@@ -794,7 +898,21 @@ export function rollShopStock(tab: ShopCategory, count = 6): string[] {
       "chest-red",
       "chest-prismatic",
     ];
-    return Array.from({ length: count }, () => pick(pool));
+    const items = Array.from({ length: count }, () => pick(pool));
+    // Rare specialty rolls: unowned HUD artifacts & Grace Feathers show up occasionally in MISC stock.
+    const usedSlots = new Set<number>();
+    const art = pickDiscoverableArtifact(ctx);
+    if (art && count > 0 && Math.random() < 0.12) {
+      const idx = Math.floor(Math.random() * count);
+      items[idx] = art;
+      usedSlots.add(idx);
+    }
+    if (count > 0 && Math.random() < 0.14) {
+      let idx = Math.floor(Math.random() * count);
+      if (usedSlots.has(idx) && count > 1) idx = (idx + 1) % count;
+      items[idx] = "loot-grace-feather";
+    }
+    return items;
   }
   const pool = Object.values(ITEMS)
     .filter(item => item.category === tab)

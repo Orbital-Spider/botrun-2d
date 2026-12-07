@@ -3,6 +3,7 @@ import { getResolutionInfo } from "./world";
 import {
   ActorSheet,
   CHESTS,
+  DiscoveryCtx,
   EquipSlot,
   EquippedMap,
   ITEMS,
@@ -123,6 +124,20 @@ const STYLES = `
 .inv-cons-tag.raw{color:#ffbe78;border:1px solid #e0863a88}
 .inv-cons-tag.fuel{color:#ffcf7a;border:1px solid #d98c3288}
 .inv-cons-tag.tinder{color:#e8d39b;border:1px solid #a8925a88}
+.inv-cons-tag.relic{color:#ffe678;border:1px solid #f7c948aa;background:rgba(42,28,4,0.85)}
+.inv-cons-tag.grace{color:#ff9b8f;border:1px solid #e64d45aa;background:rgba(44,10,10,0.85)}
+.inv-slot.relic-slot{
+  border-color:#ffd44d;border-radius:8px;
+  background:radial-gradient(circle at 50% 50%,rgba(92,66,12,0.78),rgba(14,10,4,0.75));
+  animation:chestPulse 1.9s ease-in-out infinite;
+}
+.inv-slot.grace-slot{
+  border-color:#ef5d54;border-radius:8px;
+  background:radial-gradient(circle at 50% 50%,rgba(92,22,20,0.78),rgba(14,6,6,0.75));
+  box-shadow:inset 0 0 10px #ff4d4544,0 0 6px #ef5d5444;
+}
+.shop-card.relic-card{border-color:#ffd44d;box-shadow:inset 0 0 10px #ffd44d33}
+.shop-card.grace-card{border-color:#ef5d54;box-shadow:inset 0 0 10px #ff4d4533}
 #inv-overlay.bag-only .inv-paperdoll{display:none}
 #inv-overlay.bag-only .inv-left-stack{align-self:flex-end}
 #inv-overlay.no-trade .inv-sell-wrap{display:none}
@@ -375,6 +390,7 @@ export interface InventoryController {
   setVitals(vitals: InventoryVitals): void;
   setCanEquip(allowed: boolean): void;
   setCanTrade(allowed: boolean): void;
+  restockShop(): void;
   refresh(): void;
 }
 
@@ -385,10 +401,11 @@ export function createInventoryUI(options: {
   sheet: ActorSheet;
   onChange: () => void;
   onGoldChange?: (delta: number) => void;
-  onConsume?: (lootId: string) => string;
+  onConsume?: (lootId: string) => string | { consumed: boolean; message: string };
   onBlockedAction?: (msg: string) => void;
+  getDiscoveryCtx?: () => DiscoveryCtx;
 }): InventoryController {
-  const { mount, equipped, bag, sheet, onChange, onGoldChange, onConsume, onBlockedAction } = options;
+  const { mount, equipped, bag, sheet, onChange, onGoldChange, onConsume, onBlockedAction, getDiscoveryCtx } = options;
 
   if (!document.getElementById("inv-styles")) {
     const style = document.createElement("style");
@@ -502,7 +519,7 @@ export function createInventoryUI(options: {
   const stock: Record<ShopCategory, (string | null)[]> = {
     weapon: rollShopStock("weapon", 6),
     armor: rollShopStock("armor", 6),
-    misc: rollShopStock("misc", 6),
+    misc: rollShopStock("misc", 6, getDiscoveryCtx?.()),
   };
 
   for (const src of COIN_FRAMES) {
@@ -619,15 +636,19 @@ export function createInventoryUI(options: {
       subParts.push(`${chest.tier} Chest`);
     } else if (loot) {
       subParts.push(
-        loot.isFuel
-          ? "Campfire Fuel"
-          : loot.isKindling
-            ? "Kindling"
-            : loot.isFood
-              ? loot.cookable
-                ? "Raw Food"
-                : "Cooked Food"
-              : "Loot"
+        loot.unlockAbility
+          ? "HUD Artifact"
+          : loot.grantGrace
+            ? "Sacred Grace · Stackable"
+            : loot.isFuel
+              ? "Campfire Fuel"
+              : loot.isKindling
+                ? "Kindling"
+                : loot.isFood
+                  ? loot.cookable
+                    ? "Raw Food"
+                    : "Cooked Food"
+                  : "Loot"
       );
     }
 
@@ -638,6 +659,8 @@ export function createInventoryUI(options: {
       if (item.stats.power) chips.push({ text: `+${item.stats.power} PWR`, cls: "pwr" });
       if (item.stats.speed) chips.push({ text: `+${item.stats.speed} SPD`, cls: "spd" });
     } else if (loot) {
+      if (loot.unlockAbility) chips.push({ text: "Unlocks HUD Slot", cls: "pwr" });
+      if (loot.grantGrace) chips.push({ text: `+${loot.grantGrace} Grace`, cls: "pwr" });
       if (loot.healHp) chips.push({ text: `+${loot.healHp} HP` });
       if (loot.restoreEp) chips.push({ text: `+${loot.restoreEp} EP`, cls: "ep" });
       if (loot.powerBoostSec) chips.push({ text: `+5 PWR (${loot.powerBoostSec}s)`, cls: "pwr" });
@@ -944,7 +967,7 @@ export function createInventoryUI(options: {
       return;
     }
     applyGoldDelta(-REFRESH_COST);
-    stock[activeTab] = rollShopStock(activeTab, 6);
+    stock[activeTab] = rollShopStock(activeTab, 6, getDiscoveryCtx?.());
     shopNote = `Refreshed ${activeTab.toUpperCase()} shop (-${REFRESH_COST}G).`;
     renderShop();
   };
@@ -978,6 +1001,19 @@ export function createInventoryUI(options: {
             ? `${chest.name} — ${price}G`
             : `${loot.name} (${loot.description}) — ${price}G`;
         art.appendChild(renderIcon(id));
+        if (loot?.unlockAbility) {
+          card.classList.add("relic-card");
+          const tag = document.createElement("span");
+          tag.className = "inv-cons-tag relic";
+          tag.textContent = "RELIC";
+          art.appendChild(tag);
+        } else if (loot?.grantGrace) {
+          card.classList.add("grace-card");
+          const tag = document.createElement("span");
+          tag.className = "inv-cons-tag grace";
+          tag.textContent = "GRACE";
+          art.appendChild(tag);
+        }
         const starVal = item ? item.star : loot?.star;
         if (starVal !== undefined) {
           const star = document.createElement("span");
@@ -1301,7 +1337,7 @@ export function createInventoryUI(options: {
         attachDragToSell(btn, entry.indices, id, () => {
           bag.splice(entry.indices[0], 1);
           sfx.play("chest_open");
-          const reward = openChest(id);
+          const reward = openChest(id, getDiscoveryCtx?.());
           const gained: string[] = [];
           for (const itemId of reward.items) {
             if (canAddToBag(bag, itemId, BAG_SLOTS)) {
@@ -1326,9 +1362,25 @@ export function createInventoryUI(options: {
         });
       } else if (entry && id && isLoot(id)) {
         const loot = LOOT[id];
-        const canConsume = Boolean(loot.healHp || loot.restoreEp || loot.speedBoostSec || loot.powerBoostSec);
+        const isRelic = Boolean(loot.unlockAbility);
+        const isGrace = Boolean(loot.grantGrace);
+        const canConsume = Boolean(
+          isRelic || isGrace || loot.healHp || loot.restoreEp || loot.speedBoostSec || loot.powerBoostSec
+        );
         btn.classList.add("filled");
-        if (canConsume) {
+        if (isRelic) {
+          btn.classList.add("relic-slot");
+          const tag = document.createElement("span");
+          tag.className = "inv-cons-tag relic";
+          tag.textContent = "RELIC";
+          btn.appendChild(tag);
+        } else if (isGrace) {
+          btn.classList.add("grace-slot");
+          const tag = document.createElement("span");
+          tag.className = "inv-cons-tag grace";
+          tag.textContent = "GRACE";
+          btn.appendChild(tag);
+        } else if (canConsume) {
           btn.classList.add("cons-slot");
           const tag = document.createElement("span");
           if (loot.cookable) {
@@ -1356,7 +1408,7 @@ export function createInventoryUI(options: {
           tag.textContent = loot.isFuel ? "WOOD" : "FIRE";
           btn.appendChild(tag);
         }
-        btn.title = `${loot.name}${entry.count > 1 ? ` ×${entry.count}` : ""} — ${loot.description} (${canConsume ? "tap to use 1, " : ""}hold for info, drag to sell for ${loot.sellPrice}G each)`;
+        btn.title = `${loot.name}${entry.count > 1 ? ` ×${entry.count}` : ""} — ${loot.description} (${canConsume ? (isRelic ? "tap to unlock, " : "tap to use 1, ") : ""}hold for info, drag to sell for ${loot.sellPrice}G each)`;
         btn.appendChild(renderIcon(id));
         if (loot.star !== undefined) {
           const star = document.createElement("span");
@@ -1377,8 +1429,10 @@ export function createInventoryUI(options: {
             refresh();
             return;
           }
-          bag.splice(entry.indices[0], 1);
-          note = onConsume ? onConsume(id) : `Used ${loot.name} (${loot.description})`;
+          const res = onConsume ? onConsume(id) : `Used ${loot.name} (${loot.description})`;
+          const consumed = typeof res === "string" ? true : res.consumed;
+          note = typeof res === "string" ? res : res.message;
+          if (consumed) bag.splice(entry.indices[0], 1);
           onChange();
           refresh();
         });
@@ -1509,6 +1563,12 @@ export function createInventoryUI(options: {
       root.classList.toggle("no-trade", !canTrade);
       if (!canTrade && shopOpen) setShopOpen(false, false);
       if (!root.hidden) refresh();
+    },
+    restockShop() {
+      stock.weapon = rollShopStock("weapon", 6);
+      stock.armor = rollShopStock("armor", 6);
+      stock.misc = rollShopStock("misc", 6, getDiscoveryCtx?.());
+      if (shopOpen) renderShop();
     },
     refresh,
   };
