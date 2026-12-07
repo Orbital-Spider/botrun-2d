@@ -94,6 +94,7 @@ export function stepResolution(){
   }
   return getResolutionInfo();
 }
+let sunReady=false;
 export function resize(){
   const ratio=window.devicePixelRatio || 1;
   const bounds=canvas.parentElement!.getBoundingClientRect();
@@ -131,6 +132,14 @@ export function resize(){
   engine.setSize(width,height);
   camera.orthoTop=engine.getRenderHeight()/(2*pixelsPerUnit); camera.orthoBottom=-camera.orthoTop;
   camera.orthoRight=engine.getRenderWidth()/(2*pixelsPerUnit); camera.orthoLeft=-camera.orthoRight;
+  syncSunFrustum();
+}
+function syncSunFrustum(){
+  if(!sunReady)return;
+  // Cover 100% of the visible ground rectangle + outer shadow margin from ANY 360° orbiting sun angle so shadows never pop on screen.
+  const viewW=camera.orthoRight!*2;
+  const viewGroundH=(camera.orthoTop!*2)/slope;
+  sun.shadowFrustumSize=Math.max(1024,Math.ceil(Math.hypot(viewW,viewGroundH)+200));
 }
 resize();window.addEventListener("resize",resize);
 desktopPointer.addEventListener("change",resize);
@@ -146,13 +155,15 @@ export function followCamera(x:number,z:number){
     canvas.style.transform=`translate3d(${dx}px,${dy}px,0)`;
   }
 }
-const SHADOW_MAP_SIZE=512;
+const SHADOW_MAP_SIZE=768;
 export const sun=new DirectionalLight("Daylight",new V(.36,-1,-.33),scene);
-sun.intensity=.58;sun.shadowFrustumSize=620;sun.shadowMinZ=1;sun.shadowMaxZ=1800;
+sun.intensity=.58;sun.shadowFrustumSize=1120;sun.shadowMinZ=1;sun.shadowMaxZ=2600;
+sunReady=true;
+syncSunFrustum();
 export const sky=new HemisphericLight("Sky",V.Up(),scene);sky.intensity=.44;
 sky.groundColor=new Color3(.68,.68,.70);
 const shadows=new ShadowGenerator(SHADOW_MAP_SIZE,sun);
-// Crisp 1-tap hard pixel-art shadows on both desktop & mobile (zero PCF blur, 4× less shadow-map fillrate).
+// Crisp 1-tap hard pixel-art shadows on both desktop & mobile (zero PCF blur, full-viewport frustum so shadows never pop).
 shadows.usePercentageCloserFiltering=false;
 export const sunShadows=shadows;
 // Anchor the shadow texel grid in light space as its coverage follows the player.
@@ -171,7 +182,7 @@ export function trackSun(x:number,z:number){
   const texel=sun.shadowFrustumSize/SHADOW_MAP_SIZE;
   const u=Math.round((lightRight.x*x+lightRight.z*z)/texel)*texel;
   const v=Math.round((lightUp.x*x+lightUp.z*z)/texel)*texel;
-  const d=lightForward.x*x+lightForward.z*z-900;
+  const d=lightForward.x*x+lightForward.z*z-1150;
   sun.position.set(lightRight.x*u+lightUp.x*v+lightForward.x*d,
     lightRight.y*u+lightUp.y*v+lightForward.y*d,
     lightRight.z*u+lightUp.z*v+lightForward.z*d);
@@ -192,10 +203,9 @@ export function spriteMaterial(id:string,url:string){
 export function upright(id:string,size:number,foot:number,mat:StandardMaterial){
   const m=MeshBuilder.CreatePlane(id,{size},scene);
   m.bakeTransformIntoVertices(Matrix.Translation(0,foot,0));
-  // Tilt sprite card normals upward & sunward (0, 0.72, 0.69) so matte Lambert lighting matches
-  // the meadow ground brightness cleanly across Day, Dusk, Night, Dawn, and Campfire light.
+  // Upward normals (0, 1, 0) match the meadow ground so painted sprites stay evenly lit across a full 360° sun/moon orbit and around campfires.
   const nrm=m.getVerticesData(VertexBuffer.NormalKind)!;
-  for(let i=0;i<nrm.length;i+=3){nrm[i]=0;nrm[i+1]=0.72;nrm[i+2]=0.694;}
+  for(let i=0;i<nrm.length;i+=3){nrm[i]=0;nrm[i+1]=1;nrm[i+2]=0;}
   m.setVerticesData(VertexBuffer.NormalKind,nrm);
   m.scaling.y=1/slope;m.material=mat;m.isPickable=false;m.receiveShadows=true;
   return m;
@@ -580,7 +590,7 @@ async function scenery(){
     const fillStatic=(fromQuad:number,toQuad:number)=>{
       for(let q=fromQuad;q<toQuad;q++){
         const ni=q*12;
-        for(let v=0;v<4;v++){normals[ni+v*3]=0;normals[ni+v*3+1]=0.72;normals[ni+v*3+2]=0.694;}
+        for(let v=0;v<4;v++){normals[ni+v*3]=0;normals[ni+v*3+1]=1;normals[ni+v*3+2]=0;}
         const ii=q*6,vb=q*4;
         indices[ii]=vb;indices[ii+1]=vb+1;indices[ii+2]=vb+2;
         indices[ii+3]=vb;indices[ii+4]=vb+2;indices[ii+5]=vb+3;
@@ -960,10 +970,9 @@ async function scenery(){
   editable.shadow=(key,spec)=>{if(spec)shadowSpecs[key]=spec;else delete shadowSpecs[key];shadowSpecCache.delete(key);items.forEach(i=>{if(i.key===key)release(i)});nextUpdate=0};
   editable.replace=list=>{items.forEach(release);items=list.map(makeItem);rebuildBuckets();nextUpdate=0};
   const updateItem=(item:Item,time:number,cx:number,cz:number,viewX:number,viewZ:number,heroX?:number,heroZ?:number)=>{
-    // Tight camera view clipping: tiny non-casting grass/flowers clip tightly to viewport;
-    // tall shadow casters keep extra margin only where their crowns or cast shadows reach into view.
-    const padX=item.casts?140:38;
-    const padZ=item.casts?170:44;
+    // Generous shadow-caster margin so long rotating shadows from tall trees/rocks never pop in or out on camera.
+    const padX=item.casts?280:64;
+    const padZ=item.casts?320:80;
     const nearby=Math.abs(item.x-cx)<viewX+padX && Math.abs(item.z-cz)*slope<viewZ+padZ;
     if(!nearby){
       if(item.instance||item.fadeMesh)release(item);
@@ -1068,12 +1077,12 @@ async function scenery(){
     nextUpdate=time+.08;
     const viewX=camera.orthoRight!;
     const viewZ=camera.orthoTop!;
-    const zSpan=(viewZ+185)/slope;
+    const zSpan=(viewZ+340)/slope;
     const minB=Math.floor((cz-zSpan)/BUCKET_Z);
     const maxB=Math.floor((cz+zSpan)/BUCKET_Z);
     for(const item of activeItems){
-      const padX=item.casts?140:38;
-      const padZ=item.casts?170:44;
+      const padX=item.casts?280:64;
+      const padZ=item.casts?320:80;
       if(Math.abs(item.x-cx)>=viewX+padX || Math.abs(item.z-cz)*slope>=viewZ+padZ)release(item);
     }
     grassBatch?.begin();

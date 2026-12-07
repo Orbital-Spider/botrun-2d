@@ -83,10 +83,12 @@ output{
 output[hidden]{display:none}
 #fire-pop:not([hidden])~output{bottom:calc(var(--hud-bottom) + 128px)}
 #cook-pop:not([hidden])~output{bottom:calc(var(--hud-bottom) + 168px)}
+output.icon-only{padding:6px;gap:0;border-radius:8px}
 output .toast-ico{
   width:28px;height:28px;image-rendering:pixelated;object-fit:contain;flex:0 0 28px;display:block;
 }
-output .toast-ico[hidden]{display:none}
+output.icon-only .toast-ico{width:34px;height:34px;flex:0 0 34px}
+output .toast-ico[hidden],output .toast-txt[hidden]{display:none}
 #camp-actions{
   position:absolute;bottom:var(--hud-bottom);left:50%;transform:translateX(-50%);
   display:flex;align-items:center;justify-content:center;gap:5px;flex-wrap:wrap;

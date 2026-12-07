@@ -775,7 +775,11 @@ async function play() {
 
   let toastUntil = 0;
   function showToast(text: string, duration = 2.4, iconUrl?: string) {
+    const hasText = Boolean(text);
+    const hasIcon = Boolean(iconUrl);
+    if (!hasText && !hasIcon) return;
     toastTxtEl.textContent = text;
+    toastTxtEl.hidden = !hasText;
     if (iconUrl) {
       toastIcoEl.src = iconUrl;
       toastIcoEl.hidden = false;
@@ -783,6 +787,7 @@ async function play() {
       toastIcoEl.hidden = true;
       toastIcoEl.removeAttribute("src");
     }
+    output.classList.toggle("icon-only", !hasText && hasIcon);
     output.hidden = false;
     toastUntil = time + duration;
   }
@@ -3882,13 +3887,11 @@ async function play() {
       for (const en of hitList) {
         applyDamage(hero, en, dmg, time, true, true);
       }
-      showToast(`${ab.name}! Hit ${hitList.length} for ${dmg}`, 1.4, ab.icon);
     } else {
       sfx.play(gsTriggered ? "goldshot_hit" : ab.kind === "volley" ? "bow_shot" : "special_slam");
       spawnWeaponSpecialVfx(ab, mainTarget, [mainTarget], gsTriggered);
       applyDamage(hero, mainTarget, dmg, time, true, true);
       if (ab.kind === "flurry") hasteUntil = Math.max(hasteUntil, time + 3);
-      showToast(`${ab.name}! ${dmg} dmg`, 1.4, ab.icon);
     }
     updateRunHud();
   }
@@ -3902,8 +3905,8 @@ async function play() {
     if (a.action === "move" && dtStep > 0) {
       a.animPhase += dtStep * clip.fps * a.animScale;
     }
-    // Hard-disable offscreen actors so they skip world-matrix eval, main pass, AND sun/fire shadow passes!
-    const inView = a === hero || Math.abs(z - lastCamZ) * Math.SQRT1_2 <= camera.orthoTop! + 145;
+    // Disable far-offscreen actors with generous shadow margin so shadows never pop on camera.
+    const inView = a === hero || Math.abs(z - lastCamZ) * Math.SQRT1_2 <= camera.orthoTop! + 260;
     if (!inView) {
       if (a.mesh.isEnabled()) {
         a.mesh.setEnabled(false);
@@ -4009,7 +4012,6 @@ async function play() {
   syncHudOffset();
 
   output.hidden = true;
-  showToast("Tap ground to steer · Tap Gold Shots for 2× gold hits!", 3.2);
 
   let lastFpsUpdate = 0;
   let fogFrameTick = 0;
@@ -4733,7 +4735,7 @@ async function play() {
       lastCoin = coinFrame;
     }
 
-    const dropCullZ = camera.orthoTop! + 125;
+    const dropCullZ = camera.orthoTop! + 200;
     for (let i = goldDrops.length - 1; i >= 0; i--) {
       const d = goldDrops[i];
       const inView = Math.abs(d.mesh.position.z - lastCamZ) * Math.SQRT1_2 <= dropCullZ;
@@ -4760,21 +4762,10 @@ async function play() {
       if (time < g.guardUntil) continue;
       if (Math.hypot(hero.x - g.mesh.position.x, (hero.z - g.mesh.position.z) * Math.SQRT1_2) < 18) {
         if (inventory.addItem(g.itemId)) {
-          const item = ITEMS[g.itemId];
           const loot = LOOT[g.itemId];
           sfx.play(loot?.unlockAbility || loot?.grantGrace ? "combine_upgrade" : "equip_gear", 0.72);
           updateBagLabel();
-          showToast(
-            item
-              ? `Looted ${item.name} (${item.star}★)`
-              : loot?.unlockAbility
-                ? `Found ${loot.name}! Tap in Bag to unlock.`
-                : loot?.grantGrace
-                  ? `Found ${loot.name}! Tap in Bag for +1 Grace.`
-                  : `Looted ${loot?.name ?? g.itemId}`,
-            loot?.unlockAbility || loot?.grantGrace ? 2.6 : 1.8,
-            getItemIcon(g.itemId)
-          );
+          showToast("", loot?.unlockAbility || loot?.grantGrace ? 2.0 : 1.4, getItemIcon(g.itemId));
           g.shine.dispose(false);
           g.mesh.dispose();
           g.mat.dispose();
@@ -4800,7 +4791,7 @@ async function play() {
         if (inventory.addItem(c.chestId)) {
           sfx.play("coin_pickup", 0.9);
           updateBagLabel();
-          showToast(`Looted ${CHESTS[c.chestId].name}`, 2.0, CHESTS[c.chestId].frames[0]);
+          showToast("", 1.5, CHESTS[c.chestId].frames[0]);
           uncast(c.mesh);
           c.mesh.dispose();
           chestDrops.splice(i, 1);
@@ -5030,7 +5021,9 @@ const start =
 start.catch(e => {
   hideLoadingScreen();
   toastIcoEl.hidden = true;
+  toastTxtEl.hidden = false;
   toastTxtEl.textContent = "Meadow could not load: " + e.message;
+  output.classList.remove("icon-only");
   output.hidden = false;
   console.error(e);
 });

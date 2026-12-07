@@ -560,7 +560,7 @@ export function createInventoryUI(options: {
   const cardWrap = root.querySelector<HTMLElement>("[data-item-card-wrap]")!;
   const cardEl = root.querySelector<HTMLElement>("[data-item-card]")!;
 
-  let note = "Tap to equip/use · Hold item for info · Drag down to sell.";
+  let note = "Tap: equip/use · Hold: info · Drag out: drop";
   let shopNote = "Tap an item to buy it.";
   let gold = 0;
   let spinFrame = 0;
@@ -1447,7 +1447,7 @@ export function createInventoryUI(options: {
         btn.classList.add("filled", "chest-slot");
         if (id.includes("red")) btn.classList.add("chest-red");
         else if (id.includes("prismatic")) btn.classList.add("chest-prism");
-        btn.title = `${chest.name}${entry.count > 1 ? ` ×${entry.count}` : ""} (tap to open, drag to sell for ${chest.sellPrice}G each)`;
+        btn.title = `${chest.name}${entry.count > 1 ? ` ×${entry.count}` : ""} (tap to open${canTrade ? `, drag to sell for ${chest.sellPrice}G each` : ", drag out to drop"})`;
         btn.appendChild(renderIcon(id));
         for (const cls of ["s1", "s2", "s3"]) {
           const sp = document.createElement("span");
@@ -1534,7 +1534,7 @@ export function createInventoryUI(options: {
           tag.textContent = loot.isFuel ? "WOOD" : "FIRE";
           btn.appendChild(tag);
         }
-        btn.title = `${loot.name}${entry.count > 1 ? ` ×${entry.count}` : ""} — ${loot.description} (${canConsume ? (isRelic ? "tap to unlock, " : "tap to use 1, ") : ""}hold for info, drag to sell for ${loot.sellPrice}G each)`;
+        btn.title = `${loot.name}${entry.count > 1 ? ` ×${entry.count}` : ""} — ${loot.description} (${canConsume ? (isRelic ? "tap to unlock, " : "tap to use 1, ") : ""}hold for info${canTrade ? `, drag to sell for ${loot.sellPrice}G each` : ", drag out to drop"})`;
         btn.appendChild(renderIcon(id));
         if (loot.star !== undefined) {
           const star = document.createElement("span");
@@ -1551,7 +1551,9 @@ export function createInventoryUI(options: {
         }
         attachDragToSell(btn, entry.indices, id, () => {
           if (!canConsume) {
-            note = `${loot.name}: drag to yellow Sell Area for ${loot.sellPrice}G${entry.count > 1 ? ` each` : ""}.`;
+            note = canTrade
+              ? `${loot.name}: drag to Sell Area for ${loot.sellPrice}G${entry.count > 1 ? ` each` : ""}.`
+              : `${loot.name}: sell to Goblin Trader (+${loot.sellPrice}G${entry.count > 1 ? ` each` : ""}).`;
             refresh();
             return;
           }
