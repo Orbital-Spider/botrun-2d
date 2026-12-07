@@ -256,7 +256,7 @@ class AudioEngine {
       this.unlocked = true;
       void this.startAmbience();
       // Preload core SFX first, then stagger remaining WAV decodes in tiny batches so the first tap never hitches.
-      const priority: SfxName[] = ["ui_click", "footstep", "weapon_swoosh", "hit_club", "coin_pickup"];
+      const priority: SfxName[] = ["ui_click", "footstep", "weapon_swoosh", "hit_club", "coin_pickup", "level_thunder"];
       const rest = (Object.keys(SFX_FILES) as SfxName[]).filter(n => !priority.includes(n));
       for (const name of priority) void this.loadBuffer(SFX_FILES[name].url);
       let idx = 0;
@@ -627,100 +627,123 @@ class AudioEngine {
     src.start();
   }
 
-  /** Cozy stereo rolling thunderclap scaled by storm strike proximity/power (0.3..1.0). */
+  /** Cozy stereo rolling thunderclap scaled by storm strike proximity/power (0.3..1.0), audible on both phone & desktop speakers. */
   playThunder(power = 0.7) {
     if (this.muted || this.backgrounded || document.hidden) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.master) return;
     if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
 
-    const p = Math.max(0.25, Math.min(1, power));
+    const p = Math.max(0.28, Math.min(1, power));
     const now = ctx.currentTime;
-    const dur = 3.6 + p * 1.8;
+
+    // Layer 1: Pitched-down natural thunder sample (if decoded) for unmistakable organic thunder crack & rumble on small speakers
+    const thunderBuf = this.buffers.get(SFX_FILES.level_thunder.url);
+    if (thunderBuf) {
+      const sampleSrc = ctx.createBufferSource();
+      sampleSrc.buffer = thunderBuf;
+      sampleSrc.playbackRate.value = 0.62 + p * 0.22 + (Math.random() - 0.5) * 0.06;
+      const sampleLp = ctx.createBiquadFilter();
+      sampleLp.type = "lowpass";
+      sampleLp.frequency.setValueAtTime(520 + p * 480, now);
+      sampleLp.frequency.exponentialRampToValueAtTime(180, now + 2.4);
+      const sampleGain = ctx.createGain();
+      sampleGain.gain.setValueAtTime(0.0001, now);
+      sampleGain.gain.linearRampToValueAtTime(0.28 + p * 0.34, now + 0.05);
+      sampleGain.gain.exponentialRampToValueAtTime(0.0001, now + 3.2);
+      sampleSrc.connect(sampleLp);
+      sampleLp.connect(sampleGain);
+      sampleGain.connect(this.master);
+      sampleSrc.start(now);
+    } else {
+      void this.loadBuffer(SFX_FILES.level_thunder.url);
+    }
+
+    // Layer 2: Synthesized stereo rolling canyon thunder rumble & staggered valley echoes (audible mid-low body + deep sub)
+    const dur = 3.8 + p * 2.0;
     const sr = ctx.sampleRate;
     const len = Math.floor(sr * dur);
     const buf = ctx.createBuffer(2, len, sr);
-    const echo1 = 0.24 + Math.random() * 0.12;
-    const echo2 = 0.50 + Math.random() * 0.14;
+    const echo1 = 0.22 + Math.random() * 0.14;
+    const echo2 = 0.48 + Math.random() * 0.15;
+    const echo3 = 0.72 + Math.random() * 0.10;
 
     for (let ch = 0; ch < 2; ch++) {
       const out = buf.getChannelData(ch);
-      const chShift = ch === 0 ? 0 : 0.025 + Math.random() * 0.02;
+      const chShift = ch === 0 ? 0 : 0.028 + Math.random() * 0.024;
       let b0 = 0, b1 = 0, b2 = 0;
       for (let i = 0; i < len; i++) {
         const k = i / len;
         const w = Math.random() * 2 - 1;
-        // Warm low-heavy pink/brown rumble
-        b0 = 0.996 * b0 + w * 0.045;
-        b1 = 0.985 * b1 + w * 0.095;
-        b2 = 0.920 * b2 + w * 0.14;
-        const rumble = (b0 * 1.4 + b1 * 0.85 + b2 * 0.32);
+        b0 = 0.994 * b0 + w * 0.06;
+        b1 = 0.965 * b1 + w * 0.14;
+        b2 = 0.840 * b2 + w * 0.22;
+        const rumble = b0 * 1.35 + b1 * 0.95 + b2 * 0.45;
 
-        // Initial rolling boom + two staggered valley echo swells
-        const attack = Math.min(1, k / (0.045 + (1 - p) * 0.04));
-        const mainEnv = attack * Math.pow(1 - k, 1.85);
-        const swell1 = Math.exp(-Math.pow((k - (echo1 + chShift)) / 0.11, 2)) * 0.52;
-        const swell2 = Math.exp(-Math.pow((k - (echo2 - chShift * 0.6)) / 0.16, 2)) * 0.30;
-        const env = Math.min(1.2, mainEnv + swell1 * (1 - k * 0.5) + swell2 * (1 - k * 0.3));
-        const tailFade = k > 0.9 ? (1 - k) / 0.1 : 1;
-        out[i] = Math.max(-1, Math.min(1, rumble * env * tailFade * 2.4));
+        const attack = Math.min(1, k / (0.035 + (1 - p) * 0.04));
+        const mainEnv = attack * Math.pow(1 - k, 1.65);
+        const swell1 = Math.exp(-Math.pow((k - (echo1 + chShift)) / 0.10, 2)) * 0.62;
+        const swell2 = Math.exp(-Math.pow((k - (echo2 - chShift * 0.7)) / 0.14, 2)) * 0.40;
+        const swell3 = Math.exp(-Math.pow((k - (echo3 + chShift * 0.5)) / 0.15, 2)) * 0.22;
+        const env = Math.min(1.25, mainEnv + swell1 * (1 - k * 0.45) + swell2 * (1 - k * 0.3) + swell3);
+        const tailFade = k > 0.88 ? (1 - k) / 0.12 : 1;
+        out[i] = Math.max(-1, Math.min(1, rumble * env * tailFade * 2.3));
       }
     }
 
     const src = ctx.createBufferSource();
     src.buffer = buf;
 
+    // Sweep from audible mid-low rumble (420–680 Hz) down to deep rolling bass (145 Hz) so phone & laptop speakers hear it clearly
     const lp = ctx.createBiquadFilter();
     lp.type = "lowpass";
-    lp.frequency.setValueAtTime(140 + p * 120, now);
-    lp.frequency.exponentialRampToValueAtTime(52, now + dur * 0.85);
-    lp.Q.value = 0.85;
+    lp.frequency.setValueAtTime(420 + p * 280, now);
+    lp.frequency.exponentialRampToValueAtTime(145, now + dur * 0.88);
+    lp.Q.value = 0.9;
 
-    const subShelf = ctx.createBiquadFilter();
-    subShelf.type = "lowshelf";
-    subShelf.frequency.value = 95;
-    subShelf.gain.value = 4 + p * 4;
+    const bodyShelf = ctx.createBiquadFilter();
+    bodyShelf.type = "lowshelf";
+    bodyShelf.frequency.value = 180;
+    bodyShelf.gain.value = 4 + p * 3.5;
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.30 + p * 0.42, now + 0.06);
+    gain.gain.linearRampToValueAtTime(0.38 + p * 0.42, now + 0.05);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
     src.connect(lp);
-    lp.connect(subShelf);
-    subShelf.connect(gain);
+    lp.connect(bodyShelf);
+    bodyShelf.connect(gain);
     gain.connect(this.master);
     src.start(now);
 
-    // Nearby storm strikes get a brief muffled sky-crack ahead of the main rumble
-    if (p > 0.58) {
-      const cDur = 0.38;
-      const cLen = Math.floor(sr * cDur);
-      const cBuf = ctx.createBuffer(2, cLen, sr);
-      for (let ch = 0; ch < 2; ch++) {
-        const d = cBuf.getChannelData(ch);
-        let lpVal = 0;
-        for (let i = 0; i < cLen; i++) {
-          const k = i / cLen;
-          lpVal = lpVal * 0.65 + (Math.random() * 2 - 1) * 0.35;
-          const env = Math.sin(Math.min(1, k / 0.08) * (Math.PI / 2)) * Math.pow(1 - k, 2.2);
-          d[i] = lpVal * env * 1.4;
-        }
+    // Crisp sky-crack snap ahead of the main rumble (stronger on nearby strikes, soft muffled clap on distant ones)
+    const cDur = 0.42;
+    const cLen = Math.floor(sr * cDur);
+    const cBuf = ctx.createBuffer(2, cLen, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = cBuf.getChannelData(ch);
+      let lpVal = 0;
+      for (let i = 0; i < cLen; i++) {
+        const k = i / cLen;
+        lpVal = lpVal * 0.55 + (Math.random() * 2 - 1) * 0.45;
+        const env = Math.sin(Math.min(1, k / 0.06) * (Math.PI / 2)) * Math.pow(1 - k, 2.0);
+        d[i] = lpVal * env * 1.5;
       }
-      const cSrc = ctx.createBufferSource();
-      cSrc.buffer = cBuf;
-      const bp = ctx.createBiquadFilter();
-      bp.type = "bandpass";
-      bp.frequency.setValueAtTime(860, now);
-      bp.frequency.exponentialRampToValueAtTime(185, now + cDur);
-      bp.Q.value = 0.7;
-      const cg = ctx.createGain();
-      cg.gain.value = (p - 0.52) * 0.58;
-      cSrc.connect(bp);
-      bp.connect(cg);
-      cg.connect(this.master);
-      cSrc.start(now);
     }
+    const cSrc = ctx.createBufferSource();
+    cSrc.buffer = cBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(920 + p * 520, now);
+    bp.frequency.exponentialRampToValueAtTime(220, now + cDur);
+    bp.Q.value = 0.65;
+    const cg = ctx.createGain();
+    cg.gain.value = 0.16 + p * 0.42;
+    cSrc.connect(bp);
+    bp.connect(cg);
+    cg.connect(this.master);
+    cSrc.start(now);
   }
 
   private buildWeatherBuffers(ctx: AudioContext) {
