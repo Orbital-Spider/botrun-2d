@@ -10,7 +10,9 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
-import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
+import { Material } from "@babylonjs/core/Materials/material";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
@@ -143,15 +145,14 @@ export function followCamera(x:number,z:number){
     canvas.style.transform=`translate3d(${dx}px,${dy}px,0)`;
   }
 }
+const SHADOW_MAP_SIZE=512;
 export const sun=new DirectionalLight("Daylight",new V(.36,-1,-.33),scene);
-sun.intensity=1.35;sun.shadowFrustumSize=820;sun.shadowMinZ=1;sun.shadowMaxZ=1800;
-export const sky=new HemisphericLight("Sky",V.Up(),scene);sky.intensity=.85;
-const shadows=new ShadowGenerator(1024,sun);
-// On mobile GPUs, crisp 1-tap shadows avoid multi-tap PCF fragment overhead while matching pixel-art silhouettes.
-if(desktopPointer.matches){
-  shadows.usePercentageCloserFiltering=true;
-  shadows.filteringQuality=ShadowGenerator.QUALITY_LOW;
-}
+sun.intensity=.58;sun.shadowFrustumSize=620;sun.shadowMinZ=1;sun.shadowMaxZ=1800;
+export const sky=new HemisphericLight("Sky",V.Up(),scene);sky.intensity=.44;
+sky.groundColor=new Color3(.68,.68,.70);
+const shadows=new ShadowGenerator(SHADOW_MAP_SIZE,sun);
+// Crisp 1-tap hard pixel-art shadows on both desktop & mobile (zero PCF blur, 4× less shadow-map fillrate).
+shadows.usePercentageCloserFiltering=false;
 export const sunShadows=shadows;
 // Anchor the shadow texel grid in light space as its coverage follows the player.
 const lightForward=sun.direction.normalizeToNew();
@@ -166,7 +167,7 @@ export function setSunDirection(dx:number,dy:number,dz:number){
   V.CrossToRef(lightForward,lightRight,lightUp);
 }
 export function trackSun(x:number,z:number){
-  const texel=sun.shadowFrustumSize/1024;
+  const texel=sun.shadowFrustumSize/SHADOW_MAP_SIZE;
   const u=Math.round((lightRight.x*x+lightRight.z*z)/texel)*texel;
   const v=Math.round((lightUp.x*x+lightUp.z*z)/texel)*texel;
   const d=lightForward.x*x+lightForward.z*z-900;
@@ -174,25 +175,27 @@ export function trackSun(x:number,z:number){
     lightRight.y*u+lightUp.y*v+lightForward.y*d,
     lightRight.z*u+lightUp.z*v+lightForward.z*d);
 }
-shadows.bias=-.002;shadows.normalBias=0;shadows.setDarkness(.22);
+shadows.bias=-.002;shadows.normalBias=0;shadows.setDarkness(.24);
 const textures=new Map<string,Texture>();
 export function texture(url:string){
   if(!textures.has(url))textures.set(url,new Texture(url,scene,true,true,Texture.NEAREST_SAMPLINGMODE));
   return textures.get(url)!;
 }
 export function spriteMaterial(id:string,url:string){
-  const m=new PBRMaterial(id,scene);
-  m.albedoTexture=texture(url);m.albedoTexture.hasAlpha=true;
-  m.transparencyMode=PBRMaterial.PBRMATERIAL_ALPHATEST;m.alphaCutOff=.45;
-  m.metallic=0;m.roughness=1;m.backFaceCulling=false;m.twoSidedLighting=true;
+  const m=new StandardMaterial(id,scene);
+  m.diffuseTexture=texture(url);m.diffuseTexture.hasAlpha=true;
+  m.alphaCutOff=.45;
+  m.specularColor=Color3.Black();m.backFaceCulling=false;m.twoSidedLighting=true;
   return m;
 }
-export function upright(id:string,size:number,foot:number,mat:PBRMaterial){
+export function upright(id:string,size:number,foot:number,mat:StandardMaterial){
   const m=MeshBuilder.CreatePlane(id,{size},scene);
   m.bakeTransformIntoVertices(Matrix.Translation(0,foot,0));
-  // Light every card from its sun-facing side: the sun shines from behind the camera-facing
-  // fronts, and painted sprites carry their own shading.
-  m.setVerticesData(VertexBuffer.NormalKind,m.getVerticesData(VertexBuffer.NormalKind)!.map((n,i)=>i%3===2?-n:n));
+  // Tilt sprite card normals upward & sunward (0, 0.72, 0.69) so matte Lambert lighting matches
+  // the meadow ground brightness cleanly across Day, Dusk, Night, Dawn, and Campfire light.
+  const nrm=m.getVerticesData(VertexBuffer.NormalKind)!;
+  for(let i=0;i<nrm.length;i+=3){nrm[i]=0;nrm[i+1]=0.72;nrm[i+2]=0.694;}
+  m.setVerticesData(VertexBuffer.NormalKind,nrm);
   m.scaling.y=1/slope;m.material=mat;m.isPickable=false;m.receiveShadows=true;
   return m;
 }
@@ -225,9 +228,9 @@ export async function setupWorld(onProgress?:(pct:number,label:string)=>void){
     const rowOffset=-c*CHUNK_HEIGHT;
     const shade=c===0?0:c===1?0.55:1.0;
     paint(surface.getContext("2d")!,sheet,rowOffset,shade);
-    const ground=new PBRMaterial("Painted terrain "+c,scene);
+    const ground=new StandardMaterial("Painted terrain "+c,scene);
     const tex=new DynamicTexture("Road "+c,surface,scene,false,Texture.NEAREST_SAMPLINGMODE);
-    tex.update();ground.albedoTexture=tex;ground.roughness=1;ground.metallic=0;terrains[c].material=ground;
+    tex.update();ground.diffuseTexture=tex;ground.specularColor=Color3.Black();terrains[c].material=ground;
   }
   onProgress?.(0.38,"Building forest scenery…");
   await new Promise(r=>requestAnimationFrame(r));
@@ -299,9 +302,9 @@ function contourCaster(key:string,url:string,size:number,foot:number){
   const mesh=new Mesh(key+" contour",scene);
   const blank=new VertexData();blank.positions=[0,0,0,0,0,0,0,0,0];blank.indices=[0,1,2];blank.uvs=[0,0,0,0,0,0];blank.normals=[0,0,1,0,0,1,0,0,1];
   blank.applyToMesh(mesh,true);
-  const m=new PBRMaterial(key+" contour",scene);
-  m.albedoTexture=texture(url);m.albedoTexture.hasAlpha=true;m.transparencyMode=PBRMaterial.PBRMATERIAL_ALPHATEST;m.alphaCutOff=.45;
-  m.backFaceCulling=false;m.unlit=true;
+  const m=new StandardMaterial(key+" contour",scene);
+  m.diffuseTexture=texture(url);m.diffuseTexture.hasAlpha=true;m.alphaCutOff=.45;
+  m.specularColor=Color3.Black();m.backFaceCulling=false;m.disableLighting=true;
   mesh.material=m;mesh.layerMask=SHADOW_ONLY;mesh.receiveShadows=false;mesh.isPickable=false;mesh.position.y=-1000;
   contourMeshes.set(key,mesh);
   const img=new Image();img.src=url;
@@ -513,7 +516,7 @@ export function stokeCampfire(spot:FireSpot,woodCount:number){
   spot.visualState=visualForBurn(spot.burnRemaining);
   spot.key=keyForVisual(spot.visualState);
 }
-export const fireMaterials:PBRMaterial[]=[];
+export const fireMaterials:StandardMaterial[]=[];
 // Live access for the dev-only map editor. Gameplay never calls these.
 export const editable={add(_:Placement){},move(_i:number,_x:number,_row:number){},scale(_i:number,_sx:number,_sy:number){},remove(_i:number){},replace(_:Placement[]){},shadow(_key:string,_spec:ShadowSpec|null){}};
 function scenery(){
@@ -528,15 +531,14 @@ function scenery(){
   const fadedFrames=(key:string,frames:Mesh[])=>{
     let list=fadedSources.get(key);
     if(list)return list;
-    const baseMat=frames[0].material as PBRMaterial;
-    const fm=new PBRMaterial(key+" fade",scene);
-    fm.albedoTexture=baseMat.albedoTexture;
-    fm.useAlphaFromAlbedoTexture=true;
-    fm.transparencyMode=PBRMaterial.PBRMATERIAL_ALPHATESTANDBLEND;
-    fm.alphaCutOff=.45;
+    const baseMat=frames[0].material as StandardMaterial;
+    const fm=new StandardMaterial(key+" fade",scene);
+    fm.diffuseTexture=baseMat.diffuseTexture;
+    fm.useAlphaFromDiffuseTexture=true;
+    fm.transparencyMode=Material.MATERIAL_ALPHABLEND;
     fm.alpha=1;
-    fm.metallic=0;fm.roughness=1;fm.backFaceCulling=false;fm.twoSidedLighting=true;
-    fm.useSpecularOverAlpha=false;fm.useRadianceOverAlpha=false;
+    fm.specularColor=Color3.Black();fm.backFaceCulling=false;fm.twoSidedLighting=true;
+    fm.disableDepthWrite=true;
     list=frames.map((f,i)=>{
       const c=f.clone(key+" fade frame "+i,null,true)!;
       c.material=fm;c.isVisible=false;c.isPickable=false;c.receiveShadows=true;
@@ -556,8 +558,8 @@ function scenery(){
     const material=spriteMaterial(key,file);
     if(kind==="campfire"){
       material.emissiveTexture=texture(prop.file.replace(".png","-emission.png"));
-      material.unlit=true;
-      material.emissiveColor.set(.12,.10,.07);
+      material.disableLighting=true;
+      material.emissiveColor.set(1,1,1);
       fireMaterials.push(material);
     }
     const foot=(footprints as Record<string,number>)[key];
@@ -620,12 +622,12 @@ function scenery(){
   };
   type Item=ReturnType<typeof makeItem>;
   let items=initialPlacements.map(makeItem);
-  // Pre-compile the shared alpha-blended faded-tree PBR shader during startup loading so the first forest fade never hitches.
+  // Pre-compile the shared alpha-blended faded-tree shader during startup loading so the first forest fade never hitches.
   if(!isEditorMode){
     const firstTree=items.find(it=>it.isTree);
     if(firstTree){
       const warm=fadedFrames(firstTree.key,firstTree.frames);
-      contourPromises.push((warm[0].material as PBRMaterial).forceCompilationAsync(warm[0]).catch(()=>{}));
+      contourPromises.push((warm[0].material as StandardMaterial).forceCompilationAsync(warm[0]).catch(()=>{}));
     }
   }
   // Spatial row-band buckets so the 80ms scenery loop only inspects props near the camera instead of all 3,000+ items.
@@ -756,8 +758,8 @@ function scenery(){
   const updateItem=(item:Item,time:number,cx:number,cz:number,viewX:number,viewZ:number,heroX?:number,heroZ?:number)=>{
     // Tight camera view clipping: tiny non-casting grass/flowers clip tightly to viewport;
     // tall shadow casters keep extra margin only where their crowns or cast shadows reach into view.
-    const padX=item.casts?155:48;
-    const padZ=item.casts?210:56;
+    const padX=item.casts?140:38;
+    const padZ=item.casts?170:44;
     const nearby=Math.abs(item.x-cx)<viewX+padX && Math.abs(item.z-cz)*slope<viewZ+padZ;
     if(!nearby){
       if(item.instance||item.fadeMesh)release(item);
@@ -840,12 +842,12 @@ function scenery(){
     nextUpdate=time+.08;
     const viewX=camera.orthoRight!;
     const viewZ=camera.orthoTop!;
-    const zSpan=(viewZ+220)/slope;
+    const zSpan=(viewZ+185)/slope;
     const minB=Math.floor((cz-zSpan)/BUCKET_Z);
     const maxB=Math.floor((cz+zSpan)/BUCKET_Z);
     for(const item of activeItems){
-      const padX=item.casts?155:48;
-      const padZ=item.casts?210:56;
+      const padX=item.casts?140:38;
+      const padZ=item.casts?170:44;
       if(Math.abs(item.x-cx)>=viewX+padX || Math.abs(item.z-cz)*slope>=viewZ+padZ)release(item);
     }
     for(let b=minB;b<=maxB;b++){

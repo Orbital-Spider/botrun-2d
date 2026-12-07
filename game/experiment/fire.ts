@@ -37,21 +37,22 @@ interface Keyframe {
 }
 
 const KEYFRAMES: Keyframe[] = [
+  // Calibrated for fast matte StandardMaterial Lambert lighting (3–4× lighter than PBR GGX)
   // Bright summer day (0..230s): sun slowly arcs from morning -> high noon -> warm afternoon
-  { t: 0,   sunDx:  0.18, sunDy: -0.92, sunDz: -0.33, sunI: 1.32, sunR: 0.98, sunG: 0.98, sunB: 0.96, skyI: 0.84, skyR: 0.96, skyG: 0.99, skyB: 1.00, tintR: 0.99, tintG: 1.00, tintB: 1.01, shadowDark: 0.22, night: 0.04, dusk: 0.00, dawn: 0.08, fireWarmth: 0.12 },
-  { t: 120, sunDx:  0.36, sunDy: -1.00, sunDz: -0.33, sunI: 1.38, sunR: 1.00, sunG: 0.98, sunB: 0.93, skyI: 0.86, skyR: 1.00, skyG: 1.00, skyB: 1.00, tintR: 1.00, tintG: 1.00, tintB: 1.00, shadowDark: 0.22, night: 0.00, dusk: 0.00, dawn: 0.00, fireWarmth: 0.12 },
-  { t: 228, sunDx:  0.54, sunDy: -0.80, sunDz: -0.34, sunI: 1.48, sunR: 1.00, sunG: 0.90, sunB: 0.76, skyI: 0.76, skyR: 0.95, skyG: 0.91, skyB: 0.96, tintR: 1.03, tintG: 0.97, tintB: 0.90, shadowDark: 0.18, night: 0.08, dusk: 0.20, dawn: 0.00, fireWarmth: 0.18 },
+  { t: 0,   sunDx:  0.18, sunDy: -0.92, sunDz: -0.33, sunI: 0.56, sunR: 0.98, sunG: 0.98, sunB: 0.95, skyI: 0.44, skyR: 0.96, skyG: 0.99, skyB: 1.00, tintR: 0.99, tintG: 1.00, tintB: 1.00, shadowDark: 0.25, night: 0.04, dusk: 0.00, dawn: 0.08, fireWarmth: 0.12 },
+  { t: 120, sunDx:  0.36, sunDy: -1.00, sunDz: -0.33, sunI: 0.58, sunR: 1.00, sunG: 0.98, sunB: 0.92, skyI: 0.45, skyR: 1.00, skyG: 1.00, skyB: 1.00, tintR: 1.00, tintG: 1.00, tintB: 1.00, shadowDark: 0.25, night: 0.00, dusk: 0.00, dawn: 0.00, fireWarmth: 0.12 },
+  { t: 228, sunDx:  0.54, sunDy: -0.80, sunDz: -0.34, sunI: 0.64, sunR: 1.00, sunG: 0.90, sunB: 0.74, skyI: 0.40, skyR: 0.94, skyG: 0.90, skyB: 0.96, tintR: 1.00, tintG: 0.94, tintB: 0.86, shadowDark: 0.20, night: 0.08, dusk: 0.20, dawn: 0.00, fireWarmth: 0.18 },
   // Dusk Golden Hour (240..300s): intense low fiery orange sun + long dramatic shadows + deep violet-blue sky fill!
-  { t: 256, sunDx:  0.88, sunDy: -0.34, sunDz: -0.36, sunI: 2.15, sunR: 1.00, sunG: 0.46, sunB: 0.12, skyI: 0.38, skyR: 0.40, skyG: 0.34, skyB: 0.72, tintR: 1.12, tintG: 0.82, tintB: 0.62, shadowDark: 0.10, night: 0.42, dusk: 1.00, dawn: 0.00, fireWarmth: 0.38 },
-  { t: 280, sunDx:  0.94, sunDy: -0.26, sunDz: -0.34, sunI: 1.35, sunR: 1.00, sunG: 0.30, sunB: 0.14, skyI: 0.28, skyR: 0.30, skyG: 0.26, skyB: 0.66, tintR: 0.88, tintG: 0.62, tintB: 0.66, shadowDark: 0.08, night: 0.76, dusk: 0.75, dawn: 0.00, fireWarmth: 0.56 },
+  { t: 256, sunDx:  0.88, sunDy: -0.34, sunDz: -0.36, sunI: 1.18, sunR: 1.00, sunG: 0.48, sunB: 0.14, skyI: 0.34, skyR: 0.42, skyG: 0.36, skyB: 0.76, tintR: 1.00, tintG: 0.78, tintB: 0.58, shadowDark: 0.12, night: 0.42, dusk: 1.00, dawn: 0.00, fireWarmth: 0.38 },
+  { t: 280, sunDx:  0.94, sunDy: -0.26, sunDz: -0.34, sunI: 0.80, sunR: 1.00, sunG: 0.34, sunB: 0.16, skyI: 0.28, skyR: 0.32, skyG: 0.28, skyB: 0.68, tintR: 0.84, tintG: 0.60, tintB: 0.64, shadowDark: 0.10, night: 0.76, dusk: 0.75, dawn: 0.00, fireWarmth: 0.56 },
   // Deep Diablo-2 Moonlit Night (300..540s): moon arcs gently, deepest darkness at midnight (420s)
-  { t: 306, sunDx:  0.42, sunDy: -0.78, sunDz: -0.32, sunI: 0.22, sunR: 0.48, sunG: 0.62, sunB: 1.00, skyI: 0.24, skyR: 0.28, skyG: 0.38, skyB: 0.74, tintR: 0.46, tintG: 0.50, tintB: 0.65, shadowDark: 0.18, night: 0.94, dusk: 0.00, dawn: 0.00, fireWarmth: 0.70 },
-  { t: 420, sunDx:  0.00, sunDy: -0.88, sunDz: -0.32, sunI: 0.17, sunR: 0.44, sunG: 0.58, sunB: 1.00, skyI: 0.20, skyR: 0.24, skyG: 0.34, skyB: 0.68, tintR: 0.42, tintG: 0.46, tintB: 0.62, shadowDark: 0.16, night: 1.00, dusk: 0.00, dawn: 0.00, fireWarmth: 0.76 },
-  { t: 534, sunDx: -0.45, sunDy: -0.75, sunDz: -0.32, sunI: 0.22, sunR: 0.48, sunG: 0.62, sunB: 1.00, skyI: 0.24, skyR: 0.28, skyG: 0.38, skyB: 0.74, tintR: 0.46, tintG: 0.50, tintB: 0.65, shadowDark: 0.18, night: 0.92, dusk: 0.00, dawn: 0.00, fireWarmth: 0.70 },
+  { t: 306, sunDx:  0.42, sunDy: -0.78, sunDz: -0.32, sunI: 0.18, sunR: 0.48, sunG: 0.62, sunB: 1.00, skyI: 0.26, skyR: 0.28, skyG: 0.38, skyB: 0.74, tintR: 0.48, tintG: 0.52, tintB: 0.68, shadowDark: 0.20, night: 0.94, dusk: 0.00, dawn: 0.00, fireWarmth: 0.65 },
+  { t: 420, sunDx:  0.00, sunDy: -0.88, sunDz: -0.32, sunI: 0.15, sunR: 0.44, sunG: 0.58, sunB: 1.00, skyI: 0.22, skyR: 0.24, skyG: 0.34, skyB: 0.68, tintR: 0.44, tintG: 0.48, tintB: 0.64, shadowDark: 0.18, night: 1.00, dusk: 0.00, dawn: 0.00, fireWarmth: 0.72 },
+  { t: 534, sunDx: -0.45, sunDy: -0.75, sunDz: -0.32, sunI: 0.18, sunR: 0.48, sunG: 0.62, sunB: 1.00, skyI: 0.26, skyR: 0.28, skyG: 0.38, skyB: 0.74, tintR: 0.48, tintG: 0.52, tintB: 0.68, shadowDark: 0.20, night: 0.92, dusk: 0.00, dawn: 0.00, fireWarmth: 0.65 },
   // Dawn Blue Hour -> Crisp Morning (540..600s): intense low cool-blue/silver morning sun from the east + long westward shadows!
-  { t: 558, sunDx: -0.90, sunDy: -0.30, sunDz: -0.34, sunI: 1.45, sunR: 0.58, sunG: 0.78, sunB: 1.00, skyI: 0.42, skyR: 0.34, skyG: 0.54, skyB: 0.96, tintR: 0.74, tintG: 0.86, tintB: 1.08, shadowDark: 0.12, night: 0.58, dusk: 0.00, dawn: 1.00, fireWarmth: 0.44 },
-  { t: 580, sunDx: -0.72, sunDy: -0.44, sunDz: -0.34, sunI: 1.78, sunR: 0.84, sunG: 0.92, sunB: 1.00, skyI: 0.66, skyR: 0.64, skyG: 0.80, skyB: 1.00, tintR: 0.92, tintG: 0.97, tintB: 1.06, shadowDark: 0.16, night: 0.24, dusk: 0.00, dawn: 0.70, fireWarmth: 0.24 },
-  { t: 600, sunDx:  0.18, sunDy: -0.92, sunDz: -0.33, sunI: 1.32, sunR: 0.98, sunG: 0.98, sunB: 0.96, skyI: 0.84, skyR: 0.96, skyG: 0.99, skyB: 1.00, tintR: 0.99, tintG: 1.00, tintB: 1.01, shadowDark: 0.22, night: 0.04, dusk: 0.00, dawn: 0.08, fireWarmth: 0.12 },
+  { t: 558, sunDx: -0.90, sunDy: -0.30, sunDz: -0.34, sunI: 0.95, sunR: 0.60, sunG: 0.80, sunB: 1.00, skyI: 0.36, skyR: 0.36, skyG: 0.56, skyB: 0.96, tintR: 0.74, tintG: 0.86, tintB: 1.00, shadowDark: 0.14, night: 0.58, dusk: 0.00, dawn: 1.00, fireWarmth: 0.44 },
+  { t: 580, sunDx: -0.72, sunDy: -0.44, sunDz: -0.34, sunI: 0.82, sunR: 0.84, sunG: 0.92, sunB: 1.00, skyI: 0.42, skyR: 0.64, skyG: 0.80, skyB: 1.00, tintR: 0.92, tintG: 0.97, tintB: 1.00, shadowDark: 0.18, night: 0.24, dusk: 0.00, dawn: 0.70, fireWarmth: 0.24 },
+  { t: 600, sunDx:  0.18, sunDy: -0.92, sunDz: -0.33, sunI: 0.56, sunR: 0.98, sunG: 0.98, sunB: 0.95, skyI: 0.44, skyR: 0.96, skyG: 0.99, skyB: 1.00, tintR: 0.99, tintG: 1.00, tintB: 1.00, shadowDark: 0.25, night: 0.04, dusk: 0.00, dawn: 0.08, fireWarmth: 0.12 },
 ];
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -93,14 +94,15 @@ export function campfire(){
   const dot=new DynamicTexture("Particle",{width:8,height:8},scene,false,Texture.NEAREST_SAMPLINGMODE);
   const ctx=dot.getContext();ctx.fillStyle="white";ctx.fillRect(2,1,4,6);ctx.fillRect(1,2,6,4);dot.update();
 
-  // Single always-enabled shared campfire PointLight so Babylon NEVER recompiles PBR shaders mid-run!
+  // Single always-enabled shared campfire PointLight so Babylon NEVER recompiles shaders mid-run!
   const sharedLight = new PointLight("CampfireLight", new V(320, 30, 0), scene);
-  sharedLight.diffuse = new Color3(1, 0.38, 0.09);
+  sharedLight.diffuse = new Color3(1, 0.44, 0.12);
   sharedLight.range = 225;
   sharedLight.intensity = 0;
   sharedLight.shadowMinZ = 2;
   sharedLight.shadowMaxZ = 225;
-  const sharedShadows = new ShadowGenerator(256, sharedLight);
+  // Crisp 128×128 6-face cube shadow map (4× less night cubemap fillrate, matching pixel-art shadows).
+  const sharedShadows = new ShadowGenerator(128, sharedLight);
   sharedShadows.bias = 0.002;
   sharedShadows.setDarkness(0.08);
   const shadowMap = sharedShadows.getShadowMap()!;
@@ -114,7 +116,7 @@ export function campfire(){
     if (face === 0) {
       const range = sharedLight.range;
       nearbyCasters = (casters ?? []).filter(mesh => {
-        if (mesh.name === activeEmitterKey) return false;
+        if (!mesh.isEnabled() || !mesh.isVisible || mesh.name === activeEmitterKey) return false;
         const bounds = mesh.getBoundingInfo().boundingSphere;
         return V.DistanceSquared(bounds.centerWorld, sharedLight.position) < (range + bounds.radiusWorld) ** 2;
       });
@@ -252,17 +254,16 @@ export function campfire(){
     sunShadows.setDarkness(skyState.shadowDark);
     sky.intensity = skyState.skyI;
     sky.diffuse.set(skyState.skyR, skyState.skyG, skyState.skyB);
+    sky.groundColor.set(skyState.skyR * 0.68, skyState.skyG * 0.68, skyState.skyB * 0.72);
 
     const n = skyState.night;
-    sharedShadows.setDarkness(lerp(0.32, 0.05, n));
+    sharedShadows.setDarkness(lerp(0.32, 0.08, n));
     for (const material of fireMaterials) {
-      const alb = lerp(1.0, 0.90, n);
-      material.albedoColor.set(alb, alb, alb);
-      material.emissiveColor.set(
-        lerp(0.12, 0.55, n),
-        lerp(0.10, 0.46, n),
-        lerp(0.07, 0.31, n)
-      );
+      const rim = lerp(1.0, 0.56, n);
+      material.emissiveColor.set(rim, rim * lerp(1, 0.96, n), rim * lerp(1, 0.90, n));
+      if (material.emissiveTexture) {
+        material.emissiveTexture.level = lerp(0.10, 0.90, n);
+      }
     }
     if (n < 0.25) {
       bugs.reset();
@@ -323,10 +324,10 @@ export function campfire(){
       sharedLight.shadowMaxZ = nearestFire.range;
       activeEmitterKey = nearestFire.spot.key;
       const flicker = nearestFire.embers
-        ? 2300 + 180 * Math.sin(time * 8)
-        : 6800 + 850 * Math.sin(time * 19) + 650 * Math.sin(time * 8);
-      // Warmer, brighter firelight at Dusk/Night/Dawn; gentler glow by Day
-      sharedLight.intensity = nearestFire.scale * flicker * lerp(0.75, 1.15, skyState.night);
+        ? 0.66 + 0.07 * Math.sin(time * 8)
+        : 1.28 + 0.16 * Math.sin(time * 19) + 0.11 * Math.sin(time * 8);
+      // Warmer, brighter firelight at Dusk/Night/Dawn; gentler glow by Day (linear range attenuation on StandardMaterial)
+      sharedLight.intensity = Math.min(1.85, nearestFire.scale * flicker * lerp(0.50, 1.22, skyState.night));
       // Only render 6-face campfire cube shadows when dusk/night/dawn (saves huge GPU work in bright daylight!)
       const wantShadows = skyState.night > 0.25;
       if (wantShadows !== shadowsEnabledNow) {

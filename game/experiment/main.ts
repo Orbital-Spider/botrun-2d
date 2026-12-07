@@ -21,6 +21,7 @@ import {
   uncast,
   upright,
   spriteMaterial,
+  sunShadows,
   texture,
   trackSun,
   setupWorld,
@@ -567,6 +568,19 @@ async function play() {
   }
   await waitForWorldReady(setLoadProgress);
 
+  // Shared cached HP bar materials (~6 total instead of 2 duplicate StandardMaterials per actor)
+  const hpBarMatCache = new Map<string, StandardMaterial>();
+  function getHpBarMat(hex: string): StandardMaterial {
+    let m = hpBarMatCache.get(hex);
+    if (!m) {
+      m = new StandardMaterial("HP_" + hex, scene);
+      m.disableLighting = true;
+      m.emissiveColor = Color3.FromHexString(hex);
+      hpBarMatCache.set(hex, m);
+    }
+    return m;
+  }
+
   function makeActor(options: {
     name: string;
     kind: MobKind;
@@ -586,11 +600,12 @@ async function play() {
     let actorSheet: ActorSheet | null = null;
     if (options.kind === "human") {
       actorSheet = new ActorSheet(options.name, atlas);
-      mat.albedoTexture = actorSheet.texture;
+      mat.diffuseTexture = actorSheet.texture;
     } else {
-      mat.albedoTexture = sharedMobTex[options.kind]!;
+      mat.diffuseTexture = sharedMobTex[options.kind]!;
     }
-    mat.unlit = true;
+    mat.disableLighting = true;
+    mat.emissiveColor = new Color3(1, 1, 1);
     const mesh = upright(options.name, spec.cardSize, 0, mat);
     mesh.receiveShadows = false;
     cast(mesh);
@@ -609,10 +624,7 @@ async function play() {
               ? "#ef6456"
               : "#f0a452";
     for (const [part, color] of [[bar, "#141611"], [fill, barColor]] as const) {
-      const m = new StandardMaterial("HP", scene);
-      m.disableLighting = true;
-      m.emissiveColor = Color3.FromHexString(color);
-      part.material = m;
+      part.material = getHpBarMat(color);
       part.isPickable = false;
     }
     const equipped = options.equipped ?? {};
@@ -1654,6 +1666,19 @@ async function play() {
     dropTex.update();
   }
 
+  // Safe deferred disposal for one-shot ParticleSystems sharing `glint` / `dropTex`
+  // (avoids Babylon's `disposeOnStop=true` default `dispose(true)` which destroys shared particle textures!).
+  const pendingParticleDispose: ParticleSystem[] = [];
+  function startOneShotParticles(ps: ParticleSystem, count: number) {
+    ps.updateSpeed = 1 / 60;
+    ps.manualEmitCount = count;
+    ps.targetStopDuration = 0.04;
+    ps.onAnimationEnd = () => {
+      pendingParticleDispose.push(ps);
+    };
+    ps.start();
+  }
+
   function spawnBurst(x: number, z: number, color: Color4, count = 18, radius = 16, secondary?: Color4) {
     const ps = new ParticleSystem("Burst", count, scene);
     ps.particleTexture = glint;
@@ -1673,10 +1698,7 @@ async function play() {
     ps.color2 = secondary ?? new Color4(1, 1, 0.92, 1);
     ps.colorDead = new Color4(color.r, color.g, color.b, 0);
     ps.blendMode = ParticleSystem.BLENDMODE_ADD;
-    ps.manualEmitCount = count;
-    ps.disposeOnStop = true;
-    ps.targetStopDuration = 0.52;
-    ps.start();
+    startOneShotParticles(ps, count);
   }
 
   /** Juicy gravity-arcing droplet spray (blood for bandits/wolves, mossy gel for slimes). */
@@ -1705,10 +1727,7 @@ async function play() {
       ps.colorDead = new Color4(0.32, 0.02, 0.02, 0);
     }
     ps.blendMode = ParticleSystem.BLENDMODE_STANDARD;
-    ps.manualEmitCount = count;
-    ps.disposeOnStop = true;
-    ps.targetStopDuration = 0.62;
-    ps.start();
+    startOneShotParticles(ps, count);
   }
 
   // Lineage 2 Soulshot-inspired Stage 1: Lush Multi-Plane Golden Glow-Up on Activation
@@ -1736,10 +1755,7 @@ async function play() {
     ps.color2 = new Color4(1, 1, 0.96, 1);
     ps.colorDead = new Color4(1, 0.72, 0.08, 0);
     ps.blendMode = ParticleSystem.BLENDMODE_ADD;
-    ps.manualEmitCount = 34;
-    ps.disposeOnStop = true;
-    ps.targetStopDuration = 0.55;
-    ps.start();
+    startOneShotParticles(ps, 34);
   }
 
   // Lineage 2 Soulshot-inspired Stage 2: Lush 4-Plane Additive Golden-Yellow-White Starburst + Sparks
@@ -2341,9 +2357,7 @@ async function play() {
   function disposeActor(a: Actor) {
     uncast(a.mesh);
     a.mesh.dispose();
-    (a.bar.material as StandardMaterial | null)?.dispose();
     a.bar.dispose();
-    (a.fill.material as StandardMaterial | null)?.dispose();
     a.fill.dispose();
     a.mat.dispose();
     a.sheet?.texture.dispose();
@@ -2599,10 +2613,32 @@ async function play() {
     ])
   );
 
+  const goldDropMatCache = new Map<string, StandardMaterial>();
+  function getGoldDropMat(file: string): StandardMaterial {
+    let m = goldDropMatCache.get(file);
+    if (!m) {
+      m = spriteMaterial("Dropped gold " + file, file);
+      m.disableLighting = true;
+      m.emissiveColor = Color3.White();
+      goldDropMatCache.set(file, m);
+    }
+    return m;
+  }
+
+  const chestDropMatCache = new Map<string, StandardMaterial>();
+  function getChestDropMat(chestId: string): StandardMaterial {
+    let m = chestDropMatCache.get(chestId);
+    if (!m) {
+      m = spriteMaterial("Dropped " + chestId, CHESTS[chestId].frames[0]);
+      m.diffuseTexture = chestTextures[chestId][0];
+      chestDropMatCache.set(chestId, m);
+    }
+    return m;
+  }
+
   function dropGold(x: number, z: number, value = 1) {
     const pile = piles[Math.floor(Math.random() * piles.length)];
-    const mat = spriteMaterial("Dropped gold", pile.file);
-    mat.unlit = true;
+    const mat = getGoldDropMat(pile.file);
     const mesh = upright("Dropped gold", pile.size, pile.size / 2, mat);
     mesh.position.set(x, height(x, z) + 0.2, z - 0.5);
     mesh.receiveShadows = false;
@@ -2624,7 +2660,7 @@ async function play() {
     shine.emitRate = 3.5;
     shine.blendMode = ParticleSystem.BLENDMODE_ADD;
     shine.start();
-    return { value, mesh, mat, shine };
+    return { value, mesh, shine, baseRate: 3.5 };
   }
 
   function dropItem(itemId: string, x: number, z: number, guardUntil = 0) {
@@ -2639,8 +2675,9 @@ async function play() {
     }
     const iconUrl = item?.icon ?? loot?.icon;
     const mat = spriteMaterial("Dropped " + itemId, atlas);
-    mat.albedoTexture = tex;
-    mat.unlit = true;
+    mat.diffuseTexture = tex;
+    mat.disableLighting = true;
+    mat.emissiveColor = Color3.White();
     const isSpecialDrop = Boolean(loot?.unlockAbility || loot?.grantGrace);
     const mesh = upright("Dropped " + itemId, isSpecialDrop ? 32 : loot ? 28 : 36, isSpecialDrop ? 16 : loot ? 14 : 18, mat);
     mesh.position.set(x, height(x, z) + 0.2, z - 0.5);
@@ -2680,20 +2717,20 @@ async function play() {
     shine.addColorGradient(0, new Color4(tint.r, tint.g, tint.b, 0));
     shine.addColorGradient(0.35, tint);
     shine.addColorGradient(1, new Color4(tint.r, tint.g, tint.b, 0));
-    shine.emitRate = isSpecialDrop ? 6 : 3;
+    const baseRate = isSpecialDrop ? 6 : 3;
+    shine.emitRate = baseRate;
     shine.blendMode = ParticleSystem.BLENDMODE_ADD;
     shine.start();
-    return { itemId, mesh, mat, tex, shine, guardUntil, mustLeave: guardUntil > 0 };
+    return { itemId, mesh, mat, tex, shine, baseRate, guardUntil, mustLeave: guardUntil > 0 };
   }
 
   function dropChest(chestId: string, x: number, z: number, guardUntil = 0) {
     const frames = chestTextures[chestId];
-    const mat = spriteMaterial("Dropped " + chestId, CHESTS[chestId].frames[0]);
-    mat.albedoTexture = frames[0];
+    const mat = getChestDropMat(chestId);
     const mesh = upright("Dropped " + chestId, 34, 17, mat);
     mesh.position.set(x, height(x, z) + 0.1, z - 0.6);
     cast(mesh);
-    return { chestId, frames, mat, mesh, frame: 0, guardUntil, mustLeave: guardUntil > 0 };
+    return { chestId, frames, mat, mesh, guardUntil, mustLeave: guardUntil > 0 };
   }
 
   const goldDrops: ReturnType<typeof dropGold>[] = [];
@@ -2705,7 +2742,6 @@ async function play() {
       const d = goldDrops.pop()!;
       d.shine.dispose(false);
       d.mesh.dispose();
-      d.mat.dispose();
     }
     while (itemDrops.length) {
       const g = itemDrops.pop()!;
@@ -2718,7 +2754,6 @@ async function play() {
       const c = chestDrops.pop()!;
       uncast(c.mesh);
       c.mesh.dispose();
-      c.mat.dispose();
     }
   }
 
@@ -3906,9 +3941,18 @@ async function play() {
     if (a.action === "move" && dtStep > 0) {
       a.animPhase += dtStep * clip.fps * a.animScale;
     }
-    if (a !== hero && Math.abs(z - lastCamZ) * Math.SQRT1_2 > camera.orthoTop! + 160) {
-      a.mesh.isVisible = a.bar.isVisible = a.fill.isVisible = false;
+    // Hard-disable offscreen actors so they skip world-matrix eval, main pass, AND sun/fire shadow passes!
+    const inView = a === hero || Math.abs(z - lastCamZ) * Math.SQRT1_2 <= camera.orthoTop! + 145;
+    if (!inView) {
+      if (a.mesh.isEnabled()) {
+        a.mesh.setEnabled(false);
+        a.bar.setEnabled(false);
+        a.fill.setEnabled(false);
+      }
       return;
+    }
+    if (!a.mesh.isEnabled()) {
+      a.mesh.setEnabled(true);
     }
     a.mesh.isVisible = true;
     const step = a.action === "move" ? Math.floor(a.animPhase) : Math.floor((t - a.start) * clip.fps);
@@ -3926,26 +3970,34 @@ async function play() {
       a.cell = cell;
     }
     const y = height(x, z);
-    fire.tint(a.mat.albedoColor, x, z);
+    fire.tint(a.mat.emissiveColor, x, z);
     if (t < a.hitFlashUntil) {
-      a.mat.albedoColor.r += 0.65;
-      a.mat.albedoColor.g += 0.55;
-      a.mat.albedoColor.b += 0.45;
+      a.mat.emissiveColor.r = Math.min(1, a.mat.emissiveColor.r + 0.55);
+      a.mat.emissiveColor.g *= 0.45;
+      a.mat.emissiveColor.b *= 0.42;
     } else if (a === hero && goldShotsOn && a.hp > 0) {
-      const glow = 0.14 + Math.sin(t * 10) * 0.06;
-      a.mat.albedoColor.r += glow;
-      a.mat.albedoColor.g += glow * 0.85;
+      const glow = 0.18 + Math.sin(t * 10) * 0.08;
+      a.mat.emissiveColor.r = Math.min(1, a.mat.emissiveColor.r + glow);
+      a.mat.emissiveColor.g = Math.min(1, a.mat.emissiveColor.g + glow * 0.65);
+      a.mat.emissiveColor.b = Math.max(0, a.mat.emissiveColor.b - glow * 0.45);
     }
     a.mesh.visibility = a === hero && t < invulnUntil ? (Math.floor(t * 14) % 2 === 0 ? 0.55 : 1) : 1;
     const extraLift =
       a.action === "death" ? (a.spec.deathLiftY ?? 0) : a.action === "attack2" ? (a.spec.atk2LiftY ?? 0) : 0;
     a.mesh.position.set(x, y + a.spec.footY + extraLift, z);
-    a.bar.position.set(x, y + a.spec.barY, z - 0.8);
-    a.fill.position.copyFrom(a.bar.position);
-    a.fill.position.z -= 0.1;
-    a.fill.scaling.x = Math.max(0, a.hp / a.maxHp);
-    a.fill.position.x -= 12 * (1 - a.fill.scaling.x);
-    a.bar.isVisible = a.fill.isVisible = !a.friendly && a.hp > 0;
+    const showBar = !a.friendly && a.hp > 0;
+    if (a.bar.isEnabled() !== showBar) {
+      a.bar.setEnabled(showBar);
+      a.fill.setEnabled(showBar);
+    }
+    if (showBar) {
+      a.bar.position.set(x, y + a.spec.barY, z - 0.8);
+      a.fill.position.copyFrom(a.bar.position);
+      a.fill.position.z -= 0.1;
+      a.fill.scaling.x = Math.max(0, a.hp / a.maxHp);
+      a.fill.position.x -= 12 * (1 - a.fill.scaling.x);
+      a.bar.isVisible = a.fill.isVisible = true;
+    }
   }
 
   // Pre-warm initial scenery instances, campfire lights, actor poses, and GPU shaders before revealing gameplay.
@@ -4595,10 +4647,7 @@ async function play() {
             rise.color2 = new Color4(1, 1, 0.96, 0.72);
             rise.colorDead = new Color4(1, 0.78, 0.15, 0);
             rise.blendMode = ParticleSystem.BLENDMODE_ADD;
-            rise.manualEmitCount = 24;
-            rise.disposeOnStop = true;
-            rise.targetStopDuration = 0.95;
-            rise.start();
+            startOneShotParticles(rise, 24);
             spawnBurst(px, pz, new Color4(1, 0.88, 0.32, 0.67), 16, 11, new Color4(1, 1, 1, 0.67));
             spawnFlashCard(px, hy + 1.2, pz, 14, 0.55, "#ffd54a", 2.1, 0, 1.4, true);
           }
@@ -4723,20 +4772,30 @@ async function play() {
       lastCoin = coinFrame;
     }
 
+    const dropCullZ = camera.orthoTop! + 125;
     for (let i = goldDrops.length - 1; i >= 0; i--) {
       const d = goldDrops[i];
+      const inView = Math.abs(d.mesh.position.z - lastCamZ) * Math.SQRT1_2 <= dropCullZ;
+      if (d.mesh.isEnabled() !== inView) {
+        d.mesh.setEnabled(inView);
+        d.shine.emitRate = inView ? d.baseRate : 0;
+      }
       if (Math.hypot(hero.x - d.mesh.position.x, (hero.z - d.mesh.position.z) * Math.SQRT1_2) < 16) {
         setGold(getGold() + d.value);
         sfx.play("coin_pickup");
         d.shine.dispose(false);
         d.mesh.dispose();
-        d.mat.dispose();
         goldDrops.splice(i, 1);
       }
     }
 
     for (let i = itemDrops.length - 1; i >= 0; i--) {
       const g = itemDrops[i];
+      const inView = Math.abs(g.mesh.position.z - lastCamZ) * Math.SQRT1_2 <= dropCullZ;
+      if (g.mesh.isEnabled() !== inView) {
+        g.mesh.setEnabled(inView);
+        g.shine.emitRate = inView ? g.baseRate : 0;
+      }
       if (time < g.guardUntil) continue;
       if (Math.hypot(hero.x - g.mesh.position.x, (hero.z - g.mesh.position.z) * Math.SQRT1_2) < 18) {
         if (inventory.addItem(g.itemId)) {
@@ -4765,11 +4824,15 @@ async function play() {
     }
 
     const chestSpin = Math.floor(time * 5.5) % 8;
+    for (const [cid, cMat] of chestDropMatCache) {
+      const tex = chestTextures[cid]?.[chestSpin];
+      if (tex && cMat.diffuseTexture !== tex) cMat.diffuseTexture = tex;
+    }
     for (let i = chestDrops.length - 1; i >= 0; i--) {
       const c = chestDrops[i];
-      if (c.frame !== chestSpin) {
-        c.mat.albedoTexture = c.frames[chestSpin];
-        c.frame = chestSpin;
+      const inView = Math.abs(c.mesh.position.z - lastCamZ) * Math.SQRT1_2 <= dropCullZ;
+      if (c.mesh.isEnabled() !== inView) {
+        c.mesh.setEnabled(inView);
       }
       if (time < c.guardUntil) continue;
       if (Math.hypot(hero.x - c.mesh.position.x, (hero.z - c.mesh.position.z) * Math.SQRT1_2) < 18) {
@@ -4779,7 +4842,6 @@ async function play() {
           showToast(`Looted ${CHESTS[c.chestId].name}`, 2.0, CHESTS[c.chestId].frames[0]);
           uncast(c.mesh);
           c.mesh.dispose();
-          c.mat.dispose();
           chestDrops.splice(i, 1);
         }
       }
@@ -4942,6 +5004,9 @@ async function play() {
     fire.update(time);
     const tRender0 = performance.now();
     scene.render();
+    while (pendingParticleDispose.length) {
+      pendingParticleDispose.pop()!.dispose(false);
+    }
     const tEnd = performance.now();
     if (tEnd - lastFpsUpdate >= 450) {
       lastFpsUpdate = tEnd;
@@ -4963,7 +5028,8 @@ async function play() {
       if (perfFrames >= 30) {
         const res = getResolutionInfo();
         const enabledLights = scene.lights.filter(l => l.isEnabled());
-        const shadowCasters = enabledLights.reduce((acc, l) => acc + (l.getShadowGenerator()?.getShadowMap()?.renderList?.length ?? 0), 0);
+        const sunCasterList = sunShadows.getShadowMap()?.renderList ?? [];
+        const shadowCasters = sunCasterList.filter(m => m.isEnabled() && m.isVisible).length;
         const perf = {
           fps: +engine.getFps().toFixed(1),
           avgFrameMs: +(perfTotal / perfFrames).toFixed(2),
