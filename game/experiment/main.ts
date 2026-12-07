@@ -64,7 +64,7 @@ import {
 } from "./equipment";
 import { createInventoryUI } from "./inventory";
 import { sfx } from "./audio";
-import { createWeatherSystem } from "./weather";
+import { attachWorldFog, createWeatherSystem } from "./weather";
 
 const viewport = document.querySelector("main")!;
 const pauseBtn = document.querySelector<HTMLButtonElement>("#pause-btn")!;
@@ -561,6 +561,7 @@ async function play() {
       m = new StandardMaterial("HP_" + hex, scene);
       m.disableLighting = true;
       m.emissiveColor = Color3.FromHexString(hex);
+      attachWorldFog(m);
       hpBarMatCache.set(hex, m);
     }
     return m;

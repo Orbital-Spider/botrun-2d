@@ -141,7 +141,7 @@ if (uWFogFocus.w > 0.002 || uWFogAnim.z > 0.002) {
   float wfW1 = sin(vPositionW.x * 0.015 + wfT * 0.36 + cos(vPositionW.z * 0.011 - wfT * 0.22));
   float wfW2 = cos(vPositionW.z * 0.017 + wfT * 0.28 - sin(vPositionW.x * 0.013 + wfT * 0.16));
   float wfWave = (wfW1 * 0.5 + wfW2 * 0.5) * uWFogAnim.y;
-  float wfH = clamp(1.0 - max(0.0, vPositionW.y) * uWFogColor.w, 0.36, 1.12);
+  float wfH = clamp(1.0 - max(0.0, vPositionW.y) * uWFogColor.w, 0.88, 1.04);
   float wfRad = smoothstep(uWFogFocus.z * 0.24, uWFogFocus.z * 1.15, wfDist + wfWave * 42.0);
   float wfMist = uWFogAnim.z * smoothstep(uWFogFocus.z * 0.14, uWFogFocus.z * 1.08, wfDist + wfWave * 54.0);
   float wfAmt = clamp((wfRad * uWFogFocus.w + wfMist * (0.68 + 0.32 * (0.5 + wfWave))) * wfH, 0.0, 0.94);
@@ -181,11 +181,11 @@ interface WeatherProfile {
 }
 
 const WEATHER_PROFILES: Record<WeatherKind, WeatherProfile> = {
-  clear: { cloud: 0, rain: 0, storm: 0, windX: -12, minDur: 110, maxDur: 200, label: "Clear" },
-  cloudy: { cloud: 0.72, rain: 0, storm: 0, windX: -24, minDur: 80, maxDur: 150, label: "Cloudy" },
-  drizzle: { cloud: 0.82, rain: 0.34, storm: 0, windX: -36, minDur: 85, maxDur: 155, label: "Drizzle" },
-  rain: { cloud: 0.94, rain: 0.72, storm: 0.12, windX: -54, minDur: 80, maxDur: 145, label: "Rain" },
-  storm: { cloud: 1.0, rain: 1.0, storm: 1.0, windX: -95, minDur: 65, maxDur: 120, label: "Storm" },
+  clear: { cloud: 0, rain: 0, storm: 0, windX: -12, minDur: 240, maxDur: 420, label: "Clear" },
+  cloudy: { cloud: 0.72, rain: 0, storm: 0, windX: -24, minDur: 75, maxDur: 135, label: "Cloudy" },
+  drizzle: { cloud: 0.82, rain: 0.34, storm: 0, windX: -36, minDur: 45, maxDur: 80, label: "Drizzle" },
+  rain: { cloud: 0.94, rain: 0.72, storm: 0.12, windX: -54, minDur: 40, maxDur: 75, label: "Rain" },
+  storm: { cloud: 1.0, rain: 1.0, storm: 1.0, windX: -95, minDur: 35, maxDur: 60, label: "Storm" },
 };
 
 const WEATHER_MODE_ORDER: readonly WeatherMode[] = ["auto", "clear", "cloudy", "drizzle", "rain", "storm"];
@@ -418,8 +418,8 @@ export function createWeatherSystem(
   }
   const mistBanks: MistBank[] = Array.from({ length: 10 }, (_, idx) => {
     const m = MeshBuilder.CreatePlane("WorldMist_" + idx, { width: 1, height: 1 }, scene);
-    // Slightly tilted toward camera so 3D mist sheets weave smoothly between terrain & tree trunks!
-    m.rotation.x = Math.PI * 0.34;
+    // Nearly horizontal canopy-level 3D mist sheets so mist floats smoothly over creatures & ground while weaving through tall treetops
+    m.rotation.x = Math.PI * 0.42;
     m.material = mistMat;
     m.isPickable = false;
     m.receiveShadows = false;
@@ -427,7 +427,7 @@ export function createWeatherSystem(
     return {
       mesh: m,
       x: 60 + Math.random() * 520,
-      y: 8 + (idx % 4) * 7 + Math.random() * 4,
+      y: 68 + (idx % 4) * 16 + Math.random() * 12,
       z: (Math.random() - 0.5) * 900,
       w: 170 + Math.random() * 130,
       h: 72 + Math.random() * 52,
@@ -442,7 +442,7 @@ export function createWeatherSystem(
   // --- Weather State Machine & Smooth Crossfading ---
   let mode: WeatherMode = "auto";
   let targetKind: WeatherKind = "clear";
-  let nextAutoSwitchAt = 75 + Math.random() * 65; // Start clear & sunny, then drift naturally into clouds/rain!
+  let nextAutoSwitchAt = 180 + Math.random() * 120; // Long clear sunny stretches; rain is an occasional cozy treat
   let cloudCover = 0;
   let rainIntensity = 0;
   let stormIntensity = 0;
@@ -458,35 +458,36 @@ export function createWeatherSystem(
   const pickNextAutoWeather = (current: WeatherKind): WeatherKind => {
     const r = Math.random();
     if (current === "clear") {
-      if (r < 0.52) return "cloudy";
-      if (r < 0.85) return "drizzle";
-      return "rain";
+      if (r < 0.78) return "cloudy";
+      if (r < 0.93) return "drizzle";
+      if (r < 0.98) return "rain";
+      return "storm";
     }
     if (current === "cloudy") {
-      if (r < 0.34) return "clear";
-      if (r < 0.72) return "drizzle";
-      if (r < 0.92) return "rain";
+      if (r < 0.76) return "clear";
+      if (r < 0.92) return "drizzle";
+      if (r < 0.98) return "rain";
       return "storm";
     }
     if (current === "drizzle") {
-      if (r < 0.32) return "cloudy";
-      if (r < 0.55) return "clear";
-      if (r < 0.86) return "rain";
+      if (r < 0.40) return "clear";
+      if (r < 0.72) return "cloudy";
+      if (r < 0.92) return "rain";
       return "storm";
     }
     if (current === "rain") {
-      if (r < 0.35) return "storm";
-      if (r < 0.72) return "drizzle";
-      return "cloudy";
+      if (r < 0.42) return "cloudy";
+      if (r < 0.80) return "drizzle";
+      return "storm";
     }
-    // After a dramatic storm, ease gently back into rain or drizzle!
-    return r < 0.55 ? "rain" : "drizzle";
+    // After a rare storm, wind gently back down into drizzle or cloudy clearing
+    return r < 0.55 ? "drizzle" : "cloudy";
   };
 
   function setMode(next: WeatherMode, nowTime = 0) {
     mode = next;
     if (next === "auto") {
-      nextAutoSwitchAt = nowTime + 65 + Math.random() * 60;
+      nextAutoSwitchAt = nowTime + 150 + Math.random() * 110;
     } else {
       targetKind = next;
       if (next === "storm") {
@@ -615,11 +616,12 @@ export function createWeatherSystem(
     worldFogState.focusZ = heroZ;
     worldFogState.radius = Math.max(150, baseFogRad);
     worldFogState.strength = fogScale <= 0 ? 0 : Math.min(0.92, nightFogBase * fogScale);
-    worldFogState.dayMist = fogScale <= 0 ? 0 : Math.min(0.62, dayMistFactor * (0.34 + rainIntensity * 0.22) * Math.min(1.2, fogScale));
+    // Rainy/cloudy daytime blue-white fog kept light & airy (66% reduced from initial pass)
+    worldFogState.dayMist = fogScale <= 0 ? 0 : Math.min(0.22, dayMistFactor * (0.115 + rainIntensity * 0.075) * Math.min(1.2, fogScale));
     worldFogState.r = fr;
     worldFogState.g = fg;
     worldFogState.b = fb;
-    worldFogState.heightFalloff = lerp(0.0042, 0.0068, dayMistFactor);
+    worldFogState.heightFalloff = lerp(0.0007, 0.0011, dayMistFactor);
     worldFogState.time = time;
     worldFogState.driftAmp = 0.22 + cloudCover * 0.28;
 
@@ -643,7 +645,7 @@ export function createWeatherSystem(
 
     // --- Update 3D Drifting World-Space Mist Banks ---
     const wantMistStrength =
-      fogScale <= 0 ? 0 : Math.max(dayMistFactor * (0.46 + rainIntensity * 0.26), nightFactor * 0.28) * Math.min(1.2, fogScale);
+      fogScale <= 0 ? 0 : Math.max(dayMistFactor * (0.155 + rainIntensity * 0.09), nightFactor * 0.28) * Math.min(1.2, fogScale);
     const zSpan = (viewHalfH + 140) / slope;
     const xSpan = viewHalfW + 140;
     if (!mistInitialized) {
