@@ -7,7 +7,7 @@ import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTextur
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
-import {V,camera,fires,fireMaterials,height,scene,sky,sun,sunShadows,setSunDirection,depth,footOf,props,type FireSpot} from "./world";
+import {V,camera,fires,fireMaterials,FIRE_ROARING_KEY,FIRE_EMBERS_KEY,height,scene,sky,sun,sunShadows,setSunDirection,depth,footOf,props,type FireSpot} from "./world";
 
 export type TimePhase = "Day" | "Dusk" | "Night" | "Dawn";
 
@@ -131,48 +131,70 @@ export function campfire(){
     p.start();return p;
   }
 
-  // Each fire owns its particles & computed light anchor; the single shared PointLight hops to the closest visible fire.
+  // Each fire owns its particles & computed light anchor; the single shared PointLight hops to the closest visible lit fire.
   function build(spot:FireSpot){
-    const embers=spot.key==="93630188-d917-47ba-8e0a-1092b6c8bbe2";
     const origin=new V(),smoke=new V(),lightPos=new V();
-    const sparks=plume(origin,"Sparks",embers?2:6,1.1,new Color4(1,.68,.13,.9),new Color4(1,.15,.01,0));
-    const fume=plume(smoke,"Smoke",embers?3:5,1.7,new Color4(.45,.43,.4,.18),new Color4(.5,.5,.5,0));
-    const flame=embers?null:plume(origin,"Flame",12,.45,new Color4(1,.56,.11,.7),new Color4(1,.22,.02,0));
+    const sparks=plume(origin,"Sparks",6,1.1,new Color4(1,.68,.13,.9),new Color4(1,.15,.01,0));
+    const fume=plume(smoke,"Smoke",5,1.7,new Color4(.45,.43,.4,.18),new Color4(.5,.5,.5,0));
+    const flame=plume(origin,"Flame",12,.45,new Color4(1,.56,.11,.7),new Color4(1,.22,.02,0));
     const source={
-      embers,
+      embers:spot.visualState==="embers",
+      lastVisual:spot.visualState,
       scale:1,
-      range:embers?145:225,
+      range:spot.visualState==="embers"?145:225,
       lightPos,
       origin,
       spot,
-      active:true,
-      systems:[sparks,fume,flame].filter((p):p is ParticleSystem=>p!==null).map(p=>({p,rate:p.emitRate})),
+      active:false,
+      sparks,
+      fume,
+      flame,
+      systems:[sparks,fume,flame],
       place(s:FireSpot){
         source.spot=s;const scale=source.scale=Math.sqrt(s.sx*s.sy);
-        const size=64,foot=footOf(s.key,size),a=anchors.get(s.key)??{x:size/2,y:foot-(embers?9:21)};
+        const isEmbers=s.visualState==="embers";
+        source.embers=isEmbers;
+        const anchorKey=isEmbers?FIRE_EMBERS_KEY:FIRE_ROARING_KEY;
+        const size=64,foot=footOf(anchorKey,size),a=anchors.get(anchorKey)??{x:size/2,y:foot-(isEmbers?9:21)};
         const z=depth(s.row),x=s.x+(a.x-size/2)*s.sx,ground=height(x,z);
         const up=(foot-a.y)*s.sy/Math.SQRT1_2;
         origin.set(x,ground+up,z-1.5);
-        smoke.set(x,ground+up+(embers?4:18)*s.sy,z-1.5);
-        lightPos.set(x,ground+(embers?12:30)*s.sy,z+(foot-a.y)*(embers?1:.4)*s.sy/Math.SQRT1_2);
-        source.range=(embers?145:225)*scale;
-        for(const [p,size,speed] of [[sparks,2,embers?18:35],[fume,9,14],[flame,5,18]] as const){
-          if(!p)continue;
+        smoke.set(x,ground+up+(isEmbers?4:18)*s.sy,z-1.5);
+        lightPos.set(x,ground+(isEmbers?12:30)*s.sy,z+(foot-a.y)*(isEmbers?1:.4)*s.sy/Math.SQRT1_2);
+        source.range=(isEmbers?145:225)*scale;
+        for(const [p,pSize,speed] of [[sparks,2,isEmbers?18:35],[fume,9,14],[flame,5,18]] as const){
           p.minEmitBox=new V(-4*s.sx,0,-2*scale);p.maxEmitBox=new V(4*s.sx,2*s.sy,2*scale);
-          p.minEmitPower=speed*scale;p.maxEmitPower=speed*1.6*scale;p.minSize=size*.5*scale;p.maxSize=size*scale;
+          p.minEmitPower=speed*scale;p.maxEmitPower=speed*1.6*scale;p.minSize=pSize*.5*scale;p.maxSize=pSize*scale;
         }
       },
-      dispose(){source.systems.forEach(({p})=>p.dispose(false))}
+      applyRates(active:boolean){
+        if(!active||source.spot.burnRemaining<=0){
+          sparks.emitRate=0;fume.emitRate=0;flame.emitRate=0;
+          sparks.reset();fume.reset();flame.reset();
+          return;
+        }
+        if(source.spot.visualState==="embers"){
+          sparks.emitRate=2;fume.emitRate=3;flame.emitRate=0;
+          flame.reset();
+        }else{
+          sparks.emitRate=6;fume.emitRate=5;flame.emitRate=12;
+        }
+      },
+      dispose(){source.systems.forEach(p=>p.dispose(false))}
     };
     source.place(spot);
+    source.applyRates(false);
     return source;
   }
 
   const anchors=new Map<string,{x:number,y:number}>();
-  for(const key of new Set(fires.map(f=>f.key)))measure(key);
+  measure(FIRE_ROARING_KEY);
+  measure(FIRE_EMBERS_KEY);
   function measure(key:string){
     if(anchors.has(key))return;
-    const img=new Image();img.src=props.find(p=>p.id===key)!.file.replace(".png","-emission.png");
+    const prop=props.find(p=>p.id===key);
+    if(!prop||("abandoned" in prop&&prop.abandoned))return;
+    const img=new Image();img.src=prop.file.replace(".png","-emission.png");
     img.decode().then(()=>{
       const c=document.createElement("canvas");c.width=img.width;c.height=img.height;
       const g=c.getContext("2d")!;g.drawImage(img,0,0);
@@ -277,14 +299,17 @@ export function campfire(){
     let nearestDist = Infinity;
 
     for(const s of sources){
+      const visualChanged=s.spot.visualState!==s.lastVisual;
+      if(visualChanged){
+        s.lastVisual=s.spot.visualState;
+        s.place(s.spot);
+      }
+      const isLit=s.spot.burnRemaining>0;
       const distance=Math.abs(s.lightPos.z-camZ)*Math.SQRT1_2;
-      const active=distance<viewHalfH+s.range*Math.SQRT1_2+32;
-      if(active!==s.active){
+      const active=isLit && distance<viewHalfH+s.range*Math.SQRT1_2+32;
+      if(active!==s.active||visualChanged){
         s.active=active;
-        for(const {p,rate} of s.systems){
-          p.emitRate=active?rate:0;
-          if(!active)p.reset();
-        }
+        s.applyRates(active);
       }
       if(active && distance < nearestDist){
         nearestDist = distance;

@@ -347,8 +347,24 @@ const rhythms={
   tent:[.38,60,150], campfire:[.14,0,0]
 } as const;
 export const props=[...woodland.scenery,...additions];
-export type FireSpot={key:string,x:number,row:number,sx:number,sy:number};
+export const FIRE_ROARING_KEY="cf68a6a9-b59d-4559-a5da-219afad286e7";
+export const FIRE_EMBERS_KEY="93630188-d917-47ba-8e0a-1092b6c8bbe2";
+export const FIRE_COLD_KEY="9286cb08-a7de-4d9e-bdc2-9af17c250a5d";
+export const FIRE_MAX_BURN_SEC=300;
+export const FIRE_WOOD_SEC=90;
+export const FIRE_LOW_EMBER_SEC=35;
+export type FireVisualState="roaring"|"embers"|"cold";
+export type FireSpot={key:string,x:number,row:number,sx:number,sy:number,burnRemaining:number,visualState:FireVisualState};
+export const isCampfireKey=(key:string)=>key===FIRE_ROARING_KEY||key===FIRE_EMBERS_KEY||key===FIRE_COLD_KEY;
 export const litFire=(key:string)=>woodland.scenery.some(p=>p.id===key&&p.family.includes("campfire")&&!("abandoned" in p&&p.abandoned));
+function visualForBurn(burn:number):FireVisualState{
+  if(burn<=0)return "cold";
+  if(burn<=FIRE_LOW_EMBER_SEC)return "embers";
+  return "roaring";
+}
+function keyForVisual(v:FireVisualState):string{
+  return v==="cold"?FIRE_COLD_KEY:v==="embers"?FIRE_EMBERS_KEY:FIRE_ROARING_KEY;
+}
 // Optional scaleX and scaleY follow the position. A missing scale is 1.
 export type Placement=[string,number,number]|[string,number,number,number,number];
 export const footOf=(key:string,size:number)=>(footprints as Record<string,number>)[key]??Math.round(size*.92);
@@ -431,7 +447,72 @@ function buildNorthForestPlacements():Placement[]{
 }
 
 const initialPlacements:Placement[]=[...(placements as Placement[]),...buildNorthForestPlacements()];
-export const fires:FireSpot[]=initialPlacements.flatMap(([key,x,row,sx=1,sy=1])=>litFire(key)?[{key,x,row,sx,sy}]:[]);
+export const fires:FireSpot[]=initialPlacements.flatMap(([key,x,row,sx=1,sy=1])=>{
+  if(isEditorMode){
+    if(!litFire(key))return [];
+    const vs:FireVisualState=key===FIRE_EMBERS_KEY?"embers":"roaring";
+    return [{key,x,row,sx,sy,burnRemaining:999999,visualState:vs}];
+  }
+  if(!isCampfireKey(key))return [];
+  const vs:FireVisualState=key===FIRE_COLD_KEY?"cold":key===FIRE_EMBERS_KEY?"embers":"roaring";
+  const burn=vs==="cold"?0:vs==="embers"?30:140;
+  return [{key,x,row,sx,sy,burnRemaining:burn,visualState:vs}];
+});
+/** Randomize lit/unlit state & remaining burn durations across all roadside camps (called on start, new Bot, and new stretch). */
+export function randomizeCampfires(){
+  if(isEditorMode||fires.length===0)return;
+  let litCount=0;
+  let coldCount=0;
+  for(const f of fires){
+    // ~60% chance a camp starts lit with a random duration inside the burn range (45s..240s), ~40% unlit cold pit.
+    if(Math.random()<0.6){
+      f.burnRemaining=45+Math.random()*195;
+      litCount++;
+    }else{
+      f.burnRemaining=0;
+      coldCount++;
+    }
+    f.visualState=visualForBurn(f.burnRemaining);
+    f.key=keyForVisual(f.visualState);
+  }
+  // Guarantee at least one lit camp and one cold camp on every stretch when multiple camps exist.
+  if(fires.length>=2){
+    if(litCount===0){
+      const pickFire=fires[Math.floor(Math.random()*fires.length)];
+      pickFire.burnRemaining=75+Math.random()*140;
+      pickFire.visualState=visualForBurn(pickFire.burnRemaining);
+      pickFire.key=keyForVisual(pickFire.visualState);
+    }else if(coldCount===0){
+      const pickFire=fires[Math.floor(Math.random()*fires.length)];
+      pickFire.burnRemaining=0;
+      pickFire.visualState="cold";
+      pickFire.key=FIRE_COLD_KEY;
+    }
+  }
+}
+/** Advance burn timers on all lit campfires; returns any campfires that just extinguished this tick. */
+export function tickCampfires(dt:number):FireSpot[]{
+  if(isEditorMode||dt<=0)return [];
+  const burnedOut:FireSpot[]=[];
+  for(const f of fires){
+    if(f.burnRemaining<=0)continue;
+    f.burnRemaining=Math.max(0,f.burnRemaining-dt);
+    const nextState=visualForBurn(f.burnRemaining);
+    if(nextState!==f.visualState){
+      f.visualState=nextState;
+      f.key=keyForVisual(nextState);
+    }
+    if(f.burnRemaining<=0)burnedOut.push(f);
+  }
+  return burnedOut;
+}
+/** Light or stoke a campfire with 1–3 firewood bundles (more wood = longer burn time). */
+export function stokeCampfire(spot:FireSpot,woodCount:number){
+  const add=Math.max(1,Math.min(3,Math.round(woodCount)))*FIRE_WOOD_SEC;
+  spot.burnRemaining=Math.min(FIRE_MAX_BURN_SEC,Math.max(0,spot.burnRemaining)+add);
+  spot.visualState=visualForBurn(spot.burnRemaining);
+  spot.key=keyForVisual(spot.visualState);
+}
 export const fireMaterials:PBRMaterial[]=[];
 // Live access for the dev-only map editor. Gameplay never calls these.
 export const editable={add(_:Placement){},move(_i:number,_x:number,_row:number){},scale(_i:number,_sx:number,_sy:number){},remove(_i:number){},replace(_:Placement[]){},shadow(_key:string,_spec:ShadowSpec|null){}};
@@ -442,61 +523,70 @@ function scenery(){
   const shadowFrames=(key:string,frames:Mesh[])=>shadowSources.get(key)??shadowSources.set(key,frames.map((f,i)=>{
     const c=f.clone(key+" shadow frame "+i)!;c.isVisible=true;c.layerMask=SHADOW_ONLY;c.receiveShadows=false;c.position.set(0,-1000,0);return c;
   })).get(key)!;
+  const ensureFrames=(key:string)=>{
+    let frames=sources.get(key);
+    if(frames)return frames;
+    const prop=props.find(p=>key.startsWith(p.id))!;
+    const kind=prop.family.includes("tent")?"tent":prop.family.includes("campfire")&&!("abandoned" in prop && prop.abandoned)?"campfire":prop.kind;
+    const leafy=/bush|sap/.test(prop.family);
+    const rhythm=leafy?rhythms.tree:rhythms[kind as keyof typeof rhythms];
+    const file=prop.file.replace(".png",key.slice(prop.id.length)+(rhythm?"-ambient.png":".png"));
+    const material=spriteMaterial(key,file);
+    if(kind==="campfire"){
+      material.emissiveTexture=texture(prop.file.replace(".png","-emission.png"));
+      material.unlit=true;
+      material.emissiveColor.set(.12,.10,.07);
+      fireMaterials.push(material);
+    }
+    const foot=(footprints as Record<string,number>)[key];
+    frames=Array.from({length:rhythm?5:1},(_,frame)=>{
+      const mesh=upright(key+" frame "+frame,prop.size,(foot??Math.round(prop.size*.92))-prop.size/2,material);
+      if(kind==="campfire"||kind==="grass"||kind==="flowers")mesh.receiveShadows=false;
+      if((prop.kind==="log"&&diagonalLogs.has(key)) || kind==="tent"){
+        const vertices=mesh.getVerticesData(VertexBuffer.PositionKind)!;
+        const normals=mesh.getVerticesData(VertexBuffer.NormalKind)!;
+        const flat=prop.kind==="log"?.90:kind==="tent"?.24:.12;
+        const normal=new V(0,flat,1-flat).normalize();
+        for(let i=0;i<vertices.length;i+=3){
+          const h=vertices[i+1];
+          vertices[i+1]=h*(1-flat)+.15;
+          vertices[i+2]=h*flat/slope;
+          normals[i]=0;normals[i+1]=normal.y/slope;normals[i+2]=normal.z;
+        }
+        mesh.setVerticesData(VertexBuffer.PositionKind,vertices);
+        mesh.setVerticesData(VertexBuffer.NormalKind,normals);
+      }
+      if(rhythm){
+        const uv=mesh.getVerticesData(VertexBuffer.UVKind)!;
+        for(let i=0;i<uv.length;i+=2)uv[i]=(frame+uv[i])/5;
+        mesh.setVerticesData(VertexBuffer.UVKind,uv);
+      }
+      mesh.isVisible=false;
+      return mesh;
+    });
+    sources.set(key,frames);
+    return frames;
+  };
+  // Preload all 3 campfire visual states (roaring, embers, cold pit) so dynamic lighting/burning swaps with zero hitch.
+  if(!isEditorMode){
+    ensureFrames(FIRE_ROARING_KEY);
+    ensureFrames(FIRE_EMBERS_KEY);
+    ensureFrames(FIRE_COLD_KEY);
+  }
   const makeItem=(entry:Placement,index:number)=>{
     const [key,x,row,sx=1,sy=1]=entry;
     const prop=props.find(p=>key.startsWith(p.id))!;
     const kind=prop.family.includes("tent")?"tent":prop.family.includes("campfire")&&!("abandoned" in prop && prop.abandoned)?"campfire":prop.kind;
     const leafy=/bush|sap/.test(prop.family);
     const rhythm=leafy?rhythms.tree:rhythms[kind as keyof typeof rhythms];
-    let frames=sources.get(key);
-    if(!frames){
-      const file=prop.file.replace(".png",key.slice(prop.id.length)+(rhythm?"-ambient.png":".png"));
-      const material=spriteMaterial(key,file);
-      if(kind==="campfire"){
-        material.emissiveTexture=texture(prop.file.replace(".png","-emission.png"));
-        material.unlit=true;
-        material.emissiveColor.set(.12,.10,.07);
-        fireMaterials.push(material);
-      }
-      // Measured at the material's alpha cutoff across all five tree frames.
-      // Log entries are the diagonal silhouettes, measured from their opaque pixels.
-      const foot=(footprints as Record<string,number>)[key];
-      frames=Array.from({length:rhythm?5:1},(_,frame)=>{
-        const mesh=upright(key+" frame "+frame,prop.size,(foot??Math.round(prop.size*.92))-prop.size/2,material);
-        if(kind==="campfire"||kind==="grass"||kind==="flowers")mesh.receiveShadows=false;
-        if((prop.kind==="log"&&diagonalLogs.has(key)) || kind==="tent"){
-          // Lay the painted length along the ground. Trading height for depth
-          // preserves the silhouette in this fixed 45-degree camera.
-          const vertices=mesh.getVerticesData(VertexBuffer.PositionKind)!;
-          const normals=mesh.getVerticesData(VertexBuffer.NormalKind)!;
-          const flat=prop.kind==="log"?.90:kind==="tent"?.24:.12;
-          // Normals face the sun side (+z) so painted fronts keep the same light as before the sun moved behind them.
-          const normal=new V(0,flat,1-flat).normalize();
-          for(let i=0;i<vertices.length;i+=3){
-            const h=vertices[i+1];
-            vertices[i+1]=h*(1-flat)+.15;
-            vertices[i+2]=h*flat/slope;
-            normals[i]=0;normals[i+1]=normal.y/slope;normals[i+2]=normal.z;
-          }
-          mesh.setVerticesData(VertexBuffer.PositionKind,vertices);
-          mesh.setVerticesData(VertexBuffer.NormalKind,normals);
-        }
-        if(rhythm){
-          const uv=mesh.getVerticesData(VertexBuffer.UVKind)!;
-          for(let i=0;i<uv.length;i+=2)uv[i]=(frame+uv[i])/5;
-          mesh.setVerticesData(VertexBuffer.UVKind,uv);
-        }
-        mesh.isVisible=false;
-        return mesh;
-      });
-      sources.set(key,frames);
-    }
+    const frames=ensureFrames(key);
+    const fireSpot=!isEditorMode&&isCampfireKey(key)?(fires.find(f=>f.x===x&&f.row===row)??null):null;
     // A stable per-placement depth tiebreak keeps overlapping cards on the same row from z-fighting.
     const z=depth(row)+((index*0.6180339)%1)*.1;
     const start=rhythm?rhythm[1]+Math.random()*(rhythm[2]-rhythm[1]):0;
     const casts=kind!=="campfire"&&kind!=="grass"&&kind!=="flowers"&&!("abandoned" in prop&&prop.abandoned);
     const contour=casts&&contourKind(prop)?contourCaster(key,prop.file.replace(".png",key.slice(prop.id.length)+".png"),prop.size,footOf(key,prop.size)):null;
-    return {key,x,row,sx,sy,index,z,contour,shadow:null as InstancedMesh|null,casts,y:height(x,z),frames,rhythm,start,phase:Math.floor(Math.random()*5),instance:null as InstancedMesh|null};
+    return {key,x,row,sx,sy,index,z,contour,shadow:null as InstancedMesh|null,casts,y:height(x,z),frames,rhythm,start,phase:Math.floor(Math.random()*5),instance:null as InstancedMesh|null,fireSpot};
   };
   type Item=ReturnType<typeof makeItem>;
   let items=initialPlacements.map(makeItem);
@@ -539,7 +629,13 @@ function scenery(){
       return;
     }
     let frame=0;
-    if(item.rhythm){
+    let activeFrames=item.frames;
+    if(item.fireSpot){
+      const vs=item.fireSpot.visualState;
+      const dynKey=keyForVisual(vs);
+      activeFrames=ensureFrames(dynKey);
+      frame=vs==="cold"?0:(Math.floor(time/rhythms.campfire[0])+item.phase)%activeFrames.length;
+    }else if(item.rhythm){
       const [seconds,min,max]=item.rhythm;
       if(!max)frame=(Math.floor(time/seconds)+item.phase)%5;
       else if(time>=item.start){
@@ -548,7 +644,7 @@ function scenery(){
         else frame=Math.min(step,8-step);
       }
     }
-    const source=item.frames[frame];
+    const source=activeFrames[frame];
     if(item.instance&&item.instance.sourceMesh!==source)release(item);
     if(!item.instance){
       const mesh=new InstancedMesh(item.key,source);

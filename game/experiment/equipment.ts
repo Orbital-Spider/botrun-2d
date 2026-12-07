@@ -122,17 +122,38 @@ export interface LootDef {
   restoreEp?: number;
   speedBoostSec?: number;
   powerBoostSec?: number;
+  isFuel?: boolean;
+  isKindling?: boolean;
   description: string;
 }
 
 export const LOOT: Record<string, LootDef> = {
+  "loot-firewood": {
+    id: "loot-firewood",
+    name: "Firewood",
+    icon: "./equipment/icons/loot-firewood.png",
+    price: 5,
+    sellPrice: 2,
+    isFuel: true,
+    description: "Campfire wood (use 1–3 with Kindling to light or stoke a campfire)",
+  },
+  "loot-dry-grass": {
+    id: "loot-dry-grass",
+    name: "Dry Grass",
+    icon: "./equipment/icons/loot-dry-grass.png",
+    price: 3,
+    sellPrice: 1,
+    isKindling: true,
+    description: "Dry kindling bundle (pair with Firewood to light a cold campfire)",
+  },
   "loot-scraps": {
     id: "loot-scraps",
     name: "Linen Rag Scraps",
     icon: "./equipment/icons/loot-scraps.png",
     price: 6,
     sellPrice: 3,
-    description: "Frayed linen rags salvaged from torn gear (Sell 3G)",
+    isKindling: true,
+    description: "Frayed linen rags · Kindling for campfires (Sell 3G)",
   },
   "loot-scraps-2": {
     id: "loot-scraps-2",
@@ -140,7 +161,8 @@ export const LOOT: Record<string, LootDef> = {
     icon: "./equipment/icons/loot-scraps-2.png",
     price: 6,
     sellPrice: 3,
-    description: "Shredded wool cloth strips tied with twine (Sell 3G)",
+    isKindling: true,
+    description: "Shredded wool cloth strips · Kindling for campfires (Sell 3G)",
   },
   "loot-scraps-3": {
     id: "loot-scraps-3",
@@ -148,7 +170,8 @@ export const LOOT: Record<string, LootDef> = {
     icon: "./equipment/icons/loot-scraps-3.png",
     price: 6,
     sellPrice: 3,
-    description: "Tattered woven burlap patches from battle (Sell 3G)",
+    isKindling: true,
+    description: "Tattered burlap patches · Kindling for campfires (Sell 3G)",
   },
   "loot-slime-gel": {
     id: "loot-slime-gel",
@@ -688,28 +711,39 @@ export function rollChestId(danger = 0): string {
   return "chest-wooden";
 }
 
-/** Open a chest into zero, one, or several items (plus optional bonus gold). */
+/** Open a chest into zero, one, or several items (plus optional bonus gold and camp fuel/kindling). */
 export function openChest(chestId: string): { items: string[]; gold: number } {
   const chest = CHESTS[chestId];
   if (!chest) return { items: [], gold: 0 };
   const r = Math.random();
+  let items: string[] = [];
+  let gold = 0;
   if (chest.tier === "wooden") {
     if (r < 0.1) return { items: [], gold: 0 }; // rarely empty
-    if (r < 0.65) return { items: [clothId(0)], gold: 1 };
-    if (r < 0.85) return { items: [clothId(1)], gold: 2 };
-    if (r < 0.96) return { items: [pick(WEAPON_IDS)], gold: 2 };
-    return { items: [r < 0.985 ? clothId(2) : clothId(3)], gold: 3 };
+    else if (r < 0.65) { items = [clothId(0)]; gold = 1; }
+    else if (r < 0.85) { items = [clothId(1)]; gold = 2; }
+    else if (r < 0.96) { items = [pick(WEAPON_IDS)]; gold = 2; }
+    else { items = [r < 0.985 ? clothId(2) : clothId(3)]; gold = 3; }
+    if (Math.random() < 0.48) items.push(Math.random() < 0.62 ? "loot-firewood" : "loot-dry-grass");
+    return { items, gold };
   }
   if (chest.tier === "red") {
-    if (r < 0.4) return { items: [clothId(1)], gold: 3 };
-    if (r < 0.72) return { items: [clothId(2)], gold: 4 };
-    if (r < 0.88) return { items: [clothId(1), pick(WEAPON_IDS)], gold: 4 };
-    return { items: [clothId(3)], gold: 5 };
+    if (r < 0.4) { items = [clothId(1)]; gold = 3; }
+    else if (r < 0.72) { items = [clothId(2)]; gold = 4; }
+    else if (r < 0.88) { items = [clothId(1), pick(WEAPON_IDS)]; gold = 4; }
+    else { items = [clothId(3)]; gold = 5; }
+    if (Math.random() < 0.55) {
+      items.push("loot-firewood");
+      if (Math.random() < 0.45) items.push("loot-dry-grass");
+    }
+    return { items, gold };
   }
   // Prismatic
-  if (r < 0.38) return { items: [clothId(2), clothId(2)], gold: 6 };
-  if (r < 0.78) return { items: [clothId(3)], gold: 8 };
-  return { items: [clothId(3), clothId(2)], gold: 10 };
+  if (r < 0.38) { items = [clothId(2), clothId(2)]; gold = 6; }
+  else if (r < 0.78) { items = [clothId(3)]; gold = 8; }
+  else { items = [clothId(3), clothId(2)]; gold = 10; }
+  if (Math.random() < 0.6) items.push("loot-firewood", "loot-firewood");
+  return { items, gold };
 }
 
 /** Roll randomized NPC Cloth equipment weighted by road progress (0 = south, 1 = north). */
@@ -748,6 +782,9 @@ export function getItemPrice(id: string): number {
 export function rollShopStock(tab: ShopCategory, count = 6): string[] {
   if (tab === "misc") {
     const pool = [
+      "loot-firewood",
+      "loot-firewood",
+      "loot-dry-grass",
       "loot-cow-milk",
       "loot-pork-cooked-2",
       "loot-wolf-cooked-2",

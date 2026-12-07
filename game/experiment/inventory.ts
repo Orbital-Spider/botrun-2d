@@ -121,6 +121,15 @@ const STYLES = `
 .inv-cons-tag.ep{color:#7cd8ff;border:1px solid #3bb2eb88}
 .inv-cons-tag.buff{color:#e6a8ff;border:1px solid #bf66f288}
 .inv-cons-tag.raw{color:#ffbe78;border:1px solid #e0863a88}
+.inv-cons-tag.fuel{color:#ffcf7a;border:1px solid #d98c3288}
+.inv-cons-tag.tinder{color:#e8d39b;border:1px solid #a8925a88}
+#inv-overlay.bag-only .inv-paperdoll{display:none}
+#inv-overlay.bag-only .inv-left-stack{height:auto;align-self:flex-end}
+#inv-overlay.bag-only .inv-bag-stage{flex:0 0 auto;aspect-ratio:1 / 1}
+.inv-bag-head{display:none}
+#inv-overlay.bag-only .inv-bag-head{display:flex;justify-content:space-between;padding:4px 8px}
+#inv-overlay.bag-only .inv-bag-head b{font-size:12.5px;color:#fff4d8;text-shadow:1px 1px 0 #000}
+#inv-overlay.bag-only .inv-bag-head small{font-size:10px;color:#e0c385;text-shadow:1px 1px 0 #000}
 /* Loot Chest inviting shimmer + floating particle VFX */
 .inv-slot.chest-slot{
   border-color:#f7c948;
@@ -357,6 +366,7 @@ export interface InventoryController {
   setGold(amount: number): void;
   setLevel(level: number): void;
   setVitals(vitals: InventoryVitals): void;
+  setCanEquip(allowed: boolean): void;
   refresh(): void;
 }
 
@@ -368,8 +378,9 @@ export function createInventoryUI(options: {
   onChange: () => void;
   onGoldChange?: (delta: number) => void;
   onConsume?: (lootId: string) => string;
+  onBlockedAction?: (msg: string) => void;
 }): InventoryController {
-  const { mount, equipped, bag, sheet, onChange, onGoldChange, onConsume } = options;
+  const { mount, equipped, bag, sheet, onChange, onGoldChange, onConsume, onBlockedAction } = options;
 
   if (!document.getElementById("inv-styles")) {
     const style = document.createElement("style");
@@ -385,6 +396,10 @@ export function createInventoryUI(options: {
   root.addEventListener("pointerdown", e => e.stopPropagation());
   root.innerHTML = `
     <div class="inv-left-stack">
+      <header class="inv-head inv-bag-head">
+        <b>Bag</b>
+        <small>Equip gear at Camp</small>
+      </header>
       <div class="inv-paperdoll">
         <div class="inv-col" data-col="left"></div>
         <div class="inv-hero-col">
@@ -472,6 +487,7 @@ export function createInventoryUI(options: {
   let coinTick = 0;
   let activeTab: ShopCategory = "weapon";
   let shopOpen = false;
+  let canEquip = true;
   let suppressCloseUntil = 0;
   const stock: Record<ShopCategory, (string | null)[]> = {
     weapon: rollShopStock("weapon", 6),
@@ -592,7 +608,17 @@ export function createInventoryUI(options: {
     } else if (chest) {
       subParts.push(`${chest.tier} Chest`);
     } else if (loot) {
-      subParts.push(loot.isFood ? (loot.cookable ? "Raw Food" : "Cooked Food") : "Loot");
+      subParts.push(
+        loot.isFuel
+          ? "Campfire Fuel"
+          : loot.isKindling
+            ? "Kindling"
+            : loot.isFood
+              ? loot.cookable
+                ? "Raw Food"
+                : "Cooked Food"
+              : "Loot"
+      );
     }
 
     const chips: { text: string; cls?: string }[] = [];
@@ -1199,7 +1225,9 @@ export function createInventoryUI(options: {
 
     infoEl.replaceChildren();
     const noteSpan = document.createElement("span");
-    noteSpan.textContent = "Tap: equip/use · Hold: info · Drag to yellow: sell";
+    noteSpan.textContent = canEquip
+      ? "Tap: equip/use · Hold: info · Drag to yellow: sell"
+      : "Bag only (equip at Camp) · Combine 3× anytime · Hold: info";
     infoEl.appendChild(noteSpan);
     combineSlot.replaceChildren();
     if (combinable.length > 0) {
@@ -1259,7 +1287,11 @@ export function createInventoryUI(options: {
             if (canAddToBag(bag, itemId, BAG_SLOTS)) {
               bag.push(itemId);
               const it = ITEMS[itemId];
-              gained.push(`${it.name} (${it.star}★)`);
+              const lt = LOOT[itemId];
+              const ch = CHESTS[itemId];
+              if (it) gained.push(`${it.name} (${it.star}★)`);
+              else if (lt) gained.push(lt.name);
+              else if (ch) gained.push(ch.name);
             }
           }
           if (reward.gold > 0) {
@@ -1297,6 +1329,11 @@ export function createInventoryUI(options: {
             tag.textContent = "BUFF";
           }
           if (loot.star !== undefined) btn.classList.add(`cons-q${loot.star}`);
+          btn.appendChild(tag);
+        } else if (loot.isFuel || loot.isKindling) {
+          const tag = document.createElement("span");
+          tag.className = `inv-cons-tag ${loot.isFuel ? "fuel" : "tinder"}`;
+          tag.textContent = loot.isFuel ? "WOOD" : "FIRE";
           btn.appendChild(tag);
         }
         btn.title = `${loot.name}${entry.count > 1 ? ` ×${entry.count}` : ""} — ${loot.description} (${canConsume ? "tap to use 1, " : ""}hold for info, drag to sell for ${loot.sellPrice}G each)`;
@@ -1338,6 +1375,12 @@ export function createInventoryUI(options: {
         star.textContent = `${item.star}★`;
         btn.appendChild(star);
         attachDragToSell(btn, entry.indices, id, () => {
+          if (!canEquip) {
+            sfx.play("ui_click", 0.55);
+            note = "Equip gear at Camp.";
+            onBlockedAction?.("Equip gear at Camp.");
+            return;
+          }
           let targetSlot: EquipSlot = item.slot;
           // Fill W2 offhand automatically when equipping a second weapon while W1 is occupied.
           if (item.slot === "weapon1" && equipped.weapon1 && !equipped.weapon2) {
@@ -1425,6 +1468,12 @@ export function createInventoryUI(options: {
     },
     setVitals(_v: InventoryVitals) {
       // HP/EP/XP bars are shown live on the bottom HUD character bar.
+    },
+    setCanEquip(allowed: boolean) {
+      if (canEquip === allowed) return;
+      canEquip = allowed;
+      root.classList.toggle("bag-only", !canEquip);
+      if (!root.hidden) refresh();
     },
     refresh,
   };

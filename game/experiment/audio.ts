@@ -33,25 +33,25 @@ export type SfxName =
   | "footstep";
 
 const SFX_FILES: Record<SfxName, { url: string; volume: number; jitter?: number; bassBoost?: number; lowpassHz?: number }> = {
-  goldshot_charge: { url: "./audio/goldshot-charge.wav", volume: 0.72, jitter: 0.03, bassBoost: 4.5 },
-  goldshot_hit: { url: "./audio/goldshot-hit.wav", volume: 0.78, jitter: 0.05, bassBoost: 4.5 },
+  goldshot_charge: { url: "./audio/goldshot-charge.wav", volume: 0.46, jitter: 0.03, bassBoost: 4.5 },
+  goldshot_hit: { url: "./audio/goldshot-hit.wav", volume: 0.50, jitter: 0.05, bassBoost: 4.5 },
   golden_potion: { url: "./audio/golden-potion.wav", volume: 0.72, jitter: 0.03 },
-  rescue_strike: { url: "./audio/rescue-strike.wav", volume: 0.9, jitter: 0.01 },
+  rescue_strike: { url: "./audio/rescue-strike.wav", volume: 0.58, jitter: 0.01 },
   level_up: { url: "./audio/level-up.wav", volume: 0.72, jitter: 0.01, bassBoost: 3.5 },
   level_holy: { url: "./audio/level-holy.wav", volume: 0.07, jitter: 0.02, bassBoost: 1 },
   level_choir: { url: "./audio/level-choir.wav", volume: 0.52, jitter: 0.01 },
   level_thunder: { url: "./audio/level-thunder.wav", volume: 0.78, jitter: 0.05, bassBoost: 4, lowpassHz: 480 },
   player_death: { url: "./audio/player-death.wav", volume: 0.85, jitter: 0.01 },
   grace_revive: { url: "./audio/grace-revive.wav", volume: 0.85, jitter: 0.01 },
-  weapon_swoosh: { url: "./audio/weapon-swoosh.wav", volume: 0.42, jitter: 0.1 },
-  hit_club: { url: "./audio/hit-club.wav", volume: 0.55, jitter: 0.08 },
-  hit_blade: { url: "./audio/hit-blade.wav", volume: 0.55, jitter: 0.08 },
-  hit_punch: { url: "./audio/hit-punch.wav", volume: 0.52, jitter: 0.08 },
-  bow_shot: { url: "./audio/bow-shot.wav", volume: 0.58, jitter: 0.06 },
-  special_slam: { url: "./audio/special-slam.wav", volume: 0.72, jitter: 0.05 },
-  slime_splat: { url: "./audio/slime-splat.wav", volume: 0.58, jitter: 0.08 },
-  wolf_bite: { url: "./audio/wolf-bite.wav", volume: 0.55, jitter: 0.08 },
-  wolf_death: { url: "./audio/wolf-death.wav", volume: 0.58, jitter: 0.06 },
+  weapon_swoosh: { url: "./audio/weapon-swoosh.wav", volume: 0.27, jitter: 0.1 },
+  hit_club: { url: "./audio/hit-club.wav", volume: 0.35, jitter: 0.08 },
+  hit_blade: { url: "./audio/hit-blade.wav", volume: 0.35, jitter: 0.08 },
+  hit_punch: { url: "./audio/hit-punch.wav", volume: 0.34, jitter: 0.08 },
+  bow_shot: { url: "./audio/bow-shot.wav", volume: 0.37, jitter: 0.06 },
+  special_slam: { url: "./audio/special-slam.wav", volume: 0.46, jitter: 0.05 },
+  slime_splat: { url: "./audio/slime-splat.wav", volume: 0.37, jitter: 0.08 },
+  wolf_bite: { url: "./audio/wolf-bite.wav", volume: 0.35, jitter: 0.08 },
+  wolf_death: { url: "./audio/wolf-death.wav", volume: 0.37, jitter: 0.06 },
   coin_pickup: { url: "./audio/coin-pickup.wav", volume: 0.45, jitter: 0.08 },
   chest_open: { url: "./audio/chest-open.wav", volume: 0.68, jitter: 0.03 },
   equip_gear: { url: "./audio/equip-gear.wav", volume: 0.52, jitter: 0.06 },
@@ -337,6 +337,42 @@ class AudioEngine {
     }
   }
 
+  /** Warm whoosh + crackle burst when lighting or stoking a campfire. */
+  playFireLight() {
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const dur = 0.55;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const k = i / len;
+      const env = Math.sin(Math.min(1, k / 0.16) * (Math.PI / 2)) * Math.pow(1 - k, 1.5);
+      const w = Math.random() * 2 - 1;
+      lp = lp * 0.72 + w * 0.28;
+      const pop = Math.random() < 0.004 ? (Math.random() * 2 - 1) * 2.4 : 0;
+      d[i] = Math.max(-1, Math.min(1, (lp * 0.8 + pop * 0.45) * env));
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(340, now);
+    bp.frequency.exponentialRampToValueAtTime(1150, now + 0.14);
+    bp.frequency.exponentialRampToValueAtTime(420, now + dur);
+    bp.Q.value = 0.85;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.78;
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.master);
+    src.start(now);
+  }
+
   /** Distinct escalating RPG SFX for each campfire cooking outcome: burned, 0★, 1★, 2★, 3★. */
   playCookOutcome(tier: "burn" | 0 | 1 | 2 | 3) {
     this.stopCookSizzle();
@@ -611,12 +647,12 @@ class AudioEngine {
   }
 
   /** Call once per frame from the render loop to smoothly crossfade ambience, footsteps, and occasional music. */
-  update(options: { dt: number; isNight: boolean; nightFactor?: number; campfireDist: number; running: boolean; alive?: boolean }) {
+  update(options: { dt: number; isNight: boolean; nightFactor?: number; campfireDist: number; campfireLit?: boolean; running: boolean; sprint?: boolean; alive?: boolean }) {
     if (document.hidden || this.backgrounded) return;
     if (!this.unlocked) return;
     this.elapsed += options.dt;
 
-    // Crossfade Day / Night meadow ambience + proximity campfire crackle
+    // Crossfade Day / Night meadow ambience + clearly audible proximity campfire crackle
     if (this.ctx && this.ctx.state === "running") {
       const now = this.ctx.currentTime;
       const dayGain = this.ambGains.day;
@@ -626,17 +662,20 @@ class AudioEngine {
       if (dayGain) dayGain.gain.setTargetAtTime(0.02 + (1 - nf) * 0.22, now, 0.6);
       if (nightGain) nightGain.gain.setTargetAtTime(nf * 0.24, now, 0.6);
       if (fireGain) {
-        const proximity = Math.max(0, 1 - options.campfireDist / 165);
-        fireGain.gain.setTargetAtTime(proximity * proximity * 0.42, now, 0.25);
+        const lit = options.campfireLit ?? true;
+        const proximity = lit ? Math.max(0, 1 - options.campfireDist / 240) : 0;
+        const targetFire = proximity > 0 ? Math.pow(proximity, 1.35) * 0.85 : 0;
+        fireGain.gain.setTargetAtTime(targetFire, now, 0.22);
       }
     }
 
-    // Soft rhythmic footsteps while running
+    // Soft rhythmic footsteps while moving (relaxed cadence while jogging, brisk while sprinting)
     if (options.running) {
       this.stepTimer -= options.dt;
       if (this.stepTimer <= 0) {
-        this.play("footstep", 0.9);
-        this.stepTimer = 0.27;
+        const isSprint = Boolean(options.sprint);
+        this.play("footstep", isSprint ? 0.92 : 0.75);
+        this.stepTimer = isSprint ? 0.25 : 0.36;
       }
     } else {
       this.stepTimer = 0.08;

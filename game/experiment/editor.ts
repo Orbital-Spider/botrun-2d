@@ -283,7 +283,7 @@ export async function edit(){
   }
   let message="";
   function refresh(){
-    fire.sync(list.filter(e=>litFire(e.key)).map(({key,x,row,sx,sy})=>({key,x,row,sx,sy})));
+    fire.sync(list.filter(e=>litFire(e.key)).map(({key,x,row,sx,sy})=>({key,x,row,sx,sy,burnRemaining:999999,visualState:key==="93630188-d917-47ba-8e0a-1092b6c8bbe2"?"embers":"roaring"})));
     panel.querySelectorAll<HTMLButtonElement>("[data-tool]").forEach(b=>b.classList.toggle("on",b.dataset.tool===tool));
     tiles.forEach((t,k)=>t.classList.toggle("on",chosen.includes(k)));
     $<HTMLButtonElement>("#undo").disabled=!undo.length;$<HTMLButtonElement>("#redo").disabled=!redo.length;

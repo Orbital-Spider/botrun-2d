@@ -28,6 +28,12 @@ import {
   followCamera,
   desktopPointer,
   fires,
+  randomizeCampfires,
+  tickCampfires,
+  stokeCampfire,
+  FIRE_WOOD_SEC,
+  FIRE_MAX_BURN_SEC,
+  type FireSpot,
   resize,
   getResolutionInfo,
   stepResolution,
@@ -94,7 +100,24 @@ const fogDitherPattern = (() => {
 const muteBtn = document.querySelector<HTMLButtonElement>("#mute")!;
 const campActionsEl = document.querySelector<HTMLElement>("#camp-actions")!;
 const campBtn = document.querySelector<HTMLButtonElement>("#camp-btn")!;
+const campBtnLbl = campBtn.querySelector<HTMLElement>("span")!;
 const cookBtn = document.querySelector<HTMLButtonElement>("#cook-btn")!;
+const fireBtn = document.querySelector<HTMLButtonElement>("#fire-btn")!;
+const fireBtnIcon = fireBtn.querySelector<HTMLImageElement>("img")!;
+const fireBtnLbl = fireBtn.querySelector<HTMLElement>("span")!;
+const firePopEl = document.querySelector<HTMLElement>("#fire-pop")!;
+const fireHeadIcoEl = document.querySelector<HTMLImageElement>("#fire-head-ico")!;
+const fireTitleEl = document.querySelector<HTMLElement>("#fire-title")!;
+const fireWoodHaveEl = document.querySelector<HTMLElement>("#fire-wood-have b")!;
+const fireCloseBtn = document.querySelector<HTMLButtonElement>("#fire-close")!;
+const fireStatusEl = document.querySelector<HTMLElement>("#fire-status")!;
+const fireWoodRowEl = document.querySelector<HTMLElement>("#fire-wood-row")!;
+const fireKindlingRowEl = document.querySelector<HTMLElement>("#fire-kindling-row")!;
+const fireActBtn = document.querySelector<HTMLButtonElement>("#fire-act")!;
+const SPRITE_FIRE_ROARING = "./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png";
+const SPRITE_FIRE_EMBERS = "./meadow/woodland/93630188-d917-47ba-8e0a-1092b6c8bbe2.png";
+const SPRITE_FIRE_COLD = "./meadow/woodland/9286cb08-a7de-4d9e-bdc2-9af17c250a5d.png";
+const SPRITE_FIREWOOD = "./equipment/icons/loot-firewood.png";
 const cookPopEl = document.querySelector<HTMLElement>("#cook-pop")!;
 const cookCloseBtn = document.querySelector<HTMLButtonElement>("#cook-close")!;
 const cookListEl = document.querySelector<HTMLElement>("#cook-list")!;
@@ -148,10 +171,17 @@ const runSummaryEl = runOverEl.querySelector<HTMLElement>("[data-summary]")!;
 const newBotBtn = document.querySelector<HTMLButtonElement>("#new-bot")!;
 const output = document.querySelector("output")!;
 
+function syncHudOffset() {
+  const hudLower = document.querySelector<HTMLElement>("#hud-lower");
+  if (hudLower && hudLower.offsetHeight > 0) {
+    viewport.style.setProperty("--hud-bottom", `${hudLower.offsetHeight + 8}px`);
+  }
+}
 function updateResButton() {
   const info = getResolutionInfo();
   resBtn.textContent = `Res ${info.artWidth}×${info.artHeight}`;
   resBtn.title = `Game ${info.artWidth}×${info.artHeight} (${info.scale}× integer pixel scale · buffer ${info.renderWidth}×${info.renderHeight})`;
+  syncHudOffset();
 }
 function updateFullscreen() {
   const active = !!document.fullscreenElement || viewport.classList.contains("expanded");
@@ -464,6 +494,7 @@ function hideLoadingScreen() {
 }
 
 async function play() {
+  randomizeCampfires();
   setLoadProgress(0.05, "Preparing Wildflower Meadow…");
   const animateScenery = await setupWorld(setLoadProgress);
   const baseHumanTex = texture(atlas);
@@ -564,6 +595,13 @@ async function play() {
       next: 0,
       respawnAt: 0,
       hitFlashUntil: 0,
+      sprinting: false,
+      animPhase: 0,
+      animScale: 1,
+      wanderX: x,
+      wanderZ: depth(options.row),
+      wanderNext: 1.5 + Math.random() * 5,
+      wandering: false,
     };
   }
   type Actor = ReturnType<typeof makeActor>;
@@ -624,7 +662,7 @@ async function play() {
     speed: 92,
   });
 
-  const bag: string[] = ["loot-wolf-meat", "chest-wooden", "weapon-shank-0"];
+  const bag: string[] = ["loot-wolf-meat", "chest-wooden", "weapon-shank-0", "loot-firewood", "loot-dry-grass"];
   const gold = document.querySelector<HTMLElement>("#gold b")!;
   const getGold = () => Math.max(0, Number(gold.textContent) || 0);
   const setGold = (val: number) => {
@@ -1688,34 +1726,48 @@ async function play() {
       showToast(text);
       return text;
     },
+    onBlockedAction: msg => {
+      showToast(msg, 1.8);
+    },
   });
   inventory.setGold(getGold());
   inventory.setLevel(level);
+  inventory.setCanEquip(false);
   recalcHeroCaps(false);
   hero.hp = hero.maxHp;
   ep = maxEp;
   updateBagLabel();
   updateRunHud();
 
+  const toggleBagWithContext = () => {
+    const near = nearestCampfireDist();
+    const inCamp = Boolean(atCamp || (near.spot && near.dist < 110));
+    inventory.setCanEquip(mode === "dev" || inCamp);
+    inventory.toggle();
+  };
+
   bagBtn.onclick = () => {
     sfx.play("ui_click");
     menuPop.hidden = true;
-    inventory.toggle();
+    closeFireUI();
+    toggleBagWithContext();
   };
   window.addEventListener("keydown", e => {
     if (e.key === "i" || e.key === "I" || e.key === "Tab") {
       e.preventDefault();
       sfx.play("ui_click");
-      inventory.toggle();
+      closeFireUI();
+      toggleBagWithContext();
     } else if (e.key === "p" || e.key === "P") {
       if (!inventory.isOpen() && runOverEl.hidden) {
         sfx.play("ui_click");
         setPaused(!paused);
       }
     } else if (e.key === "Escape") {
-      if (cookOpen) closeCookingUI();
+      if (firePopOpen) closeFireUI();
+      else if (cookOpen) closeCookingUI();
       else if (inventory.isOpen()) inventory.close();
-    } else if (e.code === "Space" && !inventory.isOpen() && !cookOpen && !paused && runOverEl.hidden) {
+    } else if (e.code === "Space" && !inventory.isOpen() && !cookOpen && !firePopOpen && !paused && runOverEl.hidden) {
       e.preventDefault();
       triggerWeaponSpecial("w1");
     }
@@ -1951,6 +2003,189 @@ async function play() {
   let cookPos = 0; // 0..1 cursor position across heat bar
   let cookSpeed = 0.56; // crosses bar in ~1.78s
 
+  // Campfire Lighting / Stoking UI state
+  let firePopOpen = false;
+  let fireTargetSpot: FireSpot | null = null;
+  let fireWoodChoice = 1;
+  let fireKindlingChoice: string | null = null;
+
+  const countWoodInBag = () => bag.filter(id => Boolean(LOOT[id]?.isFuel)).length;
+  const getKindlingCounts = () => {
+    const counts = new Map<string, number>();
+    for (const id of bag) {
+      if (LOOT[id]?.isKindling) counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return counts;
+  };
+  const formatBurnTime = (sec: number) => {
+    const s = Math.max(0, Math.ceil(sec));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${m}:${rem < 10 ? "0" : ""}${rem}`;
+  };
+
+  function closeFireUI() {
+    firePopOpen = false;
+    fireTargetSpot = null;
+    firePopEl.hidden = true;
+  }
+
+  function renderFireUI() {
+    const spot = fireTargetSpot ?? nearestCampfireDist().spot;
+    if (!spot) {
+      closeFireUI();
+      return;
+    }
+    fireTargetSpot = spot;
+    const isLit = spot.burnRemaining > 0;
+    const woodHave = countWoodInBag();
+    const kindlingMap = getKindlingCounts();
+    const kindlingIds = Array.from(kindlingMap.keys());
+    if (!fireKindlingChoice || !kindlingMap.has(fireKindlingChoice)) {
+      fireKindlingChoice = kindlingIds[0] ?? null;
+    }
+    if (woodHave > 0 && fireWoodChoice > woodHave) {
+      fireWoodChoice = Math.min(3, woodHave);
+    } else if (fireWoodChoice < 1) {
+      fireWoodChoice = 1;
+    }
+
+    fireHeadIcoEl.src =
+      spot.visualState === "cold"
+        ? SPRITE_FIRE_COLD
+        : spot.visualState === "embers"
+          ? SPRITE_FIRE_EMBERS
+          : SPRITE_FIRE_ROARING;
+    fireWoodHaveEl.textContent = String(woodHave);
+    fireTitleEl.textContent = isLit ? "STOKE" : "LIGHT FIRE";
+    fireStatusEl.textContent = isLit ? `· ${formatBurnTime(spot.burnRemaining)}` : "· Cold";
+
+    fireWoodRowEl.replaceChildren();
+    for (let n = 1; n <= 3; n++) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `fire-wood-btn${fireWoodChoice === n && woodHave >= n ? " sel" : ""}`;
+      b.disabled = woodHave < n;
+      const addedSec = Math.max(0, Math.min(FIRE_MAX_BURN_SEC - spot.burnRemaining, n * FIRE_WOOD_SEC));
+      b.innerHTML = `<span class="fire-wood-top"><img class="camp-ico-sm" src="${SPRITE_FIREWOOD}" alt=""><b>${n}×</b></span><small>+${formatBurnTime(addedSec)}</small>`;
+      b.onclick = () => {
+        if (woodHave < n) return;
+        fireWoodChoice = n;
+        sfx.play("ui_click", 0.7);
+        renderFireUI();
+      };
+      fireWoodRowEl.appendChild(b);
+    }
+
+    fireKindlingRowEl.hidden = isLit;
+    if (!isLit) {
+      fireKindlingRowEl.replaceChildren();
+      if (kindlingIds.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "fire-kindling-miss";
+        empty.textContent = "Need Kindling";
+        fireKindlingRowEl.appendChild(empty);
+      } else {
+        for (const id of kindlingIds) {
+          const def = LOOT[id];
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = `fire-kindling-btn${id === fireKindlingChoice ? " sel" : ""}`;
+          b.title = def.name;
+          const img = document.createElement("img");
+          img.src = def.icon;
+          img.alt = def.name;
+          const tag = document.createElement("span");
+          tag.className = "k-tag";
+          tag.textContent = "Tinder";
+          const cnt = document.createElement("small");
+          cnt.textContent = `×${kindlingMap.get(id)}`;
+          b.append(img, tag, cnt);
+          b.onclick = () => {
+            fireKindlingChoice = id;
+            sfx.play("ui_click", 0.7);
+            renderFireUI();
+          };
+          fireKindlingRowEl.appendChild(b);
+        }
+      }
+    }
+
+    const canAct = woodHave >= fireWoodChoice && (isLit || Boolean(fireKindlingChoice));
+    fireActBtn.disabled = !canAct;
+    if (!canAct) {
+      fireActBtn.innerHTML = `<img class="camp-ico-md" src="${SPRITE_FIREWOOD}" alt=""><span>${woodHave < 1 ? "NEED WOOD" : "NEED TINDER"}</span>`;
+    } else {
+      const ico = isLit ? SPRITE_FIREWOOD : SPRITE_FIRE_ROARING;
+      const lbl = isLit ? `ADD ${fireWoodChoice}× WOOD` : `LIGHT (${fireWoodChoice}×)`;
+      fireActBtn.innerHTML = `<img class="camp-ico-md" src="${ico}" alt=""><span>${lbl}</span>`;
+    }
+  }
+
+  fireBtn.onclick = () => {
+    if (hero.hp <= 0) return;
+    sfx.play("ui_click");
+    if (firePopOpen) {
+      closeFireUI();
+      return;
+    }
+    closeCookingUI();
+    const { spot } = nearestCampfireDist();
+    if (!spot) return;
+    fireTargetSpot = spot;
+    fireWoodChoice = 1;
+    firePopOpen = true;
+    firePopEl.hidden = false;
+    syncHudOffset();
+    renderFireUI();
+  };
+  fireCloseBtn.onclick = () => {
+    sfx.play("ui_click");
+    closeFireUI();
+  };
+  fireActBtn.onclick = () => {
+    const spot = fireTargetSpot;
+    if (!spot) return;
+    const isLit = spot.burnRemaining > 0;
+    const woodHave = countWoodInBag();
+    if (woodHave < fireWoodChoice) return;
+    if (!isLit && (!fireKindlingChoice || !bag.includes(fireKindlingChoice))) return;
+
+    // Consume 1-3 Firewood
+    let remainingWood = fireWoodChoice;
+    for (let i = bag.length - 1; i >= 0 && remainingWood > 0; i--) {
+      if (LOOT[bag[i]]?.isFuel) {
+        bag.splice(i, 1);
+        remainingWood--;
+      }
+    }
+    // Consume 1 Kindling when lighting a cold campfire
+    let kindlingName = "";
+    if (!isLit && fireKindlingChoice) {
+      const kIdx = bag.indexOf(fireKindlingChoice);
+      if (kIdx !== -1) {
+        kindlingName = LOOT[fireKindlingChoice]?.name ?? "Kindling";
+        bag.splice(kIdx, 1);
+      }
+    }
+
+    stokeCampfire(spot, fireWoodChoice);
+    sfx.playFireLight();
+    const fz = depth(spot.row);
+    spawnBurst(spot.x, fz, new Color4(1, 0.72, 0.2, 1), 24, 16, new Color4(1, 0.35, 0.08, 1));
+    updateBagLabel();
+    updateRunHud();
+    inventory.refresh();
+    closeFireUI();
+
+    if (!isLit && mode === "play" && !atCamp) {
+      enterCampRest(true, spot);
+      showToast(`Lit campfire (${fireWoodChoice}× Wood + ${kindlingName} · ${formatBurnTime(spot.burnRemaining)})`, 2.4);
+    } else {
+      showToast(`Stoked campfire (+${fireWoodChoice}× Wood · ${formatBurnTime(spot.burnRemaining)} left)`, 2.0);
+    }
+  };
+
   const steerRing = makeGroundRing("Steer ring", "#f7d45c", 14);
   const focusRing = makeGroundRing("Focus ring", "#ff5e4d", 18);
 
@@ -1964,7 +2199,7 @@ async function play() {
     cookPopEl.hidden = true;
     cookCursorEl.style.left = "0%";
     cookActBtn.classList.remove("sizzling");
-    cookActBtn.textContent = "PUT ON FIRE 🔥";
+    cookActBtn.innerHTML = `<img class="camp-ico-sm" src="${SPRITE_FIRE_ROARING}" alt=""><span>PUT ON FIRE</span>`;
   }
 
   function renderCookingUI() {
@@ -2009,7 +2244,10 @@ async function play() {
     }
     cookActBtn.disabled = false;
     cookActBtn.classList.toggle("sizzling", cookSizzling);
-    cookActBtn.textContent = cookSizzling ? "PULL OFF FIRE!" : `COOK 1× ${LOOT[cookSelectedId!]?.name.replace(/^Raw\s+/i, "") ?? "MEAT"} 🔥`;
+    const selDef = cookSelectedId ? LOOT[cookSelectedId] : undefined;
+    const cookIco = cookSizzling ? SPRITE_FIRE_ROARING : selDef?.icon ?? SPRITE_FIRE_ROARING;
+    const cookLbl = cookSizzling ? "PULL OFF!" : `COOK ${selDef?.name.replace(/^Raw\s+/i, "") ?? "MEAT"}`;
+    cookActBtn.innerHTML = `<img class="camp-ico-md" src="${cookIco}" alt=""><span>${cookLbl}</span>`;
   }
 
   function resolveCookAttempt(pos: number) {
@@ -2076,12 +2314,24 @@ async function play() {
 
   cookBtn.onclick = () => {
     if (hero.hp <= 0) return;
+    const near = nearestCampfireDist();
+    const fireSpot = activeCampFire ?? near.spot;
+    if (!fireSpot || fireSpot.burnRemaining <= 0) {
+      showToast("Light the campfire first!", 1.8);
+      return;
+    }
     sfx.play("ui_click");
+    closeFireUI();
     if (cookOpen) {
       closeCookingUI();
     } else {
+      // Auto-rest at camp when opening campfire cooking in Play mode
+      if (mode === "play" && !atCamp) {
+        enterCampRest(true, fireSpot);
+      }
       cookOpen = true;
       cookPopEl.hidden = false;
+      syncHudOffset();
       cookSizzling = false;
       cookPos = 0;
       cookCursorEl.style.left = "0%";
@@ -2135,7 +2385,8 @@ async function play() {
       "cloth-head-0", "cloth-shoulders-0", "cloth-chest-0", "cloth-hands-0", "cloth-pants-0", "cloth-boots-0",
       "cloth-head-1", "cloth-shoulders-1", "cloth-chest-1", "cloth-hands-1", "cloth-pants-1", "cloth-boots-1",
       "cloth-head-2", "cloth-shoulders-2", "cloth-chest-2", "cloth-hands-2", "cloth-pants-2", "cloth-boots-2",
-      "cloth-head-0", "loot-bear-fur", "loot-cow-milk", "loot-pork-chop", "loot-boar-tusk", "loot-spider-silk", "loot-shroom-cap", "weapon-bow-0"
+      "cloth-head-0", "loot-bear-fur", "loot-cow-milk", "loot-pork-chop", "loot-boar-tusk", "loot-spider-silk", "loot-shroom-cap", "weapon-bow-0",
+      "loot-firewood", "loot-firewood", "loot-firewood", "loot-dry-grass", "loot-dry-grass"
     );
     setGold(Math.max(getGold(), 120));
     grace = Math.max(grace, 3);
@@ -2199,6 +2450,8 @@ async function play() {
     campTarget = null;
     activeCampFire = null;
     closeCookingUI();
+    closeFireUI();
+    randomizeCampfires();
     clearLevelUpVfx();
     graceAnim = null;
     graceRedRing.isVisible = false;
@@ -2215,7 +2468,7 @@ async function play() {
     invulnUntil = time + 1.5;
     for (const k of Object.keys(hero.equipped) as (keyof EquippedMap)[]) delete hero.equipped[k];
     hero.equipped.weapon1 = "weapon-club-0";
-    bag.splice(0, bag.length, "loot-wolf-meat", "chest-wooden", "weapon-shank-0");
+    bag.splice(0, bag.length, "loot-wolf-meat", "chest-wooden", "weapon-shank-0", "loot-firewood", "loot-dry-grass");
     setGold(25);
     inventory.setLevel(1);
     recalcHeroCaps(false);
@@ -2240,7 +2493,7 @@ async function play() {
 
   function nearestCampfireDist() {
     let best = Infinity;
-    let spot = fires[0];
+    let spot: FireSpot | undefined = fires[0];
     for (const f of fires) {
       const d = Math.hypot(hero.x - f.x, (hero.z - depth(f.row)) * Math.SQRT1_2);
       if (d < best) {
@@ -2251,25 +2504,57 @@ async function play() {
     return { dist: best, spot };
   }
 
+  function nearestLitCampfireDist() {
+    let best = Infinity;
+    for (const f of fires) {
+      if (f.burnRemaining <= 0) continue;
+      const d = Math.hypot(hero.x - f.x, (hero.z - depth(f.row)) * Math.SQRT1_2);
+      if (d < best) best = d;
+    }
+    return best;
+  }
+
+  function enterCampRest(quiet = false, chosenSpot?: FireSpot) {
+    const spot = chosenSpot ?? nearestCampfireDist().spot;
+    if (!spot || spot.burnRemaining <= 0) {
+      showToast("Campfire is cold — light it with Firewood & Kindling first!", 2.2);
+      return;
+    }
+    atCamp = true;
+    steerTarget = null;
+    campTarget = null;
+    activeCampFire = spot;
+    inventory.setCanEquip(true);
+    if (!quiet) {
+      showToast("Resting at Camp · Equip gear, Cook, or tap to walk around", 2.6);
+    }
+  }
+
   campBtn.onclick = () => {
     if (hero.hp <= 0) return;
     sfx.play("ui_click");
-    atCamp = !atCamp;
-    if (atCamp) {
-      steerTarget = null;
-      campTarget = null;
-      activeCampFire = nearestCampfireDist().spot;
-      showToast("Resting at Camp · Tap to walk around, Cook, or open Bag/Shop", 2.6);
+    if (!atCamp) {
+      enterCampRest(false);
     } else {
+      atCamp = false;
       campTarget = null;
       activeCampFire = null;
       closeCookingUI();
+      closeFireUI();
       showToast("Continuing run!");
     }
   };
 
   canvas.addEventListener("pointerdown", e => {
-    if (inventory.isOpen() || cookOpen || !runOverEl.hidden || !hero.hp) return;
+    if (firePopOpen) {
+      closeFireUI();
+      return;
+    }
+    if (cookOpen) {
+      if (!cookSizzling) closeCookingUI();
+      return;
+    }
+    if (inventory.isOpen() || !runOverEl.hidden || !hero.hp) return;
     const rect = canvas.getBoundingClientRect();
     const pick = scene.pick(e.clientX - rect.left, e.clientY - rect.top, m => terrains.includes(m as Mesh));
     if (!pick?.pickedPoint) return;
@@ -2314,6 +2599,7 @@ async function play() {
     if (a.action !== action) {
       a.action = action;
       a.start = t;
+      a.animPhase = 0;
     }
   };
 
@@ -2403,6 +2689,21 @@ async function play() {
       }
     }
 
+    // Bonus campfire fuel (Firewood) & kindling (Dry Grass) drops along the wilderness road
+    const woodChance =
+      b.kind === "bear" || b.kind === "boar" || b.kind === "shroom" || b.kind === "human"
+        ? 0.34
+        : 0.16;
+    const grassChance =
+      b.kind === "pig" || b.kind === "cow" || b.kind === "slime"
+        ? 0.32
+        : 0.18;
+    if (Math.random() < woodChance) {
+      itemDrops.push(dropItem("loot-firewood", b.x - 10, b.z + 4));
+    } else if (Math.random() < grassChance) {
+      itemDrops.push(dropItem("loot-dry-grass", b.x - 10, b.z + 4));
+    }
+
     // Reduced chest odds by 50% (Bears keep higher mini-boss chest odds)
     const chestChance = b.kind === "bear" ? 0.45 : 0.16 + b.danger * 0.08;
     if (Math.random() < chestChance) {
@@ -2486,7 +2787,9 @@ async function play() {
   function strike(a: Actor, b: Actor, damage: number, t: number) {
     if (t < a.next || a.hp <= 0 || b.hp <= 0) return;
     a.dir = face(b.x - a.x, b.z - a.z);
-    const attack: Action = a.kind === "human" && Math.random() < 0.45 ? "attack2" : "attack1";
+    // Kicks (attack2) are reserved strictly for unarmed combat; armed humans use jab (attack1) as placeholder weapon swing.
+    const hasWeapon = Boolean(a.equipped.weapon1 || a.equipped.weapon2);
+    const attack: Action = a.kind === "human" && !hasWeapon && Math.random() < 0.5 ? "attack2" : "attack1";
     const hasteMult = a === hero && t < hasteUntil ? 0.72 : 1;
     const baseCd =
       a.kind === "wolf" || a.kind === "spider"
@@ -2644,16 +2947,19 @@ async function play() {
   w1Btn.onclick = () => triggerWeaponSpecial("w1");
   w2Btn.onclick = () => triggerWeaponSpecial("w2");
 
-  function draw(a: Actor, t: number) {
+  function draw(a: Actor, t: number, dtStep = 0) {
     const x = a.x;
     const z = a.z;
+    const clip = a.spec.clips[a.action];
+    if (a.action === "move" && dtStep > 0) {
+      a.animPhase += dtStep * clip.fps * a.animScale;
+    }
     if (a !== hero && Math.abs(z - lastCamZ) * Math.SQRT1_2 > camera.orthoTop! + 160) {
       a.mesh.isVisible = a.bar.isVisible = a.fill.isVisible = false;
       return;
     }
     a.mesh.isVisible = true;
-    const clip = a.spec.clips[a.action];
-    const step = Math.floor((t - a.start) * clip.fps);
+    const step = a.action === "move" ? Math.floor(a.animPhase) : Math.floor((t - a.start) * clip.fps);
     const column = clip.column + (a.hp > 0 ? step % clip.count : Math.min(step, clip.count - 1));
     const row = directions.indexOf(a.dir);
     const cell = row * a.spec.cols + column;
@@ -2731,6 +3037,7 @@ async function play() {
   }
   setLoadProgress(1, "Ready!");
   hideLoadingScreen();
+  syncHudOffset();
 
   output.hidden = true;
   showToast("Tap ground to steer · Tap Gold Shots for 2× gold hits!", 3.2);
@@ -2755,13 +3062,50 @@ async function play() {
 
     const distTo = (a: Actor, b: Actor) => Math.hypot(a.x - b.x, (a.z - b.z) * Math.SQRT1_2);
     const hasteSpeed = time < hasteUntil ? 26 : 0;
-    const heroSpeed = 92 + hero.equipStats.speed * 4 + hasteSpeed;
     const heroRange = hero.equipped.weapon1 === "weapon-bow-0" ? 122 : 24;
+    const engageRange = Math.max(108, heroRange + 15);
 
     if (priorityTarget && priorityTarget.hp <= 0) priorityTarget = null;
 
+    // Sprint whenever any living creature is in aggro/engage range; otherwise travel at half-speed Jog.
+    // Both Jog and Sprint scale cleanly with the SPD stat and haste.
+    let heroThreatNearby = false;
+    if (hero.hp > 0 && !atCamp) {
+      if (priorityTarget && distTo(hero, priorityTarget) <= 180) {
+        heroThreatNearby = true;
+      } else {
+        for (const en of enemies) {
+          if (en.hp <= 0) continue;
+          const d = distTo(hero, en);
+          if (d <= engageRange || d <= en.aggro) {
+            heroThreatNearby = true;
+            break;
+          }
+        }
+      }
+    }
+    const heroSprintSpeed = 92 + hero.equipStats.speed * 4 + hasteSpeed;
+    const heroJogSpeed = 55 + hero.equipStats.speed * 2.4 + hasteSpeed * 0.6;
+    hero.sprinting = heroThreatNearby;
+    const heroSpeed = hero.sprinting ? heroSprintSpeed : heroJogSpeed;
+    hero.animScale = hero.sprinting
+      ? Math.min(1.45, heroSprintSpeed / 92)
+      : Math.min(1.15, (heroJogSpeed / 92) * 1.25);
+
     let heroRunning = false;
     let combatTarget: Actor | null = null;
+
+    if (!paused && dt > 0) {
+      const extinguished = tickCampfires(dt);
+      if (atCamp && activeCampFire && extinguished.includes(activeCampFire)) {
+        atCamp = false;
+        campTarget = null;
+        activeCampFire = null;
+        closeCookingUI();
+        if (firePopOpen) renderFireUI();
+        showToast("The campfire burned out! Add Firewood & Kindling to relight.", 2.6);
+      }
+    }
 
     const invOpen = inventory.isOpen();
     if (cookOpen && cookSizzling && !paused) {
@@ -2777,21 +3121,24 @@ async function play() {
       if (atCamp) {
         hero.hp = Math.min(hero.maxHp, hero.hp + hero.maxHp * 0.25 * dt);
         ep = Math.min(maxEp, ep + maxEp * 0.3 * dt);
-        if (!invOpen && !cookOpen && campTarget) {
+        if (!invOpen && !cookOpen && !firePopOpen && campTarget) {
           heroRunning = move(hero, campTarget.x, campTarget.z, heroSpeed, dt);
           if (!heroRunning) campTarget = null;
         }
         const fireAnchor = activeCampFire ?? nearestCampfireDist().spot;
-        const distFromCamp = Math.hypot(hero.x - fireAnchor.x, (hero.z - depth(fireAnchor.row)) * Math.SQRT1_2);
-        if (distFromCamp > 128) {
+        const distFromCamp = fireAnchor
+          ? Math.hypot(hero.x - fireAnchor.x, (hero.z - depth(fireAnchor.row)) * Math.SQRT1_2)
+          : Infinity;
+        if (!fireAnchor || fireAnchor.burnRemaining <= 0 || distFromCamp > 128) {
           atCamp = false;
           campTarget = null;
           activeCampFire = null;
           closeCookingUI();
-          showToast("Left camp · Continuing run!", 1.8);
+          closeFireUI();
+          showToast(fireAnchor && fireAnchor.burnRemaining <= 0 ? "Campfire went out!" : "Left camp · Continuing run!", 1.8);
         }
-      } else if (invOpen || cookOpen) {
-        // Opening Inventory or Cooking pauses ONLY the Bot's running (stands in place; world stays live).
+      } else if (cookOpen || firePopOpen) {
+        // Cooking or Fire Lighting pauses the Bot in place; Inventory/Bag stays live while the Bot keeps running!
         heroRunning = false;
       } else if (mode === "dev") {
         heroRunning = Boolean(devTarget && move(hero, devTarget.x, devTarget.z, heroSpeed, dt));
@@ -2807,7 +3154,6 @@ async function play() {
         }
 
         if (!steerTarget) {
-          const engageRange = Math.max(108, heroRange + 15);
           if (priorityTarget && distTo(hero, priorityTarget) <= 180) {
             combatTarget = priorityTarget;
           } else {
@@ -2854,6 +3200,7 @@ async function play() {
               if (curRow <= MAP_MIN_ROW + 220) {
                 stretch++;
                 clearDrops();
+                randomizeCampfires();
                 hero.x = road(3420);
                 hero.z = depth(3420);
                 lastRow = 3420;
@@ -2879,38 +3226,64 @@ async function play() {
       lastRow = heroRow;
     }
 
-    const { dist: campDist } = nearestCampfireDist();
-    const canCook = hasRawMeatInBag();
+    const { dist: campDist, spot: nearestFireSpot } = nearestCampfireDist();
+    const fireSpotForCamp = activeCampFire ?? nearestFireSpot;
+    const campLit = Boolean(fireSpotForCamp && fireSpotForCamp.burnRemaining > 0);
+    const canCook = campLit && hasRawMeatInBag();
+    const hasWood = countWoodInBag() > 0;
+    const canStoke = campLit && hasWood && (fireSpotForCamp?.burnRemaining ?? 0) < 160;
+    const burnLabel = campLit && fireSpotForCamp ? formatBurnTime(fireSpotForCamp.burnRemaining) : "";
+    const canEquipNow = mode === "dev" || atCamp || campDist < 110;
+    inventory.setCanEquip(canEquipNow);
+
     const campState =
-      hero.hp > 0 && !invOpen
-        ? mode === "play" && (campDist < 95 || atCamp)
-          ? `${atCamp ? "play-rest" : "play-near"}:${canCook ? 1 : 0}`
-          : mode === "dev" && campDist < 95 && canCook
-            ? "dev-near:1"
-            : "hide"
+      hero.hp > 0 && !invOpen && !firePopOpen && !cookOpen
+        ? campDist < 95 || atCamp
+          ? !campLit
+            ? "cold"
+            : mode === "play"
+              ? `${atCamp ? "play-rest" : "play-near"}:${canCook ? 1 : 0}:${canStoke ? 1 : 0}:${burnLabel}`
+              : `dev-lit:${canCook ? 1 : 0}:${canStoke ? 1 : 0}`
+          : "hide"
         : "hide";
     if (hudChanged("campUI", campState)) {
-      if (campState.startsWith("play-rest")) {
+      if (campState === "cold") {
+        campActionsEl.hidden = false;
+        campBtn.hidden = true;
+        cookBtn.hidden = true;
+        fireBtn.hidden = false;
+        fireBtnIcon.src = SPRITE_FIRE_ROARING;
+        fireBtnLbl.textContent = "Light Fire";
+      } else if (campState.startsWith("play-rest")) {
         campActionsEl.hidden = false;
         campBtn.hidden = false;
         cookBtn.hidden = !canCook;
-        campBtn.textContent = "Continue Run ▶";
+        fireBtn.hidden = !canStoke;
+        fireBtnIcon.src = SPRITE_FIREWOOD;
+        fireBtnLbl.textContent = "Stoke";
+        campBtnLbl.textContent = `Continue ▶ (${burnLabel})`;
         campBtn.classList.add("resting");
       } else if (campState.startsWith("play-near")) {
         campActionsEl.hidden = false;
-        campBtn.hidden = false;
+        // When player has everything ready to cook at a lit fire, show only Cook (which auto-rests).
+        campBtn.hidden = canCook;
         cookBtn.hidden = !canCook;
-        campBtn.textContent = "Rest at Camp";
+        fireBtn.hidden = true;
+        campBtnLbl.textContent = `Rest (${burnLabel})`;
         campBtn.classList.remove("resting");
-      } else if (campState === "dev-near:1") {
-        campActionsEl.hidden = false;
+      } else if (campState.startsWith("dev-lit")) {
+        campActionsEl.hidden = !(canCook || canStoke);
         campBtn.hidden = true;
-        cookBtn.hidden = false;
+        cookBtn.hidden = !canCook;
+        fireBtn.hidden = !canStoke;
+        fireBtnIcon.src = SPRITE_FIREWOOD;
+        fireBtnLbl.textContent = "Stoke";
       } else {
         campActionsEl.hidden = true;
       }
     }
     if (cookOpen && (!canCook || (campState === "hide" && campDist > 130))) closeCookingUI();
+    if (firePopOpen && campDist > 130) closeFireUI();
 
     let nearestInRange: Actor | null = null;
     let nearestDist = Infinity;
@@ -2932,9 +3305,43 @@ async function play() {
       }
 
       const d = distTo(hero, en);
-      const mobSpeed = en.baseSpeed + en.equipStats.speed * 2;
+      const mobSprintSpeed = en.baseSpeed + en.equipStats.speed * 2;
+      const mobJogSpeed = mobSprintSpeed * 0.6;
       const canAggro = en.hp > 0 && hero.hp > 0 && !paused && !atCamp;
-      const chasing = canAggro && d <= en.aggro && d > 22 && move(en, hero.x, hero.z, mobSpeed, dt);
+      const inAggro = canAggro && d <= en.aggro;
+      let moving = false;
+      if (inAggro) {
+        en.sprinting = true;
+        en.wandering = false;
+        en.animScale = Math.min(1.4, mobSprintSpeed / Math.max(24, en.baseSpeed));
+        moving = d > 22 && move(en, hero.x, hero.z, mobSprintSpeed, dt);
+      } else {
+        en.sprinting = false;
+        en.animScale = 0.72 * Math.min(1.35, mobSprintSpeed / Math.max(24, en.baseSpeed));
+        if (en.hp > 0 && !paused) {
+          const homeX = Math.max(40, Math.min(600, road(en.spawnRow) + en.offsetX));
+          const homeZ = depth(en.spawnRow);
+          const homeDist = Math.hypot(en.x - homeX, (en.z - homeZ) * Math.SQRT1_2);
+          if (homeDist > 38) {
+            en.wanderX = homeX;
+            en.wanderZ = homeZ;
+            en.wandering = true;
+          } else if (!en.wandering && time >= en.wanderNext) {
+            const ang = Math.random() * Math.PI * 2;
+            const rad = 10 + Math.random() * 20;
+            en.wanderX = Math.max(36, Math.min(604, homeX + Math.cos(ang) * rad));
+            en.wanderZ = Math.max(36, Math.min(maxWorldZ - 36, homeZ + Math.sin(ang) * rad * Math.SQRT2));
+            en.wandering = true;
+          }
+          if (en.wandering) {
+            moving = move(en, en.wanderX, en.wanderZ, mobJogSpeed, dt);
+            if (!moving) {
+              en.wandering = false;
+              en.wanderNext = time + 2.5 + Math.random() * 5.5;
+            }
+          }
+        }
+      }
       if (canAggro && d <= 24) {
         strike(en, hero, en.baseDmg, time);
       }
@@ -2948,9 +3355,9 @@ async function play() {
       const clip = en.spec.clips[en.action];
       const attackDur = clip.count / clip.fps;
       if (en.hp > 0 && (!isAttack(en.action) || time - en.start >= attackDur)) {
-        pose(en, chasing ? "move" : "idle", time);
+        pose(en, moving ? "move" : "idle", time);
       }
-      draw(en, time);
+      draw(en, time, dt);
     }
 
     if (hero.hp > 0 && !paused && !atCamp && !steerTarget && nearestInRange) {
@@ -2969,7 +3376,7 @@ async function play() {
     if (hero.hp > 0 && (!isAttack(hero.action) || time - hero.start >= heroAttackDur)) {
       pose(hero, heroRunning ? "move" : "idle", time);
     }
-    draw(hero, time);
+    draw(hero, time, dt);
 
     // Animate Gold Shots weapon halo & active multi-plane additive starbursts
     if (goldShotsOn && hero.hp > 0) {
@@ -3278,12 +3685,15 @@ async function play() {
     }
 
     const skyState = fire.getSkyState();
+    const litFireDist = nearestLitCampfireDist();
     sfx.update({
       dt: rawDt,
       isNight: skyState.nightFactor > 0.5,
       nightFactor: skyState.nightFactor,
-      campfireDist: campDist,
+      campfireDist: litFireDist,
+      campfireLit: Number.isFinite(litFireDist),
       running: !paused && heroRunning && hero.hp > 0,
+      sprint: hero.sprinting,
       alive: hero.hp > 0,
     });
 
