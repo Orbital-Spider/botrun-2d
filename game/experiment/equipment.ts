@@ -107,6 +107,22 @@ export function isChest(id: string): boolean {
   return id in CHESTS;
 }
 
+export type HudArtifactKey = "goldShots" | "goldenPotion" | "rescueStrike";
+
+export const ARTIFACT_ORDER: readonly { id: string; key: HudArtifactKey }[] = [
+  { id: "artifact-gold-shots", key: "goldShots" },
+  { id: "artifact-golden-potion", key: "goldenPotion" },
+  { id: "artifact-rescue-strike", key: "rescueStrike" },
+];
+
+export interface DiscoveryCtx {
+  unlocked: Record<HudArtifactKey, boolean>;
+  bag: readonly string[];
+  groundIds?: readonly string[];
+  kills?: number;
+  grace?: number;
+}
+
 export interface LootDef {
   id: string;
   name: string;
@@ -122,17 +138,91 @@ export interface LootDef {
   restoreEp?: number;
   speedBoostSec?: number;
   powerBoostSec?: number;
+  isFuel?: boolean;
+  isKindling?: boolean;
+  unlockAbility?: HudArtifactKey;
+  grantGrace?: number;
+  tutorialTitle?: string;
+  tutorialBody?: string;
+  tutorialHint?: string;
   description: string;
 }
 
 export const LOOT: Record<string, LootDef> = {
+  "artifact-gold-shots": {
+    id: "artifact-gold-shots",
+    name: "Gold Shots Relic",
+    icon: "./hud/gold-shot.png",
+    price: 60,
+    sellPrice: 22,
+    unlockAbility: "goldShots",
+    tutorialTitle: "GOLD SHOTS UNLOCKED",
+    tutorialBody: "Toggle Gold Shots on your lower HUD to deal 2× attack damage at a small gold cost per hit.",
+    tutorialHint: "Switch it ON for tough fights and OFF when saving gold.",
+    description: "HUD Artifact · Tap in bag to permanently unlock Gold Shots on this Bot",
+  },
+  "artifact-golden-potion": {
+    id: "artifact-golden-potion",
+    name: "Golden Flask",
+    icon: "./hud/golden-potion.png",
+    price: 75,
+    sellPrice: 28,
+    unlockAbility: "goldenPotion",
+    tutorialTitle: "GOLDEN POTION UNLOCKED",
+    tutorialBody: "Tap Golden Potion on your lower HUD to instantly restore 55% HP & EP using gold.",
+    tutorialHint: "Keep some gold in reserve as an instant emergency heal.",
+    description: "HUD Artifact · Tap in bag to permanently unlock Golden Potion on this Bot",
+  },
+  "artifact-rescue-strike": {
+    id: "artifact-rescue-strike",
+    name: "Divine Rescue Seal",
+    icon: "./hud/rescue-strike.png",
+    price: 90,
+    sellPrice: 34,
+    unlockAbility: "rescueStrike",
+    tutorialTitle: "DIVINE RESCUE UNLOCKED",
+    tutorialBody: "Tap Divine Rescue on your lower HUD to spend 1 Grace and smite every enemy on screen.",
+    tutorialHint: "Usable once per stretch — all loot drops stay untouched!",
+    description: "HUD Artifact · Tap in bag to permanently unlock Divine Rescue on this Bot",
+  },
+  "loot-grace-feather": {
+    id: "loot-grace-feather",
+    name: "Grace Feather",
+    icon: "./hud/grace-feather.png",
+    price: 65,
+    sellPrice: 22,
+    grantGrace: 1,
+    tutorialTitle: "GRACE GAINED",
+    tutorialBody: "Each Grace is an extra life — at 0 HP it revives your Bot automatically in crimson light.",
+    tutorialHint: "Once you unlock the Divine Rescue Seal artifact, Grace can also smite all enemies on screen.",
+    description: "Stackable · Tap in bag for +1 Grace (extra life; also fuels Divine Rescue once unlocked)",
+  },
+  "loot-firewood": {
+    id: "loot-firewood",
+    name: "Firewood",
+    icon: "./equipment/icons/loot-firewood.png",
+    price: 5,
+    sellPrice: 2,
+    isFuel: true,
+    description: "Campfire wood (use 1–3 with Kindling to light or stoke a campfire)",
+  },
+  "loot-dry-grass": {
+    id: "loot-dry-grass",
+    name: "Dry Grass",
+    icon: "./equipment/icons/loot-dry-grass.png",
+    price: 3,
+    sellPrice: 1,
+    isKindling: true,
+    description: "Dry kindling bundle (pair with Firewood to light a cold campfire)",
+  },
   "loot-scraps": {
     id: "loot-scraps",
     name: "Linen Rag Scraps",
     icon: "./equipment/icons/loot-scraps.png",
     price: 6,
     sellPrice: 3,
-    description: "Frayed linen rags salvaged from torn gear (Sell 3G)",
+    isKindling: true,
+    description: "Frayed linen rags · Kindling for campfires (Sell 3G)",
   },
   "loot-scraps-2": {
     id: "loot-scraps-2",
@@ -140,7 +230,8 @@ export const LOOT: Record<string, LootDef> = {
     icon: "./equipment/icons/loot-scraps-2.png",
     price: 6,
     sellPrice: 3,
-    description: "Shredded wool cloth strips tied with twine (Sell 3G)",
+    isKindling: true,
+    description: "Shredded wool cloth strips · Kindling for campfires (Sell 3G)",
   },
   "loot-scraps-3": {
     id: "loot-scraps-3",
@@ -148,7 +239,8 @@ export const LOOT: Record<string, LootDef> = {
     icon: "./equipment/icons/loot-scraps-3.png",
     price: 6,
     sellPrice: 3,
-    description: "Tattered woven burlap patches from battle (Sell 3G)",
+    isKindling: true,
+    description: "Tattered burlap patches · Kindling for campfires (Sell 3G)",
   },
   "loot-slime-gel": {
     id: "loot-slime-gel",
@@ -326,6 +418,78 @@ export const LOOT: Record<string, LootDef> = {
 
 export function isLoot(id: string): boolean {
   return id in LOOT;
+}
+
+/** Whether `id` can burn as campfire wood fuel (Firewood bundles). */
+export function isCampFuel(id: string): boolean {
+  return Boolean(LOOT[id]?.isFuel);
+}
+
+/** Whether `id` can serve as campfire kindling (Dry Grass, Battle Scraps). */
+export function isCampKindling(id: string): boolean {
+  return Boolean(LOOT[id]?.isKindling);
+}
+
+/** Resolve the icon URL for any gear, loot, or chest ID. */
+export function getItemIcon(id: string): string | undefined {
+  return ITEMS[id]?.icon ?? LOOT[id]?.icon ?? CHESTS[id]?.frames[0];
+}
+
+const ARMOR_SLOT_ORDER: Partial<Record<EquipSlot, number>> = {
+  head: 0,
+  shoulders: 1,
+  chest: 2,
+  gloves: 3,
+  pants: 4,
+  boots: 5,
+  back: 6,
+  wings: 7,
+};
+
+const CHEST_SORT_RANK: Record<string, number> = {
+  "chest-prismatic": 0,
+  "chest-red": 1,
+  "chest-wooden": 2,
+};
+
+function bagSortTuple(id: string): [number, number, number, string] {
+  const loot = LOOT[id];
+  if (loot) {
+    if (loot.unlockAbility) return [0, 0, 0, loot.name];
+    if (loot.grantGrace) return [1, 0, 0, loot.name];
+    if (loot.isFood && !loot.cookable) return [5, 0, -(loot.healHp ?? 0), loot.name];
+    if (loot.isDrink) return [5, 1, -(loot.restoreEp ?? 0), loot.name];
+    if (loot.isFood && loot.cookable) return [5, 2, -(loot.healHp ?? 0), loot.name];
+    if (loot.isFuel) return [6, 0, 0, loot.name];
+    if (loot.isKindling) return [6, 1, 0, loot.name];
+    if (loot.powerBoostSec || loot.speedBoostSec || loot.healHp || loot.restoreEp) {
+      return [5, 3, -loot.sellPrice, loot.name];
+    }
+    return [7, 0, -loot.sellPrice, loot.name];
+  }
+  if (CHESTS[id]) {
+    return [2, CHEST_SORT_RANK[id] ?? 3, 0, CHESTS[id].name];
+  }
+  const item = ITEMS[id];
+  if (item) {
+    if (item.category === "weapon") {
+      return [3, -item.star, -item.price, item.name];
+    }
+    return [4, ARMOR_SLOT_ORDER[item.slot] ?? 9, -item.star, item.name];
+  }
+  return [9, 0, 0, id];
+}
+
+/** Auto-sort bag in-place by item type: Relics -> Grace -> Chests -> Weapons -> Armor -> Food/Drinks -> Fuel/Kindling -> Loot. */
+export function sortBag(bag: string[]): void {
+  bag.sort((a, b) => {
+    const ta = bagSortTuple(a);
+    const tb = bagSortTuple(b);
+    if (ta[0] !== tb[0]) return ta[0] - tb[0];
+    if (ta[1] !== tb[1]) return ta[1] - tb[1];
+    if (ta[2] !== tb[2]) return ta[2] - tb[2];
+    return ta[3].localeCompare(tb[3]);
+  });
 }
 
 /** Everything in the inventory stacks except gear/equipment (ITEMS). */
@@ -688,42 +852,89 @@ export function rollChestId(danger = 0): string {
   return "chest-wooden";
 }
 
-/** Open a chest into zero, one, or several items (plus optional bonus gold). */
-export function openChest(chestId: string): { items: string[]; gold: number } {
+/** Pick an artifact not yet unlocked or held by this Bot (70% gentle tutorial order, 30% lucky surprise). */
+export function pickDiscoverableArtifact(ctx?: DiscoveryCtx): string | null {
+  if (!ctx) return null;
+  const missing = ARTIFACT_ORDER.filter(
+    a => !ctx.unlocked[a.key] && !ctx.bag.includes(a.id) && !(ctx.groundIds?.includes(a.id))
+  );
+  if (missing.length === 0) return null;
+  if (Math.random() < 0.7) return missing[0].id;
+  return pick(missing).id;
+}
+
+export type EnemyDropTier = "weak" | "mid" | "bandit" | "boss";
+
+/** Roll a very rare artifact or Grace Feather drop from a defeated enemy (tiny lucky odds on weak wildlife, meaningful on toughest threats). */
+export function rollEnemyDiscoveryDrop(tier: EnemyDropTier, ctx: DiscoveryCtx): string | null {
+  const artifactChance =
+    tier === "boss" ? 0.15 : tier === "bandit" ? 0.06 : tier === "mid" ? 0.012 : 0.004;
+  const art = pickDiscoverableArtifact(ctx);
+  if (art && Math.random() < artifactChance) return art;
+
+  const graceChance =
+    tier === "boss" ? 0.12 : tier === "bandit" ? 0.05 : tier === "mid" ? 0.012 : 0.005;
+  if (Math.random() < graceChance) return "loot-grace-feather";
+  return null;
+}
+
+/** Open a chest into zero, one, or several items (plus optional bonus gold, fuel/kindling, rare artifacts, and Grace). */
+export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[]; gold: number } {
   const chest = CHESTS[chestId];
   if (!chest) return { items: [], gold: 0 };
   const r = Math.random();
+  let items: string[] = [];
+  let gold = 0;
   if (chest.tier === "wooden") {
-    if (r < 0.1) return { items: [], gold: 0 }; // rarely empty
-    if (r < 0.65) return { items: [clothId(0)], gold: 1 };
-    if (r < 0.85) return { items: [clothId(1)], gold: 2 };
-    if (r < 0.96) return { items: [pick(WEAPON_IDS)], gold: 2 };
-    return { items: [r < 0.985 ? clothId(2) : clothId(3)], gold: 3 };
+    if (r < 0.1) { items = []; gold = 0; }
+    else if (r < 0.65) { items = [clothId(0)]; gold = 1; }
+    else if (r < 0.85) { items = [clothId(1)]; gold = 2; }
+    else if (r < 0.96) { items = [pick(WEAPON_IDS)]; gold = 2; }
+    else { items = [r < 0.985 ? clothId(2) : clothId(3)]; gold = 3; }
+    if (Math.random() < 0.48) items.push(Math.random() < 0.62 ? "loot-firewood" : "loot-dry-grass");
+    const art = pickDiscoverableArtifact(ctx);
+    if (art && Math.random() < 0.008) items.push(art);
+    if (Math.random() < 0.008) items.push("loot-grace-feather");
+    return { items, gold };
   }
   if (chest.tier === "red") {
-    if (r < 0.4) return { items: [clothId(1)], gold: 3 };
-    if (r < 0.72) return { items: [clothId(2)], gold: 4 };
-    if (r < 0.88) return { items: [clothId(1), pick(WEAPON_IDS)], gold: 4 };
-    return { items: [clothId(3)], gold: 5 };
+    if (r < 0.4) { items = [clothId(1)]; gold = 3; }
+    else if (r < 0.72) { items = [clothId(2)]; gold = 4; }
+    else if (r < 0.88) { items = [clothId(1), pick(WEAPON_IDS)]; gold = 4; }
+    else { items = [clothId(3)]; gold = 5; }
+    if (Math.random() < 0.55) {
+      items.push("loot-firewood");
+      if (Math.random() < 0.45) items.push("loot-dry-grass");
+    }
+    const art = pickDiscoverableArtifact(ctx);
+    if (art && Math.random() < 0.04) items.push(art);
+    if (Math.random() < 0.035) items.push("loot-grace-feather");
+    return { items, gold };
   }
-  // Prismatic
-  if (r < 0.38) return { items: [clothId(2), clothId(2)], gold: 6 };
-  if (r < 0.78) return { items: [clothId(3)], gold: 8 };
-  return { items: [clothId(3), clothId(2)], gold: 10 };
+  // Prismatic (highest-quality chest: best source of rare relics & Grace)
+  if (r < 0.38) { items = [clothId(2), clothId(2)]; gold = 6; }
+  else if (r < 0.78) { items = [clothId(3)]; gold = 8; }
+  else { items = [clothId(3), clothId(2)]; gold = 10; }
+  if (Math.random() < 0.6) items.push("loot-firewood", "loot-firewood");
+  const art = pickDiscoverableArtifact(ctx);
+  if (art && Math.random() < 0.28) items.push(art);
+  if (Math.random() < 0.22) items.push("loot-grace-feather");
+  return { items, gold };
 }
 
-/** Roll randomized NPC Cloth equipment weighted by road progress (0 = south, 1 = north). */
-export function rollNpcEquipment(danger = 0): EquippedMap {
+/** Roll randomized NPC Cloth equipment weighted by individual bandit strength (0 = scrappy thug, 1 = sturdy forest highwayman). */
+export function rollNpcEquipment(strength = 0.35): EquippedMap {
+  const s = Math.max(0, Math.min(1, strength));
   const equipped: EquippedMap = {};
   const rollStar = (): 0 | 1 | 2 | 3 => {
     const r = Math.random();
-    if (r < 0.04 + danger * 0.24) return 3;
-    if (r < 0.16 + danger * 0.34) return 2;
-    if (r < 0.44 + danger * 0.32) return 1;
+    if (r < 0.02 + s * 0.16) return 3;
+    if (r < 0.12 + s * 0.34) return 2;
+    if (r < 0.4 + s * 0.36) return 1;
     return 0;
   };
-  // Southern bandits wear 2–3 pieces; northern bandits wear up to a full 6-piece Cloth set.
-  const targetPieces = Math.min(6, Math.max(2, Math.round(2 + danger * 4)));
+  // Scrawny meadow thugs wear 1–2 Cloth pieces; sturdy forest highwaymen wear up to 5–6 pieces (reasonable for early grassland/forest).
+  const targetPieces = Math.min(6, Math.max(1, Math.round(1 + s * 4.5 + (Math.random() - 0.5) * 1.2)));
   const pool = [...CLOTH_SPECS].sort(() => Math.random() - 0.5).slice(0, targetPieces);
   for (const spec of pool) {
     equipped[spec.slot] = `cloth-${spec.key}-${rollStar()}`;
@@ -745,9 +956,12 @@ export function getItemPrice(id: string): number {
   return 10;
 }
 
-export function rollShopStock(tab: ShopCategory, count = 6): string[] {
+export function rollShopStock(tab: ShopCategory, count = 6, ctx?: DiscoveryCtx): string[] {
   if (tab === "misc") {
     const pool = [
+      "loot-firewood",
+      "loot-firewood",
+      "loot-dry-grass",
       "loot-cow-milk",
       "loot-pork-cooked-2",
       "loot-wolf-cooked-2",
@@ -757,7 +971,21 @@ export function rollShopStock(tab: ShopCategory, count = 6): string[] {
       "chest-red",
       "chest-prismatic",
     ];
-    return Array.from({ length: count }, () => pick(pool));
+    const items = Array.from({ length: count }, () => pick(pool));
+    // Very rare specialty rolls: unowned HUD artifacts & Grace Feathers show up rarely in MISC stock.
+    const usedSlots = new Set<number>();
+    const art = pickDiscoverableArtifact(ctx);
+    if (art && count > 0 && Math.random() < 0.035) {
+      const idx = Math.floor(Math.random() * count);
+      items[idx] = art;
+      usedSlots.add(idx);
+    }
+    if (count > 0 && Math.random() < 0.05) {
+      let idx = Math.floor(Math.random() * count);
+      if (usedSlots.has(idx) && count > 1) idx = (idx + 1) % count;
+      items[idx] = "loot-grace-feather";
+    }
+    return items;
   }
   const pool = Object.values(ITEMS)
     .filter(item => item.category === tab)
@@ -835,7 +1063,7 @@ export function combineThree(
   bag: string[],
   itemId: string,
   equipped: EquippedMap = {}
-): { created: string; autoEquipped: boolean } | null {
+): { created: string; autoEquipped: boolean; equippedSlot?: EquipSlot } | null {
   const next = ITEMS[itemId]?.nextId;
   if (!next) return null;
 
@@ -859,7 +1087,7 @@ export function combineThree(
     bag.splice(matches[1], 1);
     bag.splice(matches[0], 1);
     equipped[equippedSlot] = next;
-    return { created: next, autoEquipped: true };
+    return { created: next, autoEquipped: true, equippedSlot };
   }
 
   bag[matches[0]] = next;

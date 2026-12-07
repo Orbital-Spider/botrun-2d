@@ -6,8 +6,6 @@
 body{margin:0;background:#171e18;color:#fff7e4;font:13px system-ui,sans-serif;user-select:none;-webkit-user-select:none}
 main{position:relative;overflow:hidden;margin:auto;width:min(100vw,65dvh);height:100dvh}
 canvas{position:absolute;width:100%;height:100%;display:block;touch-action:none;image-rendering:pixelated}
-#fog-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;image-rendering:auto}
-#fog-overlay[hidden]{display:none}
 main:fullscreen,main.expanded{width:100vw;height:100dvh}
 button{background:none;border:0;color:#fff4d8;padding:0;font:700 12px system-ui;cursor:pointer}
 
@@ -16,7 +14,7 @@ button{background:none;border:0;color:#fff4d8;padding:0;font:700 12px system-ui;
 .top-meta{display:flex;align-items:baseline;gap:6px}
 #run-dist{font:700 11px/1.15 system-ui;color:#fff4d8;text-shadow:1px 0 #000,-1px 0 #000,0 1px #000,0 -1px #000}
 #fps-readout{font:700 10px/1.15 ui-monospace,monospace;color:#bfe8a4;opacity:.92;text-shadow:1px 0 #000,-1px 0 #000,0 1px #000,0 -1px #000}
-#status-bar{display:flex;flex-direction:column;gap:4px}
+#status-bar{display:flex;flex-direction:column;flex-wrap:wrap;gap:4px;max-height:152px}
 .status-chip{position:relative;width:30px;height:32px;background:#181a17cc;border:1px solid #8a8268;border-radius:3px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px 2px 5px;box-shadow:0 2px 5px #0008}
 .status-chip img{width:22px;height:22px;image-rendering:pixelated;object-fit:contain;display:block}
 .status-chip i{position:absolute;left:2px;right:2px;bottom:2px;height:3px;background:#0d0e0d;display:block;overflow:hidden}
@@ -59,7 +57,7 @@ main.inv-open #top-left{display:none}
 }
 #pause-banner[hidden]{display:none}
 #menu-pop{
-  position:absolute;right:8px;top:calc(max(8px,env(safe-area-inset-top)) + 45px);z-index:12;
+  position:absolute;right:8px;top:calc(max(8px,env(safe-area-inset-top)) + 45px);z-index:26;
   min-width:154px;background:#1e211cf2;border:2px solid #b59b5c;border-radius:6px;
   padding:5px;display:flex;flex-direction:column;gap:4px;box-shadow:0 8px 20px #000c;
 }
@@ -70,57 +68,163 @@ main.inv-open #top-left{display:none}
 }
 #menu-pop button:active{background:#3a4036}
 
-/* Toast + Camp buttons + Cooking popup + Screen flashes */
+/* Toast + Harmonized Camp Actions & Popups (collision-aware adaptive positioning via syncSmartUI) */
+main{--hud-bottom:168px}
 output{
-  position:absolute;bottom:176px;left:50%;transform:translateX(-50%);
-  max-width:calc(100% - 20px);text-align:center;
-  background:#20281ee0;color:#fff4d8;border:1px solid #d4b66a99;border-radius:4px;
-  padding:5px 10px;font:600 11px/1.2 system-ui;pointer-events:none;z-index:7;
+  position:absolute;bottom:calc(var(--hud-bottom) + 70px);left:50%;transform:translateX(-50%);
+  max-width:min(316px,calc(100% - 18px));
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  background:rgba(0,0,0,0.78);color:#fff4d8;border:1.5px solid #6b5a42;border-radius:7px;
+  padding:7px 11px;font:700 13px/1.25 system-ui;pointer-events:none;z-index:25;
+  box-shadow:0 6px 18px #000b;text-shadow:1px 1px 0 #000;text-align:left;
+  transition:bottom .15s ease-out,left .15s ease-out;
+}
+output[hidden]{display:none}
+output.icon-only{padding:5px 7px;gap:4px;border-radius:8px}
+output .toast-ico{
+  width:28px;height:28px;image-rendering:pixelated;object-fit:contain;flex:0 0 28px;display:block;
+}
+output.icon-only .toast-ico{width:34px;height:34px;flex:0 0 34px}
+output .toast-ico[hidden],output .toast-txt[hidden],output .loot-strip[hidden]{display:none}
+output .loot-strip{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;flex-wrap:nowrap;
+}
+output .loot-chip{
+  position:relative;width:34px;height:34px;flex:0 0 34px;
+  display:flex;align-items:center;justify-content:center;
+}
+output .loot-chip img{
+  width:34px;height:34px;image-rendering:pixelated;object-fit:contain;display:block;
+}
+output .loot-chip small{
+  position:absolute;right:-2px;bottom:-2px;padding:0 3px;border-radius:3px;
+  background:rgba(0,0,0,0.85);border:1px solid #8a7547;color:#ffe699;
+  font:800 9px/1.2 system-ui;text-shadow:1px 1px 0 #000;
 }
 #camp-actions{
-  position:absolute;bottom:214px;left:50%;transform:translateX(-50%);
-  display:flex;align-items:center;gap:10px;z-index:8;
+  position:absolute;bottom:var(--hud-bottom);left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;justify-content:center;gap:5px;flex-wrap:wrap;
+  max-width:min(340px,calc(100% - 12px));z-index:23;
+  transition:bottom .15s ease-out;
 }
+#camp-actions.compact{flex-wrap:nowrap;gap:4px;max-width:calc(100% - 10px)}
+#camp-actions.compact #camp-btn,#camp-actions.compact #cook-btn,#camp-actions.compact #fire-btn,#camp-actions.compact #trade-btn{
+  height:48px;padding:0 7px 0 5px;font-size:11px;gap:4px;
+}
+#camp-actions.compact .camp-ico{width:24px;height:24px}
 #camp-actions[hidden]{display:none}
-#camp-btn,#cook-btn{
-  background:#2a2315eb;border:2.5px solid #f7c948;color:#fff4d8;
-  min-height:58px;padding:14px 20px;border-radius:10px;font:900 16px/1.1 system-ui;letter-spacing:.35px;
-  box-shadow:0 4px 14px #000a;text-shadow:1px 1px 0 #000;white-space:nowrap;
+#camp-btn,#cook-btn,#fire-btn,#trade-btn{
+  background:rgba(0,0,0,0.7);border:1.5px solid #6b5a42;color:#fff4d8;
+  height:58px;padding:0 10px 0 7px;border-radius:6px;font:800 12px/1.15 system-ui;letter-spacing:.25px;
+  box-shadow:0 3px 10px #0009;text-shadow:1px 1px 0 #000;white-space:nowrap;
+  display:inline-flex;align-items:center;gap:5px;flex:0 1 auto;
 }
-#camp-btn[hidden],#cook-btn[hidden]{display:none}
-#camp-btn.resting{background:#2c4d24ee;border-color:#84e86c}
-#cook-btn{background:#472210eb;border-color:#ff9442;color:#ffe9c8}
+.camp-ico{
+  width:32px;height:32px;image-rendering:pixelated;object-fit:contain;flex-shrink:0;pointer-events:none;
+}
+.camp-ico-md{
+  width:22px;height:22px;image-rendering:pixelated;object-fit:contain;flex-shrink:0;pointer-events:none;
+}
+.camp-ico-sm{
+  width:18px;height:18px;image-rendering:pixelated;object-fit:contain;flex-shrink:0;pointer-events:none;
+}
+.fire-head-title{display:inline-flex;align-items:center;gap:5px;min-width:0;overflow:hidden}
+.fire-wood-pill{
+  display:inline-flex;align-items:center;gap:3px;padding:1px 5px;border-radius:4px;
+  background:rgba(0,0,0,0.7);border:1px solid #594a38;font:800 10px/1 system-ui;color:#ffe6a8;
+  margin-left:auto;flex-shrink:0;
+}
+#camp-btn:active,#cook-btn:active,#fire-btn:active,#trade-btn:active{transform:scale(.96)}
+#camp-btn[hidden],#cook-btn[hidden],#fire-btn[hidden],#trade-btn[hidden]{display:none}
+#camp-btn.resting{color:#fff7e2;background:rgba(18,22,16,0.76)}
 
-/* Compact Campfire Cooking Popup (thumb-friendly 2x buttons) */
-#cook-pop{
-  position:absolute;left:50%;bottom:184px;transform:translateX(-50%);z-index:16;
-  width:min(334px,calc(100% - 14px));background:linear-gradient(180deg,#2b2017f5,#191410f7);
-  border:2.5px solid #e09a43;border-radius:11px;box-shadow:0 10px 28px #000d;
-  padding:11px 12px;display:flex;flex-direction:column;gap:10px;color:#fff2d6;
+/* Compact Campfire Lighting / Stoking Popup (neutral border, 1-row when stoking, strictly above HUD) */
+#fire-pop{
+  position:absolute;left:50%;bottom:var(--hud-bottom);transform:translateX(-50%);z-index:24;
+  width:min(324px,calc(100% - 12px));background:rgba(0,0,0,0.74);
+  border:1.5px solid #6b5a42;border-radius:6px;box-shadow:0 6px 20px #000a;
+  padding:5px 6px;display:flex;flex-direction:column;gap:4px;color:#f5efe0;
 }
-#cook-pop[hidden]{display:none}
-.cook-head{display:flex;align-items:center;justify-content:space-between}
-.cook-head b{font:900 14px/1 system-ui;letter-spacing:.6px;color:#ffd585}
-.cook-close{
-  width:42px;height:42px;border-radius:7px;background:#1c1611;border:2px solid #6b563c;
-  color:#f5e4c2;font:800 22px/1 system-ui;display:flex;align-items:center;justify-content:center;
+#fire-pop[hidden]{display:none}
+.fire-sub{font:700 10px/1.15 system-ui;color:#d6c6a5;text-shadow:1px 1px 0 #000;white-space:nowrap}
+.fire-body{display:flex;flex-direction:column;gap:4px}
+#fire-pop.is-stoke .fire-body{flex-direction:row;align-items:stretch;flex-wrap:wrap}
+.fire-wood-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+#fire-pop.is-stoke .fire-wood-row{flex:1 1 160px}
+.fire-wood-btn{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  height:40px;padding:2px 3px;border-radius:4px;min-width:0;
+  background:rgba(0,0,0,0.7);border:1.5px solid #594a38;color:#fff4d8;
 }
-.cook-list{display:flex;gap:8px;flex-wrap:wrap;min-height:68px;align-items:center}
-.cook-item{
-  position:relative;width:68px;height:68px;border-radius:8px;
-  background:#231b14;border:2px solid #5e4b36;display:flex;align-items:center;justify-content:center;
+#fire-pop.is-stoke .fire-wood-btn{height:48px}
+.fire-wood-top{display:inline-flex;align-items:center;gap:2px}
+.fire-wood-btn.sel{border-color:#d8ba72;background:rgba(46,34,12,0.78)}
+.fire-wood-btn:disabled{opacity:.36;cursor:default}
+.fire-wood-btn b{font:800 10.5px/1 system-ui;color:#ffe6a8;text-shadow:1px 1px 0 #000}
+.fire-wood-btn small{font:700 8.5px/1 system-ui;color:#c9b896}
+.fire-action-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:4px}
+#fire-pop.is-stoke .fire-action-row{flex:0 1 auto}
+.fire-kindling-row{display:flex;flex-wrap:wrap;gap:4px;align-items:stretch;flex:0 1 auto;max-width:100%}
+.fire-kindling-row[hidden]{display:none}
+.fire-kindling-btn{
+  position:relative;width:44px;height:48px;border-radius:5px;flex:0 0 auto;
+  background:rgba(0,0,0,0.7);border:1.5px solid #594a38;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;padding:2px;
 }
-.cook-item.sel{border-color:#ffcf54;background:#3a2a19;box-shadow:0 0 10px #ffb93877}
-.cook-item img{width:82%;height:82%;image-rendering:pixelated;object-fit:contain;pointer-events:none}
-.cook-item small{
-  position:absolute;right:4px;bottom:3px;font:900 13px/1 system-ui;color:#fff4d4;
+.fire-kindling-btn.sel{border-color:#d8ba72;background:rgba(46,34,12,0.78)}
+.fire-kindling-btn img{width:28px;height:28px;image-rendering:pixelated;object-fit:contain;pointer-events:none}
+.fire-kindling-btn .k-tag{font:800 7px/1 system-ui;color:#d6c6a5;letter-spacing:.15px;text-transform:uppercase;pointer-events:none}
+.fire-kindling-btn small{
+  position:absolute;right:2px;top:1px;font:800 9px/1 system-ui;color:#fff6de;
   text-shadow:1px 1px 0 #000,-1px 0 0 #000;pointer-events:none;
 }
-.cook-empty{font:600 12px/1.3 system-ui;color:#bfb095}
-.cook-gauge-wrap{display:flex;flex-direction:column;gap:4px}
-.cook-labels{display:flex;justify-content:space-between;font:800 10.5px/1 system-ui;color:#cbbba0;letter-spacing:.3px}
+.fire-kindling-miss{
+  width:52px;height:48px;border-radius:5px;padding:3px;text-align:center;flex:0 0 auto;
+  background:rgba(36,16,12,0.7);border:1.5px dashed #7a5244;
+  display:flex;align-items:center;justify-content:center;
+  font:700 8.5px/1.15 system-ui;color:#e0b0a0;
+}
+#fire-act{
+  flex:1 1 112px;min-width:112px;height:48px;padding:0 10px;border-radius:5px;font:900 12.5px/1.1 system-ui;letter-spacing:.3px;
+  background:#f7c948;border:1.5px solid #161510;color:#14120c;white-space:nowrap;
+  text-shadow:none;box-shadow:0 2px 0 #161510;
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+}
+#fire-act:active:not(:disabled){transform:translateY(1px)}
+#fire-act:disabled{opacity:.38;cursor:default}
+
+/* Compact Campfire Cooking Popup (neutral border, single compact row under gauge) */
+#cook-pop{
+  position:absolute;left:50%;bottom:var(--hud-bottom);transform:translateX(-50%);z-index:24;
+  width:min(324px,calc(100% - 12px));background:rgba(0,0,0,0.74);
+  border:1.5px solid #6b5a42;border-radius:6px;box-shadow:0 6px 20px #000a;
+  padding:5px 6px;display:flex;flex-direction:column;gap:4px;color:#f5efe0;
+}
+#cook-pop[hidden]{display:none}
+.cook-head{display:flex;align-items:center;justify-content:space-between;gap:5px}
+.cook-head b{font:800 11px/1 system-ui;letter-spacing:.4px;color:#ffe6a8;text-shadow:1px 1px 0 #000;flex-shrink:0}
+.cook-close{
+  width:22px;height:22px;border-radius:4px;background:rgba(0,0,0,0.7);border:1px solid #594a38;
+  color:#f5e4c2;font:700 14px/1 system-ui;display:flex;align-items:center;justify-content:center;flex-shrink:0;
+}
+.cook-action-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:4px}
+.cook-list{display:flex;flex-wrap:wrap;gap:4px;align-items:stretch;flex:0 1 auto;max-width:100%}
+.cook-item{
+  position:relative;width:44px;height:48px;border-radius:5px;flex:0 0 auto;
+  background:rgba(0,0,0,0.7);border:1.5px solid #594a38;
+  display:flex;align-items:center;justify-content:center;
+}
+.cook-item.sel{border-color:#d8ba72;background:rgba(46,34,12,0.78)}
+.cook-item img{width:30px;height:30px;image-rendering:pixelated;object-fit:contain;pointer-events:none}
+.cook-item small{
+  position:absolute;right:2px;bottom:1px;font:800 9.5px/1 system-ui;color:#fff6de;
+  text-shadow:1px 1px 0 #000,-1px 0 0 #000;pointer-events:none;
+}
+.cook-empty{font:600 10px/1.25 system-ui;color:#bfb095;align-self:center;padding:0 4px}
+.cook-gauge-wrap{display:flex;flex-direction:column;gap:2px}
+.cook-labels{display:flex;justify-content:space-between;font:800 8.5px/1 system-ui;color:#cbbba0;letter-spacing:.2px}
 .cook-bar{
-  position:relative;height:26px;border-radius:6px;overflow:hidden;border:2px solid #69543a;
+  position:relative;height:54px;border-radius:5px;overflow:hidden;border:1.5px solid #594a38;
   background:linear-gradient(90deg,
     #4b1510 0%,#4b1510 12%,
     #5c5852 12%,#5c5852 34%,
@@ -131,29 +235,29 @@ output{
     #94561b 57%,#94561b 66%,
     #5c5852 66%,#5c5852 88%,
     #4b1510 88%,#4b1510 100%);
-  box-shadow:inset 0 2px 5px #0008;
+  box-shadow:inset 0 2px 6px #0008;
 }
 #cook-cursor{
-  position:absolute;top:-1px;bottom:-1px;left:0%;width:6px;transform:translateX(-50%);
-  background:#ffffff;border:1px solid #2b1400;border-radius:2px;
-  box-shadow:0 0 8px #fff59d,0 0 4px #ffffff;
+  position:absolute;top:-2px;bottom:-2px;left:0%;width:6px;transform:translateX(-50%);
+  background:#ffffff;border:1.5px solid #2b1400;border-radius:2px;
+  box-shadow:0 0 8px #fff59d,0 0 3px #ffffff;
 }
-.cook-foot{display:flex;align-items:center;gap:8px}
 #cook-act{
-  flex:1;min-height:60px;padding:16px 14px;border-radius:10px;font:900 17px/1.1 system-ui;letter-spacing:.45px;
-  background:linear-gradient(180deg,#f59a38,#c95f18);border:2px solid #ffe094;color:#1f0d02;
-  text-shadow:none;box-shadow:0 3px 0 #572304;
+  flex:1 1 112px;min-width:112px;height:48px;padding:0 10px;border-radius:5px;font:900 12.5px/1.1 system-ui;letter-spacing:.3px;
+  background:#f7c948;border:1.5px solid #161510;color:#14120c;white-space:nowrap;
+  text-shadow:none;box-shadow:0 2px 0 #161510;
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
 }
 #cook-act.sizzling{
-  background:linear-gradient(180deg,#6ce048,#37961b);border-color:#d6ffbd;color:#081c04;
-  box-shadow:0 3px 0 #113607;
+  background:#fff0b3;border-color:#161510;color:#14120c;
+  box-shadow:0 2px 0 #161510;
 }
-#cook-act:disabled{opacity:.42;cursor:default}
+#cook-act:disabled{opacity:.38;cursor:default}
 #cook-result{
-  min-height:28px;display:flex;align-items:center;gap:7px;padding:5px 8px;
-  background:#14100d;border:1px solid #3c3125;border-radius:6px;font:700 12px/1.25 system-ui;color:#f3e5c6;
+  flex:1;min-width:0;display:inline-flex;align-items:center;gap:4px;
+  font:600 10px/1.15 system-ui;color:#d6c6a5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
-#cook-result img{width:24px;height:24px;image-rendering:pixelated;object-fit:contain}
+#cook-result img{width:18px;height:18px;image-rendering:pixelated;object-fit:contain;flex-shrink:0}
 
 /* WoW-style Food & Drink Action Bar Slots (inline between Gold Shots & Golden Potion) */
 #btn-food,#btn-drink{
@@ -180,6 +284,11 @@ output{
 #btn-food .food-empty-lbl,#btn-drink .food-empty-lbl{font:800 8px/1 system-ui;color:#7a705c;letter-spacing:.3px;pointer-events:none}
 #btn-food .food-empty-lbl[hidden],#btn-drink .food-empty-lbl[hidden]{display:none}
 
+#lightning-flash{
+  position:absolute;inset:0;z-index:14;pointer-events:none;opacity:0;
+  background:radial-gradient(circle at 50% 25%,rgba(225,240,255,0.92) 0%,rgba(175,212,255,0.48) 55%,rgba(110,155,220,0.18) 100%);
+  transition:opacity .06s linear;
+}
 #smite-flash,#grace-flash{
   position:absolute;inset:0;z-index:15;pointer-events:none;opacity:0;
   transition:opacity .45s ease-out;
@@ -237,10 +346,8 @@ output{
   display:flex;flex-direction:column;gap:5px;pointer-events:none;
 }
 @media (pointer: coarse){
+  main{--hud-bottom:238px}
   #hud-lower{padding-bottom:max(76px,calc(env(safe-area-inset-bottom) + 64px))}
-  output{bottom:248px}
-  #camp-actions{bottom:284px}
-  #cook-pop{bottom:254px}
 }
 
 /* Row 1+2: 3 aligned HUD column groups matching layout diagram */
@@ -277,6 +384,13 @@ output{
   background:rgba(0,0,0,0.7);color:#ffe07a;font:800 9px/1 system-ui;
   padding:1px 4px;border-radius:6px;pointer-events:none;white-space:nowrap;
 }
+.act-cost[hidden]{display:none}
+@keyframes hudUnlockPop{
+  0%{transform:scale(1);box-shadow:0 0 0 #ffd84a00}
+  35%{transform:scale(1.2);box-shadow:0 0 18px #ffd84a,0 0 6px #fff8c4}
+  100%{transform:scale(1);box-shadow:0 3px 8px #000b}
+}
+.hud-unlock-pop{animation:hudUnlockPop .7s cubic-bezier(.22,1,.36,1)}
 .act-cd{
   position:absolute;inset:0;background:#0a0b0acc;color:#fff6dc;
   font:800 13px/1 system-ui;display:flex;align-items:center;justify-content:center;
@@ -359,6 +473,40 @@ output{
   background:repeating-linear-gradient(90deg,transparent 0,transparent calc(10% - 1px),#1d1a16cc calc(10% - 1px),#1d1a16cc 10%);
 }
 
+/* Artifact & Grace Unlock Tutorial Popup */
+#unlock-pop-wrap{
+  position:absolute;inset:0;z-index:32;background:rgba(0,0,0,0.48);
+  display:flex;align-items:center;justify-content:center;padding:14px;
+}
+#unlock-pop-wrap[hidden]{display:none}
+#unlock-pop{
+  width:min(296px,calc(100% - 20px));background:rgba(0,0,0,0.86);
+  border:2px solid #e0b44b;border-radius:10px;padding:12px 14px;
+  box-shadow:0 12px 30px #000d,0 0 20px #f7c94844,inset 0 0 12px #f7c9481a;
+  display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;color:#f5efe0;
+}
+#unlock-pop.grace-mode{
+  border-color:#eb5a50;
+  box-shadow:0 12px 30px #000d,0 0 20px #ff474744,inset 0 0 12px #ff47471f;
+}
+#unlock-ico-box{
+  width:52px;height:52px;border-radius:8px;background:rgba(0,0,0,0.75);
+  border:1.5px solid #ffd44d;display:flex;align-items:center;justify-content:center;
+  box-shadow:inset 0 0 10px #ffd44d44;
+}
+#unlock-pop.grace-mode #unlock-ico-box{border-color:#ff6b61;box-shadow:inset 0 0 10px #ff4d4544}
+#unlock-ico{width:40px;height:40px;image-rendering:pixelated;object-fit:contain;display:block}
+#unlock-title{margin:0;font:900 13.5px/1.15 system-ui;letter-spacing:.6px;color:#ffe68a;text-shadow:1px 1px 0 #000}
+#unlock-pop.grace-mode #unlock-title{color:#ffa096}
+#unlock-body{margin:0;font:600 12px/1.38 system-ui;color:#f4ecda}
+#unlock-hint{margin:0;font:600 10.5px/1.3 system-ui;color:#d6be86}
+#unlock-ok{
+  margin-top:2px;min-width:116px;padding:7px 18px;border-radius:6px;
+  background:#4fd632;color:#0e1c0a;border:2px solid #16360e;
+  font:900 12px/1 system-ui;letter-spacing:.4px;text-shadow:none;box-shadow:0 2px 0 #16360e;
+}
+#unlock-ok:active{transform:scale(.95)}
+
 /* Bot Lost overlay */
 #run-over{position:absolute;inset:0;z-index:30;background:#121512e6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:20px;text-align:center}
 #run-over[hidden]{display:none}
@@ -394,8 +542,8 @@ output{
 }
 </style></head><body><main>
 <canvas aria-label="Wildflower Meadow"></canvas>
-<canvas id="fog-overlay" width="220" height="412" hidden></canvas>
 <div id="float-layer"></div>
+<div id="lightning-flash"></div>
 <div id="smite-flash"></div>
 <div id="grace-flash"></div>
 <img id="grace-feather-fall" src="./hud/grace-feather.png" alt="" hidden>
@@ -421,32 +569,54 @@ output{
   <button id="fullscreen" type="button">Full screen</button>
   <button id="night" type="button">Time: Day</button>
   <button id="fog" type="button">Fog: Mid</button>
+  <button id="weather" type="button">Weather: Auto (Clear)</button>
   <button id="mute" type="button">Audio: On</button>
 </div>
 
 <div id="camp-actions" hidden>
-  <button id="camp-btn" type="button">Rest at Camp</button>
-  <button id="cook-btn" type="button">Cook 🔥</button>
+  <button id="camp-btn" type="button"><img class="camp-ico" src="./meadow/woodland/846b006e-c814-4aeb-8f68-7455509a826b.png" alt=""><span>Rest at Camp</span></button>
+  <button id="cook-btn" type="button"><img class="camp-ico" src="./equipment/icons/food-roast-3.png" alt=""><span>Cook</span></button>
+  <button id="fire-btn" type="button" hidden><img class="camp-ico" src="./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png" alt=""><span>Light Fire</span></button>
+  <button id="trade-btn" type="button" hidden><img class="camp-ico" src="./hud/goblin-trader.png" alt=""><span>Trade</span></button>
+</div>
+<div id="fire-pop" hidden>
+  <div class="cook-head">
+    <span class="fire-head-title"><img id="fire-head-ico" class="camp-ico-md" src="./meadow/woodland/9286cb08-a7de-4d9e-bdc2-9af17c250a5d.png" alt=""><b id="fire-title">LIGHT FIRE</b><span id="fire-status" class="fire-sub"></span></span>
+    <span id="fire-wood-have" class="fire-wood-pill"><img class="camp-ico-sm" src="./equipment/icons/loot-firewood.png" alt=""><b>0</b></span>
+    <button id="fire-close" class="cook-close" type="button" aria-label="Close campfire fuel">×</button>
+  </div>
+  <div class="fire-body">
+    <div id="fire-wood-row" class="fire-wood-row"></div>
+    <div class="fire-action-row">
+      <div id="fire-kindling-row" class="fire-kindling-row"></div>
+      <button id="fire-act" type="button"><img class="camp-ico-md" src="./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png" alt=""><span>LIGHT FIRE</span></button>
+    </div>
+  </div>
 </div>
 <div id="cook-pop" hidden>
-  <div class="cook-head"><b>CAMPFIRE COOKING</b><button id="cook-close" class="cook-close" type="button" aria-label="Close cooking">×</button></div>
-  <div id="cook-list" class="cook-list"></div>
+  <div class="cook-head">
+    <span class="fire-head-title"><img class="camp-ico-md" src="./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png" alt=""><b>COOK</b></span>
+    <div id="cook-result">Pull off on gold!</div>
+    <button id="cook-close" class="cook-close" type="button" aria-label="Close cooking">×</button>
+  </div>
   <div class="cook-gauge-wrap">
     <div class="cook-labels"><span>BURN</span><span>0★</span><span>1★</span><span style="color:#ffe26b">2·3★</span><span>1★</span><span>0★</span><span>BURN</span></div>
     <div class="cook-bar"><div id="cook-cursor"></div></div>
   </div>
-  <div class="cook-foot"><button id="cook-act" type="button">PUT ON FIRE 🔥</button></div>
-  <div id="cook-result">Pick raw meat, heat it over the fire, and pull off on gold!</div>
+  <div class="cook-action-row">
+    <div id="cook-list" class="cook-list"></div>
+    <button id="cook-act" type="button"><span>PUT ON FIRE</span></button>
+  </div>
 </div>
-<output>Loading meadow…</output>
+<output hidden><img class="toast-ico" alt="" hidden><span class="loot-strip" hidden></span><span class="toast-txt"></span></output>
 
 <div id="hud-lower">
   <div class="hud-groups">
     <div class="hud-grp">
       <div class="hud-grp-row">
-        <button id="btn-goldshot" class="act-btn" type="button" title="Gold Shots: 2× damage for gold per hit">
-          <img src="./hud/gold-shot.png" alt="Gold Shots">
-          <span class="act-cost" data-gs-cost>2G</span>
+        <button id="btn-goldshot" class="act-btn empty" type="button" title="Empty Slot — Find & use the Gold Shots Relic in your Bag to unlock" disabled>
+          <img data-gs-icon src="./hud/gold-shot.png" alt="Gold Shots" hidden>
+          <span class="act-cost" data-gs-cost hidden>2G</span>
         </button>
         <button id="btn-food" class="empty" type="button" title="Food Action Slot (uses highest-HP food in bag)">
           <img data-food-icon src="" alt="Food" hidden>
@@ -459,9 +629,9 @@ output{
           <span class="food-empty-lbl" data-drink-empty>DRINK</span>
           <span class="food-cnt" data-drink-cnt hidden></span>
         </button>
-        <button id="btn-potion" class="act-btn" type="button" title="Golden Potion: restore HP & EP for gold">
-          <img src="./hud/golden-potion.png" alt="Golden Potion">
-          <span class="act-cost" data-pot-cost>5G</span>
+        <button id="btn-potion" class="act-btn empty" type="button" title="Empty Slot — Find & use the Golden Flask in your Bag to unlock" disabled>
+          <img data-pot-icon src="./hud/golden-potion.png" alt="Golden Potion" hidden>
+          <span class="act-cost" data-pot-cost hidden>5G</span>
           <span class="act-cd" data-pot-cd hidden></span>
         </button>
       </div>
@@ -487,12 +657,12 @@ output{
 
     <div class="hud-grp">
       <div class="hud-grp-row">
-        <button id="btn-rescue" class="act-btn" type="button" title="Rescue Strike: spend 1 Grace to wipe enemies on screen">
-          <img src="./hud/rescue-strike.png" alt="Rescue Strike">
+        <button id="btn-rescue" class="act-btn empty" type="button" title="Empty Slot — Find & use the Divine Rescue Seal in your Bag to unlock" disabled>
+          <img data-rescue-icon src="./hud/rescue-strike.png" alt="Rescue Strike" hidden>
           <span class="act-cd" data-rescue-cd hidden></span>
         </button>
       </div>
-      <div class="res-pill grace-pill" aria-label="Grace"><img src="./hud/grace-feather.png" alt="Grace"><b id="grace-count">1</b></div>
+      <div class="res-pill grace-pill" aria-label="Grace"><img src="./hud/grace-feather.png" alt="Grace"><b id="grace-count">0</b></div>
     </div>
   </div>
 
@@ -513,6 +683,15 @@ output{
   </div>
 </div>
 
+<div id="unlock-pop-wrap" hidden>
+  <div id="unlock-pop" role="dialog" aria-modal="true" aria-labelledby="unlock-title">
+    <div id="unlock-ico-box"><img id="unlock-ico" src="" alt=""></div>
+    <h3 id="unlock-title">ABILITY UNLOCKED</h3>
+    <p id="unlock-body"></p>
+    <p id="unlock-hint"></p>
+    <button id="unlock-ok" type="button">GOT IT</button>
+  </div>
+</div>
 <section id="run-over" hidden>
   <h2>Bot Lost</h2>
   <p data-summary></p>

@@ -30,34 +30,52 @@ export type SfxName =
   | "equip_gear"
   | "combine_upgrade"
   | "ui_click"
-  | "footstep";
+  | "footstep"
+  | "goblin_quip_1"
+  | "goblin_quip_2"
+  | "goblin_quip_3"
+  | "goblin_quip_4"
+  | "goblin_quip_5";
+
+export const GOBLIN_QUIPS: readonly { sfx: SfxName; text: string }[] = [
+  { sfx: "goblin_quip_1", text: "\"Psst! Looking to trade, traveler?\"" },
+  { sfx: "goblin_quip_2", text: "\"Got fine wares... don't ask where I found 'em.\"" },
+  { sfx: "goblin_quip_3", text: "\"Coin for gear, gear for coin. Fair deal, mostly.\"" },
+  { sfx: "goblin_quip_4", text: "\"Fresh off the road! Care to take a peek?\"" },
+  { sfx: "goblin_quip_5", text: "\"Quiet out here... just you, me, and good bargains.\"" },
+];
 
 const SFX_FILES: Record<SfxName, { url: string; volume: number; jitter?: number; bassBoost?: number; lowpassHz?: number }> = {
-  goldshot_charge: { url: "./audio/goldshot-charge.wav", volume: 0.72, jitter: 0.03, bassBoost: 4.5 },
-  goldshot_hit: { url: "./audio/goldshot-hit.wav", volume: 0.78, jitter: 0.05, bassBoost: 4.5 },
+  goldshot_charge: { url: "./audio/goldshot-charge.wav", volume: 0.46, jitter: 0.03, bassBoost: 4.5 },
+  goldshot_hit: { url: "./audio/goldshot-hit.wav", volume: 0.50, jitter: 0.05, bassBoost: 4.5 },
   golden_potion: { url: "./audio/golden-potion.wav", volume: 0.72, jitter: 0.03 },
-  rescue_strike: { url: "./audio/rescue-strike.wav", volume: 0.9, jitter: 0.01 },
+  rescue_strike: { url: "./audio/rescue-strike.wav", volume: 0.58, jitter: 0.01 },
   level_up: { url: "./audio/level-up.wav", volume: 0.72, jitter: 0.01, bassBoost: 3.5 },
   level_holy: { url: "./audio/level-holy.wav", volume: 0.07, jitter: 0.02, bassBoost: 1 },
   level_choir: { url: "./audio/level-choir.wav", volume: 0.52, jitter: 0.01 },
   level_thunder: { url: "./audio/level-thunder.wav", volume: 0.78, jitter: 0.05, bassBoost: 4, lowpassHz: 480 },
   player_death: { url: "./audio/player-death.wav", volume: 0.85, jitter: 0.01 },
   grace_revive: { url: "./audio/grace-revive.wav", volume: 0.85, jitter: 0.01 },
-  weapon_swoosh: { url: "./audio/weapon-swoosh.wav", volume: 0.42, jitter: 0.1 },
-  hit_club: { url: "./audio/hit-club.wav", volume: 0.55, jitter: 0.08 },
-  hit_blade: { url: "./audio/hit-blade.wav", volume: 0.55, jitter: 0.08 },
-  hit_punch: { url: "./audio/hit-punch.wav", volume: 0.52, jitter: 0.08 },
-  bow_shot: { url: "./audio/bow-shot.wav", volume: 0.58, jitter: 0.06 },
-  special_slam: { url: "./audio/special-slam.wav", volume: 0.72, jitter: 0.05 },
-  slime_splat: { url: "./audio/slime-splat.wav", volume: 0.58, jitter: 0.08 },
-  wolf_bite: { url: "./audio/wolf-bite.wav", volume: 0.55, jitter: 0.08 },
-  wolf_death: { url: "./audio/wolf-death.wav", volume: 0.58, jitter: 0.06 },
+  weapon_swoosh: { url: "./audio/weapon-swoosh.wav", volume: 0.27, jitter: 0.1 },
+  hit_club: { url: "./audio/hit-club.wav", volume: 0.35, jitter: 0.08 },
+  hit_blade: { url: "./audio/hit-blade.wav", volume: 0.35, jitter: 0.08 },
+  hit_punch: { url: "./audio/hit-punch.wav", volume: 0.34, jitter: 0.08 },
+  bow_shot: { url: "./audio/bow-shot.wav", volume: 0.37, jitter: 0.06 },
+  special_slam: { url: "./audio/special-slam.wav", volume: 0.46, jitter: 0.05 },
+  slime_splat: { url: "./audio/slime-splat.wav", volume: 0.37, jitter: 0.08 },
+  wolf_bite: { url: "./audio/wolf-bite.wav", volume: 0.35, jitter: 0.08 },
+  wolf_death: { url: "./audio/wolf-death.wav", volume: 0.37, jitter: 0.06 },
   coin_pickup: { url: "./audio/coin-pickup.wav", volume: 0.45, jitter: 0.08 },
   chest_open: { url: "./audio/chest-open.wav", volume: 0.68, jitter: 0.03 },
   equip_gear: { url: "./audio/equip-gear.wav", volume: 0.52, jitter: 0.06 },
   combine_upgrade: { url: "./audio/combine-upgrade.wav", volume: 0.74, jitter: 0.02 },
   ui_click: { url: "./audio/ui-click.wav", volume: 0.38, jitter: 0.05 },
   footstep: { url: "./audio/footstep.wav", volume: 0.22, jitter: 0.1 },
+  goblin_quip_1: { url: "./audio/goblin-quip-1.wav", volume: 0.78, jitter: 0.02 },
+  goblin_quip_2: { url: "./audio/goblin-quip-2.wav", volume: 0.78, jitter: 0.02 },
+  goblin_quip_3: { url: "./audio/goblin-quip-3.wav", volume: 0.78, jitter: 0.02 },
+  goblin_quip_4: { url: "./audio/goblin-quip-4.wav", volume: 0.78, jitter: 0.02 },
+  goblin_quip_5: { url: "./audio/goblin-quip-5.wav", volume: 0.78, jitter: 0.02 },
 };
 
 const AMBIENCE_FILES = {
@@ -82,6 +100,10 @@ class AudioEngine {
   private ambGains: Partial<Record<keyof typeof AMBIENCE_FILES, GainNode>> = {};
   private ambSources: AudioBufferSourceNode[] = [];
   private ambStarted = false;
+  // Synthesized cozy weather ambience channels (drizzle/light rain, heavy downpour, storm wind)
+  private rainLightGain: GainNode | null = null;
+  private rainHeavyGain: GainNode | null = null;
+  private windGain: GainNode | null = null;
 
   // Active campfire cooking sizzle loop
   private sizzleSrc: AudioBufferSourceNode | null = null;
@@ -97,6 +119,7 @@ class AudioEngine {
   private nextMusicAt = 16; // start with ~16s of meadow ambience before first cue
   private elapsed = 0;
   private stepTimer = 0;
+  private lastGoblinQuip = -1;
 
   constructor() {
     const unlock = () => {
@@ -208,6 +231,9 @@ class AudioEngine {
     }
     this.ambSources = [];
     this.ambGains = {};
+    this.rainLightGain = null;
+    this.rainHeavyGain = null;
+    this.windGain = null;
     this.ambStarted = false;
     if (this.ctx && this.ctx.state !== "closed") {
       void this.ctx.close().catch(() => {});
@@ -335,6 +361,105 @@ class AudioEngine {
     } catch {
       // ignore
     }
+  }
+
+  /** Play a random spoken English Goblin Trader greeting/quip and return its subtitle text. */
+  playGoblinQuip(): string {
+    let idx = Math.floor(Math.random() * GOBLIN_QUIPS.length);
+    if (GOBLIN_QUIPS.length > 1 && idx === this.lastGoblinQuip) {
+      idx = (idx + 1) % GOBLIN_QUIPS.length;
+    }
+    this.lastGoblinQuip = idx;
+    const line = GOBLIN_QUIPS[idx];
+    this.play(line.sfx, 1);
+    return line.text;
+  }
+
+  /** Warm whoosh + crackle burst when lighting or stoking a campfire. */
+  playFireLight() {
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const dur = 0.55;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const k = i / len;
+      const env = Math.sin(Math.min(1, k / 0.16) * (Math.PI / 2)) * Math.pow(1 - k, 1.5);
+      const w = Math.random() * 2 - 1;
+      lp = lp * 0.72 + w * 0.28;
+      const pop = Math.random() < 0.004 ? (Math.random() * 2 - 1) * 2.4 : 0;
+      d[i] = Math.max(-1, Math.min(1, (lp * 0.8 + pop * 0.45) * env));
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(340, now);
+    bp.frequency.exponentialRampToValueAtTime(1150, now + 0.14);
+    bp.frequency.exponentialRampToValueAtTime(420, now + dur);
+    bp.Q.value = 0.85;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.78;
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.master);
+    src.start(now);
+  }
+
+  /** Juicy forge-chime + ascending crystalline sparkle arpeggio when combining 3 matching items. */
+  playCombine(targetStar = 1) {
+    this.play("combine_upgrade", 0.9);
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    // Warm anvil punch + ascending harmonic chord scaled by target star tier (1★ -> 2★ -> 3★)
+    const rootFreq = targetStar >= 3 ? 659.25 : targetStar === 2 ? 587.33 : 523.25;
+    const notes = targetStar >= 3 ? [1, 1.25, 1.5, 2.0] : [1, 1.25, 1.5];
+
+    // Subtle tactile forge impact thump
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = "triangle";
+    sub.frequency.setValueAtTime(190, now);
+    sub.frequency.exponentialRampToValueAtTime(72, now + 0.14);
+    subGain.gain.setValueAtTime(0.0001, now);
+    subGain.gain.linearRampToValueAtTime(0.28, now + 0.012);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    sub.connect(subGain);
+    subGain.connect(this.master);
+    sub.start(now);
+    sub.stop(now + 0.18);
+
+    // Shimmering ascending bell tones
+    notes.forEach((mult, idx) => {
+      const t0 = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      const over = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      over.type = "triangle";
+      osc.frequency.setValueAtTime(rootFreq * mult, t0);
+      over.frequency.setValueAtTime(rootFreq * mult * 2, t0);
+      const peak = idx === notes.length - 1 ? 0.22 : 0.14;
+      const tail = idx === notes.length - 1 ? 0.44 : 0.24;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(peak, t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + tail);
+      osc.connect(g);
+      over.connect(g);
+      g.connect(this.master!);
+      osc.start(t0);
+      over.start(t0);
+      osc.stop(t0 + tail + 0.02);
+      over.stop(t0 + tail + 0.02);
+    });
   }
 
   /** Distinct escalating RPG SFX for each campfire cooking outcome: burned, 0★, 1★, 2★, 3★. */
@@ -502,11 +627,241 @@ class AudioEngine {
     src.start();
   }
 
+  /** Cozy stereo rolling thunderclap scaled by storm strike proximity/power (0.3..1.0). */
+  playThunder(power = 0.7) {
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+
+    const p = Math.max(0.25, Math.min(1, power));
+    const now = ctx.currentTime;
+    const dur = 3.6 + p * 1.8;
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * dur);
+    const buf = ctx.createBuffer(2, len, sr);
+    const echo1 = 0.24 + Math.random() * 0.12;
+    const echo2 = 0.50 + Math.random() * 0.14;
+
+    for (let ch = 0; ch < 2; ch++) {
+      const out = buf.getChannelData(ch);
+      const chShift = ch === 0 ? 0 : 0.025 + Math.random() * 0.02;
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < len; i++) {
+        const k = i / len;
+        const w = Math.random() * 2 - 1;
+        // Warm low-heavy pink/brown rumble
+        b0 = 0.996 * b0 + w * 0.045;
+        b1 = 0.985 * b1 + w * 0.095;
+        b2 = 0.920 * b2 + w * 0.14;
+        const rumble = (b0 * 1.4 + b1 * 0.85 + b2 * 0.32);
+
+        // Initial rolling boom + two staggered valley echo swells
+        const attack = Math.min(1, k / (0.045 + (1 - p) * 0.04));
+        const mainEnv = attack * Math.pow(1 - k, 1.85);
+        const swell1 = Math.exp(-Math.pow((k - (echo1 + chShift)) / 0.11, 2)) * 0.52;
+        const swell2 = Math.exp(-Math.pow((k - (echo2 - chShift * 0.6)) / 0.16, 2)) * 0.30;
+        const env = Math.min(1.2, mainEnv + swell1 * (1 - k * 0.5) + swell2 * (1 - k * 0.3));
+        const tailFade = k > 0.9 ? (1 - k) / 0.1 : 1;
+        out[i] = Math.max(-1, Math.min(1, rumble * env * tailFade * 2.4));
+      }
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(140 + p * 120, now);
+    lp.frequency.exponentialRampToValueAtTime(52, now + dur * 0.85);
+    lp.Q.value = 0.85;
+
+    const subShelf = ctx.createBiquadFilter();
+    subShelf.type = "lowshelf";
+    subShelf.frequency.value = 95;
+    subShelf.gain.value = 4 + p * 4;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.30 + p * 0.42, now + 0.06);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    src.connect(lp);
+    lp.connect(subShelf);
+    subShelf.connect(gain);
+    gain.connect(this.master);
+    src.start(now);
+
+    // Nearby storm strikes get a brief muffled sky-crack ahead of the main rumble
+    if (p > 0.58) {
+      const cDur = 0.38;
+      const cLen = Math.floor(sr * cDur);
+      const cBuf = ctx.createBuffer(2, cLen, sr);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = cBuf.getChannelData(ch);
+        let lpVal = 0;
+        for (let i = 0; i < cLen; i++) {
+          const k = i / cLen;
+          lpVal = lpVal * 0.65 + (Math.random() * 2 - 1) * 0.35;
+          const env = Math.sin(Math.min(1, k / 0.08) * (Math.PI / 2)) * Math.pow(1 - k, 2.2);
+          d[i] = lpVal * env * 1.4;
+        }
+      }
+      const cSrc = ctx.createBufferSource();
+      cSrc.buffer = cBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(860, now);
+      bp.frequency.exponentialRampToValueAtTime(185, now + cDur);
+      bp.Q.value = 0.7;
+      const cg = ctx.createGain();
+      cg.gain.value = (p - 0.52) * 0.58;
+      cSrc.connect(bp);
+      bp.connect(cg);
+      cg.connect(this.master);
+      cSrc.start(now);
+    }
+  }
+
+  private buildWeatherBuffers(ctx: AudioContext) {
+    const sr = ctx.sampleRate;
+    const dur = 6.0;
+    const len = Math.floor(sr * dur);
+    const fadeLen = Math.floor(sr * 0.45);
+
+    const makeSeamless = (buf: AudioBuffer) => {
+      for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+        const d = buf.getChannelData(ch);
+        for (let i = 0; i < fadeLen; i++) {
+          const k = i / fadeLen;
+          const a = Math.sin(k * (Math.PI / 2));
+          const b = Math.cos(k * (Math.PI / 2));
+          const head = d[i];
+          const tail = d[len - fadeLen + i];
+          d[i] = head * a + tail * b;
+          d[len - fadeLen + i] = tail * a + head * b;
+        }
+      }
+      return buf;
+    };
+
+    // 1) Cozy drizzle & light rain on meadow leaves (soft pink bed + gentle organic droplets)
+    const lightBuf = ctx.createBuffer(2, len, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = lightBuf.getChannelData(ch);
+      let p0 = 0, p1 = 0, p2 = 0;
+      let dropEnv = 0;
+      let dropPhase = 0;
+      let dropFreq = 1800;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        p0 = 0.992 * p0 + w * 0.06;
+        p1 = 0.960 * p1 + w * 0.14;
+        p2 = 0.760 * p2 + w * 0.24;
+        if (Math.random() < 0.0011) {
+          dropEnv = 0.28 + Math.random() * 0.36;
+          dropFreq = 1100 + Math.random() * 1650;
+          dropPhase = 0;
+        }
+        let droplet = 0;
+        if (dropEnv > 0.002) {
+          dropPhase += (Math.PI * 2 * dropFreq) / sr;
+          droplet = Math.sin(dropPhase) * dropEnv * (0.45 + 0.55 * w);
+          dropEnv *= 0.986;
+        }
+        d[i] = Math.max(-1, Math.min(1, (p0 * 0.7 + p1 * 0.65 + p2 * 0.42 + droplet) * 0.78));
+      }
+    }
+
+    // 2) Warm plush steady downpour wash (deep cozy rain without harsh hiss)
+    const heavyBuf = ctx.createBuffer(2, len, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = heavyBuf.getChannelData(ch);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.996 * b0 + w * 0.04;
+        b1 = 0.978 * b1 + w * 0.10;
+        b2 = 0.880 * b2 + w * 0.16;
+        const swell = 0.92 + 0.08 * Math.sin((i / len) * Math.PI * 2 + ch * 1.4);
+        d[i] = Math.max(-1, Math.min(1, (b0 * 1.15 + b1 * 0.85 + b2 * 0.45) * swell * 0.95));
+      }
+    }
+
+    // 3) Soft hollow storm breeze (gentle rolling gusts)
+    const windBuf = ctx.createBuffer(2, len, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = windBuf.getChannelData(ch);
+      let b0 = 0, b1 = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.997 * b0 + w * 0.035;
+        b1 = 0.988 * b1 + w * 0.075;
+        const gust = 0.55 + 0.45 * Math.sin((i / len) * Math.PI * 2 * (ch === 0 ? 1 : 2) + ch * 1.8);
+        d[i] = Math.max(-1, Math.min(1, (b0 * 1.45 + b1 * 0.85) * gust * 1.25));
+      }
+    }
+
+    return {
+      light: makeSeamless(lightBuf),
+      heavy: makeSeamless(heavyBuf),
+      wind: makeSeamless(windBuf),
+    };
+  }
+
   private async startAmbience() {
     if (this.ambStarted) return;
     this.ambStarted = true;
     const ctx = this.ensureContext();
     if (!ctx || !this.master) return;
+
+    // Synthesize cozy stereo weather ambience loops immediately (zero network/decode wait)
+    const wb = this.buildWeatherBuffers(ctx);
+    const startLoop = (
+      buf: AudioBuffer,
+      configure: (src: AudioBufferSourceNode, gain: GainNode) => void
+    ): GainNode => {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      configure(src, gain);
+      gain.connect(this.master!);
+      src.start();
+      this.ambSources.push(src);
+      return gain;
+    };
+
+    this.rainLightGain = startLoop(wb.light, (src, gain) => {
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = 1650;
+      bp.Q.value = 0.42;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 3700;
+      src.connect(bp);
+      bp.connect(lp);
+      lp.connect(gain);
+    });
+
+    this.rainHeavyGain = startLoop(wb.heavy, (src, gain) => {
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 920;
+      src.connect(lp);
+      lp.connect(gain);
+    });
+
+    this.windGain = startLoop(wb.wind, (src, gain) => {
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = 310;
+      bp.Q.value = 1.35;
+      src.connect(bp);
+      bp.connect(gain);
+    });
 
     for (const [key, url] of Object.entries(AMBIENCE_FILES) as [keyof typeof AMBIENCE_FILES, string][]) {
       const buf = await this.loadBuffer(url);
@@ -610,33 +965,61 @@ class AudioEngine {
     });
   }
 
-  /** Call once per frame from the render loop to smoothly crossfade ambience, footsteps, and occasional music. */
-  update(options: { dt: number; isNight: boolean; nightFactor?: number; campfireDist: number; running: boolean; alive?: boolean }) {
+  /** Call once per frame from the render loop to smoothly crossfade ambience, weather, footsteps, and occasional music. */
+  update(options: {
+    dt: number;
+    isNight: boolean;
+    nightFactor?: number;
+    campfireDist: number;
+    campfireLit?: boolean;
+    running: boolean;
+    sprint?: boolean;
+    alive?: boolean;
+    rainIntensity?: number;
+    stormIntensity?: number;
+  }) {
     if (document.hidden || this.backgrounded) return;
     if (!this.unlocked) return;
     this.elapsed += options.dt;
 
-    // Crossfade Day / Night meadow ambience + proximity campfire crackle
+    // Crossfade Day / Night meadow ambience + cozy rain/storm ambience + proximity campfire crackle
     if (this.ctx && this.ctx.state === "running") {
       const now = this.ctx.currentTime;
       const dayGain = this.ambGains.day;
       const nightGain = this.ambGains.night;
       const fireGain = this.ambGains.campfire;
       const nf = options.nightFactor ?? (options.isNight ? 1 : 0);
-      if (dayGain) dayGain.gain.setTargetAtTime(0.02 + (1 - nf) * 0.22, now, 0.6);
-      if (nightGain) nightGain.gain.setTargetAtTime(nf * 0.24, now, 0.6);
+      const rain = Math.max(0, Math.min(1, options.rainIntensity ?? 0));
+      const storm = Math.max(0, Math.min(1, options.stormIntensity ?? 0));
+      if (dayGain) dayGain.gain.setTargetAtTime((0.02 + (1 - nf) * 0.22) * (1 - rain * 0.65), now, 0.6);
+      if (nightGain) nightGain.gain.setTargetAtTime(nf * 0.24 * (1 - rain * 0.45), now, 0.6);
+      if (this.rainLightGain) {
+        const targetLight = rain > 0.01 ? 0.07 + rain * 0.21 : 0;
+        this.rainLightGain.gain.setTargetAtTime(targetLight, now, 0.55);
+      }
+      if (this.rainHeavyGain) {
+        const targetHeavy = Math.max(0, rain - 0.22) * 0.40;
+        this.rainHeavyGain.gain.setTargetAtTime(targetHeavy, now, 0.65);
+      }
+      if (this.windGain) {
+        const targetWind = storm * 0.24;
+        this.windGain.gain.setTargetAtTime(targetWind, now, 0.75);
+      }
       if (fireGain) {
-        const proximity = Math.max(0, 1 - options.campfireDist / 165);
-        fireGain.gain.setTargetAtTime(proximity * proximity * 0.42, now, 0.25);
+        const lit = options.campfireLit ?? true;
+        const proximity = lit ? Math.max(0, 1 - options.campfireDist / 240) : 0;
+        const targetFire = proximity > 0 ? Math.pow(proximity, 1.35) * 0.85 : 0;
+        fireGain.gain.setTargetAtTime(targetFire, now, 0.22);
       }
     }
 
-    // Soft rhythmic footsteps while running
+    // Soft rhythmic footsteps while moving (relaxed cadence while jogging, brisk while sprinting)
     if (options.running) {
       this.stepTimer -= options.dt;
       if (this.stepTimer <= 0) {
-        this.play("footstep", 0.9);
-        this.stepTimer = 0.27;
+        const isSprint = Boolean(options.sprint);
+        this.play("footstep", isSprint ? 0.92 : 0.75);
+        this.stepTimer = isSprint ? 0.25 : 0.36;
       }
     } else {
       this.stepTimer = 0.08;

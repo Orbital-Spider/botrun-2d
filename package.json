@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite game --host 127.0.0.1 --port 5173 --strictPort",
     "build": "tsc && vite build game --outDir ../dist --emptyOutDir",
+    "postbuild": "node tools/build-asset-library.mjs",
     "phone": "vite game --host 0.0.0.0 --port 4173 --strictPort"
   },
   "dependencies": {

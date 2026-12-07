@@ -21,6 +21,7 @@ import {
   uncast,
   upright,
   spriteMaterial,
+  sunShadows,
   texture,
   trackSun,
   setupWorld,
@@ -28,6 +29,12 @@ import {
   followCamera,
   desktopPointer,
   fires,
+  randomizeCampfires,
+  tickCampfires,
+  stokeCampfire,
+  FIRE_WOOD_SEC,
+  FIRE_MAX_BURN_SEC,
+  type FireSpot,
   resize,
   getResolutionInfo,
   stepResolution,
@@ -38,18 +45,26 @@ import { campfire } from "./fire";
 import {
   ActorSheet,
   CHESTS,
+  type DiscoveryCtx,
   type EquippedMap,
+  type HudArtifactKey,
   ITEMS,
   LOOT,
+  type LootDef,
   countBagSlots,
   drawPrototypeIcon,
+  getItemIcon,
   getWeaponAbility,
+  isCampFuel,
+  isCampKindling,
   rollChestId,
+  rollEnemyDiscoveryDrop,
   rollNpcEquipment,
   sumEquipmentStats,
 } from "./equipment";
 import { createInventoryUI } from "./inventory";
 import { sfx } from "./audio";
+import { createWeatherSystem } from "./weather";
 
 const viewport = document.querySelector("main")!;
 const pauseBtn = document.querySelector<HTMLButtonElement>("#pause-btn")!;
@@ -63,38 +78,37 @@ const modeBtn = document.querySelector<HTMLButtonElement>("#mode")!;
 const devGearBtn = document.querySelector<HTMLButtonElement>("#dev-gear")!;
 const nightBtn = document.querySelector<HTMLButtonElement>("#night")!;
 const fogBtn = document.querySelector<HTMLButtonElement>("#fog")!;
-const fogCanvas = document.querySelector<HTMLCanvasElement>("#fog-overlay")!;
-const fogCtx = fogCanvas.getContext("2d")!;
+const weatherBtn = document.querySelector<HTMLButtonElement>("#weather")!;
+const lightningFlashEl = document.querySelector<HTMLElement>("#lightning-flash")!;
 const FOG_MODES = ["Off", "Low", "Mid", "High"] as const;
-let fogModeIdx = 2; // Default to Mid fog of war
+let fogModeIdx = 2; // Default to Mid 3D world fog
 fogBtn.onclick = () => {
   fogModeIdx = (fogModeIdx + 1) % FOG_MODES.length;
   fogBtn.textContent = `Fog: ${FOG_MODES[fogModeIdx]}`;
   sfx.play("ui_click");
 };
-// Pre-baked 64x64 fine dither grain pattern to break up 8-bit gradient banding on phone screens.
-const fogDitherPattern = (() => {
-  const c = document.createElement("canvas");
-  c.width = 64;
-  c.height = 64;
-  const g = c.getContext("2d")!;
-  const img = g.createImageData(64, 64);
-  let seed = 0x9e3779b9;
-  for (let i = 0; i < img.data.length; i += 4) {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    const v = (seed >>> 24) & 255;
-    img.data[i] = v;
-    img.data[i + 1] = v;
-    img.data[i + 2] = v;
-    img.data[i + 3] = 255;
-  }
-  g.putImageData(img, 0, 0);
-  return fogCtx.createPattern(c, "repeat");
-})();
 const muteBtn = document.querySelector<HTMLButtonElement>("#mute")!;
 const campActionsEl = document.querySelector<HTMLElement>("#camp-actions")!;
 const campBtn = document.querySelector<HTMLButtonElement>("#camp-btn")!;
+const campBtnLbl = campBtn.querySelector<HTMLElement>("span")!;
 const cookBtn = document.querySelector<HTMLButtonElement>("#cook-btn")!;
+const fireBtn = document.querySelector<HTMLButtonElement>("#fire-btn")!;
+const fireBtnIcon = fireBtn.querySelector<HTMLImageElement>("img")!;
+const fireBtnLbl = fireBtn.querySelector<HTMLElement>("span")!;
+const tradeBtn = document.querySelector<HTMLButtonElement>("#trade-btn")!;
+const firePopEl = document.querySelector<HTMLElement>("#fire-pop")!;
+const fireHeadIcoEl = document.querySelector<HTMLImageElement>("#fire-head-ico")!;
+const fireTitleEl = document.querySelector<HTMLElement>("#fire-title")!;
+const fireWoodHaveEl = document.querySelector<HTMLElement>("#fire-wood-have b")!;
+const fireCloseBtn = document.querySelector<HTMLButtonElement>("#fire-close")!;
+const fireStatusEl = document.querySelector<HTMLElement>("#fire-status")!;
+const fireWoodRowEl = document.querySelector<HTMLElement>("#fire-wood-row")!;
+const fireKindlingRowEl = document.querySelector<HTMLElement>("#fire-kindling-row")!;
+const fireActBtn = document.querySelector<HTMLButtonElement>("#fire-act")!;
+const SPRITE_FIRE_ROARING = "./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png";
+const SPRITE_FIRE_EMBERS = "./meadow/woodland/93630188-d917-47ba-8e0a-1092b6c8bbe2.png";
+const SPRITE_FIRE_COLD = "./meadow/woodland/9286cb08-a7de-4d9e-bdc2-9af17c250a5d.png";
+const SPRITE_FIREWOOD = "./equipment/icons/loot-firewood.png";
 const cookPopEl = document.querySelector<HTMLElement>("#cook-pop")!;
 const cookCloseBtn = document.querySelector<HTMLButtonElement>("#cook-close")!;
 const cookListEl = document.querySelector<HTMLElement>("#cook-list")!;
@@ -118,8 +132,10 @@ const runDistEl = document.querySelector<HTMLElement>("#run-dist")!;
 
 // Running HUD lower controls
 const goldShotBtn = document.querySelector<HTMLButtonElement>("#btn-goldshot")!;
+const gsIconEl = goldShotBtn.querySelector<HTMLImageElement>("[data-gs-icon]")!;
 const gsCostEl = goldShotBtn.querySelector<HTMLElement>("[data-gs-cost]")!;
 const potionBtn = document.querySelector<HTMLButtonElement>("#btn-potion")!;
+const potIconEl = potionBtn.querySelector<HTMLImageElement>("[data-pot-icon]")!;
 const potCostEl = potionBtn.querySelector<HTMLElement>("[data-pot-cost]")!;
 const potCdEl = potionBtn.querySelector<HTMLElement>("[data-pot-cd]")!;
 const w1Btn = document.querySelector<HTMLButtonElement>("#btn-w1")!;
@@ -129,7 +145,16 @@ const w2Btn = document.querySelector<HTMLButtonElement>("#btn-w2")!;
 const w2IconEl = w2Btn.querySelector<HTMLImageElement>("[data-w2-icon]")!;
 const w2CdEl = w2Btn.querySelector<HTMLElement>("[data-w2-cd]")!;
 const rescueBtn = document.querySelector<HTMLButtonElement>("#btn-rescue")!;
+const rescueIconEl = rescueBtn.querySelector<HTMLImageElement>("[data-rescue-icon]")!;
 const rescueCdEl = rescueBtn.querySelector<HTMLElement>("[data-rescue-cd]")!;
+
+const unlockPopWrap = document.querySelector<HTMLElement>("#unlock-pop-wrap")!;
+const unlockPopEl = document.querySelector<HTMLElement>("#unlock-pop")!;
+const unlockIcoEl = document.querySelector<HTMLImageElement>("#unlock-ico")!;
+const unlockTitleEl = document.querySelector<HTMLElement>("#unlock-title")!;
+const unlockBodyEl = document.querySelector<HTMLElement>("#unlock-body")!;
+const unlockHintEl = document.querySelector<HTMLElement>("#unlock-hint")!;
+const unlockOkBtn = document.querySelector<HTMLButtonElement>("#unlock-ok")!;
 
 const castFill = document.querySelector<HTMLElement>("#cast-bar i")!;
 const castText = document.querySelector<HTMLElement>("#cast-bar span")!;
@@ -147,11 +172,23 @@ const runOverEl = document.querySelector<HTMLElement>("#run-over")!;
 const runSummaryEl = runOverEl.querySelector<HTMLElement>("[data-summary]")!;
 const newBotBtn = document.querySelector<HTMLButtonElement>("#new-bot")!;
 const output = document.querySelector("output")!;
+const toastIcoEl = output.querySelector<HTMLImageElement>(".toast-ico")!;
+const toastStripEl = output.querySelector<HTMLElement>(".loot-strip")!;
+const toastTxtEl = output.querySelector<HTMLElement>(".toast-txt")!;
+let smartUiCallback: (() => void) | null = null;
 
+function syncHudOffset() {
+  const hudLower = document.querySelector<HTMLElement>("#hud-lower");
+  if (hudLower && hudLower.offsetHeight > 0) {
+    viewport.style.setProperty("--hud-bottom", `${hudLower.offsetHeight + 8}px`);
+  }
+  smartUiCallback?.();
+}
 function updateResButton() {
   const info = getResolutionInfo();
   resBtn.textContent = `Res ${info.artWidth}×${info.artHeight}`;
   resBtn.title = `Game ${info.artWidth}×${info.artHeight} (${info.scale}× integer pixel scale · buffer ${info.renderWidth}×${info.renderHeight})`;
+  syncHudOffset();
 }
 function updateFullscreen() {
   const active = !!document.fullscreenElement || viewport.classList.contains("expanded");
@@ -245,7 +282,7 @@ const directions = ["east", "south-east", "south", "south-west", "west", "north-
 const face = (x: number, z: number) => directions[(Math.round(Math.atan2(-z * Math.SQRT1_2, x) / (Math.PI / 4)) + 8) % 8];
 
 type ClipDef = { column: number; count: number; fps: number };
-type MobKind = "human" | "slime" | "wolf" | "bear" | "cow" | "pig" | "boar" | "spider" | "shroom";
+type MobKind = "human" | "slime" | "wolf" | "bear" | "cow" | "pig" | "boar" | "spider" | "shroom" | "goblin_trader" | "trader_mule";
 type Action = "idle" | "move" | "attack1" | "attack2" | "death";
 
 interface MobSheetSpec {
@@ -253,6 +290,8 @@ interface MobSheetSpec {
   cols: number;
   cardSize: number;
   footY: number;
+  deathLiftY?: number;
+  atk2LiftY?: number;
   barY: number;
   clips: Record<Action, ClipDef>;
 }
@@ -262,8 +301,9 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
     url: atlas,
     cols: 27,
     cardSize: 96,
-    footY: 30 * Math.SQRT2,
-    barY: 68 * Math.SQRT2,
+    footY: 31 * Math.SQRT2,
+    atk2LiftY: 4 * Math.SQRT2,
+    barY: 70 * Math.SQRT2,
     clips: {
       idle: { column: 0, count: 1, fps: 8 },
       move: { column: 1, count: 6, fps: 12 },
@@ -277,7 +317,8 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
     cols: 25,
     cardSize: 64,
     footY: 16 * Math.SQRT2,
-    barY: 40 * Math.SQRT2,
+    deathLiftY: 2 * Math.SQRT2,
+    barY: 38 * Math.SQRT2,
     clips: {
       idle: { column: 0, count: 1, fps: 8 },
       move: { column: 1, count: 8, fps: 10 },
@@ -290,8 +331,8 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
     url: "./mobs/wolf.png",
     cols: 23,
     cardSize: 96,
-    footY: 26 * Math.SQRT2,
-    barY: 54 * Math.SQRT2,
+    footY: 31 * Math.SQRT2,
+    barY: 69 * Math.SQRT2,
     clips: {
       idle: { column: 0, count: 1, fps: 8 },
       move: { column: 1, count: 6, fps: 12 },
@@ -304,8 +345,8 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
     url: "./mobs/bear.png",
     cols: 22,
     cardSize: 80,
-    footY: 22 * Math.SQRT2,
-    barY: 52 * Math.SQRT2,
+    footY: 35 * Math.SQRT2,
+    barY: 76 * Math.SQRT2,
     clips: {
       idle: { column: 0, count: 1, fps: 8 },
       move: { column: 1, count: 6, fps: 10 },
@@ -318,8 +359,9 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
     url: "./mobs/cow.png",
     cols: 21,
     cardSize: 80,
-    footY: 22 * Math.SQRT2,
-    barY: 50 * Math.SQRT2,
+    footY: 36 * Math.SQRT2,
+    deathLiftY: 4 * Math.SQRT2,
+    barY: 78 * Math.SQRT2,
     clips: {
       idle: { column: 0, count: 1, fps: 8 },
       move: { column: 1, count: 6, fps: 8 },
@@ -332,8 +374,8 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
     url: "./mobs/pig.png",
     cols: 23,
     cardSize: 64,
-    footY: 17 * Math.SQRT2,
-    barY: 38 * Math.SQRT2,
+    footY: 14 * Math.SQRT2,
+    barY: 36 * Math.SQRT2,
     clips: {
       idle: { column: 0, count: 1, fps: 8 },
       move: { column: 1, count: 6, fps: 11 },
@@ -346,8 +388,8 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
     url: "./mobs/boar.png",
     cols: 23,
     cardSize: 72,
-    footY: 19 * Math.SQRT2,
-    barY: 42 * Math.SQRT2,
+    footY: 18 * Math.SQRT2,
+    barY: 41 * Math.SQRT2,
     clips: {
       idle: { column: 0, count: 1, fps: 8 },
       move: { column: 1, count: 6, fps: 12 },
@@ -360,8 +402,9 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
     url: "./mobs/spider.png",
     cols: 25,
     cardSize: 72,
-    footY: 18 * Math.SQRT2,
-    barY: 40 * Math.SQRT2,
+    footY: 20 * Math.SQRT2,
+    deathLiftY: 3 * Math.SQRT2,
+    barY: 48 * Math.SQRT2,
     clips: {
       idle: { column: 0, count: 1, fps: 8 },
       move: { column: 1, count: 8, fps: 13 },
@@ -375,13 +418,41 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
     cols: 25,
     cardSize: 64,
     footY: 17 * Math.SQRT2,
-    barY: 38 * Math.SQRT2,
+    barY: 39 * Math.SQRT2,
     clips: {
       idle: { column: 0, count: 1, fps: 8 },
       move: { column: 1, count: 8, fps: 10 },
       attack1: { column: 9, count: 8, fps: 11 },
       attack2: { column: 9, count: 8, fps: 11 },
       death: { column: 17, count: 8, fps: 10 },
+    },
+  },
+  goblin_trader: {
+    url: "./mobs/goblin-trader.png",
+    cols: 7,
+    cardSize: 48,
+    footY: 24 * Math.SQRT2,
+    barY: 46 * Math.SQRT2,
+    clips: {
+      idle: { column: 0, count: 1, fps: 6 },
+      move: { column: 1, count: 6, fps: 9 },
+      attack1: { column: 0, count: 1, fps: 6 },
+      attack2: { column: 0, count: 1, fps: 6 },
+      death: { column: 0, count: 1, fps: 6 },
+    },
+  },
+  trader_mule: {
+    url: "./mobs/trader-mule.png",
+    cols: 7,
+    cardSize: 52,
+    footY: 24 * Math.SQRT2,
+    barY: 46 * Math.SQRT2,
+    clips: {
+      idle: { column: 0, count: 1, fps: 6 },
+      move: { column: 1, count: 6, fps: 8 },
+      attack1: { column: 0, count: 1, fps: 6 },
+      attack2: { column: 0, count: 1, fps: 6 },
+      death: { column: 0, count: 1, fps: 6 },
     },
   },
 };
@@ -464,6 +535,7 @@ function hideLoadingScreen() {
 }
 
 async function play() {
+  randomizeCampfires();
   setLoadProgress(0.05, "Preparing Wildflower Meadow…");
   const animateScenery = await setupWorld(setLoadProgress);
   const baseHumanTex = texture(atlas);
@@ -471,7 +543,7 @@ async function play() {
   if (!baseHumanTex.isReady()) await new Promise<void>(resolve => baseHumanTex.onLoadObservable.addOnce(() => resolve()));
 
   const sharedMobTex: Partial<Record<MobKind, Texture>> = {};
-  for (const kind of ["slime", "wolf", "bear", "cow", "pig", "boar", "spider", "shroom"] as const) {
+  for (const kind of ["slime", "wolf", "bear", "cow", "pig", "boar", "spider", "shroom", "goblin_trader", "trader_mule"] as const) {
     const t = texture(MOB_SPECS[kind].url);
     t.hasAlpha = true;
     t.anisotropicFilteringLevel = 1;
@@ -480,6 +552,19 @@ async function play() {
     sharedMobTex[kind] = t;
   }
   await waitForWorldReady(setLoadProgress);
+
+  // Shared cached HP bar materials (~6 total instead of 2 duplicate StandardMaterials per actor)
+  const hpBarMatCache = new Map<string, StandardMaterial>();
+  function getHpBarMat(hex: string): StandardMaterial {
+    let m = hpBarMatCache.get(hex);
+    if (!m) {
+      m = new StandardMaterial("HP_" + hex, scene);
+      m.disableLighting = true;
+      m.emissiveColor = Color3.FromHexString(hex);
+      hpBarMatCache.set(hex, m);
+    }
+    return m;
+  }
 
   function makeActor(options: {
     name: string;
@@ -493,17 +578,19 @@ async function play() {
     speed?: number;
     aggro?: number;
     xp?: number;
+    friendly?: boolean;
   }) {
     const spec = MOB_SPECS[options.kind];
     const mat = spriteMaterial(options.name, spec.url);
     let actorSheet: ActorSheet | null = null;
     if (options.kind === "human") {
       actorSheet = new ActorSheet(options.name, atlas);
-      mat.albedoTexture = actorSheet.texture;
+      mat.diffuseTexture = actorSheet.texture;
     } else {
-      mat.albedoTexture = sharedMobTex[options.kind]!;
+      mat.diffuseTexture = sharedMobTex[options.kind]!;
     }
-    mat.unlit = true;
+    mat.disableLighting = true;
+    mat.emissiveColor = new Color3(1, 1, 1);
     const mesh = upright(options.name, spec.cardSize, 0, mat);
     mesh.receiveShadows = false;
     cast(mesh);
@@ -522,10 +609,7 @@ async function play() {
               ? "#ef6456"
               : "#f0a452";
     for (const [part, color] of [[bar, "#141611"], [fill, barColor]] as const) {
-      const m = new StandardMaterial("HP", scene);
-      m.disableLighting = true;
-      m.emissiveColor = Color3.FromHexString(color);
-      part.material = m;
+      part.material = getHpBarMat(color);
       part.isPickable = false;
     }
     const equipped = options.equipped ?? {};
@@ -564,6 +648,14 @@ async function play() {
       next: 0,
       respawnAt: 0,
       hitFlashUntil: 0,
+      sprinting: false,
+      animPhase: 0,
+      animScale: 1,
+      wanderX: x,
+      wanderZ: depth(options.row),
+      wanderNext: 1.5 + Math.random() * 5,
+      wandering: false,
+      friendly: Boolean(options.friendly),
     };
   }
   type Actor = ReturnType<typeof makeActor>;
@@ -576,10 +668,16 @@ async function play() {
   let lastRow = 3380;
   let level = 1;
   let xp = 0;
-  let grace = 2;
+  let grace = 0;
   let kills = 0;
   let ep = 50;
   let maxEp = 50;
+  const unlockedAbilities: Record<HudArtifactKey, boolean> = {
+    goldShots: false,
+    goldenPotion: false,
+    rescueStrike: false,
+  };
+  const seenTutorials = new Set<string>();
   let goldShotsOn = false;
   let potionReadyAt = 0;
   let w1ReadyAt = 0;
@@ -607,6 +705,7 @@ async function play() {
   }
   pauseBtn.onclick = () => {
     sfx.play("ui_click");
+    unlockAutoPaused = false;
     setPaused(!paused);
   };
   pauseBanner.onclick = () => {
@@ -624,7 +723,7 @@ async function play() {
     speed: 92,
   });
 
-  const bag: string[] = ["loot-wolf-meat", "chest-wooden", "weapon-shank-0"];
+  const bag: string[] = ["loot-wolf-meat", "chest-wooden", "weapon-shank-0", "loot-firewood", "loot-dry-grass"];
   const gold = document.querySelector<HTMLElement>("#gold b")!;
   const getGold = () => Math.max(0, Number(gold.textContent) || 0);
   const setGold = (val: number) => {
@@ -660,10 +759,157 @@ async function play() {
   }
 
   let toastUntil = 0;
-  function showToast(text: string, duration = 2.4) {
-    output.textContent = text;
+  let lootStripItems: { icon: string; count: number }[] = [];
+  let lastSmartUiAt = 0;
+
+  /**
+   * Smart, surroundings-aware adaptive UI layout:
+   * - Keeps #camp-actions buttons compact and side-by-side on one clean row whenever 2+ buttons would wrap awkwardly.
+   * - Positions <output> toasts above active bottom panels, outside open Inventory slots/Sell Area, and above the Bot's head if they would overlap.
+   */
+  function syncSmartUI() {
+    const vpRect = viewport.getBoundingClientRect();
+    if (vpRect.width <= 0 || vpRect.height <= 0) return;
+
+    const hudLower = document.querySelector<HTMLElement>("#hud-lower");
+    const hudBottom = (hudLower && hudLower.offsetHeight > 0 ? hudLower.offsetHeight : 160) + 8;
+
+    // 1) Adaptive single-row layout for #camp-actions when multiple buttons are visible
+    if (!campActionsEl.hidden) {
+      const visibleBtns = [campBtn, cookBtn, fireBtn, tradeBtn].filter(b => !b.hidden);
+      if (visibleBtns.length >= 2) {
+        campActionsEl.classList.remove("compact");
+        const wrapped = campActionsEl.offsetHeight > 66 || campActionsEl.scrollWidth > vpRect.width - 14;
+        campActionsEl.classList.toggle("compact", wrapped);
+      } else {
+        campActionsEl.classList.remove("compact");
+      }
+    }
+
+    // 2) Collision-aware positioning for active toast <output>
+    if (output.hidden) return;
+    const outW = output.offsetWidth || 120;
+    const outH = output.offsetHeight || 42;
+    const invOpen = viewport.classList.contains("inv-open");
+
+    if (invOpen) {
+      const leftStack = viewport.querySelector<HTMLElement>(".inv-left-stack");
+      const shopDrawer = viewport.querySelector<HTMLElement>(".shop-drawer.open");
+      const stackRect = leftStack?.getBoundingClientRect();
+      if (stackRect && stackRect.height > 0) {
+        const freeAbove = stackRect.top - vpRect.top;
+        const freeRight = vpRect.right - stackRect.right;
+        const shopCoversRight = Boolean(shopDrawer && shopDrawer.getBoundingClientRect().height > 20);
+        if (freeAbove >= outH + 14) {
+          // Bag-only mode: dock cleanly right above the inventory stack, never overlapping bag slots
+          const centerX = Math.max(outW / 2 + 8, Math.min(vpRect.width - outW / 2 - 8, stackRect.left - vpRect.left + stackRect.width / 2));
+          output.style.left = `${Math.round(centerX)}px`;
+          output.style.bottom = `${Math.round(vpRect.bottom - stackRect.top + 8)}px`;
+          return;
+        }
+        if (!shopCoversRight && freeRight >= outW + 12) {
+          // Camp/Trader full-height stack: dock cleanly in the clear right strip
+          const rightCenter = stackRect.right - vpRect.left + freeRight / 2;
+          output.style.left = `${Math.round(Math.min(vpRect.width - outW / 2 - 6, rightCenter))}px`;
+          output.style.bottom = `${Math.round(hudBottom + 16)}px`;
+          return;
+        }
+      }
+      // Fallback when both bag & shop are open: dock cleanly near top-center clear of top-right menu buttons
+      output.style.left = `${Math.round(Math.max(outW / 2 + 8, (vpRect.width - 54) / 2))}px`;
+      output.style.bottom = `${Math.round(Math.max(hudBottom + 12, vpRect.height - outH - 12))}px`;
+      return;
+    }
+
+    // Normal gameplay / camp popups: clear the highest active bottom UI panel
+    let highestBottom = hudBottom;
+    for (const panel of [campActionsEl, firePopEl, cookPopEl]) {
+      if (!panel.hidden && panel.offsetHeight > 0) {
+        const pr = panel.getBoundingClientRect();
+        const topFromBottom = vpRect.bottom - pr.top;
+        if (topFromBottom > highestBottom) highestBottom = topFromBottom;
+      }
+    }
+    let desiredBottom = highestBottom + 10;
+
+    // Avoid covering the Bot: if the toast's vertical band intersects the Bot's sprite, lift cleanly above their head
+    if (camera.orthoTop && camera.orthoTop > 0) {
+      const dy = (hero.z - lastCamZ) * Math.SQRT1_2 + 24 * Math.SQRT1_2;
+      const heroScreenY = (0.5 - dy / (2 * camera.orthoTop)) * vpRect.height;
+      const outBotY = vpRect.height - desiredBottom;
+      const outTopY = outBotY - outH;
+      if (outTopY < heroScreenY + 24 && outBotY > heroScreenY - 38) {
+        const lifted = Math.round(vpRect.height - (heroScreenY - 46));
+        desiredBottom = Math.min(Math.round(vpRect.height - outH - 58), Math.max(desiredBottom, lifted));
+      }
+    }
+
+    output.style.left = "50%";
+    output.style.bottom = `${Math.round(Math.max(hudBottom + 6, Math.min(vpRect.height - outH - 52, desiredBottom)))}px`;
+  }
+  smartUiCallback = syncSmartUI;
+
+  function showToast(text: string, duration = 2.4, iconUrl?: string) {
+    const hasText = Boolean(text);
+    const hasIcon = Boolean(iconUrl);
+    if (!hasText && !hasIcon) return;
+    lootStripItems = [];
+    toastStripEl.hidden = true;
+    toastStripEl.replaceChildren();
+    toastTxtEl.textContent = text;
+    toastTxtEl.hidden = !hasText;
+    if (iconUrl) {
+      toastIcoEl.src = iconUrl;
+      toastIcoEl.hidden = false;
+    } else {
+      toastIcoEl.hidden = true;
+      toastIcoEl.removeAttribute("src");
+    }
+    output.classList.toggle("icon-only", !hasText && hasIcon);
     output.hidden = false;
     toastUntil = time + duration;
+    syncSmartUI();
+  }
+
+  /** Sprite-only loot pickup pill that groups rapid pickups side-by-side into one clean horizontal row. */
+  function showLootToast(iconUrl: string, duration = 1.4) {
+    if (!iconUrl) return;
+    const extending = !output.hidden && output.classList.contains("icon-only") && lootStripItems.length > 0 && time < toastUntil;
+    if (extending) {
+      const existing = lootStripItems.find(it => it.icon === iconUrl);
+      if (existing) {
+        existing.count++;
+      } else {
+        lootStripItems.push({ icon: iconUrl, count: 1 });
+        if (lootStripItems.length > 5) lootStripItems.shift();
+      }
+    } else {
+      lootStripItems = [{ icon: iconUrl, count: 1 }];
+    }
+    toastIcoEl.hidden = true;
+    toastIcoEl.removeAttribute("src");
+    toastTxtEl.hidden = true;
+    toastTxtEl.textContent = "";
+    toastStripEl.replaceChildren();
+    for (const item of lootStripItems) {
+      const chip = document.createElement("span");
+      chip.className = "loot-chip";
+      const img = document.createElement("img");
+      img.src = item.icon;
+      img.alt = "";
+      chip.appendChild(img);
+      if (item.count > 1) {
+        const qty = document.createElement("small");
+        qty.textContent = `×${item.count}`;
+        chip.appendChild(qty);
+      }
+      toastStripEl.appendChild(chip);
+    }
+    toastStripEl.hidden = false;
+    output.classList.add("icon-only");
+    output.hidden = false;
+    toastUntil = Math.max(toastUntil, time + duration);
+    syncSmartUI();
   }
 
   // Visual additive multi-plane Starburst flashes for Gold Shot & Rescue Strike (pooled to avoid GPU/GC churn)
@@ -711,7 +957,8 @@ async function play() {
     maxScale = 1.15,
     initRot = 0,
     rotSpeed = 1.2,
-    flat = false
+    flat = false,
+    delay = 0
   ) {
     const { mesh, mat } = acquireFlash();
     mesh.position.set(x, y, z - (flat ? 0 : 2.5));
@@ -719,8 +966,9 @@ async function play() {
     mesh.rotation.z = initRot;
     mesh.scaling.set(size * 0.55, size * 0.55, 1);
     mat.emissiveColor = Color3.FromHexString(tint);
-    mat.alpha = 1;
-    activeFlashes.push({ mesh, mat, born: time, dur, baseSize: size, maxScale, rotSpeed });
+    mat.alpha = delay > 0 ? 0 : 1;
+    mesh.isVisible = delay <= 0;
+    activeFlashes.push({ mesh, mat, born: time + delay, dur, baseSize: size, maxScale, rotSpeed });
   }
 
   // True 3D Babylon.js Arcing Combat Text (pooled billboards, zero per-hit texture/mesh/material alloc)
@@ -924,9 +1172,17 @@ async function play() {
   }
 
   let swooshFlip = 1;
-  function spawnWeaponSwoosh(x: number, z: number, aimX: number, aimZ: number, dual = false, size = 34) {
+  function spawnWeaponSwoosh(
+    x: number,
+    z: number,
+    aimX: number,
+    aimZ: number,
+    dual = false,
+    size = 34,
+    tintHex = "#ffffff"
+  ) {
     const baseAngle = Math.atan2(-(aimZ - z) * Math.SQRT1_2, aimX - x);
-    const makeOne = (sign: number, offsetAngle: number, scale: number, dur: number) => {
+    const makeOne = (sign: number, offsetAngle: number, scale: number, dur: number, spin = 9.5, delay = 0) => {
       const { mesh, mat } = acquireSwoosh();
       const ang = baseAngle + offsetAngle;
       mesh.position.set(x + Math.cos(ang) * 9, height(x, z) + 15, z - Math.sin(ang) * 9 * Math.SQRT2 - 1.5);
@@ -934,14 +1190,396 @@ async function play() {
       const flipY = sign < 0 ? -1 : 1;
       const s = size * scale * 0.78;
       mesh.scaling.set(s, flipY * s, 1);
-      mat.alpha = 0.92;
-      activeSwooshes.push({ mesh, mat, born: time, dur, spinSpeed: sign * 9.5, baseScale: size * scale, flipY });
+      mat.emissiveColor = Color3.FromHexString(tintHex);
+      mat.alpha = delay > 0 ? 0 : 0.92;
+      mesh.isVisible = delay <= 0;
+      activeSwooshes.push({ mesh, mat, born: time + delay, dur, spinSpeed: sign * spin, baseScale: size * scale, flipY });
     };
     swooshFlip = -swooshFlip;
     makeOne(swooshFlip, 0, 1.0, 0.16);
     if (dual) {
       makeOne(-swooshFlip, swooshFlip * 0.25, 0.88, 0.19);
     }
+  }
+
+  // Pooled 3D Ability VFX: Expanding Shockwave Ground Rings & Razor Slash / Piercing Arrow Streaks
+  const abilityRingTex = new DynamicTexture("AbilityRingTex", { width: 64, height: 64 }, scene, false, Texture.BILINEAR_SAMPLINGMODE);
+  {
+    abilityRingTex.hasAlpha = true;
+    const g = abilityRingTex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(0, 0, 64, 64);
+    const grad = g.createRadialGradient(32, 32, 16, 32, 32, 31);
+    grad.addColorStop(0, "rgba(255,255,255,0)");
+    grad.addColorStop(0.55, "rgba(255,255,255,0.28)");
+    grad.addColorStop(0.78, "rgba(255,255,255,0.96)");
+    grad.addColorStop(0.89, "rgba(255,255,255,0.68)");
+    grad.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    abilityRingTex.update(true);
+  }
+
+  const abilityStreakTex = new DynamicTexture("AbilityStreakTex", { width: 64, height: 24 }, scene, false, Texture.BILINEAR_SAMPLINGMODE);
+  {
+    abilityStreakTex.hasAlpha = true;
+    const g = abilityStreakTex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(0, 0, 64, 24);
+    const halo = g.createLinearGradient(0, 12, 64, 12);
+    halo.addColorStop(0, "rgba(255,255,255,0)");
+    halo.addColorStop(0.35, "rgba(255,255,255,0.55)");
+    halo.addColorStop(0.76, "rgba(255,255,255,0.95)");
+    halo.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = halo;
+    g.beginPath();
+    g.moveTo(2, 12);
+    g.quadraticCurveTo(38, 2, 63, 12);
+    g.quadraticCurveTo(38, 22, 2, 12);
+    g.closePath();
+    g.fill();
+    g.fillStyle = "rgba(255,255,255,0.98)";
+    g.beginPath();
+    g.moveTo(12, 12);
+    g.quadraticCurveTo(42, 7.5, 60, 12);
+    g.quadraticCurveTo(42, 16.5, 12, 12);
+    g.closePath();
+    g.fill();
+    abilityStreakTex.update(true);
+  }
+
+  interface AbilityRingSlot {
+    mesh: Mesh;
+    mat: StandardMaterial;
+    born: number;
+    dur: number;
+    startSize: number;
+    endSize: number;
+    spinSpeed: number;
+    peakAlpha: number;
+  }
+  const activeAbilityRings: AbilityRingSlot[] = [];
+  const abilityRingPool: { mesh: Mesh; mat: StandardMaterial }[] = [];
+
+  function acquireAbilityRing(): { mesh: Mesh; mat: StandardMaterial } {
+    const recycled = abilityRingPool.pop();
+    if (recycled) return recycled;
+    const mesh = MeshBuilder.CreatePlane("AbilityRing", { size: 1 }, scene);
+    mesh.rotation.x = Math.PI / 2;
+    const mat = new StandardMaterial("AbilityRingMat", scene);
+    mat.diffuseTexture = abilityRingTex;
+    mat.diffuseTexture.hasAlpha = true;
+    mat.useAlphaFromDiffuseTexture = true;
+    mat.opacityTexture = abilityRingTex;
+    mat.alphaMode = Engine.ALPHA_ADD;
+    mat.disableDepthWrite = true;
+    mat.disableLighting = true;
+    mat.backFaceCulling = false;
+    mesh.material = mat;
+    mesh.isPickable = false;
+    return { mesh, mat };
+  }
+
+  function spawnAbilityRing(
+    x: number,
+    z: number,
+    startSize: number,
+    endSize: number,
+    dur: number,
+    colorHex: string,
+    spinSpeed = 0,
+    delay = 0,
+    peakAlpha = 0.95,
+    yLift = 1.4
+  ) {
+    const { mesh, mat } = acquireAbilityRing();
+    mesh.position.set(x, height(x, z) + yLift, z);
+    mesh.rotation.y = Math.random() * Math.PI * 2;
+    mesh.scaling.set(startSize, startSize, 1);
+    mat.emissiveColor = Color3.FromHexString(colorHex);
+    mat.alpha = delay > 0 ? 0 : peakAlpha;
+    mesh.isVisible = delay <= 0;
+    activeAbilityRings.push({
+      mesh,
+      mat,
+      born: time + delay,
+      dur,
+      startSize,
+      endSize,
+      spinSpeed,
+      peakAlpha,
+    });
+  }
+
+  interface AbilityStreakSlot {
+    mesh: Mesh;
+    mat: StandardMaterial;
+    born: number;
+    dur: number;
+    x0: number;
+    y0: number;
+    z0: number;
+    dx: number;
+    dy: number;
+    dz: number;
+    length: number;
+    thickness: number;
+    growLength: number;
+    peakAlpha: number;
+  }
+  const activeStreaks: AbilityStreakSlot[] = [];
+  const streakPool: { mesh: Mesh; mat: StandardMaterial }[] = [];
+
+  function acquireStreak(): { mesh: Mesh; mat: StandardMaterial } {
+    const recycled = streakPool.pop();
+    if (recycled) return recycled;
+    const mesh = MeshBuilder.CreatePlane("AbilityStreak", { size: 1 }, scene);
+    const mat = new StandardMaterial("AbilityStreakMat", scene);
+    mat.diffuseTexture = abilityStreakTex;
+    mat.diffuseTexture.hasAlpha = true;
+    mat.useAlphaFromDiffuseTexture = true;
+    mat.opacityTexture = abilityStreakTex;
+    mat.alphaMode = Engine.ALPHA_ADD;
+    mat.disableDepthWrite = true;
+    mat.disableLighting = true;
+    mat.backFaceCulling = false;
+    mesh.material = mat;
+    mesh.isPickable = false;
+    return { mesh, mat };
+  }
+
+  function spawnAbilityStreak(opts: {
+    x0: number;
+    y0: number;
+    z0: number;
+    x1?: number;
+    y1?: number;
+    z1?: number;
+    length: number;
+    thickness: number;
+    angleZ: number;
+    flat?: boolean;
+    dur: number;
+    colorHex: string;
+    delay?: number;
+    growLength?: number;
+    peakAlpha?: number;
+  }) {
+    const { mesh, mat } = acquireStreak();
+    const delay = opts.delay ?? 0;
+    const peakAlpha = opts.peakAlpha ?? 1;
+    mesh.position.set(opts.x0, opts.y0, opts.z0);
+    mesh.rotation.x = opts.flat ? Math.PI / 2 : 0;
+    mesh.rotation.y = 0;
+    mesh.rotation.z = opts.angleZ;
+    mesh.scaling.set(opts.length, opts.thickness, 1);
+    mat.emissiveColor = Color3.FromHexString(opts.colorHex);
+    mat.alpha = delay > 0 ? 0 : peakAlpha;
+    mesh.isVisible = delay <= 0;
+    activeStreaks.push({
+      mesh,
+      mat,
+      born: time + delay,
+      dur: opts.dur,
+      x0: opts.x0,
+      y0: opts.y0,
+      z0: opts.z0,
+      dx: (opts.x1 ?? opts.x0) - opts.x0,
+      dy: (opts.y1 ?? opts.y0) - opts.y0,
+      dz: (opts.z1 ?? opts.z0) - opts.z0,
+      length: opts.length,
+      thickness: opts.thickness,
+      growLength: opts.growLength ?? 0.35,
+      peakAlpha,
+    });
+  }
+
+  function spawnWhirlwindArc(x: number, z: number, radius: number, initAngle: number, spin: number, tintHex: string, dur = 0.3, delay = 0) {
+    const { mesh, mat } = acquireSwoosh();
+    mesh.position.set(x, height(x, z) + 14, z - 1.5);
+    mesh.rotation.z = initAngle;
+    const s = radius * 1.55;
+    mesh.scaling.set(s, s, 1);
+    mat.emissiveColor = Color3.FromHexString(tintHex);
+    mat.alpha = delay > 0 ? 0 : 0.96;
+    mesh.isVisible = delay <= 0;
+    activeSwooshes.push({ mesh, mat, born: time + delay, dur, spinSpeed: spin, baseScale: s, flipY: 1 });
+  }
+
+  function spawnWeaponSpecialVfx(
+    ab: NonNullable<ReturnType<typeof getWeaponAbility>>,
+    target: Actor,
+    hitList: Actor[],
+    gsTriggered: boolean
+  ) {
+    const hx = hero.x;
+    const hz = hero.z;
+    const hy = height(hx, hz);
+    const tx = target.x;
+    const tz = target.z;
+    const ty = height(tx, tz);
+
+    if (ab.kind === "slam") {
+      // Crushing Blow: fiery overhead arc + double ground shockwave rings + crater burst + flying earth & amber sparks!
+      const rad = ab.aoeRadius ?? 48;
+      spawnWeaponSwoosh(hx, hz, tx, tz, false, 52, "#ffbe55");
+      spawnAbilityRing(hx, hz, 16, rad * 2.25, 0.34, "#ff9d2e", 2.4, 0, 0.98, 1.3);
+      spawnAbilityRing(hx, hz, 10, rad * 1.75, 0.28, "#fff2a6", -3.2, 0.045, 0.92, 1.7);
+      spawnFlashCard(hx, hy + 1.5, hz, 44, 0.32, "#ffaa33", 1.55, 0, 1.6, true);
+      spawnFlashCard((hx + tx) * 0.5, hy + 16, (hz + tz) * 0.5, 34, 0.24, "#fff4b8", 1.25, Math.PI / 8, -2.6);
+      spawnBurst(hx, hz, new Color4(1, 0.72, 0.2, 1), 30, rad * 0.65, new Color4(1, 0.96, 0.65, 1));
+      spawnBurst(hx, hz, new Color4(0.58, 0.36, 0.16, 0.95), 18, rad * 0.5, new Color4(0.95, 0.45, 0.12, 0.95));
+      for (const en of hitList) {
+        if (gsTriggered) spawnGoldShotImpactVfx(en.x, en.z);
+        else {
+          spawnFlashCard(en.x, height(en.x, en.z) + 18, en.z, 26, 0.22, "#ffd166", 1.2, Math.random(), 2.2);
+          spawnBurst(en.x, en.z, new Color4(1, 0.68, 0.22, 1), 14, 14, new Color4(1, 0.95, 0.7, 1));
+        }
+      }
+      shakeMag = Math.max(shakeMag, gsTriggered ? 4.5 : 3.7);
+      return;
+    }
+
+    if (ab.kind === "flurry") {
+      // Flurry Stab: rapid 3-slash criss-cross razor fan on target + mint-cyan Haste wind aura on Bot!
+      const slashSpecs = [
+        { ang: -0.72, delay: 0, col: "#8ef6ff", ox: -3, oy: 18 },
+        { ang: 0.74, delay: 0.055, col: "#ffffff", ox: 3, oy: 20 },
+        { ang: 0.06, delay: 0.11, col: "#5ce8ff", ox: 0, oy: 16 },
+      ];
+      for (const s of slashSpecs) {
+        spawnAbilityStreak({
+          x0: tx + s.ox,
+          y0: ty + s.oy,
+          z0: tz - 3,
+          length: 44,
+          thickness: 9.5,
+          angleZ: s.ang,
+          dur: 0.18,
+          colorHex: s.col,
+          delay: s.delay,
+          growLength: 0.45,
+        });
+        spawnFlashCard(tx + s.ox, ty + s.oy, tz, 24, 0.16, s.col, 1.18, s.ang, 3.6, false, s.delay);
+      }
+      spawnWeaponSwoosh(hx, hz, tx, tz, true, 38, "#aef8ff");
+      // Haste wind-ring burst around Bot
+      spawnAbilityRing(hx, hz, 14, 48, 0.34, "#66f7c8", 8.5, 0, 0.9, 1.5);
+      spawnBurst(hx, hz, new Color4(0.45, 0.98, 0.85, 1), 16, 15, new Color4(0.85, 1, 1, 1));
+      if (gsTriggered) spawnGoldShotImpactVfx(tx, tz);
+      else spawnBurst(tx, tz, new Color4(0.55, 0.95, 1, 1), 22, 16, new Color4(1, 1, 1, 1));
+      shakeMag = Math.max(shakeMag, gsTriggered ? 3.5 : 2.3);
+      return;
+    }
+
+    if (ab.kind === "cleave") {
+      // Whirlwind Cleave: dual opposing 360° blade vortex arcs + spinning ground wind ring + per-target slashes!
+      const rad = ab.aoeRadius ?? 46;
+      const startAng = Math.atan2(-(tz - hz) * Math.SQRT1_2, tx - hx);
+      spawnWhirlwindArc(hx, hz, rad, startAng, 19.5, "#ffe484", 0.3, 0);
+      spawnWhirlwindArc(hx, hz, rad * 0.94, startAng + Math.PI, 19.5, "#ffffff", 0.3, 0);
+      spawnWhirlwindArc(hx, hz, rad * 0.82, startAng + Math.PI * 0.5, 22, "#ffca4b", 0.24, 0.055);
+      spawnAbilityRing(hx, hz, 18, rad * 2.15, 0.32, "#ffd966", 11, 0, 0.95, 1.4);
+      spawnAbilityRing(hx, hz, 14, rad * 1.85, 0.26, "#ffffff", -9, 0.04, 0.78, 1.8);
+      spawnBurst(hx, hz, new Color4(1, 0.9, 0.45, 1), 26, rad * 0.62, new Color4(1, 1, 0.92, 1));
+      for (const en of hitList) {
+        const ey = height(en.x, en.z);
+        spawnAbilityStreak({
+          x0: en.x,
+          y0: ey + 17,
+          z0: en.z - 2.5,
+          length: 36,
+          thickness: 8.5,
+          angleZ: (Math.random() - 0.5) * 1.2,
+          dur: 0.18,
+          colorHex: "#fff2a6",
+          growLength: 0.35,
+        });
+        if (gsTriggered) spawnGoldShotImpactVfx(en.x, en.z);
+        else spawnBurst(en.x, en.z, new Color4(1, 0.84, 0.35, 1), 14, 13, new Color4(1, 1, 1, 1));
+      }
+      shakeMag = Math.max(shakeMag, gsTriggered ? 3.8 : 2.9);
+      return;
+    }
+
+    if (ab.kind === "volley") {
+      // Piercing Shot: bow-release flash + fast flying glowing cyan-gold piercing arrow lance + exit shockburst!
+      const dx = tx - hx;
+      const dz = tz - hz;
+      const len = Math.max(1, Math.hypot(dx, dz));
+      const nx = dx / len;
+      const nz = dz / len;
+      const screenAng = Math.atan2(-dz * Math.SQRT1_2, dx);
+      // Muzzle bow release burst at Bot
+      spawnFlashCard(hx + nx * 10, hy + 17, hz + nz * 10, 22, 0.16, "#8ef4ff", 1.25, screenAng, 2.5);
+      // Outer cyan energy lance + pure white arrow core streaking through and 38px past target!
+      spawnAbilityStreak({
+        x0: hx + nx * 8,
+        y0: hy + 16,
+        z0: hz + nz * 8,
+        x1: tx + nx * 38,
+        y1: ty + 16,
+        z1: tz + nz * 38,
+        length: 54,
+        thickness: 12,
+        angleZ: screenAng,
+        flat: true,
+        dur: 0.17,
+        colorHex: gsTriggered ? "#ffe259" : "#62e6ff",
+        growLength: 0.2,
+      });
+      spawnAbilityStreak({
+        x0: hx + nx * 10,
+        y0: hy + 17,
+        z0: hz + nz * 10,
+        x1: tx + nx * 42,
+        y1: ty + 17,
+        z1: tz + nz * 42,
+        length: 44,
+        thickness: 5.5,
+        angleZ: screenAng,
+        flat: true,
+        dur: 0.16,
+        colorHex: "#ffffff",
+        growLength: 0.15,
+      });
+      // Piercing impact starburst + exit shockwave ring
+      spawnFlashCard(tx, ty + 18, tz, 34, 0.24, "#ffffff", 1.35, screenAng, 3.2, false, 0.05);
+      spawnFlashCard(tx + nx * 10, ty + 18, tz + nz * 10, 42, 0.28, gsTriggered ? "#ffd54a" : "#5ce6ff", 1.4, screenAng + 0.4, -2.4, false, 0.05);
+      spawnAbilityRing(tx, tz, 10, 44, 0.28, gsTriggered ? "#ffd95e" : "#6ceaff", 4, 0.05, 0.92, 1.5);
+      if (gsTriggered) spawnGoldShotImpactVfx(tx, tz);
+      else spawnBurst(tx + nx * 12, tz + nz * 12, new Color4(0.48, 0.92, 1, 1), 24, 18, new Color4(1, 1, 1, 1));
+      shakeMag = Math.max(shakeMag, gsTriggered ? 3.5 : 2.4);
+      return;
+    }
+
+    // Power Strike (default/fallback): vertical blazing golden cross-beam + ground ring!
+    spawnWeaponSwoosh(hx, hz, tx, tz, false, 44, "#ffe27a");
+    spawnAbilityStreak({
+      x0: tx,
+      y0: ty + 28,
+      z0: tz - 3,
+      length: 56,
+      thickness: 14,
+      angleZ: Math.PI / 2,
+      dur: 0.24,
+      colorHex: "#ffd54a",
+      growLength: 0.3,
+    });
+    spawnAbilityStreak({
+      x0: tx,
+      y0: ty + 28,
+      z0: tz - 3.2,
+      length: 48,
+      thickness: 6,
+      angleZ: Math.PI / 2,
+      dur: 0.2,
+      colorHex: "#ffffff",
+      growLength: 0.25,
+    });
+    spawnAbilityRing(tx, tz, 12, 46, 0.3, "#ffcf40", 3, 0, 0.95, 1.4);
+    spawnFlashCard(tx, ty + 20, tz, 36, 0.25, "#fff4b0", 1.35, 0, 2.4);
+    if (gsTriggered) spawnGoldShotImpactVfx(tx, tz);
+    else spawnBurst(tx, tz, new Color4(1, 0.82, 0.3, 1), 22, 16, new Color4(1, 1, 1, 1));
+    shakeMag = Math.max(shakeMag, gsTriggered ? 3.6 : 2.6);
   }
 
   // Subtle golden halo under Bot when Gold Shots is toggled ON
@@ -1154,6 +1792,19 @@ async function play() {
     dropTex.update();
   }
 
+  // Safe deferred disposal for one-shot ParticleSystems sharing `glint` / `dropTex`
+  // (avoids Babylon's `disposeOnStop=true` default `dispose(true)` which destroys shared particle textures!).
+  const pendingParticleDispose: ParticleSystem[] = [];
+  function startOneShotParticles(ps: ParticleSystem, count: number) {
+    ps.updateSpeed = 1 / 60;
+    ps.manualEmitCount = count;
+    ps.targetStopDuration = 0.04;
+    ps.onAnimationEnd = () => {
+      pendingParticleDispose.push(ps);
+    };
+    ps.start();
+  }
+
   function spawnBurst(x: number, z: number, color: Color4, count = 18, radius = 16, secondary?: Color4) {
     const ps = new ParticleSystem("Burst", count, scene);
     ps.particleTexture = glint;
@@ -1173,10 +1824,7 @@ async function play() {
     ps.color2 = secondary ?? new Color4(1, 1, 0.92, 1);
     ps.colorDead = new Color4(color.r, color.g, color.b, 0);
     ps.blendMode = ParticleSystem.BLENDMODE_ADD;
-    ps.manualEmitCount = count;
-    ps.disposeOnStop = true;
-    ps.targetStopDuration = 0.52;
-    ps.start();
+    startOneShotParticles(ps, count);
   }
 
   /** Juicy gravity-arcing droplet spray (blood for bandits/wolves, mossy gel for slimes). */
@@ -1205,10 +1853,7 @@ async function play() {
       ps.colorDead = new Color4(0.32, 0.02, 0.02, 0);
     }
     ps.blendMode = ParticleSystem.BLENDMODE_STANDARD;
-    ps.manualEmitCount = count;
-    ps.disposeOnStop = true;
-    ps.targetStopDuration = 0.62;
-    ps.start();
+    startOneShotParticles(ps, count);
   }
 
   // Lineage 2 Soulshot-inspired Stage 1: Lush Multi-Plane Golden Glow-Up on Activation
@@ -1236,10 +1881,7 @@ async function play() {
     ps.color2 = new Color4(1, 1, 0.96, 1);
     ps.colorDead = new Color4(1, 0.72, 0.08, 0);
     ps.blendMode = ParticleSystem.BLENDMODE_ADD;
-    ps.manualEmitCount = 34;
-    ps.disposeOnStop = true;
-    ps.targetStopDuration = 0.55;
-    ps.start();
+    startOneShotParticles(ps, 34);
   }
 
   // Lineage 2 Soulshot-inspired Stage 2: Lush 4-Plane Additive Golden-Yellow-White Starburst + Sparks
@@ -1308,23 +1950,53 @@ async function play() {
     const curGold = getGold();
     const alive = hero.hp > 0;
 
-    // Gold Shots button
+    // Gold Shots button (artifact-unlocked)
+    const gsUnl = unlockedAbilities.goldShots;
     const gsCost = goldShotCost();
-    if (hudChanged("gsCost", gsCost)) gsCostEl.textContent = `${gsCost}G`;
-    if (hudChanged("gsOn", goldShotsOn)) goldShotBtn.classList.toggle("active", goldShotsOn);
-    const gsDis = !alive || (!goldShotsOn && curGold < gsCost);
-    if (hudChanged("gsDis", gsDis)) goldShotBtn.disabled = gsDis;
+    if (hudChanged("gsUnl", gsUnl)) {
+      goldShotBtn.classList.toggle("empty", !gsUnl);
+      gsIconEl.hidden = !gsUnl;
+      gsCostEl.hidden = !gsUnl;
+      goldShotBtn.title = gsUnl
+        ? "Gold Shots: 2× damage for gold per hit"
+        : "Empty Slot — Find & use the Gold Shots Relic in your Bag to unlock";
+      if (!gsUnl) {
+        goldShotBtn.classList.remove("active");
+        goldShotBtn.disabled = true;
+      }
+    }
+    if (gsUnl) {
+      if (hudChanged("gsCost", gsCost)) gsCostEl.textContent = `${gsCost}G`;
+      if (hudChanged("gsOn", `${gsUnl}:${goldShotsOn}`)) goldShotBtn.classList.toggle("active", goldShotsOn);
+      const gsDis = !alive || (!goldShotsOn && curGold < gsCost);
+      if (hudChanged("gsDis", `${gsUnl}:${gsDis}`)) goldShotBtn.disabled = gsDis;
+    }
 
-    // Golden Potion button
+    // Golden Potion button (artifact-unlocked)
+    const potUnl = unlockedAbilities.goldenPotion;
     const potCost = goldenPotionCost();
     const potCd = Math.max(0, potionReadyAt - time);
     const potCdHidden = potCd <= 0.05;
     const potCdText = potCdHidden ? "" : `${Math.ceil(potCd)}`;
-    if (hudChanged("potCost", potCost)) potCostEl.textContent = `${potCost}G`;
-    if (hudChanged("potCdH", potCdHidden)) potCdEl.hidden = potCdHidden;
-    if (!potCdHidden && hudChanged("potCdT", potCdText)) potCdEl.textContent = potCdText;
-    const potDis = !alive || !potCdHidden || curGold < potCost || (hero.hp >= hero.maxHp && ep >= maxEp);
-    if (hudChanged("potDis", potDis)) potionBtn.disabled = potDis;
+    if (hudChanged("potUnl", potUnl)) {
+      potionBtn.classList.toggle("empty", !potUnl);
+      potIconEl.hidden = !potUnl;
+      potCostEl.hidden = !potUnl;
+      potionBtn.title = potUnl
+        ? "Golden Potion: restore HP & EP for gold"
+        : "Empty Slot — Find & use the Golden Flask in your Bag to unlock";
+      if (!potUnl) {
+        potCdEl.hidden = true;
+        potionBtn.disabled = true;
+      }
+    }
+    if (potUnl) {
+      if (hudChanged("potCost", potCost)) potCostEl.textContent = `${potCost}G`;
+      if (hudChanged("potCdH", `${potUnl}:${potCdHidden}`)) potCdEl.hidden = potCdHidden;
+      if (!potCdHidden && hudChanged("potCdT", potCdText)) potCdEl.textContent = potCdText;
+      const potDis = !alive || !potCdHidden || curGold < potCost || (hero.hp >= hero.maxHp && ep >= maxEp);
+      if (hudChanged("potDis", `${potUnl}:${potDis}`)) potionBtn.disabled = potDis;
+    }
 
     // Dual Weapon Specials (W1 & W2) — ONLY shown when a weapon granting that skill is equipped in that hand
     const ab1 = getWeaponAbility(hero.equipped.weapon1);
@@ -1411,16 +2083,31 @@ async function play() {
       if (hudChanged("castT", "—")) castText.textContent = "—";
     }
 
-    // Rescue Strike button (1 Grace, once per stretch)
+    // Rescue Strike button (artifact-unlocked; 1 Grace, once per stretch)
+    const resUnl = unlockedAbilities.rescueStrike;
     const rescueUsed = rescueUsedStretch === stretch;
-    if (hudChanged("resUsed", rescueUsed)) {
-      rescueCdEl.hidden = !rescueUsed;
-      if (rescueUsed) rescueCdEl.textContent = "USED";
+    if (hudChanged("resUnl", resUnl)) {
+      rescueBtn.classList.toggle("empty", !resUnl);
+      rescueIconEl.hidden = !resUnl;
+      rescueBtn.title = resUnl
+        ? "Rescue Strike: spend 1 Grace to wipe enemies on screen"
+        : "Empty Slot — Find & use the Divine Rescue Seal in your Bag to unlock";
+      if (!resUnl) {
+        rescueCdEl.hidden = true;
+        rescueBtn.classList.remove("ready");
+        rescueBtn.disabled = true;
+      }
     }
-    const rescueDis = !alive || grace < 1 || rescueUsed;
-    if (hudChanged("resDis", rescueDis)) {
-      rescueBtn.disabled = rescueDis;
-      rescueBtn.classList.toggle("ready", !rescueDis);
+    if (resUnl) {
+      if (hudChanged("resUsed", `${resUnl}:${rescueUsed}`)) {
+        rescueCdEl.hidden = !rescueUsed;
+        if (rescueUsed) rescueCdEl.textContent = "USED";
+      }
+      const rescueDis = !alive || grace < 1 || rescueUsed;
+      if (hudChanged("resDis", `${resUnl}:${rescueDis}`)) {
+        rescueBtn.disabled = rescueDis;
+        rescueBtn.classList.toggle("ready", !rescueDis);
+      }
     }
 
     // WoW-style Food & Drink Action Bar Slots (only rescan bag when bagVersion or alive state changes)
@@ -1499,7 +2186,7 @@ async function play() {
     sfx.play("golden_potion", 0.85);
     spawnBurst(hero.x, hero.z, new Color4(0.45, 1, 0.55, 1), 18, 14, new Color4(1, 0.94, 0.65, 1));
     spawnFloatingText(hero.x, 42, hero.z, `+${Math.max(healed, def.healHp ?? 0)} HP`, "heal");
-    showToast(`Ate ${def.name}${def.star ? ` (${def.star}★)` : ""} · ${def.description}`, 1.8);
+    showToast(`Ate ${def.name}${def.star ? ` (${def.star}★)` : ""} · ${def.description}`, 1.8, def.icon);
     updateBagLabel();
     updateRunHud();
     inventory.refresh();
@@ -1558,7 +2245,7 @@ async function play() {
     sfx.play("golden_potion", 0.85);
     spawnBurst(hero.x, hero.z, new Color4(0.32, 0.82, 1, 1), 18, 14, new Color4(0.85, 0.98, 1, 1));
     spawnFloatingText(hero.x, 42, hero.z, `+${def.restoreEp ?? 0} EP`, "gold");
-    showToast(`Drank ${def.name} · ${def.description}`, 1.8);
+    showToast(`Drank ${def.name} · ${def.description}`, 1.8, def.icon);
     updateBagLabel();
     updateRunHud();
     inventory.refresh();
@@ -1606,26 +2293,217 @@ async function play() {
     boar: "Wild Boar",
     spider: "Forest Spider",
     shroom: "Walking Toadstool",
+    goblin_trader: "Goblin Trader",
+    trader_mule: "Trader Mule",
+  };
+
+  // Wandering Goblin Trader & Pack Mule (friendly NPC pair — random camp stays 5–20 min, mostly off-road travel with occasional road crossings)
+  const TRADER_STAY_MIN = 5 * 60;
+  const TRADER_STAY_MAX = 20 * 60;
+  const TRADER_WALK_SPEED = 36;
+  const TRADER_INTERACT_DIST = 92;
+
+  const goblinTrader = makeActor({
+    name: "Goblin Trader",
+    kind: "goblin_trader",
+    row: 2805,
+    offsetX: 34,
+    speed: TRADER_WALK_SPEED,
+    friendly: true,
+  });
+  const traderMule = makeActor({
+    name: "Trader Mule",
+    kind: "trader_mule",
+    row: 2805,
+    offsetX: 62,
+    speed: TRADER_WALK_SPEED,
+    friendly: true,
+  });
+
+  let traderState: "camp" | "travel" = "camp";
+  let traderCampIdx = 0;
+  let traderStayUntil = 0;
+  let traderWaypoints: { x: number; z: number }[] = [];
+  let tradingWithGoblin = false;
+
+  const campStandPos = (spot: FireSpot) => {
+    const side = spot.x < 320 ? 1 : -1;
+    const gx = Math.max(44, Math.min(596, spot.x + side * 34));
+    const gz = depth(spot.row) + 10;
+    const mx = Math.max(44, Math.min(596, gx + side * 28));
+    const mz = gz - 14;
+    return { gx, gz, mx, mz };
+  };
+
+  function buildTraderPath(fromX: number, fromZ: number, targetIdx: number): { x: number; z: number }[] {
+    const targetSpot = fires[targetIdx];
+    if (!targetSpot) return [];
+    const fromRow = 3648 - fromZ * Math.SQRT1_2;
+    const toRow = targetSpot.row;
+    const steps = 3 + Math.floor(Math.random() * 3); // 3–5 waypoints
+    const pts: { x: number; z: number }[] = [];
+    for (let i = 1; i < steps; i++) {
+      const k = i / steps;
+      const r = fromRow + (toRow - fromRow) * k + (Math.random() - 0.5) * 140;
+      const clampedRow = Math.max(MAP_MIN_ROW + 240, Math.min(3440, r));
+      const rx = road(clampedRow);
+      // Mostly off-road (~75%), occasionally crossing/wandering onto the road (~25%) so player can meet him mid-run!
+      let wx: number;
+      if (Math.random() < 0.28) {
+        wx = rx + (Math.random() - 0.5) * 30;
+      } else {
+        const side = Math.random() < 0.5 ? -1 : 1;
+        wx = rx + side * (74 + Math.random() * 90);
+      }
+      pts.push({ x: Math.max(46, Math.min(594, wx)), z: depth(clampedRow) });
+    }
+    const end = campStandPos(targetSpot);
+    pts.push({ x: end.gx, z: end.gz });
+    return pts;
+  }
+
+  function spawnGoblinTrader(nowSec = 0) {
+    if (fires.length === 0) return;
+    // Randomly spawn at ONE camp (~75% chance; never at all camps!) or already traveling along a wilderness/road route (~25%).
+    if (Math.random() < 0.75) {
+      // Pick randomly across available camps (weighted slightly toward south/mid on Stretch 1 so player discovers him organically)
+      traderCampIdx = Math.floor(Math.random() * fires.length);
+      const pos = campStandPos(fires[traderCampIdx]);
+      goblinTrader.x = pos.gx;
+      goblinTrader.z = pos.gz;
+      goblinTrader.dir = "south";
+      traderMule.x = pos.mx;
+      traderMule.z = pos.mz;
+      traderMule.dir = "south-west";
+      traderState = "camp";
+      traderWaypoints = [];
+      traderStayUntil = nowSec + TRADER_STAY_MIN + Math.random() * (TRADER_STAY_MAX - TRADER_STAY_MIN);
+    } else {
+      // Spawn wandering in the wilderness with an upcoming road crossing toward a random camp
+      traderCampIdx = Math.floor(Math.random() * fires.length);
+      const startRow = Math.max(MAP_MIN_ROW + 400, Math.min(3100, fires[traderCampIdx].row + (Math.random() < 0.5 ? 420 : -420)));
+      const onRoad = Math.random() < 0.45;
+      const sx = onRoad
+        ? road(startRow) + (Math.random() - 0.5) * 26
+        : Math.max(52, Math.min(588, road(startRow) + (Math.random() < 0.5 ? -1 : 1) * (80 + Math.random() * 65)));
+      goblinTrader.x = sx;
+      goblinTrader.z = depth(startRow);
+      goblinTrader.dir = "south";
+      traderMule.x = Math.max(46, Math.min(594, sx + 26));
+      traderMule.z = goblinTrader.z - 16;
+      traderMule.dir = "south";
+      traderState = "travel";
+      traderWaypoints = buildTraderPath(goblinTrader.x, goblinTrader.z, traderCampIdx);
+    }
+    goblinTrader.action = "idle";
+    goblinTrader.start = nowSec;
+    goblinTrader.animPhase = 0;
+    traderMule.action = "idle";
+    traderMule.start = nowSec;
+    traderMule.animPhase = 0;
+  }
+  spawnGoblinTrader(0);
+
+  tradeBtn.onclick = () => {
+    if (hero.hp <= 0) return;
+    const nearTrader = Math.hypot(hero.x - goblinTrader.x, (hero.z - goblinTrader.z) * Math.SQRT1_2) < TRADER_INTERACT_DIST + 16;
+    if (!nearTrader && mode !== "dev") return;
+    closeCookingUI();
+    closeFireUI();
+    menuPop.hidden = true;
+    const quip = sfx.playGoblinQuip();
+    showToast(`Goblin Trader: ${quip}`, 3.2, "./hud/goblin-trader.png");
+    const near = nearestCampfireDist();
+    const inCamp = Boolean(atCamp || (near.spot && near.dist < 110));
+    tradingWithGoblin = true;
+    inventory.setCanEquip(mode === "dev" || inCamp);
+    inventory.setCanTrade(true);
+    inventory.open();
   };
 
   const enemies: Actor[] = [];
-  function buildEnemyStats(kind: MobKind, danger: number, currentStretch: number) {
-    const scale = 1 + (currentStretch - 1) * 0.22 + danger * 0.38;
-    if (kind === "pig") return { baseHp: Math.round(48 * scale), baseDmg: Math.round(5 * scale), speed: 44, aggro: 82, xp: Math.round(11 * scale) };
-    if (kind === "cow") return { baseHp: Math.round(74 * scale), baseDmg: Math.round(6 * scale), speed: 36, aggro: 78, xp: Math.round(14 * scale) };
-    if (kind === "slime") return { baseHp: Math.round(86 * scale), baseDmg: Math.round(7 * scale), speed: 34, aggro: 90, xp: Math.round(16 * scale) };
-    if (kind === "boar") return { baseHp: Math.round(78 * scale), baseDmg: Math.round(10 * scale), speed: 66, aggro: 118, xp: Math.round(20 * scale) };
-    if (kind === "shroom") return { baseHp: Math.round(84 * scale), baseDmg: Math.round(9 * scale), speed: 42, aggro: 96, xp: Math.round(22 * scale) };
-    if (kind === "spider") return { baseHp: Math.round(66 * scale), baseDmg: Math.round(11 * scale), speed: 70, aggro: 122, xp: Math.round(22 * scale) };
-    if (kind === "wolf") return { baseHp: Math.round(68 * scale), baseDmg: Math.round(11 * scale), speed: 74, aggro: 128, xp: Math.round(22 * scale) };
-    if (kind === "bear") return { baseHp: Math.round(495 * scale), baseDmg: Math.round(36 * scale), speed: 54, aggro: 118, xp: Math.round(115 * scale) };
-    return { baseHp: Math.round(98 * scale), baseDmg: Math.round(11 * scale), speed: 48, aggro: 108, xp: Math.round(34 * scale) };
+
+  // Early grassland/forest Bandit strength profile (clean hook for a future bandit-spawn & strength controller).
+  const BANDIT_CONFIG = {
+    meadowMin: 0.0,
+    meadowMax: 0.62,
+    forestMin: 0.22,
+    forestMax: 1.0,
+    extraPerStretch: 1,
+    maxExtra: 6,
+  } as const;
+
+  const lerpRange = (lo: number, hi: number, t: number) => lo + (hi - lo) * t;
+
+  /**
+   * Fixed characteristic creature stats with natural individual variance (NO player-level or stretch stat inflation).
+   * Higher stretches add MORE enemies & extra Bears instead of inflating per-creature stats.
+   */
+  function buildEnemyStats(kind: MobKind, zoneHint = 0.5) {
+    const r = Math.random();
+    if (kind === "pig") {
+      return { baseHp: Math.round(lerpRange(42, 56, r)), baseDmg: Math.round(lerpRange(4, 6, r)), speed: Math.round(lerpRange(42, 48, Math.random())), aggro: 82, xp: Math.round(lerpRange(10, 13, r)), strength: r };
+    }
+    if (kind === "cow") {
+      return { baseHp: Math.round(lerpRange(66, 86, r)), baseDmg: Math.round(lerpRange(5, 7, r)), speed: Math.round(lerpRange(34, 40, Math.random())), aggro: 78, xp: Math.round(lerpRange(13, 17, r)), strength: r };
+    }
+    if (kind === "slime") {
+      return { baseHp: Math.round(lerpRange(74, 98, r)), baseDmg: Math.round(lerpRange(6, 9, r)), speed: Math.round(lerpRange(32, 38, Math.random())), aggro: 90, xp: Math.round(lerpRange(15, 19, r)), strength: r };
+    }
+    if (kind === "boar") {
+      return { baseHp: Math.round(lerpRange(72, 96, r)), baseDmg: Math.round(lerpRange(9, 13, r)), speed: Math.round(lerpRange(62, 70, Math.random())), aggro: 118, xp: Math.round(lerpRange(19, 24, r)), strength: r };
+    }
+    if (kind === "shroom") {
+      return { baseHp: Math.round(lerpRange(78, 104, r)), baseDmg: Math.round(lerpRange(8, 12, r)), speed: Math.round(lerpRange(38, 46, Math.random())), aggro: 96, xp: Math.round(lerpRange(20, 26, r)), strength: r };
+    }
+    if (kind === "spider") {
+      return { baseHp: Math.round(lerpRange(58, 78, r)), baseDmg: Math.round(lerpRange(10, 14, r)), speed: Math.round(lerpRange(66, 74, Math.random())), aggro: 122, xp: Math.round(lerpRange(20, 25, r)), strength: r };
+    }
+    if (kind === "wolf") {
+      return { baseHp: Math.round(lerpRange(62, 84, r)), baseDmg: Math.round(lerpRange(10, 14, r)), speed: Math.round(lerpRange(70, 78, Math.random())), aggro: 128, xp: Math.round(lerpRange(20, 26, r)), strength: r };
+    }
+    if (kind === "bear") {
+      // Multiple strength Brown Bears (lean young bear up to hulking alpha): stays a genuine challenge up to ~Lv.10!
+      return { baseHp: Math.round(lerpRange(420, 640, r)), baseDmg: Math.round(lerpRange(32, 48, r)), speed: Math.round(lerpRange(50, 58, Math.random())), aggro: 118, xp: Math.round(lerpRange(105, 145, r)), strength: r };
+    }
+    // Bandits: wide natural stat & Cloth gear range within early grassland/forest bounds.
+    const minS = zoneHint < 0.4 ? BANDIT_CONFIG.meadowMin : BANDIT_CONFIG.forestMin;
+    const maxS = zoneHint < 0.4 ? BANDIT_CONFIG.meadowMax : BANDIT_CONFIG.forestMax;
+    const s = lerpRange(minS, maxS, r);
+    return {
+      baseHp: Math.round(lerpRange(72, 155, s)),
+      baseDmg: Math.round(lerpRange(8, 20, s)),
+      speed: Math.round(lerpRange(44, 54, Math.random())),
+      aggro: 108,
+      xp: Math.round(lerpRange(26, 62, s)),
+      strength: s,
+    };
+  }
+
+  function disposeActor(a: Actor) {
+    uncast(a.mesh);
+    a.mesh.dispose();
+    a.bar.dispose();
+    a.fill.dispose();
+    a.mat.dispose();
+    a.sheet?.texture.dispose();
+  }
+
+  function pickSafeSpawnRow(minRow: number, maxRow: number): number {
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const row = minRow + Math.random() * (maxRow - minRow);
+      if (row > 3120 || row < MAP_MIN_ROW + 340) continue;
+      // Keep a clear sanctuary buffer around all roadside campfires
+      const nearFire = fires.some(f => Math.abs(f.row - row) < 260);
+      if (!nearFire) return Math.round(row);
+    }
+    return Math.round((minRow + maxRow) * 0.5);
   }
 
   for (let i = 0; i < ENCOUNTER_SLOTS.length; i++) {
     const slot = ENCOUNTER_SLOTS[i];
-    const danger = i / (ENCOUNTER_SLOTS.length - 1);
-    const st = buildEnemyStats(slot.kind, danger, stretch);
+    const zoneHint = i / (ENCOUNTER_SLOTS.length - 1);
+    const st = buildEnemyStats(slot.kind, zoneHint);
     const label = `${MOB_NAMES[slot.kind]} ${i + 1}`;
     enemies.push(
       makeActor({
@@ -1633,8 +2511,8 @@ async function play() {
         kind: slot.kind,
         row: slot.row,
         offsetX: slot.offsetX,
-        equipped: slot.kind === "human" ? rollNpcEquipment(danger) : {},
-        danger,
+        equipped: slot.kind === "human" ? rollNpcEquipment(st.strength) : {},
+        danger: st.strength,
         ...st,
       })
     );
@@ -1643,12 +2521,69 @@ async function play() {
   setLoadProgress(0.74, "Dressing characters & gear…");
   await Promise.all([hero.sheet!.compose(hero.equipped), ...enemies.filter(e => e.sheet).map(e => e.sheet!.compose(e.equipped))]);
 
+  function pulseHudUnlock(el: HTMLElement | null) {
+    if (!el) return;
+    el.classList.remove("hud-unlock-pop");
+    void el.offsetWidth;
+    el.classList.add("hud-unlock-pop");
+  }
+
+  let unlockAutoPaused = false;
+  function closeUnlockPopup() {
+    unlockPopWrap.hidden = true;
+    if (unlockAutoPaused) {
+      unlockAutoPaused = false;
+      if (paused) setPaused(false);
+    }
+  }
+
+  function openUnlockPopup(loot: LootDef) {
+    // Pause the game automatically if the Bot is moving / active on the road so reading the artifact popup is safe.
+    const isMoving = hero.hp > 0 && !atCamp && !tradingWithGoblin && (hero.action === "move" || mode === "play");
+    if (!paused && isMoving) {
+      unlockAutoPaused = true;
+      setPaused(true);
+      pauseBanner.hidden = true; // Keep the unlock dialog clean without the center pause banner behind it
+    }
+    unlockPopEl.classList.toggle("grace-mode", Boolean(loot.grantGrace));
+    unlockIcoEl.src = loot.icon;
+    unlockIcoEl.alt = loot.name;
+    unlockTitleEl.textContent = loot.tutorialTitle ?? loot.name.toUpperCase();
+    unlockBodyEl.textContent = loot.tutorialBody ?? loot.description;
+    unlockHintEl.textContent = loot.tutorialHint ?? "";
+    unlockHintEl.hidden = !loot.tutorialHint;
+    unlockPopWrap.hidden = false;
+  }
+
+  unlockPopWrap.addEventListener("pointerdown", e => {
+    e.stopPropagation();
+    if (e.target === unlockPopWrap) {
+      sfx.play("ui_click", 0.7);
+      closeUnlockPopup();
+    }
+  });
+  unlockOkBtn.onclick = () => {
+    sfx.play("ui_click", 0.75);
+    closeUnlockPopup();
+  };
+
+  function getDiscoveryCtx(groundIds?: string[]): DiscoveryCtx {
+    return {
+      unlocked: unlockedAbilities,
+      bag,
+      groundIds,
+      kills,
+      grace,
+    };
+  }
+
   gold.textContent = "25";
   const inventory = createInventoryUI({
     mount: viewport,
     equipped: hero.equipped,
     bag,
     sheet: hero.sheet!,
+    getDiscoveryCtx: () => getDiscoveryCtx(),
     onChange: () => {
       recalcHeroCaps(true);
       updateBagLabel();
@@ -1663,6 +2598,38 @@ async function play() {
     onConsume: lootId => {
       const loot = LOOT[lootId];
       if (!loot) return "Used item.";
+      if (loot.unlockAbility) {
+        const key = loot.unlockAbility;
+        if (unlockedAbilities[key]) {
+          sfx.play("ui_click", 0.55);
+          const dupMsg = `${loot.name} already unlocked — sell duplicate to Goblin Trader (+${loot.sellPrice}G)`;
+          showToast(dupMsg, 2.2, loot.icon);
+          return { consumed: false, message: dupMsg };
+        }
+        unlockedAbilities[key] = true;
+        sfx.play("combine_upgrade");
+        updateRunHud();
+        const targetBtn =
+          key === "goldShots" ? goldShotBtn : key === "goldenPotion" ? potionBtn : rescueBtn;
+        pulseHudUnlock(targetBtn);
+        openUnlockPopup(loot);
+        const msg = `Unlocked ${loot.tutorialTitle ?? loot.name}!`;
+        showToast(msg, 2.2, loot.icon);
+        return { consumed: true, message: msg };
+      }
+      if (loot.grantGrace) {
+        grace += loot.grantGrace;
+        sfx.play("grace_revive", 0.65);
+        updateRunHud();
+        pulseHudUnlock(graceCountEl.parentElement);
+        if (!seenTutorials.has("grace")) {
+          seenTutorials.add("grace");
+          openUnlockPopup(loot);
+        }
+        const msg = `Gained +${loot.grantGrace} Grace (Total: ${grace})`;
+        showToast(msg, 2.0, loot.icon);
+        return { consumed: true, message: msg };
+      }
       const msgs: string[] = [];
       if (loot.healHp && hero.hp > 0) {
         const before = hero.hp;
@@ -1685,37 +2652,78 @@ async function play() {
       sfx.play("golden_potion", 0.85);
       updateRunHud();
       const text = `Used ${loot.name}: ${msgs.join(" · ") || loot.description}`;
-      showToast(text);
+      showToast(text, 2.2, loot.icon);
       return text;
+    },
+    onDropItem: (itemId, count) => {
+      const label = ITEMS[itemId]
+        ? `${ITEMS[itemId].name} (${ITEMS[itemId].star}★)`
+        : CHESTS[itemId]?.name ?? LOOT[itemId]?.name ?? itemId;
+      for (let i = 0; i < count; i++) {
+        const ang = (i / Math.max(1, count)) * Math.PI * 2 + Math.PI * 0.75;
+        const rad = count > 1 ? 24 + (i % 2) * 8 : 24;
+        const dx = Math.max(24, Math.min(616, hero.x + Math.cos(ang) * rad));
+        const dz = Math.max(24, Math.min(maxWorldZ - 24, hero.z - Math.abs(Math.sin(ang)) * rad - 8));
+        if (CHESTS[itemId]) {
+          chestDrops.push(dropChest(itemId, dx, dz, time + 3.2));
+        } else {
+          itemDrops.push(dropItem(itemId, dx, dz, time + 3.2));
+        }
+      }
+      sfx.play("equip_gear", 0.55);
+      showToast(`Dropped ${label}${count > 1 ? ` ×${count}` : ""}`, 1.8, getItemIcon(itemId));
+    },
+    onBlockedAction: msg => {
+      showToast(msg, 1.8);
     },
   });
   inventory.setGold(getGold());
   inventory.setLevel(level);
+  inventory.setCanEquip(false);
   recalcHeroCaps(false);
   hero.hp = hero.maxHp;
   ep = maxEp;
   updateBagLabel();
   updateRunHud();
 
+  const toggleBagWithContext = () => {
+    const wasOpen = inventory.isOpen();
+    const near = nearestCampfireDist();
+    const inCamp = Boolean(atCamp || (near.spot && near.dist < 110));
+    const nearTrader = Math.hypot(hero.x - goblinTrader.x, (hero.z - goblinTrader.z) * Math.SQRT1_2) < TRADER_INTERACT_DIST;
+    if (!wasOpen && mode === "play" && inCamp && !atCamp && near.spot && near.spot.burnRemaining > 0) {
+      enterCampRest(true, near.spot);
+    }
+    inventory.setCanEquip(mode === "dev" || inCamp);
+    inventory.setCanTrade(mode === "dev" || nearTrader);
+    if (!wasOpen) tradingWithGoblin = false;
+    inventory.toggle();
+    requestAnimationFrame(() => syncSmartUI());
+  };
+
   bagBtn.onclick = () => {
     sfx.play("ui_click");
     menuPop.hidden = true;
-    inventory.toggle();
+    closeFireUI();
+    toggleBagWithContext();
   };
   window.addEventListener("keydown", e => {
     if (e.key === "i" || e.key === "I" || e.key === "Tab") {
       e.preventDefault();
       sfx.play("ui_click");
-      inventory.toggle();
+      closeFireUI();
+      toggleBagWithContext();
     } else if (e.key === "p" || e.key === "P") {
       if (!inventory.isOpen() && runOverEl.hidden) {
         sfx.play("ui_click");
         setPaused(!paused);
       }
     } else if (e.key === "Escape") {
-      if (cookOpen) closeCookingUI();
+      if (!unlockPopWrap.hidden) closeUnlockPopup();
+      else if (firePopOpen) closeFireUI();
+      else if (cookOpen) closeCookingUI();
       else if (inventory.isOpen()) inventory.close();
-    } else if (e.code === "Space" && !inventory.isOpen() && !cookOpen && !paused && runOverEl.hidden) {
+    } else if (e.code === "Space" && !inventory.isOpen() && !cookOpen && !firePopOpen && !paused && runOverEl.hidden) {
       e.preventDefault();
       triggerWeaponSpecial("w1");
     }
@@ -1744,10 +2752,32 @@ async function play() {
     ])
   );
 
+  const goldDropMatCache = new Map<string, StandardMaterial>();
+  function getGoldDropMat(file: string): StandardMaterial {
+    let m = goldDropMatCache.get(file);
+    if (!m) {
+      m = spriteMaterial("Dropped gold " + file, file);
+      m.disableLighting = true;
+      m.emissiveColor = Color3.White();
+      goldDropMatCache.set(file, m);
+    }
+    return m;
+  }
+
+  const chestDropMatCache = new Map<string, StandardMaterial>();
+  function getChestDropMat(chestId: string): StandardMaterial {
+    let m = chestDropMatCache.get(chestId);
+    if (!m) {
+      m = spriteMaterial("Dropped " + chestId, CHESTS[chestId].frames[0]);
+      m.diffuseTexture = chestTextures[chestId][0];
+      chestDropMatCache.set(chestId, m);
+    }
+    return m;
+  }
+
   function dropGold(x: number, z: number, value = 1) {
     const pile = piles[Math.floor(Math.random() * piles.length)];
-    const mat = spriteMaterial("Dropped gold", pile.file);
-    mat.unlit = true;
+    const mat = getGoldDropMat(pile.file);
     const mesh = upright("Dropped gold", pile.size, pile.size / 2, mat);
     mesh.position.set(x, height(x, z) + 0.2, z - 0.5);
     mesh.receiveShadows = false;
@@ -1769,10 +2799,10 @@ async function play() {
     shine.emitRate = 3.5;
     shine.blendMode = ParticleSystem.BLENDMODE_ADD;
     shine.start();
-    return { value, mesh, mat, shine };
+    return { value, mesh, shine, baseRate: 3.5 };
   }
 
-  function dropItem(itemId: string, x: number, z: number) {
+  function dropItem(itemId: string, x: number, z: number, guardUntil = 0) {
     const item = ITEMS[itemId];
     const loot = LOOT[itemId];
     const tex = new DynamicTexture("Dropped " + itemId, { width: 32, height: 32 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
@@ -1784,9 +2814,11 @@ async function play() {
     }
     const iconUrl = item?.icon ?? loot?.icon;
     const mat = spriteMaterial("Dropped " + itemId, atlas);
-    mat.albedoTexture = tex;
-    mat.unlit = true;
-    const mesh = upright("Dropped " + itemId, loot ? 28 : 36, loot ? 14 : 18, mat);
+    mat.diffuseTexture = tex;
+    mat.disableLighting = true;
+    mat.emissiveColor = Color3.White();
+    const isSpecialDrop = Boolean(loot?.unlockAbility || loot?.grantGrace);
+    const mesh = upright("Dropped " + itemId, isSpecialDrop ? 32 : loot ? 28 : 36, isSpecialDrop ? 16 : loot ? 14 : 18, mat);
     mesh.position.set(x, height(x, z) + 0.2, z - 0.5);
     mesh.receiveShadows = false;
     if (iconUrl) {
@@ -1800,7 +2832,7 @@ async function play() {
       };
       img.src = iconUrl;
     }
-    const shine = new ParticleSystem("Gear glints", 6, scene);
+    const shine = new ParticleSystem("Gear glints", isSpecialDrop ? 10 : 6, scene);
     shine.particleTexture = glint;
     shine.emitter = new V(x, mesh.position.y + 8, z - 2);
     shine.minEmitBox = new V(-8, -4, 0);
@@ -1809,31 +2841,35 @@ async function play() {
     shine.minEmitPower = shine.maxEmitPower = 0;
     shine.gravity = V.Zero();
     shine.minSize = 2;
-    shine.maxSize = 3;
+    shine.maxSize = isSpecialDrop ? 4 : 3;
     shine.minLifeTime = 0.25;
     shine.maxLifeTime = 0.45;
-    const tint = loot?.id === "loot-slime-gel"
-      ? new Color4(0.6, 1, 0.5, 1)
-      : loot?.id === "loot-wolf-meat"
-        ? new Color4(1, 0.55, 0.45, 1)
-        : new Color4(1, 1, 0.9, 1);
+    const tint = loot?.unlockAbility
+      ? new Color4(1, 0.88, 0.3, 1)
+      : loot?.grantGrace
+        ? new Color4(1, 0.44, 0.36, 1)
+        : loot?.id === "loot-slime-gel"
+          ? new Color4(0.6, 1, 0.5, 1)
+          : loot?.id === "loot-wolf-meat"
+            ? new Color4(1, 0.55, 0.45, 1)
+            : new Color4(1, 1, 0.9, 1);
     shine.addColorGradient(0, new Color4(tint.r, tint.g, tint.b, 0));
     shine.addColorGradient(0.35, tint);
     shine.addColorGradient(1, new Color4(tint.r, tint.g, tint.b, 0));
-    shine.emitRate = 3;
+    const baseRate = isSpecialDrop ? 6 : 3;
+    shine.emitRate = baseRate;
     shine.blendMode = ParticleSystem.BLENDMODE_ADD;
     shine.start();
-    return { itemId, mesh, mat, tex, shine };
+    return { itemId, mesh, mat, tex, shine, baseRate, guardUntil, mustLeave: guardUntil > 0 };
   }
 
-  function dropChest(chestId: string, x: number, z: number) {
+  function dropChest(chestId: string, x: number, z: number, guardUntil = 0) {
     const frames = chestTextures[chestId];
-    const mat = spriteMaterial("Dropped " + chestId, CHESTS[chestId].frames[0]);
-    mat.albedoTexture = frames[0];
+    const mat = getChestDropMat(chestId);
     const mesh = upright("Dropped " + chestId, 34, 17, mat);
     mesh.position.set(x, height(x, z) + 0.1, z - 0.6);
     cast(mesh);
-    return { chestId, frames, mat, mesh, frame: 0 };
+    return { chestId, frames, mat, mesh, guardUntil, mustLeave: guardUntil > 0 };
   }
 
   const goldDrops: ReturnType<typeof dropGold>[] = [];
@@ -1845,7 +2881,6 @@ async function play() {
       const d = goldDrops.pop()!;
       d.shine.dispose(false);
       d.mesh.dispose();
-      d.mat.dispose();
     }
     while (itemDrops.length) {
       const g = itemDrops.pop()!;
@@ -1858,36 +2893,35 @@ async function play() {
       const c = chestDrops.pop()!;
       uncast(c.mesh);
       c.mesh.dispose();
-      c.mat.dispose();
     }
   }
 
   // Action button handlers: Gold Shots, Golden Potion, W1/W2 Specials, Rescue Strike
   goldShotBtn.onclick = () => {
-    if (hero.hp <= 0) return;
+    if (!unlockedAbilities.goldShots || hero.hp <= 0) return;
     if (!goldShotsOn) {
       const cost = goldShotCost();
       if (getGold() < cost) {
-        showToast(`Need ${cost}G for Gold Shots`, 1.4);
+        showToast(`Need ${cost}G for Gold Shots`, 1.4, "./hud/gold-shot.png");
         return;
       }
       goldShotsOn = true;
       sfx.play("goldshot_charge");
       spawnGoldShotChargeVfx(hero.x, hero.z);
-      showToast(`Gold Shots ON (2× dmg · ${cost}G/hit)`, 1.6);
+      showToast(`Gold Shots ON (2× dmg · ${cost}G/hit)`, 1.6, "./hud/gold-shot.png");
     } else {
       goldShotsOn = false;
       sfx.play("ui_click");
-      showToast("Gold Shots OFF", 1.2);
+      showToast("Gold Shots OFF", 1.2, "./hud/gold-shot.png");
     }
     updateRunHud();
   };
 
   potionBtn.onclick = () => {
-    if (hero.hp <= 0 || time < potionReadyAt) return;
+    if (!unlockedAbilities.goldenPotion || hero.hp <= 0 || time < potionReadyAt) return;
     const cost = goldenPotionCost();
     if (getGold() < cost) {
-      showToast(`Need ${cost}G for Golden Potion`, 1.4);
+      showToast(`Need ${cost}G for Golden Potion`, 1.4, "./hud/golden-potion.png");
       return;
     }
     setGold(getGold() - cost);
@@ -1899,12 +2933,12 @@ async function play() {
     sfx.play("golden_potion");
     spawnBurst(hero.x, hero.z, new Color4(0.35, 1, 0.72, 1), 26, 18, new Color4(1, 0.9, 0.4, 1));
     spawnFloatingText(hero.x, 42, hero.z, `+${healHp} HP`, "heal");
-    showToast(`Golden Potion (-${cost}G) · +${healHp} HP · +${healEp} EP`, 1.8);
+    showToast(`Golden Potion (-${cost}G) · +${healHp} HP · +${healEp} EP`, 1.8, "./hud/golden-potion.png");
     updateRunHud();
   };
 
   rescueBtn.onclick = () => {
-    if (hero.hp <= 0 || grace < 1 || rescueUsedStretch === stretch) return;
+    if (!unlockedAbilities.rescueStrike || hero.hp <= 0 || grace < 1 || rescueUsedStretch === stretch) return;
     const onScreen = enemies.filter(en => {
       if (en.hp <= 0) return false;
       const dx = Math.abs(en.x - camera.position.x);
@@ -1912,7 +2946,7 @@ async function play() {
       return dx <= camera.orthoRight! + 40 && dz <= camera.orthoTop! + 50;
     });
     if (onScreen.length === 0) {
-      showToast("No enemies on screen to smite", 1.4);
+      showToast("No enemies on screen to smite", 1.4, "./hud/rescue-strike.png");
       return;
     }
     grace--;
@@ -1932,7 +2966,7 @@ async function play() {
       spawnBurst(en.x, en.z, new Color4(1, 0.9, 0.35, 1), 26, 22, new Color4(1, 1, 1, 1));
       applyDamage(hero, en, en.hp + 9999, time, true);
     }
-    showToast(`RESCUE STRIKE! Wiped ${onScreen.length} enemies (-1 Grace)`, 2.5);
+    showToast(`RESCUE STRIKE! Wiped ${onScreen.length} enemies (-1 Grace)`, 2.5, "./hud/rescue-strike.png");
     updateRunHud();
   };
 
@@ -1951,6 +2985,196 @@ async function play() {
   let cookPos = 0; // 0..1 cursor position across heat bar
   let cookSpeed = 0.56; // crosses bar in ~1.78s
 
+  // Campfire Lighting / Stoking UI state
+  let firePopOpen = false;
+  let fireTargetSpot: FireSpot | null = null;
+  let fireWoodChoice = 1;
+  let fireKindlingChoice: string | null = null;
+
+  const countWoodInBag = () => bag.filter(id => isCampFuel(id)).length;
+  const getKindlingCounts = () => {
+    const counts = new Map<string, number>();
+    for (const id of bag) {
+      if (isCampKindling(id)) counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return counts;
+  };
+  const formatBurnTime = (sec: number) => {
+    const s = Math.max(0, Math.ceil(sec));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${m}:${rem < 10 ? "0" : ""}${rem}`;
+  };
+
+  function closeFireUI() {
+    firePopOpen = false;
+    fireTargetSpot = null;
+    firePopEl.hidden = true;
+    syncSmartUI();
+  }
+
+  function renderFireUI() {
+    const spot = fireTargetSpot ?? nearestCampfireDist().spot;
+    if (!spot) {
+      closeFireUI();
+      return;
+    }
+    fireTargetSpot = spot;
+    const isLit = spot.burnRemaining > 0;
+    firePopEl.classList.toggle("is-stoke", isLit);
+    const woodHave = countWoodInBag();
+    const kindlingMap = getKindlingCounts();
+    // Auto-sort kindling ascending by count so lighting a fire defaults to whichever kindling the player has the LEAST of.
+    const kindlingIds = Array.from(kindlingMap.keys()).sort(
+      (a, b) => (kindlingMap.get(a) ?? 0) - (kindlingMap.get(b) ?? 0) || a.localeCompare(b)
+    );
+    if (!fireKindlingChoice || !kindlingMap.has(fireKindlingChoice)) {
+      fireKindlingChoice = kindlingIds[0] ?? null;
+    }
+    if (woodHave > 0 && fireWoodChoice > woodHave) {
+      fireWoodChoice = Math.min(3, woodHave);
+    } else if (fireWoodChoice < 1) {
+      fireWoodChoice = 1;
+    }
+
+    fireHeadIcoEl.src =
+      spot.visualState === "cold"
+        ? SPRITE_FIRE_COLD
+        : spot.visualState === "embers"
+          ? SPRITE_FIRE_EMBERS
+          : SPRITE_FIRE_ROARING;
+    fireWoodHaveEl.textContent = String(woodHave);
+    fireTitleEl.textContent = isLit ? "STOKE" : "LIGHT FIRE";
+    fireStatusEl.textContent = isLit ? `· ${formatBurnTime(spot.burnRemaining)}` : "· Cold";
+
+    fireWoodRowEl.replaceChildren();
+    for (let n = 1; n <= 3; n++) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `fire-wood-btn${fireWoodChoice === n && woodHave >= n ? " sel" : ""}`;
+      b.disabled = woodHave < n;
+      const addedSec = Math.max(0, Math.min(FIRE_MAX_BURN_SEC - spot.burnRemaining, n * FIRE_WOOD_SEC));
+      b.innerHTML = `<span class="fire-wood-top"><img class="camp-ico-sm" src="${SPRITE_FIREWOOD}" alt=""><b>${n}×</b></span><small>+${formatBurnTime(addedSec)}</small>`;
+      b.onclick = () => {
+        if (woodHave < n) return;
+        fireWoodChoice = n;
+        sfx.play("ui_click", 0.7);
+        renderFireUI();
+      };
+      fireWoodRowEl.appendChild(b);
+    }
+
+    fireKindlingRowEl.hidden = isLit;
+    if (!isLit) {
+      fireKindlingRowEl.replaceChildren();
+      if (kindlingIds.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "fire-kindling-miss";
+        empty.textContent = "Need Kindling";
+        fireKindlingRowEl.appendChild(empty);
+      } else {
+        for (const id of kindlingIds) {
+          const def = LOOT[id];
+          if (!def) continue;
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = `fire-kindling-btn${id === fireKindlingChoice ? " sel" : ""}`;
+          b.title = `${def.name} (Kindling)`;
+          const img = document.createElement("img");
+          img.src = def.icon;
+          img.alt = def.name;
+          const tag = document.createElement("span");
+          tag.className = "k-tag";
+          tag.textContent = "Kindling";
+          const cnt = document.createElement("small");
+          cnt.textContent = `×${kindlingMap.get(id)}`;
+          b.append(img, tag, cnt);
+          b.onclick = () => {
+            fireKindlingChoice = id;
+            sfx.play("ui_click", 0.7);
+            renderFireUI();
+          };
+          fireKindlingRowEl.appendChild(b);
+        }
+      }
+    }
+
+    const canAct = woodHave >= fireWoodChoice && (isLit || Boolean(fireKindlingChoice));
+    fireActBtn.disabled = !canAct;
+    if (!canAct) {
+      fireActBtn.innerHTML = `<img class="camp-ico-md" src="${SPRITE_FIREWOOD}" alt=""><span>${woodHave < 1 ? "NEED WOOD" : "NEED KINDLING"}</span>`;
+    } else {
+      const ico = isLit ? SPRITE_FIREWOOD : SPRITE_FIRE_ROARING;
+      const lbl = isLit ? `ADD ${fireWoodChoice}×` : `LIGHT (${fireWoodChoice}×)`;
+      fireActBtn.innerHTML = `<img class="camp-ico-md" src="${ico}" alt=""><span>${lbl}</span>`;
+    }
+  }
+
+  fireBtn.onclick = () => {
+    if (hero.hp <= 0) return;
+    sfx.play("ui_click");
+    if (firePopOpen) {
+      closeFireUI();
+      return;
+    }
+    closeCookingUI();
+    const { spot } = nearestCampfireDist();
+    if (!spot) return;
+    fireTargetSpot = spot;
+    fireWoodChoice = 1;
+    fireKindlingChoice = null;
+    firePopOpen = true;
+    firePopEl.hidden = false;
+    syncHudOffset();
+    renderFireUI();
+  };
+  fireCloseBtn.onclick = () => {
+    sfx.play("ui_click");
+    closeFireUI();
+  };
+  fireActBtn.onclick = () => {
+    const spot = fireTargetSpot;
+    if (!spot) return;
+    const isLit = spot.burnRemaining > 0;
+    const woodHave = countWoodInBag();
+    if (woodHave < fireWoodChoice) return;
+    if (!isLit && (!fireKindlingChoice || !bag.includes(fireKindlingChoice))) return;
+
+    // Consume 1-3 Firewood
+    let remainingWood = fireWoodChoice;
+    for (let i = bag.length - 1; i >= 0 && remainingWood > 0; i--) {
+      if (isCampFuel(bag[i])) {
+        bag.splice(i, 1);
+        remainingWood--;
+      }
+    }
+    // Consume 1 Kindling when lighting a cold campfire
+    let kindlingName = "";
+    if (!isLit && fireKindlingChoice) {
+      const kIdx = bag.indexOf(fireKindlingChoice);
+      if (kIdx !== -1) {
+        kindlingName = LOOT[fireKindlingChoice]?.name ?? "Kindling";
+        bag.splice(kIdx, 1);
+      }
+    }
+
+    stokeCampfire(spot, fireWoodChoice);
+    sfx.playFireLight();
+    const fz = depth(spot.row);
+    spawnBurst(spot.x, fz, new Color4(1, 0.72, 0.2, 1), 24, 16, new Color4(1, 0.35, 0.08, 1));
+    updateBagLabel();
+    updateRunHud();
+    inventory.refresh();
+    closeFireUI();
+
+    if (!isLit && mode === "play" && !atCamp) {
+      enterCampRest(true, spot);
+      showToast(`Lit campfire (${fireWoodChoice}× Wood + ${kindlingName} · ${formatBurnTime(spot.burnRemaining)})`, 2.4, SPRITE_FIRE_ROARING);
+    } else {
+      showToast(`Stoked campfire (+${fireWoodChoice}× Wood · ${formatBurnTime(spot.burnRemaining)} left)`, 2.0, SPRITE_FIRE_ROARING);
+    }
+  };
+
   const steerRing = makeGroundRing("Steer ring", "#f7d45c", 14);
   const focusRing = makeGroundRing("Focus ring", "#ff5e4d", 18);
 
@@ -1964,7 +3188,8 @@ async function play() {
     cookPopEl.hidden = true;
     cookCursorEl.style.left = "0%";
     cookActBtn.classList.remove("sizzling");
-    cookActBtn.textContent = "PUT ON FIRE 🔥";
+    cookActBtn.innerHTML = `<img class="camp-ico-sm" src="${SPRITE_FIRE_ROARING}" alt=""><span>PUT ON FIRE</span>`;
+    syncSmartUI();
   }
 
   function renderCookingUI() {
@@ -2009,7 +3234,10 @@ async function play() {
     }
     cookActBtn.disabled = false;
     cookActBtn.classList.toggle("sizzling", cookSizzling);
-    cookActBtn.textContent = cookSizzling ? "PULL OFF FIRE!" : `COOK 1× ${LOOT[cookSelectedId!]?.name.replace(/^Raw\s+/i, "") ?? "MEAT"} 🔥`;
+    const selDef = cookSelectedId ? LOOT[cookSelectedId] : undefined;
+    const cookIco = cookSizzling ? SPRITE_FIRE_ROARING : selDef?.icon ?? SPRITE_FIRE_ROARING;
+    const cookLbl = cookSizzling ? "PULL OFF!" : `COOK ${selDef?.name.replace(/^Raw\s+/i, "") ?? "MEAT"}`;
+    cookActBtn.innerHTML = `<img class="camp-ico-md" src="${cookIco}" alt=""><span>${cookLbl}</span>`;
   }
 
   function resolveCookAttempt(pos: number) {
@@ -2033,8 +3261,8 @@ async function play() {
       // Destroyed / burnt to ash
       sfx.playCookOutcome("burn");
       spawnBurst(hero.x, hero.z, new Color4(0.35, 0.32, 0.3, 0.9), 14, 12, new Color4(0.85, 0.32, 0.12, 0.9));
-      cookResultEl.innerHTML = `<span style="color:#ff8672">Burnt to ash! ${def.name} was destroyed.</span>`;
-      showToast(`Burnt ${def.name} to ash!`, 1.8);
+      cookResultEl.innerHTML = `<span style="color:#ff8672">Burnt ${def.name}!</span>`;
+      showToast(`Burnt ${def.name} to ash!`, 1.8, def.icon);
     } else if (pos >= 0.475 && pos <= 0.525) {
       outcomeId = def.cookedTiers[3];
       tierLabel = "3★ PERFECT!";
@@ -2059,8 +3287,8 @@ async function play() {
       bag.push(outcomeId);
       const outDef = LOOT[outcomeId];
       const color = FOOD_STAR_COLORS[outDef.star ?? 0];
-      cookResultEl.innerHTML = `<img src="${outDef.icon}" alt=""><span style="color:${color}">${tierLabel}</span> <span>${outDef.name} (+${outDef.healHp} HP)</span>`;
-      showToast(`Cooked ${outDef.name} (${outDef.star}★ · +${outDef.healHp} HP)`, 2.0);
+      cookResultEl.innerHTML = `<img src="${outDef.icon}" alt=""><span style="color:${color}">${tierLabel}</span> <span>+${outDef.healHp} HP</span>`;
+      showToast(`Cooked ${outDef.name} (${outDef.star}★ · +${outDef.healHp} HP)`, 2.0, outDef.icon);
     }
     cookPos = 0;
     cookCursorEl.style.left = "0%";
@@ -2076,12 +3304,24 @@ async function play() {
 
   cookBtn.onclick = () => {
     if (hero.hp <= 0) return;
+    const near = nearestCampfireDist();
+    const fireSpot = activeCampFire ?? near.spot;
+    if (!fireSpot || fireSpot.burnRemaining <= 0) {
+      showToast("Light the campfire first!", 1.8, SPRITE_FIRE_COLD);
+      return;
+    }
     sfx.play("ui_click");
+    closeFireUI();
     if (cookOpen) {
       closeCookingUI();
     } else {
+      // Auto-rest at camp when opening campfire cooking in Play mode
+      if (mode === "play" && !atCamp) {
+        enterCampRest(true, fireSpot);
+      }
       cookOpen = true;
       cookPopEl.hidden = false;
+      syncHudOffset();
       cookSizzling = false;
       cookPos = 0;
       cookCursorEl.style.left = "0%";
@@ -2135,10 +3375,14 @@ async function play() {
       "cloth-head-0", "cloth-shoulders-0", "cloth-chest-0", "cloth-hands-0", "cloth-pants-0", "cloth-boots-0",
       "cloth-head-1", "cloth-shoulders-1", "cloth-chest-1", "cloth-hands-1", "cloth-pants-1", "cloth-boots-1",
       "cloth-head-2", "cloth-shoulders-2", "cloth-chest-2", "cloth-hands-2", "cloth-pants-2", "cloth-boots-2",
-      "cloth-head-0", "loot-bear-fur", "loot-cow-milk", "loot-pork-chop", "loot-boar-tusk", "loot-spider-silk", "loot-shroom-cap", "weapon-bow-0"
+      "cloth-head-0", "loot-bear-fur", "loot-cow-milk", "loot-pork-chop", "loot-boar-tusk", "loot-spider-silk", "loot-shroom-cap", "weapon-bow-0",
+      "loot-firewood", "loot-firewood", "loot-firewood", "loot-dry-grass", "loot-dry-grass", "loot-grace-feather"
     );
     setGold(Math.max(getGold(), 120));
     grace = Math.max(grace, 3);
+    unlockedAbilities.goldShots = true;
+    unlockedAbilities.goldenPotion = true;
+    unlockedAbilities.rescueStrike = true;
     recalcHeroCaps(false);
     hero.hp = hero.maxHp;
     ep = maxEp;
@@ -2148,7 +3392,7 @@ async function play() {
     menuPop.hidden = true;
     sfx.play("equip_gear");
     void hero.sheet!.compose(hero.equipped);
-    showToast("Loaded 3★ Cloth + Dual Weapons + 120G");
+    showToast("Loaded 3★ Cloth + Dual Weapons + All Relics + 120G");
   };
 
   resBtn.onclick = () => {
@@ -2159,16 +3403,24 @@ async function play() {
   };
 
   function respawnAllEnemies(currentStretch: number) {
+    // Cleanly dispose any extra actors added by previous higher stretches before rebuilding
+    while (enemies.length > ENCOUNTER_SLOTS.length) {
+      const extra = enemies.pop()!;
+      if (priorityTarget === extra) priorityTarget = null;
+      disposeActor(extra);
+    }
+
+    // Reset the 24 base road encounters with fresh fixed-stat rolls (no stat inflation)
     enemies.forEach((e, i) => {
-      const danger = i / (enemies.length - 1);
-      const st = buildEnemyStats(e.kind, danger, currentStretch);
-      e.danger = danger;
+      const zoneHint = i / (ENCOUNTER_SLOTS.length - 1);
+      const st = buildEnemyStats(e.kind, zoneHint);
+      e.danger = st.strength;
       e.baseHp = st.baseHp;
       e.baseDmg = st.baseDmg;
       e.baseSpeed = st.speed;
       e.aggro = st.aggro;
       e.xpReward = st.xp;
-      e.equipped = e.kind === "human" ? rollNpcEquipment(Math.min(1, danger + (currentStretch - 1) * 0.18)) : {};
+      e.equipped = e.kind === "human" ? rollNpcEquipment(st.strength) : {};
       e.equipStats = sumEquipmentStats(e.equipped);
       e.maxHp = e.baseHp + e.equipStats.hp;
       e.hp = e.maxHp;
@@ -2181,6 +3433,60 @@ async function play() {
       e.respawnAt = 0;
       if (e.sheet) void e.sheet.compose(e.equipped);
     });
+
+    // Surviving into higher stretches spawns MORE enemies & extra Bears (instead of inflating stats!)
+    if (currentStretch > 1) {
+      const extraTier = currentStretch - 1;
+      const extraBears = Math.min(8, extraTier * 2);
+      const extraBandits = Math.min(BANDIT_CONFIG.maxExtra, extraTier * BANDIT_CONFIG.extraPerStretch);
+      const extraWildlife = Math.min(28, extraTier * 5);
+
+      const spawnExtra = (kind: MobKind, minRow: number, maxRow: number) => {
+        const row = pickSafeSpawnRow(minRow, maxRow);
+        const zoneHint = Math.max(0, Math.min(1, (3100 - row) / 10000));
+        const st = buildEnemyStats(kind, zoneHint);
+        const offsetX = Math.round((Math.random() - 0.5) * 44);
+        const actor = makeActor({
+          name: `${MOB_NAMES[kind]} ${enemies.length + 1}`,
+          kind,
+          row,
+          offsetX,
+          equipped: kind === "human" ? rollNpcEquipment(st.strength) : {},
+          danger: st.strength,
+          ...st,
+        });
+        actor.start = time;
+        actor.next = time;
+        if (actor.sheet) void actor.sheet.compose(actor.equipped);
+        enemies.push(actor);
+      };
+
+      // Extra Bears: mainly woodland & deep forest, with occasional bold bears roaming south on St.3+
+      for (let i = 0; i < extraBears; i++) {
+        const southAllowed = currentStretch >= 3 && i % 3 === 2;
+        spawnExtra("bear", -6820, southAllowed ? 1600 : -450);
+      }
+
+      // Extra Bandits across meadow & forest (hooked to BANDIT_CONFIG)
+      for (let i = 0; i < extraBandits; i++) {
+        spawnExtra("human", -6820, 2200);
+      }
+
+      // Extra biome-appropriate wildlife packs along the 3-chunk road
+      const meadowKinds: MobKind[] = ["pig", "cow", "slime", "boar"];
+      const woodlandKinds: MobKind[] = ["boar", "wolf", "spider", "shroom"];
+      const forestKinds: MobKind[] = ["wolf", "spider", "shroom", "boar"];
+      for (let i = 0; i < extraWildlife; i++) {
+        const band = i % 3;
+        if (band === 0) {
+          spawnExtra(meadowKinds[Math.floor(Math.random() * meadowKinds.length)], 320, 2980);
+        } else if (band === 1) {
+          spawnExtra(woodlandKinds[Math.floor(Math.random() * woodlandKinds.length)], -3520, -60);
+        } else {
+          spawnExtra(forestKinds[Math.floor(Math.random() * forestKinds.length)], -6820, -3720);
+        }
+      }
+    }
   }
 
   function resetBotRun() {
@@ -2191,14 +3497,24 @@ async function play() {
     lastRow = 3380;
     level = 1;
     xp = 0;
-    grace = 2;
+    grace = 0;
     kills = 0;
+    unlockedAbilities.goldShots = false;
+    unlockedAbilities.goldenPotion = false;
+    unlockedAbilities.rescueStrike = false;
+    seenTutorials.clear();
+    closeUnlockPopup();
     goldShotsOn = false;
     rescueUsedStretch = 0;
     atCamp = false;
     campTarget = null;
     activeCampFire = null;
+    tradingWithGoblin = false;
     closeCookingUI();
+    closeFireUI();
+    randomizeCampfires();
+    spawnGoblinTrader(time);
+    inventory.restockShop();
     clearLevelUpVfx();
     graceAnim = null;
     graceRedRing.isVisible = false;
@@ -2215,7 +3531,7 @@ async function play() {
     invulnUntil = time + 1.5;
     for (const k of Object.keys(hero.equipped) as (keyof EquippedMap)[]) delete hero.equipped[k];
     hero.equipped.weapon1 = "weapon-club-0";
-    bag.splice(0, bag.length, "loot-wolf-meat", "chest-wooden", "weapon-shank-0");
+    bag.splice(0, bag.length, "loot-wolf-meat", "chest-wooden", "weapon-shank-0", "loot-firewood", "loot-dry-grass");
     setGold(25);
     inventory.setLevel(1);
     recalcHeroCaps(false);
@@ -2240,7 +3556,7 @@ async function play() {
 
   function nearestCampfireDist() {
     let best = Infinity;
-    let spot = fires[0];
+    let spot: FireSpot | undefined = fires[0];
     for (const f of fires) {
       const d = Math.hypot(hero.x - f.x, (hero.z - depth(f.row)) * Math.SQRT1_2);
       if (d < best) {
@@ -2251,25 +3567,61 @@ async function play() {
     return { dist: best, spot };
   }
 
+  function nearestLitCampfireDist() {
+    let best = Infinity;
+    for (const f of fires) {
+      if (f.burnRemaining <= 0) continue;
+      const d = Math.hypot(hero.x - f.x, (hero.z - depth(f.row)) * Math.SQRT1_2);
+      if (d < best) best = d;
+    }
+    return best;
+  }
+
+  function enterCampRest(quiet = false, chosenSpot?: FireSpot) {
+    const spot = chosenSpot ?? nearestCampfireDist().spot;
+    if (!spot || spot.burnRemaining <= 0) {
+      showToast("Campfire is cold — light it with Firewood & Kindling first!", 2.2, SPRITE_FIRE_COLD);
+      return;
+    }
+    atCamp = true;
+    steerTarget = null;
+    campTarget = null;
+    activeCampFire = spot;
+    inventory.setCanEquip(true);
+    if (!quiet) {
+      showToast(
+        "Resting at Camp · Equip gear, Cook, or tap to walk around",
+        2.6,
+        "./meadow/woodland/846b006e-c814-4aeb-8f68-7455509a826b.png"
+      );
+    }
+  }
+
   campBtn.onclick = () => {
     if (hero.hp <= 0) return;
     sfx.play("ui_click");
-    atCamp = !atCamp;
-    if (atCamp) {
-      steerTarget = null;
-      campTarget = null;
-      activeCampFire = nearestCampfireDist().spot;
-      showToast("Resting at Camp · Tap to walk around, Cook, or open Bag/Shop", 2.6);
+    if (!atCamp) {
+      enterCampRest(false);
     } else {
+      atCamp = false;
       campTarget = null;
       activeCampFire = null;
       closeCookingUI();
+      closeFireUI();
       showToast("Continuing run!");
     }
   };
 
   canvas.addEventListener("pointerdown", e => {
-    if (inventory.isOpen() || cookOpen || !runOverEl.hidden || !hero.hp) return;
+    if (firePopOpen) {
+      closeFireUI();
+      return;
+    }
+    if (cookOpen) {
+      if (!cookSizzling) closeCookingUI();
+      return;
+    }
+    if (inventory.isOpen() || !runOverEl.hidden || !hero.hp) return;
     const rect = canvas.getBoundingClientRect();
     const pick = scene.pick(e.clientX - rect.left, e.clientY - rect.top, m => terrains.includes(m as Mesh));
     if (!pick?.pickedPoint) return;
@@ -2310,12 +3662,24 @@ async function play() {
   });
 
   const fire = campfire();
-  const pose = (a: Actor, action: Action, t: number) => {
+  const weather = createWeatherSystem(scene, {
+    onThunder: power => sfx.playThunder(power),
+  });
+  weatherBtn.textContent = weather.getButtonLabel();
+  weatherBtn.onclick = () => {
+    weather.stepMode(time);
+    const lbl = weather.getButtonLabel();
+    weatherBtn.textContent = lbl;
+    sfx.play("ui_click");
+    showToast(lbl, 1.8);
+  };
+  function pose(a: Actor, action: Action, t: number) {
     if (a.action !== action) {
       a.action = action;
       a.start = t;
+      a.animPhase = 0;
     }
-  };
+  }
 
   function move(a: Actor, x: number, z: number, speed: number, dt: number) {
     const dx = x - a.x;
@@ -2363,11 +3727,11 @@ async function play() {
     // Only Humans (Bandits) and Special Mobs (Bears, Walking Toadstools) drop gold!
     const goldVal =
       b.kind === "human"
-        ? 5 + stretch * 2
+        ? Math.round(5 + b.danger * 9)
         : b.kind === "bear"
-          ? 14 + stretch * 3
+          ? Math.round(14 + b.danger * 10)
           : b.kind === "shroom"
-            ? 4 + stretch
+            ? 5
             : 0;
     if (goldVal > 0) {
       goldDrops.push(dropGold(b.x - 9, b.z, goldVal));
@@ -2403,10 +3767,39 @@ async function play() {
       }
     }
 
+    // Bonus campfire fuel (Firewood) & kindling (Dry Grass) drops along the wilderness road
+    const woodChance =
+      b.kind === "bear" || b.kind === "boar" || b.kind === "shroom" || b.kind === "human"
+        ? 0.34
+        : 0.16;
+    const grassChance =
+      b.kind === "pig" || b.kind === "cow" || b.kind === "slime"
+        ? 0.32
+        : 0.18;
+    if (Math.random() < woodChance) {
+      itemDrops.push(dropItem("loot-firewood", b.x - 10, b.z + 4));
+    } else if (Math.random() < grassChance) {
+      itemDrops.push(dropItem("loot-dry-grass", b.x - 10, b.z + 4));
+    }
+
+    // Rare artifact & stackable Grace Feather discovery drops (tiny lucky odds on weak wildlife, reliable on toughest threats)
+    const dropTier =
+      b.kind === "bear"
+        ? "boss"
+        : b.kind === "human"
+          ? "bandit"
+          : b.kind === "boar" || b.kind === "wolf" || b.kind === "spider" || b.kind === "shroom"
+            ? "mid"
+            : "weak";
+    const discoveryDrop = rollEnemyDiscoveryDrop(dropTier, getDiscoveryCtx(itemDrops.map(d => d.itemId)));
+    if (discoveryDrop) {
+      itemDrops.push(dropItem(discoveryDrop, b.x + 12, b.z - 6));
+    }
+
     // Reduced chest odds by 50% (Bears keep higher mini-boss chest odds)
     const chestChance = b.kind === "bear" ? 0.45 : 0.16 + b.danger * 0.08;
     if (Math.random() < chestChance) {
-      chestDrops.push(dropChest(rollChestId(Math.min(1, b.danger + (stretch - 1) * 0.15)), b.x, b.z - 12));
+      chestDrops.push(dropChest(rollChestId(b.danger), b.x, b.z - 12));
     }
     b.respawnAt = t + (mode === "dev" ? 30 : 45);
     pose(b, "death", t);
@@ -2460,7 +3853,7 @@ async function play() {
         invulnUntil = t + 2.8;
         sfx.play("grace_revive");
         triggerGraceReviveVfx();
-        showToast(`Grace saved your Bot! (${grace} left)`, 2.8);
+        showToast(`Grace saved your Bot! (${grace} left)`, 2.8, "./hud/grace-feather.png");
       } else {
         atCamp = false;
         campTarget = null;
@@ -2486,7 +3879,9 @@ async function play() {
   function strike(a: Actor, b: Actor, damage: number, t: number) {
     if (t < a.next || a.hp <= 0 || b.hp <= 0) return;
     a.dir = face(b.x - a.x, b.z - a.z);
-    const attack: Action = a.kind === "human" && Math.random() < 0.45 ? "attack2" : "attack1";
+    // Kicks (attack2) are reserved strictly for unarmed combat; armed humans use jab (attack1) as placeholder weapon swing.
+    const hasWeapon = Boolean(a.equipped.weapon1 || a.equipped.weapon2);
+    const attack: Action = a.kind === "human" && !hasWeapon && Math.random() < 0.5 ? "attack2" : "attack1";
     const hasteMult = a === hero && t < hasteUntil ? 0.72 : 1;
     const baseCd =
       a.kind === "wolf" || a.kind === "spider"
@@ -2545,7 +3940,7 @@ async function play() {
           sfx.play("goldshot_hit");
         } else {
           goldShotsOn = false;
-          showToast("Out of gold · Gold Shots turned OFF", 1.6);
+          showToast("Out of gold · Gold Shots turned OFF", 1.6, "./hud/gold-shot.png");
         }
       }
       if (!empowered) {
@@ -2592,7 +3987,7 @@ async function play() {
       }
     }
     if (!mainTarget) {
-      showToast(`No enemy within ${ab.name} range`, 1.2);
+      showToast(`No enemy within ${ab.name} range`, 1.2, ab.icon);
       return;
     }
 
@@ -2616,44 +4011,49 @@ async function play() {
       gsTriggered = true;
     }
 
-    shakeMag = Math.max(shakeMag, gsTriggered ? 3.5 : 2.2);
     if (ab.kind !== "volley") {
-      spawnWeaponSwoosh(hero.x, hero.z, mainTarget.x, mainTarget.z, Boolean(hero.equipped.weapon2), ab.aoeRadius ? 44 : 38);
       sfx.play("weapon_swoosh", 0.95);
     }
     if (ab.aoeRadius) {
       const hitList = living.filter(en => distTo(hero, en) <= ab.aoeRadius!);
       sfx.play(gsTriggered ? "goldshot_hit" : "special_slam");
+      spawnWeaponSpecialVfx(ab, mainTarget, hitList, gsTriggered);
       for (const en of hitList) {
         applyDamage(hero, en, dmg, time, true, true);
-        if (gsTriggered) spawnGoldShotImpactVfx(en.x, en.z);
-        else spawnBurst(en.x, en.z, new Color4(1, 0.78, 0.3, 1), 16, 12);
       }
-      spawnBurst(hero.x, hero.z, new Color4(1, 0.85, 0.35, 1), 24, ab.aoeRadius * 0.55);
-      showToast(`${ab.name}! Hit ${hitList.length} for ${dmg}`, 1.4);
     } else {
       sfx.play(gsTriggered ? "goldshot_hit" : ab.kind === "volley" ? "bow_shot" : "special_slam");
+      spawnWeaponSpecialVfx(ab, mainTarget, [mainTarget], gsTriggered);
       applyDamage(hero, mainTarget, dmg, time, true, true);
-      if (gsTriggered) spawnGoldShotImpactVfx(mainTarget.x, mainTarget.z);
-      else spawnBurst(mainTarget.x, mainTarget.z, ab.kind === "volley" ? new Color4(0.55, 0.9, 1, 1) : new Color4(1, 0.75, 0.35, 1), 18, 14);
       if (ab.kind === "flurry") hasteUntil = Math.max(hasteUntil, time + 3);
-      showToast(`${ab.name}! ${dmg} dmg`, 1.4);
     }
     updateRunHud();
   }
   w1Btn.onclick = () => triggerWeaponSpecial("w1");
   w2Btn.onclick = () => triggerWeaponSpecial("w2");
 
-  function draw(a: Actor, t: number) {
+  function draw(a: Actor, t: number, dtStep = 0) {
     const x = a.x;
     const z = a.z;
-    if (a !== hero && Math.abs(z - lastCamZ) * Math.SQRT1_2 > camera.orthoTop! + 160) {
-      a.mesh.isVisible = a.bar.isVisible = a.fill.isVisible = false;
+    const clip = a.spec.clips[a.action];
+    if (a.action === "move" && dtStep > 0) {
+      a.animPhase += dtStep * clip.fps * a.animScale;
+    }
+    // Disable far-offscreen actors with generous shadow margin so shadows never pop on camera.
+    const inView = a === hero || Math.abs(z - lastCamZ) * Math.SQRT1_2 <= camera.orthoTop! + 260;
+    if (!inView) {
+      if (a.mesh.isEnabled()) {
+        a.mesh.setEnabled(false);
+        a.bar.setEnabled(false);
+        a.fill.setEnabled(false);
+      }
       return;
     }
+    if (!a.mesh.isEnabled()) {
+      a.mesh.setEnabled(true);
+    }
     a.mesh.isVisible = true;
-    const clip = a.spec.clips[a.action];
-    const step = Math.floor((t - a.start) * clip.fps);
+    const step = a.action === "move" ? Math.floor(a.animPhase) : Math.floor((t - a.start) * clip.fps);
     const column = clip.column + (a.hp > 0 ? step % clip.count : Math.min(step, clip.count - 1));
     const row = directions.indexOf(a.dir);
     const cell = row * a.spec.cols + column;
@@ -2668,24 +4068,34 @@ async function play() {
       a.cell = cell;
     }
     const y = height(x, z);
-    fire.tint(a.mat.albedoColor, x, z);
+    fire.tint(a.mat.emissiveColor, x, z);
     if (t < a.hitFlashUntil) {
-      a.mat.albedoColor.r += 0.65;
-      a.mat.albedoColor.g += 0.55;
-      a.mat.albedoColor.b += 0.45;
+      a.mat.emissiveColor.r = Math.min(1, a.mat.emissiveColor.r + 0.55);
+      a.mat.emissiveColor.g *= 0.45;
+      a.mat.emissiveColor.b *= 0.42;
     } else if (a === hero && goldShotsOn && a.hp > 0) {
-      const glow = 0.14 + Math.sin(t * 10) * 0.06;
-      a.mat.albedoColor.r += glow;
-      a.mat.albedoColor.g += glow * 0.85;
+      const glow = 0.18 + Math.sin(t * 10) * 0.08;
+      a.mat.emissiveColor.r = Math.min(1, a.mat.emissiveColor.r + glow);
+      a.mat.emissiveColor.g = Math.min(1, a.mat.emissiveColor.g + glow * 0.65);
+      a.mat.emissiveColor.b = Math.max(0, a.mat.emissiveColor.b - glow * 0.45);
     }
     a.mesh.visibility = a === hero && t < invulnUntil ? (Math.floor(t * 14) % 2 === 0 ? 0.55 : 1) : 1;
-    a.mesh.position.set(x, y + a.spec.footY, z);
-    a.bar.position.set(x, y + a.spec.barY, z - 0.8);
-    a.fill.position.copyFrom(a.bar.position);
-    a.fill.position.z -= 0.1;
-    a.fill.scaling.x = Math.max(0, a.hp / a.maxHp);
-    a.fill.position.x -= 12 * (1 - a.fill.scaling.x);
-    a.bar.isVisible = a.fill.isVisible = a.hp > 0;
+    const extraLift =
+      a.action === "death" ? (a.spec.deathLiftY ?? 0) : a.action === "attack2" ? (a.spec.atk2LiftY ?? 0) : 0;
+    a.mesh.position.set(x, y + a.spec.footY + extraLift, z);
+    const showBar = !a.friendly && a.hp > 0;
+    if (a.bar.isEnabled() !== showBar) {
+      a.bar.setEnabled(showBar);
+      a.fill.setEnabled(showBar);
+    }
+    if (showBar) {
+      a.bar.position.set(x, y + a.spec.barY, z - 0.8);
+      a.fill.position.copyFrom(a.bar.position);
+      a.fill.position.z -= 0.1;
+      a.fill.scaling.x = Math.max(0, a.hp / a.maxHp);
+      a.fill.position.x -= 12 * (1 - a.fill.scaling.x);
+      a.bar.isVisible = a.fill.isVisible = true;
+    }
   }
 
   // Pre-warm initial scenery instances, campfire lights, actor poses, and GPU shaders before revealing gameplay.
@@ -2702,10 +4112,29 @@ async function play() {
     lastCamZ = initCz;
     followCamera(initCx, initCz);
     trackSun(initCx, initCz);
-    animateScenery(0, initCx, initCz);
+    animateScenery(0, initCx, initCz, hero.x, hero.z);
     draw(hero, 0);
+    draw(goblinTrader, 0);
+    draw(traderMule, 0);
     for (const en of enemies) draw(en, 0);
-    fire.update(0);
+    const initSky = fire.getSkyState();
+    const initWeather = weather.update({
+      dt: 0,
+      time: 0,
+      camX: initCx,
+      camZ: initCz,
+      heroX: hero.x,
+      heroZ: hero.z,
+      viewHalfW: camera.orthoRight!,
+      viewHalfH: camera.orthoTop!,
+      nightFactor: initSky.nightFactor,
+      duskFactor: initSky.duskFactor,
+      dawnFactor: initSky.dawnFactor,
+      fogScale: 1.0,
+      nearestFire: null,
+      brightFlash: null,
+    });
+    fire.update(0, initWeather);
     updateRunHud();
     // Pre-warm 1 pooled instance of combat text, flash, and swoosh so the first combat hit never hitches on shader compile.
     const warmText = acquireCombatText();
@@ -2731,12 +4160,11 @@ async function play() {
   }
   setLoadProgress(1, "Ready!");
   hideLoadingScreen();
+  syncHudOffset();
 
   output.hidden = true;
-  showToast("Tap ground to steer · Tap Gold Shots for 2× gold hits!", 3.2);
 
   let lastFpsUpdate = 0;
-  let fogFrameTick = 0;
   let perfFrames = 0;
   let perfSim = 0;
   let perfScenery = 0;
@@ -2755,15 +4183,53 @@ async function play() {
 
     const distTo = (a: Actor, b: Actor) => Math.hypot(a.x - b.x, (a.z - b.z) * Math.SQRT1_2);
     const hasteSpeed = time < hasteUntil ? 26 : 0;
-    const heroSpeed = 92 + hero.equipStats.speed * 4 + hasteSpeed;
     const heroRange = hero.equipped.weapon1 === "weapon-bow-0" ? 122 : 24;
+    const engageRange = Math.max(108, heroRange + 15);
 
     if (priorityTarget && priorityTarget.hp <= 0) priorityTarget = null;
+
+    // Sprint whenever any living creature is in aggro/engage range; otherwise travel at half-speed Jog.
+    // Both Jog and Sprint scale cleanly with the SPD stat and haste.
+    let heroThreatNearby = false;
+    if (hero.hp > 0 && !atCamp) {
+      if (priorityTarget && distTo(hero, priorityTarget) <= 180) {
+        heroThreatNearby = true;
+      } else {
+        for (const en of enemies) {
+          if (en.hp <= 0) continue;
+          const d = distTo(hero, en);
+          if (d <= engageRange || d <= en.aggro) {
+            heroThreatNearby = true;
+            break;
+          }
+        }
+      }
+    }
+    const heroSprintSpeed = 92 + hero.equipStats.speed * 4 + hasteSpeed;
+    const heroJogSpeed = 55 + hero.equipStats.speed * 2.4 + hasteSpeed * 0.6;
+    hero.sprinting = heroThreatNearby;
+    const heroSpeed = hero.sprinting ? heroSprintSpeed : heroJogSpeed;
+    hero.animScale = hero.sprinting
+      ? Math.min(1.45, heroSprintSpeed / 92)
+      : Math.min(1.15, (heroJogSpeed / 92) * 1.25);
 
     let heroRunning = false;
     let combatTarget: Actor | null = null;
 
+    if (!paused && dt > 0) {
+      const extinguished = tickCampfires(dt);
+      if (atCamp && activeCampFire && extinguished.includes(activeCampFire)) {
+        atCamp = false;
+        campTarget = null;
+        activeCampFire = null;
+        closeCookingUI();
+        if (firePopOpen) renderFireUI();
+        showToast("The campfire burned out! Add Firewood & Kindling to relight.", 2.6, SPRITE_FIRE_COLD);
+      }
+    }
+
     const invOpen = inventory.isOpen();
+    if (!invOpen) tradingWithGoblin = false;
     if (cookOpen && cookSizzling && !paused) {
       cookPos += dt * cookSpeed;
       if (cookPos >= 1) {
@@ -2777,21 +4243,29 @@ async function play() {
       if (atCamp) {
         hero.hp = Math.min(hero.maxHp, hero.hp + hero.maxHp * 0.25 * dt);
         ep = Math.min(maxEp, ep + maxEp * 0.3 * dt);
-        if (!invOpen && !cookOpen && campTarget) {
+        if (!invOpen && !cookOpen && !firePopOpen && campTarget) {
           heroRunning = move(hero, campTarget.x, campTarget.z, heroSpeed, dt);
           if (!heroRunning) campTarget = null;
         }
         const fireAnchor = activeCampFire ?? nearestCampfireDist().spot;
-        const distFromCamp = Math.hypot(hero.x - fireAnchor.x, (hero.z - depth(fireAnchor.row)) * Math.SQRT1_2);
-        if (distFromCamp > 128) {
+        const distFromCamp = fireAnchor
+          ? Math.hypot(hero.x - fireAnchor.x, (hero.z - depth(fireAnchor.row)) * Math.SQRT1_2)
+          : Infinity;
+        if (!fireAnchor || fireAnchor.burnRemaining <= 0 || distFromCamp > 128) {
           atCamp = false;
           campTarget = null;
           activeCampFire = null;
           closeCookingUI();
-          showToast("Left camp · Continuing run!", 1.8);
+          closeFireUI();
+          const fireOut = Boolean(fireAnchor && fireAnchor.burnRemaining <= 0);
+          showToast(
+            fireOut ? "Campfire went out!" : "Left camp · Continuing run!",
+            1.8,
+            fireOut ? SPRITE_FIRE_COLD : undefined
+          );
         }
-      } else if (invOpen || cookOpen) {
-        // Opening Inventory or Cooking pauses ONLY the Bot's running (stands in place; world stays live).
+      } else if (cookOpen || firePopOpen || tradingWithGoblin || (invOpen && nearestCampfireDist().dist < 110)) {
+        // Cooking, Fire Lighting, Trading, or managing gear inside a camp pauses the Bot in place; regular Bag on the road stays live!
         heroRunning = false;
       } else if (mode === "dev") {
         heroRunning = Boolean(devTarget && move(hero, devTarget.x, devTarget.z, heroSpeed, dt));
@@ -2807,7 +4281,6 @@ async function play() {
         }
 
         if (!steerTarget) {
-          const engageRange = Math.max(108, heroRange + 15);
           if (priorityTarget && distTo(hero, priorityTarget) <= 180) {
             combatTarget = priorityTarget;
           } else {
@@ -2832,9 +4305,11 @@ async function play() {
             let dropZ = 0;
             let hasDrop = false;
             let bestDropD = 54;
-            const scanDrops = (arr: { mesh: Mesh }[]) => {
+            const scanDrops = (arr: { mesh: Mesh; guardUntil?: number }[]) => {
               for (let i = 0; i < arr.length; i++) {
-                const pos = arr[i].mesh.position;
+                const entry = arr[i];
+                if (entry.guardUntil && time < entry.guardUntil) continue;
+                const pos = entry.mesh.position;
                 const dist = Math.hypot(hero.x - pos.x, (hero.z - pos.z) * Math.SQRT1_2);
                 if (dist < bestDropD) {
                   bestDropD = dist;
@@ -2854,13 +4329,16 @@ async function play() {
               if (curRow <= MAP_MIN_ROW + 220) {
                 stretch++;
                 clearDrops();
+                randomizeCampfires();
+                spawnGoblinTrader(time);
                 hero.x = road(3420);
                 hero.z = depth(3420);
                 lastRow = 3420;
                 priorityTarget = null;
                 respawnAllEnemies(stretch);
                 ep = Math.min(maxEp, ep + 15);
-                showToast(`Stretch ${stretch} · Road grows more dangerous!`, 2.6);
+                const bearCount = enemies.filter(e => e.kind === "bear").length;
+                showToast(`Stretch ${stretch} · ${enemies.length} foes ahead (${bearCount} Bears)!`, 2.8);
               } else {
                 const nextRow = Math.max(MAP_MIN_ROW + 180, curRow - 64);
                 heroRunning = move(hero, road(nextRow), depth(nextRow), heroSpeed, dt);
@@ -2879,45 +4357,140 @@ async function play() {
       lastRow = heroRow;
     }
 
-    const { dist: campDist } = nearestCampfireDist();
-    const canCook = hasRawMeatInBag();
-    const campState =
-      hero.hp > 0 && !invOpen
-        ? mode === "play" && (campDist < 95 || atCamp)
-          ? `${atCamp ? "play-rest" : "play-near"}:${canCook ? 1 : 0}`
-          : mode === "dev" && campDist < 95 && canCook
-            ? "dev-near:1"
-            : "hide"
+    const { dist: campDist, spot: nearestFireSpot } = nearestCampfireDist();
+    const fireSpotForCamp = activeCampFire ?? nearestFireSpot;
+    const campLit = Boolean(fireSpotForCamp && fireSpotForCamp.burnRemaining > 0);
+    const canCook = campLit && hasRawMeatInBag();
+    const hasWood = countWoodInBag() > 0;
+    const canStoke = campLit && hasWood && (fireSpotForCamp?.burnRemaining ?? 0) < 160;
+    const burnLabel = campLit && fireSpotForCamp ? formatBurnTime(fireSpotForCamp.burnRemaining) : "";
+    const canEquipNow = mode === "dev" || atCamp || campDist < 110;
+    inventory.setCanEquip(canEquipNow);
+
+    // Update Wandering Goblin Trader + Pack Mule AI
+    const traderDist = distTo(hero, goblinTrader);
+    const nearTrader = traderDist < TRADER_INTERACT_DIST;
+    const canTradeNow = mode === "dev" || nearTrader;
+    inventory.setCanTrade(canTradeNow);
+    if (!nearTrader && tradingWithGoblin && mode !== "dev") tradingWithGoblin = false;
+
+    if (!paused) {
+      let goblinMoving = false;
+      if (nearTrader && invOpen) {
+        // Politely pause and face the Bot while trading (also freeze departure timer)
+        traderStayUntil += dt;
+        goblinTrader.dir = face(hero.x - goblinTrader.x, hero.z - goblinTrader.z);
+      } else if (traderState === "camp") {
+        if (nearTrader) {
+          goblinTrader.dir = face(hero.x - goblinTrader.x, hero.z - goblinTrader.z);
+        }
+        if (time >= traderStayUntil && fires.length > 1) {
+          let nextIdx = Math.floor(Math.random() * fires.length);
+          if (nextIdx === traderCampIdx) nextIdx = (nextIdx + 1) % fires.length;
+          traderCampIdx = nextIdx;
+          traderWaypoints = buildTraderPath(goblinTrader.x, goblinTrader.z, traderCampIdx);
+          traderState = "travel";
+        }
+      } else {
+        const wp = traderWaypoints[0];
+        if (!wp) {
+          traderState = "camp";
+          traderStayUntil = time + TRADER_STAY_MIN + Math.random() * (TRADER_STAY_MAX - TRADER_STAY_MIN);
+        } else {
+          goblinTrader.animScale = 0.85;
+          goblinMoving = move(goblinTrader, wp.x, wp.z, TRADER_WALK_SPEED, dt);
+          if (!goblinMoving) {
+            traderWaypoints.shift();
+            if (traderWaypoints.length === 0) {
+              traderState = "camp";
+              traderStayUntil = time + TRADER_STAY_MIN + Math.random() * (TRADER_STAY_MAX - TRADER_STAY_MIN);
+            }
+          }
+        }
+      }
+      pose(goblinTrader, goblinMoving ? "move" : "idle", time);
+
+      // Pack Mule faithfully follows 28–34px behind the Goblin Trader
+      const muleDist = distTo(goblinTrader, traderMule);
+      let muleMoving = false;
+      if (muleDist > 34) {
+        traderMule.animScale = 0.88;
+        muleMoving = move(traderMule, goblinTrader.x, goblinTrader.z, TRADER_WALK_SPEED * 1.06, dt);
+      }
+      pose(traderMule, muleMoving ? "move" : "idle", time);
+    }
+    draw(goblinTrader, time, dt);
+    draw(traderMule, time, dt);
+
+    const campBase =
+      hero.hp > 0 && !invOpen && !firePopOpen && !cookOpen
+        ? campDist < 95 || atCamp
+          ? !campLit
+            ? "cold"
+            : mode === "play"
+              ? `${atCamp ? "play-rest" : "play-near"}:${canCook ? 1 : 0}:${canStoke ? 1 : 0}:${burnLabel}`
+              : `dev-lit:${canCook ? 1 : 0}:${canStoke ? 1 : 0}`
+          : "hide"
         : "hide";
+    const showTradeBtn = hero.hp > 0 && !invOpen && !firePopOpen && !cookOpen && nearTrader;
+    const campState = `${campBase}|t:${showTradeBtn ? 1 : 0}`;
     if (hudChanged("campUI", campState)) {
-      if (campState.startsWith("play-rest")) {
-        campActionsEl.hidden = false;
-        campBtn.hidden = false;
-        cookBtn.hidden = !canCook;
-        campBtn.textContent = "Continue Run ▶";
-        campBtn.classList.add("resting");
-      } else if (campState.startsWith("play-near")) {
-        campActionsEl.hidden = false;
-        campBtn.hidden = false;
-        cookBtn.hidden = !canCook;
-        campBtn.textContent = "Rest at Camp";
-        campBtn.classList.remove("resting");
-      } else if (campState === "dev-near:1") {
+      tradeBtn.hidden = !showTradeBtn;
+      if (campBase === "cold") {
         campActionsEl.hidden = false;
         campBtn.hidden = true;
-        cookBtn.hidden = false;
+        cookBtn.hidden = true;
+        fireBtn.hidden = false;
+        fireBtnIcon.src = SPRITE_FIRE_ROARING;
+        fireBtnLbl.textContent = "Light Fire";
+      } else if (campBase.startsWith("play-rest")) {
+        campActionsEl.hidden = false;
+        campBtn.hidden = false;
+        cookBtn.hidden = !canCook;
+        fireBtn.hidden = !canStoke;
+        fireBtnIcon.src = SPRITE_FIREWOOD;
+        fireBtnLbl.textContent = "Stoke";
+        campBtnLbl.textContent = `Continue ▶ (${burnLabel})`;
+        campBtn.classList.add("resting");
+      } else if (campBase.startsWith("play-near")) {
+        campActionsEl.hidden = false;
+        // When player has everything ready to cook at a lit fire, show only Cook (which auto-rests).
+        campBtn.hidden = canCook;
+        cookBtn.hidden = !canCook;
+        fireBtn.hidden = true;
+        campBtnLbl.textContent = `Rest (${burnLabel})`;
+        campBtn.classList.remove("resting");
+      } else if (campBase.startsWith("dev-lit")) {
+        campActionsEl.hidden = !(canCook || canStoke || showTradeBtn);
+        campBtn.hidden = true;
+        cookBtn.hidden = !canCook;
+        fireBtn.hidden = !canStoke;
+        fireBtnIcon.src = SPRITE_FIREWOOD;
+        fireBtnLbl.textContent = "Stoke";
       } else {
-        campActionsEl.hidden = true;
+        campBtn.hidden = true;
+        cookBtn.hidden = true;
+        fireBtn.hidden = true;
+        campActionsEl.hidden = !showTradeBtn;
       }
+      syncSmartUI();
     }
-    if (cookOpen && (!canCook || (campState === "hide" && campDist > 130))) closeCookingUI();
+    if (cookOpen && (!canCook || (campBase === "hide" && campDist > 130))) closeCookingUI();
+    if (firePopOpen && campDist > 130) closeFireUI();
 
     let nearestInRange: Actor | null = null;
     let nearestDist = Infinity;
     for (const en of enemies) {
       if (!en.hp && en.respawnAt && time >= en.respawnAt) {
-        const st = buildEnemyStats(en.kind, en.danger, stretch);
-        en.equipped = en.kind === "human" ? rollNpcEquipment(en.danger) : {};
+        const zoneHint = Math.max(0, Math.min(1, (3100 - en.spawnRow) / 10000));
+        const st = buildEnemyStats(en.kind, zoneHint);
+        en.danger = st.strength;
+        en.baseHp = st.baseHp;
+        en.baseDmg = st.baseDmg;
+        en.baseSpeed = st.speed;
+        en.aggro = st.aggro;
+        en.xpReward = st.xp;
+        en.equipped = en.kind === "human" ? rollNpcEquipment(st.strength) : {};
         en.equipStats = sumEquipmentStats(en.equipped);
         en.maxHp = st.baseHp + en.equipStats.hp;
         en.hp = en.maxHp;
@@ -2932,9 +4505,43 @@ async function play() {
       }
 
       const d = distTo(hero, en);
-      const mobSpeed = en.baseSpeed + en.equipStats.speed * 2;
+      const mobSprintSpeed = en.baseSpeed + en.equipStats.speed * 2;
+      const mobJogSpeed = mobSprintSpeed * 0.6;
       const canAggro = en.hp > 0 && hero.hp > 0 && !paused && !atCamp;
-      const chasing = canAggro && d <= en.aggro && d > 22 && move(en, hero.x, hero.z, mobSpeed, dt);
+      const inAggro = canAggro && d <= en.aggro;
+      let moving = false;
+      if (inAggro) {
+        en.sprinting = true;
+        en.wandering = false;
+        en.animScale = Math.min(1.4, mobSprintSpeed / Math.max(24, en.baseSpeed));
+        moving = d > 22 && move(en, hero.x, hero.z, mobSprintSpeed, dt);
+      } else {
+        en.sprinting = false;
+        en.animScale = 0.72 * Math.min(1.35, mobSprintSpeed / Math.max(24, en.baseSpeed));
+        if (en.hp > 0 && !paused) {
+          const homeX = Math.max(40, Math.min(600, road(en.spawnRow) + en.offsetX));
+          const homeZ = depth(en.spawnRow);
+          const homeDist = Math.hypot(en.x - homeX, (en.z - homeZ) * Math.SQRT1_2);
+          if (homeDist > 38) {
+            en.wanderX = homeX;
+            en.wanderZ = homeZ;
+            en.wandering = true;
+          } else if (!en.wandering && time >= en.wanderNext) {
+            const ang = Math.random() * Math.PI * 2;
+            const rad = 10 + Math.random() * 20;
+            en.wanderX = Math.max(36, Math.min(604, homeX + Math.cos(ang) * rad));
+            en.wanderZ = Math.max(36, Math.min(maxWorldZ - 36, homeZ + Math.sin(ang) * rad * Math.SQRT2));
+            en.wandering = true;
+          }
+          if (en.wandering) {
+            moving = move(en, en.wanderX, en.wanderZ, mobJogSpeed, dt);
+            if (!moving) {
+              en.wandering = false;
+              en.wanderNext = time + 2.5 + Math.random() * 5.5;
+            }
+          }
+        }
+      }
       if (canAggro && d <= 24) {
         strike(en, hero, en.baseDmg, time);
       }
@@ -2948,9 +4555,9 @@ async function play() {
       const clip = en.spec.clips[en.action];
       const attackDur = clip.count / clip.fps;
       if (en.hp > 0 && (!isAttack(en.action) || time - en.start >= attackDur)) {
-        pose(en, chasing ? "move" : "idle", time);
+        pose(en, moving ? "move" : "idle", time);
       }
-      draw(en, time);
+      draw(en, time, dt);
     }
 
     if (hero.hp > 0 && !paused && !atCamp && !steerTarget && nearestInRange) {
@@ -2969,7 +4576,7 @@ async function play() {
     if (hero.hp > 0 && (!isAttack(hero.action) || time - hero.start >= heroAttackDur)) {
       pose(hero, heroRunning ? "move" : "idle", time);
     }
-    draw(hero, time);
+    draw(hero, time, dt);
 
     // Animate Gold Shots weapon halo & active multi-plane additive starbursts
     if (goldShotsOn && hero.hp > 0) {
@@ -2983,6 +4590,11 @@ async function play() {
 
     for (let i = activeFlashes.length - 1; i >= 0; i--) {
       const fl = activeFlashes[i];
+      if (time < fl.born) {
+        fl.mesh.isVisible = false;
+        continue;
+      }
+      fl.mesh.isVisible = true;
       const age = (time - fl.born) / fl.dur;
       if (age >= 1) {
         fl.mesh.isVisible = false;
@@ -2998,6 +4610,11 @@ async function play() {
 
     for (let i = activeSwooshes.length - 1; i >= 0; i--) {
       const sw = activeSwooshes[i];
+      if (time < sw.born) {
+        sw.mesh.isVisible = false;
+        continue;
+      }
+      sw.mesh.isVisible = true;
       const age = (time - sw.born) / sw.dur;
       if (age >= 1) {
         sw.mesh.isVisible = false;
@@ -3009,6 +4626,51 @@ async function play() {
         sw.mesh.scaling.y = sw.flipY * s;
         sw.mesh.rotation.z += sw.spinSpeed * dt;
         sw.mat.alpha = Math.max(0, (1 - age) * (1 - age) * 0.92);
+      }
+    }
+
+    // Animate pooled Expanding Shockwave Ground Rings (Crushing Blow, Whirlwind Cleave, Flurry Haste, Piercing Shot)
+    for (let i = activeAbilityRings.length - 1; i >= 0; i--) {
+      const rg = activeAbilityRings[i];
+      if (time < rg.born) {
+        rg.mesh.isVisible = false;
+        continue;
+      }
+      rg.mesh.isVisible = true;
+      const age = (time - rg.born) / rg.dur;
+      if (age >= 1) {
+        rg.mesh.isVisible = false;
+        abilityRingPool.push({ mesh: rg.mesh, mat: rg.mat });
+        activeAbilityRings.splice(i, 1);
+      } else {
+        const easeOut = 1 - (1 - age) * (1 - age);
+        const s = rg.startSize + (rg.endSize - rg.startSize) * easeOut;
+        rg.mesh.scaling.set(s, s, 1);
+        rg.mesh.rotation.y += rg.spinSpeed * dt;
+        rg.mat.alpha = Math.max(0, (1 - age * age) * rg.peakAlpha);
+      }
+    }
+
+    // Animate pooled Slash / Piercing Arrow Streaks
+    for (let i = activeStreaks.length - 1; i >= 0; i--) {
+      const st = activeStreaks[i];
+      if (time < st.born) {
+        st.mesh.isVisible = false;
+        continue;
+      }
+      st.mesh.isVisible = true;
+      const age = (time - st.born) / st.dur;
+      if (age >= 1) {
+        st.mesh.isVisible = false;
+        streakPool.push({ mesh: st.mesh, mat: st.mat });
+        activeStreaks.splice(i, 1);
+      } else {
+        const moveK = 1 - Math.pow(1 - age, 1.5);
+        st.mesh.position.set(st.x0 + st.dx * moveK, st.y0 + st.dy * moveK, st.z0 + st.dz * moveK);
+        const lenScale = 1 + age * st.growLength;
+        const thickScale = Math.max(0.25, 1.15 - age * 0.85);
+        st.mesh.scaling.set(st.length * lenScale, st.thickness * thickScale, 1);
+        st.mat.alpha = Math.max(0, (1 - age * age) * st.peakAlpha);
       }
     }
 
@@ -3099,10 +4761,7 @@ async function play() {
             rise.color2 = new Color4(1, 1, 0.96, 0.72);
             rise.colorDead = new Color4(1, 0.78, 0.15, 0);
             rise.blendMode = ParticleSystem.BLENDMODE_ADD;
-            rise.manualEmitCount = 24;
-            rise.disposeOnStop = true;
-            rise.targetStopDuration = 0.95;
-            rise.start();
+            startOneShotParticles(rise, 24);
             spawnBurst(px, pz, new Color4(1, 0.88, 0.32, 0.67), 16, 11, new Color4(1, 1, 1, 0.67));
             spawnFlashCard(px, hy + 1.2, pz, 14, 0.55, "#ffd54a", 2.1, 0, 1.4, true);
           }
@@ -3218,7 +4877,7 @@ async function play() {
     const tScenery0 = performance.now();
     followCamera(cx, cz);
     trackSun(cx, cz);
-    animateScenery(time, cx, cz);
+    animateScenery(time, cx, cz, hero.x, hero.z);
     const tScenery1 = performance.now();
 
     const coinFrame = Math.min(8, Math.floor(time * 8) % 34);
@@ -3227,27 +4886,38 @@ async function play() {
       lastCoin = coinFrame;
     }
 
+    const dropCullZ = camera.orthoTop! + 200;
     for (let i = goldDrops.length - 1; i >= 0; i--) {
       const d = goldDrops[i];
+      const inView = Math.abs(d.mesh.position.z - lastCamZ) * Math.SQRT1_2 <= dropCullZ;
+      if (d.mesh.isEnabled() !== inView) {
+        d.mesh.setEnabled(inView);
+        d.shine.emitRate = inView ? d.baseRate : 0;
+      }
       if (Math.hypot(hero.x - d.mesh.position.x, (hero.z - d.mesh.position.z) * Math.SQRT1_2) < 16) {
         setGold(getGold() + d.value);
         sfx.play("coin_pickup");
         d.shine.dispose(false);
         d.mesh.dispose();
-        d.mat.dispose();
         goldDrops.splice(i, 1);
       }
     }
 
     for (let i = itemDrops.length - 1; i >= 0; i--) {
       const g = itemDrops[i];
+      const inView = Math.abs(g.mesh.position.z - lastCamZ) * Math.SQRT1_2 <= dropCullZ;
+      if (g.mesh.isEnabled() !== inView) {
+        g.mesh.setEnabled(inView);
+        g.shine.emitRate = inView ? g.baseRate : 0;
+      }
+      if (time < g.guardUntil) continue;
       if (Math.hypot(hero.x - g.mesh.position.x, (hero.z - g.mesh.position.z) * Math.SQRT1_2) < 18) {
         if (inventory.addItem(g.itemId)) {
-          const item = ITEMS[g.itemId];
           const loot = LOOT[g.itemId];
-          sfx.play("equip_gear", 0.7);
+          sfx.play(loot?.unlockAbility || loot?.grantGrace ? "combine_upgrade" : "equip_gear", 0.72);
           updateBagLabel();
-          showToast(item ? `Looted ${item.name} (${item.star}★)` : `Looted ${loot?.name ?? g.itemId}`);
+          const lootIco = getItemIcon(g.itemId);
+          if (lootIco) showLootToast(lootIco, loot?.unlockAbility || loot?.grantGrace ? 2.0 : 1.4);
           g.shine.dispose(false);
           g.mesh.dispose();
           g.mat.dispose();
@@ -3258,164 +4928,121 @@ async function play() {
     }
 
     const chestSpin = Math.floor(time * 5.5) % 8;
+    for (const [cid, cMat] of chestDropMatCache) {
+      const tex = chestTextures[cid]?.[chestSpin];
+      if (tex && cMat.diffuseTexture !== tex) cMat.diffuseTexture = tex;
+    }
     for (let i = chestDrops.length - 1; i >= 0; i--) {
       const c = chestDrops[i];
-      if (c.frame !== chestSpin) {
-        c.mat.albedoTexture = c.frames[chestSpin];
-        c.frame = chestSpin;
+      const inView = Math.abs(c.mesh.position.z - lastCamZ) * Math.SQRT1_2 <= dropCullZ;
+      if (c.mesh.isEnabled() !== inView) {
+        c.mesh.setEnabled(inView);
       }
+      if (time < c.guardUntil) continue;
       if (Math.hypot(hero.x - c.mesh.position.x, (hero.z - c.mesh.position.z) * Math.SQRT1_2) < 18) {
         if (inventory.addItem(c.chestId)) {
           sfx.play("coin_pickup", 0.9);
           updateBagLabel();
-          showToast(`Looted ${CHESTS[c.chestId].name}`);
+          showLootToast(CHESTS[c.chestId].frames[0], 1.5);
           uncast(c.mesh);
           c.mesh.dispose();
-          c.mat.dispose();
           chestDrops.splice(i, 1);
         }
       }
     }
 
     const skyState = fire.getSkyState();
+    const tFog0 = performance.now();
+    // True 3D World-Space Fog + Cozy Weather System (Clear / Cloudy / Drizzle / Rain / Storm)
+    // Blue-white daytime fog appears ONLY on cloudy/rainy days; Night/Dusk/Dawn fog carves around campfires & VFX.
+    const fogScale = fogModeIdx === 0 ? 0 : fogModeIdx === 1 ? 0.55 : fogModeIdx === 2 ? 1.0 : 1.35;
+    let nearestFogFire: { x: number; z: number; range: number; embers: boolean } | null = null;
+    let nearestFogFireD = Infinity;
+    for (const f of skyState.activeFires) {
+      const fd = Math.hypot(f.x - hero.x, (f.z - hero.z) * Math.SQRT1_2);
+      if (fd < nearestFogFireD) {
+        nearestFogFireD = fd;
+        nearestFogFire = f;
+      }
+    }
+    let brightFlash: { x: number; z: number; radius: number; strength: number } | null = null;
+    const considerFlash = (x: number, z: number, radius: number, strength: number) => {
+      if (strength > 0.04 && (!brightFlash || strength > brightFlash.strength)) {
+        brightFlash = { x, z, radius, strength: Math.min(1, strength) };
+      }
+    };
+    for (const p of activeLvlPillars) {
+      considerFlash(hero.x + p.ox, hero.z + p.oz, 220, p.outerMat.alpha * 1.9);
+    }
+    if (graceAnim) {
+      const gAge = (time - graceAnim.born) / graceAnim.dur;
+      considerFlash(hero.x, hero.z, 200, Math.max(0, 1 - gAge * 0.9));
+    }
+    for (const fl of activeFlashes) {
+      if (fl.mesh.isVisible) considerFlash(fl.mesh.position.x, fl.mesh.position.z, 110 + fl.baseSize * 2.2, fl.mat.alpha * 0.95);
+    }
+    for (const rg of activeAbilityRings) {
+      if (rg.mesh.isVisible) considerFlash(rg.mesh.position.x, rg.mesh.position.z, 100 + rg.mesh.scaling.x * 1.2, rg.mat.alpha * 0.72);
+    }
+    for (const st of activeStreaks) {
+      if (st.mesh.isVisible) considerFlash(st.mesh.position.x, st.mesh.position.z, 115, st.mat.alpha * 0.75);
+    }
+
+    const weatherState = weather.update({
+      dt,
+      time,
+      camX: cx,
+      camZ: cz,
+      heroX: hero.x,
+      heroZ: hero.z,
+      viewHalfW: camera.orthoRight!,
+      viewHalfH: camera.orthoTop!,
+      nightFactor: skyState.nightFactor,
+      duskFactor: skyState.duskFactor,
+      dawnFactor: skyState.dawnFactor,
+      fogScale,
+      nearestFire: nearestFogFire,
+      brightFlash,
+    });
+    const weatherLbl = weather.getButtonLabel();
+    if (hudChanged("weatherLbl", weatherLbl)) weatherBtn.textContent = weatherLbl;
+    const flashOpacity = weatherState.lightningFlash > 0.02 ? +(weatherState.lightningFlash * 0.36).toFixed(3) : 0;
+    if (hudChanged("lightningOp", flashOpacity)) {
+      lightningFlashEl.style.opacity = flashOpacity > 0 ? String(flashOpacity) : "0";
+    }
+    const tFog1 = performance.now();
+
+    const litFireDist = nearestLitCampfireDist();
     sfx.update({
       dt: rawDt,
       isNight: skyState.nightFactor > 0.5,
       nightFactor: skyState.nightFactor,
-      campfireDist: campDist,
+      campfireDist: litFireDist,
+      campfireLit: Number.isFinite(litFireDist),
       running: !paused && heroRunning && hero.hp > 0,
+      sprint: hero.sprinting,
       alive: hero.hp > 0,
+      rainIntensity: weatherState.rainIntensity,
+      stormIntensity: weatherState.stormIntensity,
     });
 
-    const tFog0 = performance.now();
-    // Diablo 2-style Fog of War (Off / Low / Mid / High)
-    // Tied smoothly to time of day (minimal at bright noon, heavy dark at night),
-    // multi-color dithered to eliminate phone banding, and dynamically lit by campfires & bright VFX!
-    const fogMode = FOG_MODES[fogModeIdx];
-    const fw = fogCanvas.width;
-    const fh = fogCanvas.height;
-    fogFrameTick++;
-    // On mobile, update soft fog canvas at 30 Hz (every 2nd frame) to halve 2D->GPU compositor uploads.
-    const shouldDrawFog = desktopPointer.matches || fogFrameTick % 2 === 0;
-    if (fogMode !== "Off") {
-      if (fogCanvas.hidden) fogCanvas.hidden = false;
-      if (shouldDrawFog) {
-      const nf = skyState.nightFactor; // 0 = brightest noon, 1 = deepest night
-      const duskF = skyState.duskFactor;
-      const dawnF = skyState.dawnFactor;
-      // Time of day continuously drives fog density & visibility radius; Low/Mid/High scales base strength.
-      const strengthMult = fogMode === "Low" ? 0.68 : fogMode === "Mid" ? 1.0 : 1.32;
-      const timeCurve = Math.pow(nf, 0.72); // gently present at noon, noticeably richer in Dusk/Dawn, heavy at Night
-      const darkness = Math.min(0.99, (0.24 + timeCurve * 0.72) * (fogMode === "Low" ? 0.8 : fogMode === "Mid" ? 1.0 : 1.08));
-      const edgeDarkness = Math.min(0.995, darkness + (0.14 + timeCurve * 0.08));
-      // Visibility radius shrinks continuously from daytime through Dusk/Dawn into deep Night
-      const dayRad = 1.18 / Math.sqrt(strengthMult);
-      const nightRad = 0.62 / Math.sqrt(strengthMult);
-      const radFactor = dayRad + (nightRad - dayRad) * timeCurve;
-
-      const projectX = (wx: number) => (0.5 + (wx - lastCamX) / (2 * camera.orthoRight!)) * fw;
-      const projectY = (wz: number, wyOff = 18) =>
-        (0.5 - ((wz - lastCamZ) * Math.SQRT1_2 + wyOff * Math.SQRT1_2) / (2 * camera.orthoTop!)) * fh;
-
-      const hx = projectX(hero.x);
-      const hy = projectY(hero.z, 22);
-      const minDim = Math.min(fw, fh);
-      const maxDim = Math.max(fw, fh);
-      const gsBoost = goldShotsOn && hero.hp > 0 ? 1.15 : 1;
-      const baseR = minDim * radFactor * gsBoost * (1 + Math.sin(time * 7.5) * 0.012);
-
-      // Rich multi-color atmospheric darkness gradient that keeps deepening toward the outer screen edges
-      const midR = Math.round(14 + duskF * 34 + dawnF * 12 - nf * 8);
-      const midG = Math.round(20 + duskF * 10 + dawnF * 24 - nf * 10);
-      const midB = Math.round(24 + duskF * 20 + dawnF * 48 + nf * 16);
-      const edgeR = Math.round(3 + duskF * 10 + dawnF * 3 - nf * 2);
-      const edgeG = Math.round(5 + duskF * 3 + dawnF * 8 - nf * 3);
-      const edgeB = Math.round(8 + duskF * 8 + dawnF * 18 + nf * 4);
-
-      fogCtx.globalCompositeOperation = "source-over";
-      fogCtx.globalAlpha = 1;
-      fogCtx.clearRect(0, 0, fw, fh);
-
-      const outerR = Math.max(baseR * 1.45, maxDim * 0.85);
-      const stopMid = Math.min(0.82, (baseR * 0.62) / outerR);
-      const stopBase = Math.min(0.92, baseR / outerR);
-      const bgGrad = fogCtx.createRadialGradient(hx, hy, baseR * 0.22, hx, hy, outerR);
-      bgGrad.addColorStop(0, `rgba(${midR},${midG},${midB},0)`);
-      bgGrad.addColorStop(stopMid * 0.5, `rgba(${midR},${midG},${midB},${(darkness * 0.16).toFixed(3)})`);
-      bgGrad.addColorStop(stopMid, `rgba(${midR},${midG},${midB},${(darkness * 0.56).toFixed(3)})`);
-      bgGrad.addColorStop(stopBase, `rgba(${edgeR},${edgeG},${edgeB},${(darkness * 0.92).toFixed(3)})`);
-      bgGrad.addColorStop(1, `rgba(1,2,5,${edgeDarkness.toFixed(3)})`);
-      fogCtx.fillStyle = bgGrad;
-      fogCtx.fillRect(0, 0, fw, fh);
-
-      // Carve light pools with destination-out (campfires + bright combat/level/grace VFX)
-      fogCtx.globalCompositeOperation = "destination-out";
-      const carveLight = (cx: number, cy: number, r: number, strength: number) => {
-        if (r <= 1 || strength <= 0.01) return;
-        const g = fogCtx.createRadialGradient(cx, cy, r * 0.12, cx, cy, r);
-        g.addColorStop(0, `rgba(0,0,0,${Math.min(1, strength).toFixed(3)})`);
-        g.addColorStop(0.45, `rgba(0,0,0,${Math.min(1, strength * 0.72).toFixed(3)})`);
-        g.addColorStop(0.78, `rgba(0,0,0,${Math.min(1, strength * 0.26).toFixed(3)})`);
-        g.addColorStop(1, "rgba(0,0,0,0)");
-        fogCtx.fillStyle = g;
-        fogCtx.fillRect(cx - r, cy - r, r * 2, r * 2);
-      };
-
-      // Lit campfires glow like Diablo 2 waypoints in the dark
-      for (const f of skyState.activeFires) {
-        const fx = projectX(f.x);
-        const fy = projectY(f.z, 10);
-        const fr = minDim * (f.embers ? 0.34 : 0.52) * (1 + Math.sin(time * 13 + f.x) * 0.03);
-        carveLight(fx, fy, fr, 0.96);
-      }
-
-      // Bright VFX illuminate the fog dynamically!
-      for (const fl of activeFlashes) {
-        const fx = projectX(fl.mesh.position.x);
-        const fy = projectY(fl.mesh.position.z, fl.mesh.position.y);
-        const fr = minDim * Math.min(0.85, 0.24 + fl.baseSize * 0.012);
-        carveLight(fx, fy, fr, fl.mat.alpha * 0.95);
-      }
-      for (const sw of activeSwooshes) {
-        const sx = projectX(sw.mesh.position.x);
-        const sy = projectY(sw.mesh.position.z, sw.mesh.position.y);
-        carveLight(sx, sy, minDim * 0.24, sw.mat.alpha * 0.55);
-      }
-      for (const p of activeLvlPillars) {
-        const px = projectX(hero.x + p.ox);
-        const py = projectY(hero.z + p.oz, 36);
-        carveLight(px, py, minDim * 0.95, Math.min(1, p.outerMat.alpha * 1.9));
-      }
-      if (graceAnim) {
-        const gAge = (time - graceAnim.born) / graceAnim.dur;
-        const gStrength = Math.max(0, 1 - gAge * 0.9);
-        carveLight(hx, hy, minDim * 0.82, gStrength);
-      }
-
-      // Fine dither grain masked onto the fog darkness to eliminate 8-bit gradient banding on phone screens
-      if (fogDitherPattern) {
-        fogCtx.globalCompositeOperation = "source-atop";
-        fogCtx.globalAlpha = 0.045;
-        fogCtx.fillStyle = fogDitherPattern;
-        fogCtx.fillRect(0, 0, fw, fh);
-        fogCtx.globalAlpha = 1;
-      }
-      }
-    } else if (!fogCanvas.hidden) {
-      fogCanvas.hidden = true;
-    }
-
-    const tFog1 = performance.now();
     const tHud0 = performance.now();
     updateRunHud();
     if (toastUntil && time >= toastUntil) {
       output.hidden = true;
+      lootStripItems = [];
       toastUntil = 0;
+    } else if (!output.hidden && t0 - lastSmartUiAt >= 120) {
+      lastSmartUiAt = t0;
+      syncSmartUI();
     }
     const tFire0 = performance.now();
-    fire.update(time);
+    fire.update(time, weatherState);
     const tRender0 = performance.now();
     scene.render();
+    while (pendingParticleDispose.length) {
+      pendingParticleDispose.pop()!.dispose(false);
+    }
     const tEnd = performance.now();
     if (tEnd - lastFpsUpdate >= 450) {
       lastFpsUpdate = tEnd;
@@ -3437,7 +5064,8 @@ async function play() {
       if (perfFrames >= 30) {
         const res = getResolutionInfo();
         const enabledLights = scene.lights.filter(l => l.isEnabled());
-        const shadowCasters = enabledLights.reduce((acc, l) => acc + (l.getShadowGenerator()?.getShadowMap()?.renderList?.length ?? 0), 0);
+        const sunCasterList = sunShadows.getShadowMap()?.renderList ?? [];
+        const shadowCasters = sunCasterList.filter(m => m.isEnabled() && m.isVisible).length;
         const perf = {
           fps: +engine.getFps().toFixed(1),
           avgFrameMs: +(perfTotal / perfFrames).toFixed(2),
@@ -3476,7 +5104,10 @@ const start =
     : play();
 start.catch(e => {
   hideLoadingScreen();
+  toastIcoEl.hidden = true;
+  toastTxtEl.hidden = false;
+  toastTxtEl.textContent = "Meadow could not load: " + e.message;
+  output.classList.remove("icon-only");
   output.hidden = false;
-  output.textContent = "Meadow could not load: " + e.message;
   console.error(e);
 });
