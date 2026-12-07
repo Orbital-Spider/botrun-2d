@@ -720,6 +720,7 @@ async function play() {
   }
   pauseBtn.onclick = () => {
     sfx.play("ui_click");
+    unlockAutoPaused = false;
     setPaused(!paused);
   };
   pauseBanner.onclick = () => {
@@ -2402,11 +2403,23 @@ async function play() {
     el.classList.add("hud-unlock-pop");
   }
 
+  let unlockAutoPaused = false;
   function closeUnlockPopup() {
     unlockPopWrap.hidden = true;
+    if (unlockAutoPaused) {
+      unlockAutoPaused = false;
+      if (paused) setPaused(false);
+    }
   }
 
   function openUnlockPopup(loot: LootDef) {
+    // Pause the game automatically if the Bot is moving / active on the road so reading the artifact popup is safe.
+    const isMoving = hero.hp > 0 && !atCamp && !tradingWithGoblin && (hero.action === "move" || mode === "play");
+    if (!paused && isMoving) {
+      unlockAutoPaused = true;
+      setPaused(true);
+      pauseBanner.hidden = true; // Keep the unlock dialog clean without the center pause banner behind it
+    }
     unlockPopEl.classList.toggle("grace-mode", Boolean(loot.grantGrace));
     unlockIcoEl.src = loot.icon;
     unlockIcoEl.alt = loot.name;
@@ -2852,30 +2865,7 @@ async function play() {
   let fireWoodChoice = 1;
   let fireKindlingChoice: string | null = null;
 
-  // Campfire fuel includes Firewood bundles plus unequipped wooden weapons (Firewood consumed first).
-  const getOrderedFuelIndices = (): number[] => {
-    const idxs: number[] = [];
-    for (let i = 0; i < bag.length; i++) {
-      if (isCampFuel(bag[i])) idxs.push(i);
-    }
-    idxs.sort((a, b) => {
-      const idA = bag[a];
-      const idB = bag[b];
-      const isLootA = Boolean(LOOT[idA]?.isFuel);
-      const isLootB = Boolean(LOOT[idB]?.isFuel);
-      if (isLootA !== isLootB) return isLootA ? -1 : 1;
-      const itemA = ITEMS[idA];
-      const itemB = ITEMS[idB];
-      if (itemA && itemB) {
-        if (itemA.star !== itemB.star) return itemA.star - itemB.star;
-        if (itemA.sellPrice !== itemB.sellPrice) return itemA.sellPrice - itemB.sellPrice;
-      }
-      return idA.localeCompare(idB);
-    });
-    return idxs;
-  };
   const countWoodInBag = () => bag.filter(id => isCampFuel(id)).length;
-  // Kindling includes natural kindling (Dry Grass, Battle Scraps) plus unequipped Cloth armor in bag.
   const getKindlingCounts = () => {
     const counts = new Map<string, number>();
     for (const id of bag) {
@@ -2905,23 +2895,12 @@ async function play() {
     fireTargetSpot = spot;
     const isLit = spot.burnRemaining > 0;
     firePopEl.classList.toggle("is-stoke", isLit);
-    const orderedFuel = getOrderedFuelIndices();
-    const woodHave = orderedFuel.length;
+    const woodHave = countWoodInBag();
     const kindlingMap = getKindlingCounts();
-    // Natural kindling first (sorted ascending by count so least-owned auto-selects),
-    // then unequipped Cloth armor (sorted by ascending star then count) so players can burn cloth if desired.
-    const kindlingIds = Array.from(kindlingMap.keys()).sort((a, b) => {
-      const natA = Boolean(LOOT[a]?.isKindling);
-      const natB = Boolean(LOOT[b]?.isKindling);
-      if (natA !== natB) return natA ? -1 : 1;
-      if (!natA && !natB) {
-        const starDiff = (ITEMS[a]?.star ?? 0) - (ITEMS[b]?.star ?? 0);
-        if (starDiff !== 0) return starDiff;
-      }
-      const cntDiff = (kindlingMap.get(a) ?? 0) - (kindlingMap.get(b) ?? 0);
-      if (cntDiff !== 0) return cntDiff;
-      return a.localeCompare(b);
-    });
+    // Auto-sort kindling ascending by count so lighting a fire defaults to whichever kindling the player has the LEAST of.
+    const kindlingIds = Array.from(kindlingMap.keys()).sort(
+      (a, b) => (kindlingMap.get(a) ?? 0) - (kindlingMap.get(b) ?? 0) || a.localeCompare(b)
+    );
     if (!fireKindlingChoice || !kindlingMap.has(fireKindlingChoice)) {
       fireKindlingChoice = kindlingIds[0] ?? null;
     }
@@ -2948,14 +2927,7 @@ async function play() {
       b.className = `fire-wood-btn${fireWoodChoice === n && woodHave >= n ? " sel" : ""}`;
       b.disabled = woodHave < n;
       const addedSec = Math.max(0, Math.min(FIRE_MAX_BURN_SEC - spot.burnRemaining, n * FIRE_WOOD_SEC));
-      const previewSlice = orderedFuel.slice(0, n).map(idx => bag[idx]);
-      const lastFuelId = previewSlice[previewSlice.length - 1];
-      const previewIco = (lastFuelId && getItemIcon(lastFuelId)) || SPRITE_FIREWOOD;
-      if (previewSlice.length > 0) {
-        const names = previewSlice.map(id => ITEMS[id]?.name ?? LOOT[id]?.name ?? "Wood");
-        b.title = `Burns: ${names.join(" + ")}`;
-      }
-      b.innerHTML = `<span class="fire-wood-top"><img class="camp-ico-sm" src="${previewIco}" alt=""><b>${n}×</b></span><small>+${formatBurnTime(addedSec)}</small>`;
+      b.innerHTML = `<span class="fire-wood-top"><img class="camp-ico-sm" src="${SPRITE_FIREWOOD}" alt=""><b>${n}×</b></span><small>+${formatBurnTime(addedSec)}</small>`;
       b.onclick = () => {
         if (woodHave < n) return;
         fireWoodChoice = n;
@@ -2975,19 +2947,18 @@ async function play() {
         fireKindlingRowEl.appendChild(empty);
       } else {
         for (const id of kindlingIds) {
-          const lootDef = LOOT[id];
-          const itemDef = ITEMS[id];
-          const labelName = lootDef?.name ?? (itemDef ? `${itemDef.name} (${itemDef.star}★)` : id);
+          const def = LOOT[id];
+          if (!def) continue;
           const b = document.createElement("button");
           b.type = "button";
           b.className = `fire-kindling-btn${id === fireKindlingChoice ? " sel" : ""}`;
-          b.title = `${labelName} (Kindling)`;
+          b.title = `${def.name} (Kindling)`;
           const img = document.createElement("img");
-          img.src = getItemIcon(id) ?? SPRITE_FIREWOOD;
-          img.alt = labelName;
+          img.src = def.icon;
+          img.alt = def.name;
           const tag = document.createElement("span");
           tag.className = "k-tag";
-          tag.textContent = itemDef ? `${itemDef.star}★ Cloth` : "Kindling";
+          tag.textContent = "Kindling";
           const cnt = document.createElement("small");
           cnt.textContent = `×${kindlingMap.get(id)}`;
           b.append(img, tag, cnt);
@@ -3038,27 +3009,24 @@ async function play() {
     const spot = fireTargetSpot;
     if (!spot) return;
     const isLit = spot.burnRemaining > 0;
-    const fuelIndices = getOrderedFuelIndices();
-    if (fuelIndices.length < fireWoodChoice) return;
+    const woodHave = countWoodInBag();
+    if (woodHave < fireWoodChoice) return;
     if (!isLit && (!fireKindlingChoice || !bag.includes(fireKindlingChoice))) return;
 
-    // Consume 1-3 fuel items (Firewood first, then lowest-tier wooden weapons)
-    const chosenIndices = fuelIndices.slice(0, fireWoodChoice);
-    const burnedWeaponNames: string[] = [];
-    for (const idx of chosenIndices) {
-      const it = ITEMS[bag[idx]];
-      if (it) burnedWeaponNames.push(it.name);
+    // Consume 1-3 Firewood
+    let remainingWood = fireWoodChoice;
+    for (let i = bag.length - 1; i >= 0 && remainingWood > 0; i--) {
+      if (isCampFuel(bag[i])) {
+        bag.splice(i, 1);
+        remainingWood--;
+      }
     }
-    for (const idx of [...chosenIndices].sort((a, b) => b - a)) {
-      bag.splice(idx, 1);
-    }
-    // Consume 1 Kindling (Dry Grass, Battle Scraps, or unequipped Cloth armor) when lighting a cold campfire
+    // Consume 1 Kindling when lighting a cold campfire
     let kindlingName = "";
     if (!isLit && fireKindlingChoice) {
       const kIdx = bag.indexOf(fireKindlingChoice);
       if (kIdx !== -1) {
-        const kItem = ITEMS[fireKindlingChoice];
-        kindlingName = kItem ? `${kItem.name} (${kItem.star}★)` : LOOT[fireKindlingChoice]?.name ?? "Kindling";
+        kindlingName = LOOT[fireKindlingChoice]?.name ?? "Kindling";
         bag.splice(kIdx, 1);
       }
     }
@@ -3072,18 +3040,11 @@ async function play() {
     inventory.refresh();
     closeFireUI();
 
-    const fuelSummary =
-      burnedWeaponNames.length === fireWoodChoice && burnedWeaponNames.length === 1
-        ? burnedWeaponNames[0]
-        : burnedWeaponNames.length > 0
-          ? `${fireWoodChoice}× Fuel (${burnedWeaponNames.join(", ")})`
-          : `${fireWoodChoice}× Wood`;
-
     if (!isLit && mode === "play" && !atCamp) {
       enterCampRest(true, spot);
-      showToast(`Lit campfire (${fuelSummary} + ${kindlingName} · ${formatBurnTime(spot.burnRemaining)})`, 2.4, SPRITE_FIRE_ROARING);
+      showToast(`Lit campfire (${fireWoodChoice}× Wood + ${kindlingName} · ${formatBurnTime(spot.burnRemaining)})`, 2.4, SPRITE_FIRE_ROARING);
     } else {
-      showToast(`Stoked campfire (+${fuelSummary} · ${formatBurnTime(spot.burnRemaining)} left)`, 2.0, SPRITE_FIRE_ROARING);
+      showToast(`Stoked campfire (+${fireWoodChoice}× Wood · ${formatBurnTime(spot.burnRemaining)} left)`, 2.0, SPRITE_FIRE_ROARING);
     }
   };
 

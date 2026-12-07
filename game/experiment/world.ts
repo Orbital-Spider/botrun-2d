@@ -18,6 +18,7 @@ import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
+import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import additions from "./library.json";
 import woodland from "../woodland.json";
@@ -232,7 +233,7 @@ export async function setupWorld(onProgress?:(pct:number,label:string)=>void){
     const tex=new DynamicTexture("Road "+c,surface,scene,false,Texture.NEAREST_SAMPLINGMODE);
     tex.update();ground.diffuseTexture=tex;ground.specularColor=Color3.Black();terrains[c].material=ground;
   }
-  onProgress?.(0.38,"Building forest scenery…");
+  onProgress?.(0.38,"Packing scenery atlas…");
   await new Promise(r=>requestAnimationFrame(r));
   return scenery();
 }
@@ -519,7 +520,7 @@ export function stokeCampfire(spot:FireSpot,woodCount:number){
 export const fireMaterials:StandardMaterial[]=[];
 // Live access for the dev-only map editor. Gameplay never calls these.
 export const editable={add(_:Placement){},move(_i:number,_x:number,_row:number){},scale(_i:number,_sx:number,_sy:number){},remove(_i:number){},replace(_:Placement[]){},shadow(_key:string,_spec:ShadowSpec|null){}};
-function scenery(){
+async function scenery(){
   const sources=new Map<string,Mesh[]>();
   // Hidden casters need their own visible source: the shadow pass skips instances of the hidden frame meshes.
   const shadowSources=new Map<string,Mesh[]>();
@@ -547,6 +548,205 @@ function scenery(){
     fadedSources.set(key,list);
     return list;
   };
+
+  // Runtime Scenery Texture Atlas + Dynamic SpriteBatch (gameplay mode only; keeps ?editor unrestricted).
+  // Packs all <=64px grass, flowers, rocks, boulders, bushes, saplings, twigs, branches & straight logs
+  // (including all 5 ambient sway frames) into ONE 1024x1024 atlas and draws them in 3 total draw calls
+  // (1 grass/flowers, 1 shadow-receiving small props, 1 SHADOW_ONLY shadow twin batch).
+  type AtlasUV={u0:number,u1:number,vBot:number,vTop:number};
+  const atlasUVs=new Map<string,AtlasUV[]>();
+  const isAtlasEligible=(key:string,prop:typeof props[number],kind:string)=>
+    !isEditorMode &&
+    prop.size<=64 &&
+    kind!=="campfire" &&
+    kind!=="tent" &&
+    kind!=="fence" &&
+    kind!=="barricade" &&
+    kind!=="firewood" &&
+    !(prop.kind==="log"&&diagonalLogs.has(key));
+
+  interface SpriteBatch{
+    mesh:Mesh;
+    begin():void;
+    push(x0:number,x1:number,y0:number,y1:number,z:number,uv:AtlasUV,itemIdx:number,frame:number):void;
+    commit():void;
+  }
+  const createSpriteBatch=(name:string,mat:StandardMaterial,receiveShadows:boolean,shadowOnly:boolean,initialCap:number):SpriteBatch=>{
+    let cap=initialCap;
+    let positions=new Float32Array(cap*12);
+    let normals=new Float32Array(cap*12);
+    let uvs=new Float32Array(cap*8);
+    let indices=new Uint16Array(cap*6);
+    const fillStatic=(fromQuad:number,toQuad:number)=>{
+      for(let q=fromQuad;q<toQuad;q++){
+        const ni=q*12;
+        for(let v=0;v<4;v++){normals[ni+v*3]=0;normals[ni+v*3+1]=0.72;normals[ni+v*3+2]=0.694;}
+        const ii=q*6,vb=q*4;
+        indices[ii]=vb;indices[ii+1]=vb+1;indices[ii+2]=vb+2;
+        indices[ii+3]=vb;indices[ii+4]=vb+2;indices[ii+5]=vb+3;
+      }
+    };
+    fillStatic(0,cap);
+    const mesh=new Mesh(name,scene);
+    const applyBuffer=()=>{
+      const vd=new VertexData();
+      vd.positions=positions;vd.normals=normals;vd.uvs=uvs;vd.indices=indices;
+      vd.applyToMesh(mesh,true);
+    };
+    applyBuffer();
+    mesh.material=mat;
+    mesh.isPickable=false;
+    mesh.receiveShadows=receiveShadows;
+    if(shadowOnly)mesh.layerMask=SHADOW_ONLY;
+    mesh.subMeshes[0].indexCount=0;
+    mesh.subMeshes[0].verticesCount=0;
+    mesh.setEnabled(false);
+
+    let count=0,sig=0,lastCount=-1,lastSig=-1,grew=false;
+    let minX=Infinity,minY=Infinity,minZ=Infinity,maxX=-Infinity,maxY=-Infinity,maxZ=-Infinity;
+    const growCap=(need:number)=>{
+      const oldCap=cap;
+      while(cap<need)cap*=2;
+      const np=new Float32Array(cap*12);np.set(positions);positions=np;
+      const nn=new Float32Array(cap*12);nn.set(normals);normals=nn;
+      const nu=new Float32Array(cap*8);nu.set(uvs);uvs=nu;
+      const ni=new Uint16Array(cap*6);ni.set(indices);indices=ni;
+      fillStatic(oldCap,cap);
+      grew=true;
+    };
+    return {
+      mesh,
+      begin(){
+        count=0;sig=0;grew=false;
+        minX=minY=minZ=Infinity;maxX=maxY=maxZ=-Infinity;
+      },
+      push(x0,x1,y0,y1,z,uv,itemIdx,frame){
+        if(count>=cap)growCap(count+1);
+        const pi=count*12,ui=count*8;
+        positions[pi]=x0;positions[pi+1]=y0;positions[pi+2]=z;
+        positions[pi+3]=x1;positions[pi+4]=y0;positions[pi+5]=z;
+        positions[pi+6]=x1;positions[pi+7]=y1;positions[pi+8]=z;
+        positions[pi+9]=x0;positions[pi+10]=y1;positions[pi+11]=z;
+        uvs[ui]=uv.u0;uvs[ui+1]=uv.vBot;
+        uvs[ui+2]=uv.u1;uvs[ui+3]=uv.vBot;
+        uvs[ui+4]=uv.u1;uvs[ui+5]=uv.vTop;
+        uvs[ui+6]=uv.u0;uvs[ui+7]=uv.vTop;
+        if(x0<minX)minX=x0;if(x1>maxX)maxX=x1;
+        if(y0<minY)minY=y0;if(y1>maxY)maxY=y1;
+        if(z<minZ)minZ=z;if(z>maxZ)maxZ=z;
+        sig=(Math.imul(sig^(itemIdx*7+frame+1),2654435761)>>>0);
+        count++;
+      },
+      commit(){
+        if(count===lastCount&&sig===lastSig)return;
+        lastCount=count;lastSig=sig;
+        if(count===0){
+          mesh.subMeshes[0].indexCount=0;
+          mesh.subMeshes[0].verticesCount=0;
+          mesh.setEnabled(false);
+          return;
+        }
+        mesh.setEnabled(true);
+        if(grew){
+          applyBuffer();
+        }else{
+          mesh.updateVerticesData(VertexBuffer.PositionKind,positions,false,false);
+          mesh.updateVerticesData(VertexBuffer.UVKind,uvs,false,false);
+        }
+        mesh.subMeshes[0].verticesCount=count*4;
+        mesh.subMeshes[0].indexCount=count*6;
+        mesh.setBoundingInfo(new BoundingInfo(new V(minX,minY,minZ),new V(maxX,maxY,maxZ)));
+      },
+    };
+  };
+
+  let grassBatch:SpriteBatch|null=null;
+  let propBatch:SpriteBatch|null=null;
+  let shadowBatch:SpriteBatch|null=null;
+
+  if(!isEditorMode){
+    const eligibleKeys=new Map<string,{prop:typeof props[number],file:string,frames:number}>();
+    for(const [key] of initialPlacements){
+      if(eligibleKeys.has(key))continue;
+      const prop=props.find(p=>key.startsWith(p.id));
+      if(!prop)continue;
+      const kind=prop.family.includes("tent")?"tent":prop.family.includes("campfire")&&!("abandoned" in prop && prop.abandoned)?"campfire":prop.kind;
+      if(!isAtlasEligible(key,prop,kind))continue;
+      const leafy=/bush|sap/.test(prop.family);
+      const rhythm=leafy?rhythms.tree:rhythms[kind as keyof typeof rhythms];
+      const file=prop.file.replace(".png",key.slice(prop.id.length)+(rhythm?"-ambient.png":".png"));
+      eligibleKeys.set(key,{prop,file,frames:rhythm?5:1});
+    }
+    const loaded=await Promise.all(
+      Array.from(eligibleKeys.entries()).map(async([key,meta])=>{
+        const img=new Image();
+        img.src=meta.file;
+        try{await img.decode();return {key,...meta,img};}
+        catch{return null;}
+      })
+    );
+    const valid=loaded.filter((e):e is NonNullable<typeof e>=>Boolean(e));
+    if(valid.length>0){
+      const cells:{key:string,frame:number,frameCount:number,size:number,img:HTMLImageElement}[]=[];
+      for(const e of valid){
+        for(let f=0;f<e.frames;f++){
+          cells.push({key:e.key,frame:f,frameCount:e.frames,size:e.prop.size,img:e.img});
+        }
+      }
+      cells.sort((a,b)=>b.size-a.size||a.key.localeCompare(b.key)||a.frame-b.frame);
+      const ATLAS_W=1024,PAD=2;
+      const placedCells:{cell:typeof cells[number],px:number,py:number}[]=[];
+      let ax=PAD,ay=PAD,rowH=0;
+      for(const cell of cells){
+        if(ax+cell.size+PAD>ATLAS_W){ax=PAD;ay+=rowH+PAD;rowH=0;}
+        placedCells.push({cell,px:ax,py:ay});
+        ax+=cell.size+PAD;
+        if(cell.size>rowH)rowH=cell.size;
+      }
+      const neededH=ay+rowH+PAD;
+      const ATLAS_H=1<<Math.ceil(Math.log2(Math.max(64,neededH)));
+      const atlasCanvas=document.createElement("canvas");
+      atlasCanvas.width=ATLAS_W;
+      atlasCanvas.height=ATLAS_H;
+      const ag=atlasCanvas.getContext("2d")!;
+      ag.imageSmoothingEnabled=false;
+      for(const {cell,px,py} of placedCells){
+        const fw=cell.img.width/cell.frameCount;
+        const fh=cell.img.height;
+        ag.drawImage(cell.img,cell.frame*fw,0,fw,fh,px,py,cell.size,cell.size);
+        let arr=atlasUVs.get(cell.key);
+        if(!arr){arr=new Array(cell.frameCount);atlasUVs.set(cell.key,arr);}
+        arr[cell.frame]={
+          u0:px/ATLAS_W,
+          u1:(px+cell.size)/ATLAS_W,
+          vTop:1-py/ATLAS_H,
+          vBot:1-(py+cell.size)/ATLAS_H,
+        };
+      }
+      const atlasTex=new DynamicTexture("SceneryAtlas",atlasCanvas,scene,false,Texture.NEAREST_SAMPLINGMODE);
+      atlasTex.hasAlpha=true;
+      atlasTex.anisotropicFilteringLevel=1;
+      atlasTex.wrapU=Texture.CLAMP_ADDRESSMODE;
+      atlasTex.wrapV=Texture.CLAMP_ADDRESSMODE;
+      atlasTex.update();
+
+      const makeAtlasMat=(name:string,unlit:boolean)=>{
+        const m=new StandardMaterial(name,scene);
+        m.diffuseTexture=atlasTex;
+        m.diffuseTexture.hasAlpha=true;
+        m.alphaCutOff=.45;
+        m.specularColor=Color3.Black();
+        m.backFaceCulling=false;
+        if(unlit)m.disableLighting=true;
+        else m.twoSidedLighting=true;
+        return m;
+      };
+      grassBatch=createSpriteBatch("AtlasGrassBatch",makeAtlasMat("AtlasGrassMat",false),false,false,768);
+      propBatch=createSpriteBatch("AtlasPropBatch",makeAtlasMat("AtlasPropMat",false),true,false,256);
+      shadowBatch=createSpriteBatch("AtlasShadowBatch",makeAtlasMat("AtlasShadowMat",true),false,true,256);
+      cast(shadowBatch.mesh);
+    }
+  }
   const ensureFrames=(key:string)=>{
     let frames=sources.get(key);
     if(frames)return frames;
@@ -606,15 +806,19 @@ function scenery(){
     const treeShape:"pine"|"birch"|"broad"=!isTree?"broad":prop.family.includes("pine")?"pine":prop.family.includes("birch")?"birch":"broad";
     const foot=footOf(key,prop.size);
     const rhythm=leafy?rhythms.tree:rhythms[kind as keyof typeof rhythms];
-    const frames=ensureFrames(key);
+    const atlasFrames=atlasUVs.get(key)??null;
+    const frames=atlasFrames?([] as Mesh[]):ensureFrames(key);
     const fireSpot=!isEditorMode&&isCampfireKey(key)?(fires.find(f=>f.x===x&&f.row===row)??null):null;
     // A stable per-placement depth tiebreak keeps overlapping cards on the same row from z-fighting.
     const z=depth(row)+((index*0.6180339)%1)*.1;
     const start=rhythm?rhythm[1]+Math.random()*(rhythm[2]-rhythm[1]):0;
     const casts=kind!=="campfire"&&kind!=="grass"&&kind!=="flowers"&&!("abandoned" in prop&&prop.abandoned);
-    const contour=casts&&contourKind(prop)?contourCaster(key,prop.file.replace(".png",key.slice(prop.id.length)+".png"),prop.size,foot):null;
+    const batchGroup:"grass"|"prop"|null=atlasFrames?(kind==="grass"||kind==="flowers"?"grass":"prop"):null;
+    const shadowSpec=atlasFrames&&casts?shadowOf(key):null;
+    const contour=!atlasFrames&&casts&&contourKind(prop)?contourCaster(key,prop.file.replace(".png",key.slice(prop.id.length)+".png"),prop.size,foot):null;
     return {
       key,x,row,sx,sy,index,z,contour,shadow:null as InstancedMesh|null,casts,y:height(x,z),frames,rhythm,start,phase:Math.floor(Math.random()*5),
+      atlasFrames,batchGroup,shadowSpec,
       instance:null as InstancedMesh|null,fireSpot,
       isTree,treeShape,size:prop.size,foot,
       occluded:false,occludedTime:0,fadeAlpha:1,fadeFrame:-1,lastFrame:0,fadeMesh:null as Mesh|null,
@@ -782,6 +986,28 @@ function scenery(){
       }
     }
     item.lastFrame=frame;
+    if(item.atlasFrames){
+      const uv=item.atlasFrames[Math.min(frame,item.atlasFrames.length-1)];
+      const halfW=item.size*0.5*item.sx;
+      const x0=item.x-halfW,x1=item.x+halfW;
+      const y0=item.y+((item.foot-item.size)*item.sy)/slope;
+      const y1=item.y+(item.foot*item.sy)/slope;
+      if(item.batchGroup==="grass"&&grassBatch){
+        grassBatch.push(x0,x1,y0,y1,item.z,uv,item.index,frame);
+      }else if(propBatch){
+        propBatch.push(x0,x1,y0,y1,item.z,uv,item.index,frame);
+        if(item.casts&&shadowBatch){
+          const spec=item.shadowSpec;
+          const shH=spec?spec.height:1;
+          const shD=spec?spec.depth:0;
+          const ys0=item.y+((item.foot-item.size)*item.sy*shH)/slope;
+          const ys1=item.y+(item.foot*item.sy*shH)/slope;
+          const zS=item.z+(shD*item.sy)/slope;
+          shadowBatch.push(x0,x1,ys0,ys1,zS,uv,item.index,frame);
+        }
+      }
+      return;
+    }
     if(item.isTree){
       const nextOccluded=!isEditorMode&&heroX!==undefined&&heroZ!==undefined&&isTreeCoveringHero(item,heroX,heroZ);
       if(nextOccluded){
@@ -850,11 +1076,17 @@ function scenery(){
       const padZ=item.casts?170:44;
       if(Math.abs(item.x-cx)>=viewX+padX || Math.abs(item.z-cz)*slope>=viewZ+padZ)release(item);
     }
+    grassBatch?.begin();
+    propBatch?.begin();
+    shadowBatch?.begin();
     for(let b=minB;b<=maxB;b++){
       const list=buckets.get(b);
       if(!list)continue;
       for(let i=0;i<list.length;i++)updateItem(list[i],time,cx,cz,viewX,viewZ,heroX,heroZ);
     }
+    grassBatch?.commit();
+    propBatch?.commit();
+    shadowBatch?.commit();
   };
 }
 

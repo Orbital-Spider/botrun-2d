@@ -273,23 +273,27 @@ const STYLES = `
 }
 .inv-grid .inv-slot{width:100%;height:auto;aspect-ratio:1 / 1;min-width:0;min-height:0}
 
-/* Compact Yellow Sell Area with non-overlapping handle above 5x5 Bag Grid */
+/* Tall Yellow Sell Area extending flush down to the top edge of the 5x5 Bag Grid's top row */
+#inv-overlay:not(.no-trade):not(.bag-only) .inv-left-stack{height:100%}
 .inv-sell-wrap{
-  display:flex;flex-direction:column;align-items:center;width:100%;flex:0 0 auto;z-index:26;
+  position:relative;display:flex;flex-direction:column;align-items:stretch;width:100%;
+  flex:0 0 auto;min-height:52px;z-index:26;margin-bottom:-3px;
 }
+#inv-overlay:not(.no-trade):not(.bag-only) .inv-sell-wrap{flex:1 0 auto;min-height:48px;max-height:88px}
 .inv-sellbar{
-  position:relative;width:100%;min-height:28px;flex:0 0 auto;
-  padding:3px 8px;border-radius:3px;
+  position:relative;width:100%;height:100%;min-height:52px;flex:1 1 auto;
+  padding:6px 8px 16px;border-radius:4px 4px 0 0;
   background:#f7c948;color:#14120c;border:1.5px solid #161510;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
-  text-align:center;font:800 10.5px/1.05 system-ui;letter-spacing:.35px;touch-action:none;
-  transition:background .12s ease;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  text-align:center;font:900 11.5px/1.1 system-ui;letter-spacing:.4px;touch-action:none;
+  transition:background .12s ease;box-sizing:border-box;
 }
-.inv-sellbar [data-sell-right]{font-size:8.5px;opacity:.82}
+#inv-overlay:not(.no-trade):not(.bag-only) .inv-sellbar{min-height:48px}
+.inv-sellbar [data-sell-right]{font:800 9px/1 system-ui;opacity:.84}
 .inv-sellbar.hot{background:#ffe066;box-shadow:inset 0 0 0 2px #14120c}
 .inv-sell-handle{
-  position:static;margin-top:-1px;
-  width:56px;height:14px;background:#f7c948;border:1.5px solid #161510;border-top:none;border-radius:0 0 4px 4px;
+  position:absolute;left:50%;bottom:0;transform:translateX(-50%);
+  width:64px;height:14px;background:rgba(20,18,12,0.14);border:none;border-top:1px solid #1615103d;border-radius:4px 4px 0 0;
   color:#14120c;font:900 10px/1 system-ui;display:flex;align-items:center;justify-content:center;
   cursor:pointer;padding:0;text-shadow:none;touch-action:none;
 }
@@ -297,6 +301,9 @@ const STYLES = `
   position:relative;width:100%;flex:0 1 auto;min-height:0;
   display:flex;flex-direction:column;overflow:hidden;border-radius:4px;
 }
+#inv-overlay:not(.no-trade) .inv-bag-stage{border-radius:0 0 4px 4px}
+#inv-overlay:not(.no-trade) .inv-grid{border-top:none;border-radius:0 0 4px 4px;padding-top:0}
+#inv-overlay:not(.no-trade) .shop-drawer{border-top:none;border-radius:0 0 4px 4px}
 
 /* Pull-down Shop Drawer covering ONLY the 5x5 inventory grid area (solid opaque dark backdrop) */
 .shop-drawer{
@@ -705,8 +712,6 @@ export function createInventoryUI(options: {
       if (item.stats.ep) chips.push({ text: `+${item.stats.ep} EP`, cls: "ep" });
       if (item.stats.power) chips.push({ text: `+${item.stats.power} PWR`, cls: "pwr" });
       if (item.stats.speed) chips.push({ text: `+${item.stats.speed} SPD`, cls: "spd" });
-      if (item.isFuel) chips.push({ text: "Campfire Wood" });
-      if (item.isKindling) chips.push({ text: "Campfire Kindling" });
     } else if (loot) {
       if (loot.unlockAbility) chips.push({ text: "Unlocks HUD Slot", cls: "pwr" });
       if (loot.grantGrace) chips.push({ text: `+${loot.grantGrace} Grace`, cls: "pwr" });
