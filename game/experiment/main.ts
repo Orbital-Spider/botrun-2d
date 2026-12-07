@@ -819,7 +819,8 @@ async function play() {
     maxScale = 1.15,
     initRot = 0,
     rotSpeed = 1.2,
-    flat = false
+    flat = false,
+    delay = 0
   ) {
     const { mesh, mat } = acquireFlash();
     mesh.position.set(x, y, z - (flat ? 0 : 2.5));
@@ -827,8 +828,9 @@ async function play() {
     mesh.rotation.z = initRot;
     mesh.scaling.set(size * 0.55, size * 0.55, 1);
     mat.emissiveColor = Color3.FromHexString(tint);
-    mat.alpha = 1;
-    activeFlashes.push({ mesh, mat, born: time, dur, baseSize: size, maxScale, rotSpeed });
+    mat.alpha = delay > 0 ? 0 : 1;
+    mesh.isVisible = delay <= 0;
+    activeFlashes.push({ mesh, mat, born: time + delay, dur, baseSize: size, maxScale, rotSpeed });
   }
 
   // True 3D Babylon.js Arcing Combat Text (pooled billboards, zero per-hit texture/mesh/material alloc)
@@ -1032,9 +1034,17 @@ async function play() {
   }
 
   let swooshFlip = 1;
-  function spawnWeaponSwoosh(x: number, z: number, aimX: number, aimZ: number, dual = false, size = 34) {
+  function spawnWeaponSwoosh(
+    x: number,
+    z: number,
+    aimX: number,
+    aimZ: number,
+    dual = false,
+    size = 34,
+    tintHex = "#ffffff"
+  ) {
     const baseAngle = Math.atan2(-(aimZ - z) * Math.SQRT1_2, aimX - x);
-    const makeOne = (sign: number, offsetAngle: number, scale: number, dur: number) => {
+    const makeOne = (sign: number, offsetAngle: number, scale: number, dur: number, spin = 9.5, delay = 0) => {
       const { mesh, mat } = acquireSwoosh();
       const ang = baseAngle + offsetAngle;
       mesh.position.set(x + Math.cos(ang) * 9, height(x, z) + 15, z - Math.sin(ang) * 9 * Math.SQRT2 - 1.5);
@@ -1042,14 +1052,396 @@ async function play() {
       const flipY = sign < 0 ? -1 : 1;
       const s = size * scale * 0.78;
       mesh.scaling.set(s, flipY * s, 1);
-      mat.alpha = 0.92;
-      activeSwooshes.push({ mesh, mat, born: time, dur, spinSpeed: sign * 9.5, baseScale: size * scale, flipY });
+      mat.emissiveColor = Color3.FromHexString(tintHex);
+      mat.alpha = delay > 0 ? 0 : 0.92;
+      mesh.isVisible = delay <= 0;
+      activeSwooshes.push({ mesh, mat, born: time + delay, dur, spinSpeed: sign * spin, baseScale: size * scale, flipY });
     };
     swooshFlip = -swooshFlip;
     makeOne(swooshFlip, 0, 1.0, 0.16);
     if (dual) {
       makeOne(-swooshFlip, swooshFlip * 0.25, 0.88, 0.19);
     }
+  }
+
+  // Pooled 3D Ability VFX: Expanding Shockwave Ground Rings & Razor Slash / Piercing Arrow Streaks
+  const abilityRingTex = new DynamicTexture("AbilityRingTex", { width: 64, height: 64 }, scene, false, Texture.BILINEAR_SAMPLINGMODE);
+  {
+    abilityRingTex.hasAlpha = true;
+    const g = abilityRingTex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(0, 0, 64, 64);
+    const grad = g.createRadialGradient(32, 32, 16, 32, 32, 31);
+    grad.addColorStop(0, "rgba(255,255,255,0)");
+    grad.addColorStop(0.55, "rgba(255,255,255,0.28)");
+    grad.addColorStop(0.78, "rgba(255,255,255,0.96)");
+    grad.addColorStop(0.89, "rgba(255,255,255,0.68)");
+    grad.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    abilityRingTex.update(true);
+  }
+
+  const abilityStreakTex = new DynamicTexture("AbilityStreakTex", { width: 64, height: 24 }, scene, false, Texture.BILINEAR_SAMPLINGMODE);
+  {
+    abilityStreakTex.hasAlpha = true;
+    const g = abilityStreakTex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(0, 0, 64, 24);
+    const halo = g.createLinearGradient(0, 12, 64, 12);
+    halo.addColorStop(0, "rgba(255,255,255,0)");
+    halo.addColorStop(0.35, "rgba(255,255,255,0.55)");
+    halo.addColorStop(0.76, "rgba(255,255,255,0.95)");
+    halo.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = halo;
+    g.beginPath();
+    g.moveTo(2, 12);
+    g.quadraticCurveTo(38, 2, 63, 12);
+    g.quadraticCurveTo(38, 22, 2, 12);
+    g.closePath();
+    g.fill();
+    g.fillStyle = "rgba(255,255,255,0.98)";
+    g.beginPath();
+    g.moveTo(12, 12);
+    g.quadraticCurveTo(42, 7.5, 60, 12);
+    g.quadraticCurveTo(42, 16.5, 12, 12);
+    g.closePath();
+    g.fill();
+    abilityStreakTex.update(true);
+  }
+
+  interface AbilityRingSlot {
+    mesh: Mesh;
+    mat: StandardMaterial;
+    born: number;
+    dur: number;
+    startSize: number;
+    endSize: number;
+    spinSpeed: number;
+    peakAlpha: number;
+  }
+  const activeAbilityRings: AbilityRingSlot[] = [];
+  const abilityRingPool: { mesh: Mesh; mat: StandardMaterial }[] = [];
+
+  function acquireAbilityRing(): { mesh: Mesh; mat: StandardMaterial } {
+    const recycled = abilityRingPool.pop();
+    if (recycled) return recycled;
+    const mesh = MeshBuilder.CreatePlane("AbilityRing", { size: 1 }, scene);
+    mesh.rotation.x = Math.PI / 2;
+    const mat = new StandardMaterial("AbilityRingMat", scene);
+    mat.diffuseTexture = abilityRingTex;
+    mat.diffuseTexture.hasAlpha = true;
+    mat.useAlphaFromDiffuseTexture = true;
+    mat.opacityTexture = abilityRingTex;
+    mat.alphaMode = Engine.ALPHA_ADD;
+    mat.disableDepthWrite = true;
+    mat.disableLighting = true;
+    mat.backFaceCulling = false;
+    mesh.material = mat;
+    mesh.isPickable = false;
+    return { mesh, mat };
+  }
+
+  function spawnAbilityRing(
+    x: number,
+    z: number,
+    startSize: number,
+    endSize: number,
+    dur: number,
+    colorHex: string,
+    spinSpeed = 0,
+    delay = 0,
+    peakAlpha = 0.95,
+    yLift = 1.4
+  ) {
+    const { mesh, mat } = acquireAbilityRing();
+    mesh.position.set(x, height(x, z) + yLift, z);
+    mesh.rotation.y = Math.random() * Math.PI * 2;
+    mesh.scaling.set(startSize, startSize, 1);
+    mat.emissiveColor = Color3.FromHexString(colorHex);
+    mat.alpha = delay > 0 ? 0 : peakAlpha;
+    mesh.isVisible = delay <= 0;
+    activeAbilityRings.push({
+      mesh,
+      mat,
+      born: time + delay,
+      dur,
+      startSize,
+      endSize,
+      spinSpeed,
+      peakAlpha,
+    });
+  }
+
+  interface AbilityStreakSlot {
+    mesh: Mesh;
+    mat: StandardMaterial;
+    born: number;
+    dur: number;
+    x0: number;
+    y0: number;
+    z0: number;
+    dx: number;
+    dy: number;
+    dz: number;
+    length: number;
+    thickness: number;
+    growLength: number;
+    peakAlpha: number;
+  }
+  const activeStreaks: AbilityStreakSlot[] = [];
+  const streakPool: { mesh: Mesh; mat: StandardMaterial }[] = [];
+
+  function acquireStreak(): { mesh: Mesh; mat: StandardMaterial } {
+    const recycled = streakPool.pop();
+    if (recycled) return recycled;
+    const mesh = MeshBuilder.CreatePlane("AbilityStreak", { size: 1 }, scene);
+    const mat = new StandardMaterial("AbilityStreakMat", scene);
+    mat.diffuseTexture = abilityStreakTex;
+    mat.diffuseTexture.hasAlpha = true;
+    mat.useAlphaFromDiffuseTexture = true;
+    mat.opacityTexture = abilityStreakTex;
+    mat.alphaMode = Engine.ALPHA_ADD;
+    mat.disableDepthWrite = true;
+    mat.disableLighting = true;
+    mat.backFaceCulling = false;
+    mesh.material = mat;
+    mesh.isPickable = false;
+    return { mesh, mat };
+  }
+
+  function spawnAbilityStreak(opts: {
+    x0: number;
+    y0: number;
+    z0: number;
+    x1?: number;
+    y1?: number;
+    z1?: number;
+    length: number;
+    thickness: number;
+    angleZ: number;
+    flat?: boolean;
+    dur: number;
+    colorHex: string;
+    delay?: number;
+    growLength?: number;
+    peakAlpha?: number;
+  }) {
+    const { mesh, mat } = acquireStreak();
+    const delay = opts.delay ?? 0;
+    const peakAlpha = opts.peakAlpha ?? 1;
+    mesh.position.set(opts.x0, opts.y0, opts.z0);
+    mesh.rotation.x = opts.flat ? Math.PI / 2 : 0;
+    mesh.rotation.y = 0;
+    mesh.rotation.z = opts.angleZ;
+    mesh.scaling.set(opts.length, opts.thickness, 1);
+    mat.emissiveColor = Color3.FromHexString(opts.colorHex);
+    mat.alpha = delay > 0 ? 0 : peakAlpha;
+    mesh.isVisible = delay <= 0;
+    activeStreaks.push({
+      mesh,
+      mat,
+      born: time + delay,
+      dur: opts.dur,
+      x0: opts.x0,
+      y0: opts.y0,
+      z0: opts.z0,
+      dx: (opts.x1 ?? opts.x0) - opts.x0,
+      dy: (opts.y1 ?? opts.y0) - opts.y0,
+      dz: (opts.z1 ?? opts.z0) - opts.z0,
+      length: opts.length,
+      thickness: opts.thickness,
+      growLength: opts.growLength ?? 0.35,
+      peakAlpha,
+    });
+  }
+
+  function spawnWhirlwindArc(x: number, z: number, radius: number, initAngle: number, spin: number, tintHex: string, dur = 0.3, delay = 0) {
+    const { mesh, mat } = acquireSwoosh();
+    mesh.position.set(x, height(x, z) + 14, z - 1.5);
+    mesh.rotation.z = initAngle;
+    const s = radius * 1.55;
+    mesh.scaling.set(s, s, 1);
+    mat.emissiveColor = Color3.FromHexString(tintHex);
+    mat.alpha = delay > 0 ? 0 : 0.96;
+    mesh.isVisible = delay <= 0;
+    activeSwooshes.push({ mesh, mat, born: time + delay, dur, spinSpeed: spin, baseScale: s, flipY: 1 });
+  }
+
+  function spawnWeaponSpecialVfx(
+    ab: NonNullable<ReturnType<typeof getWeaponAbility>>,
+    target: Actor,
+    hitList: Actor[],
+    gsTriggered: boolean
+  ) {
+    const hx = hero.x;
+    const hz = hero.z;
+    const hy = height(hx, hz);
+    const tx = target.x;
+    const tz = target.z;
+    const ty = height(tx, tz);
+
+    if (ab.kind === "slam") {
+      // Crushing Blow: fiery overhead arc + double ground shockwave rings + crater burst + flying earth & amber sparks!
+      const rad = ab.aoeRadius ?? 48;
+      spawnWeaponSwoosh(hx, hz, tx, tz, false, 52, "#ffbe55");
+      spawnAbilityRing(hx, hz, 16, rad * 2.25, 0.34, "#ff9d2e", 2.4, 0, 0.98, 1.3);
+      spawnAbilityRing(hx, hz, 10, rad * 1.75, 0.28, "#fff2a6", -3.2, 0.045, 0.92, 1.7);
+      spawnFlashCard(hx, hy + 1.5, hz, 44, 0.32, "#ffaa33", 1.55, 0, 1.6, true);
+      spawnFlashCard((hx + tx) * 0.5, hy + 16, (hz + tz) * 0.5, 34, 0.24, "#fff4b8", 1.25, Math.PI / 8, -2.6);
+      spawnBurst(hx, hz, new Color4(1, 0.72, 0.2, 1), 30, rad * 0.65, new Color4(1, 0.96, 0.65, 1));
+      spawnBurst(hx, hz, new Color4(0.58, 0.36, 0.16, 0.95), 18, rad * 0.5, new Color4(0.95, 0.45, 0.12, 0.95));
+      for (const en of hitList) {
+        if (gsTriggered) spawnGoldShotImpactVfx(en.x, en.z);
+        else {
+          spawnFlashCard(en.x, height(en.x, en.z) + 18, en.z, 26, 0.22, "#ffd166", 1.2, Math.random(), 2.2);
+          spawnBurst(en.x, en.z, new Color4(1, 0.68, 0.22, 1), 14, 14, new Color4(1, 0.95, 0.7, 1));
+        }
+      }
+      shakeMag = Math.max(shakeMag, gsTriggered ? 4.5 : 3.7);
+      return;
+    }
+
+    if (ab.kind === "flurry") {
+      // Flurry Stab: rapid 3-slash criss-cross razor fan on target + mint-cyan Haste wind aura on Bot!
+      const slashSpecs = [
+        { ang: -0.72, delay: 0, col: "#8ef6ff", ox: -3, oy: 18 },
+        { ang: 0.74, delay: 0.055, col: "#ffffff", ox: 3, oy: 20 },
+        { ang: 0.06, delay: 0.11, col: "#5ce8ff", ox: 0, oy: 16 },
+      ];
+      for (const s of slashSpecs) {
+        spawnAbilityStreak({
+          x0: tx + s.ox,
+          y0: ty + s.oy,
+          z0: tz - 3,
+          length: 44,
+          thickness: 9.5,
+          angleZ: s.ang,
+          dur: 0.18,
+          colorHex: s.col,
+          delay: s.delay,
+          growLength: 0.45,
+        });
+        spawnFlashCard(tx + s.ox, ty + s.oy, tz, 24, 0.16, s.col, 1.18, s.ang, 3.6, false, s.delay);
+      }
+      spawnWeaponSwoosh(hx, hz, tx, tz, true, 38, "#aef8ff");
+      // Haste wind-ring burst around Bot
+      spawnAbilityRing(hx, hz, 14, 48, 0.34, "#66f7c8", 8.5, 0, 0.9, 1.5);
+      spawnBurst(hx, hz, new Color4(0.45, 0.98, 0.85, 1), 16, 15, new Color4(0.85, 1, 1, 1));
+      if (gsTriggered) spawnGoldShotImpactVfx(tx, tz);
+      else spawnBurst(tx, tz, new Color4(0.55, 0.95, 1, 1), 22, 16, new Color4(1, 1, 1, 1));
+      shakeMag = Math.max(shakeMag, gsTriggered ? 3.5 : 2.3);
+      return;
+    }
+
+    if (ab.kind === "cleave") {
+      // Whirlwind Cleave: dual opposing 360° blade vortex arcs + spinning ground wind ring + per-target slashes!
+      const rad = ab.aoeRadius ?? 46;
+      const startAng = Math.atan2(-(tz - hz) * Math.SQRT1_2, tx - hx);
+      spawnWhirlwindArc(hx, hz, rad, startAng, 19.5, "#ffe484", 0.3, 0);
+      spawnWhirlwindArc(hx, hz, rad * 0.94, startAng + Math.PI, 19.5, "#ffffff", 0.3, 0);
+      spawnWhirlwindArc(hx, hz, rad * 0.82, startAng + Math.PI * 0.5, 22, "#ffca4b", 0.24, 0.055);
+      spawnAbilityRing(hx, hz, 18, rad * 2.15, 0.32, "#ffd966", 11, 0, 0.95, 1.4);
+      spawnAbilityRing(hx, hz, 14, rad * 1.85, 0.26, "#ffffff", -9, 0.04, 0.78, 1.8);
+      spawnBurst(hx, hz, new Color4(1, 0.9, 0.45, 1), 26, rad * 0.62, new Color4(1, 1, 0.92, 1));
+      for (const en of hitList) {
+        const ey = height(en.x, en.z);
+        spawnAbilityStreak({
+          x0: en.x,
+          y0: ey + 17,
+          z0: en.z - 2.5,
+          length: 36,
+          thickness: 8.5,
+          angleZ: (Math.random() - 0.5) * 1.2,
+          dur: 0.18,
+          colorHex: "#fff2a6",
+          growLength: 0.35,
+        });
+        if (gsTriggered) spawnGoldShotImpactVfx(en.x, en.z);
+        else spawnBurst(en.x, en.z, new Color4(1, 0.84, 0.35, 1), 14, 13, new Color4(1, 1, 1, 1));
+      }
+      shakeMag = Math.max(shakeMag, gsTriggered ? 3.8 : 2.9);
+      return;
+    }
+
+    if (ab.kind === "volley") {
+      // Piercing Shot: bow-release flash + fast flying glowing cyan-gold piercing arrow lance + exit shockburst!
+      const dx = tx - hx;
+      const dz = tz - hz;
+      const len = Math.max(1, Math.hypot(dx, dz));
+      const nx = dx / len;
+      const nz = dz / len;
+      const screenAng = Math.atan2(-dz * Math.SQRT1_2, dx);
+      // Muzzle bow release burst at Bot
+      spawnFlashCard(hx + nx * 10, hy + 17, hz + nz * 10, 22, 0.16, "#8ef4ff", 1.25, screenAng, 2.5);
+      // Outer cyan energy lance + pure white arrow core streaking through and 38px past target!
+      spawnAbilityStreak({
+        x0: hx + nx * 8,
+        y0: hy + 16,
+        z0: hz + nz * 8,
+        x1: tx + nx * 38,
+        y1: ty + 16,
+        z1: tz + nz * 38,
+        length: 54,
+        thickness: 12,
+        angleZ: screenAng,
+        flat: true,
+        dur: 0.17,
+        colorHex: gsTriggered ? "#ffe259" : "#62e6ff",
+        growLength: 0.2,
+      });
+      spawnAbilityStreak({
+        x0: hx + nx * 10,
+        y0: hy + 17,
+        z0: hz + nz * 10,
+        x1: tx + nx * 42,
+        y1: ty + 17,
+        z1: tz + nz * 42,
+        length: 44,
+        thickness: 5.5,
+        angleZ: screenAng,
+        flat: true,
+        dur: 0.16,
+        colorHex: "#ffffff",
+        growLength: 0.15,
+      });
+      // Piercing impact starburst + exit shockwave ring
+      spawnFlashCard(tx, ty + 18, tz, 34, 0.24, "#ffffff", 1.35, screenAng, 3.2, false, 0.05);
+      spawnFlashCard(tx + nx * 10, ty + 18, tz + nz * 10, 42, 0.28, gsTriggered ? "#ffd54a" : "#5ce6ff", 1.4, screenAng + 0.4, -2.4, false, 0.05);
+      spawnAbilityRing(tx, tz, 10, 44, 0.28, gsTriggered ? "#ffd95e" : "#6ceaff", 4, 0.05, 0.92, 1.5);
+      if (gsTriggered) spawnGoldShotImpactVfx(tx, tz);
+      else spawnBurst(tx + nx * 12, tz + nz * 12, new Color4(0.48, 0.92, 1, 1), 24, 18, new Color4(1, 1, 1, 1));
+      shakeMag = Math.max(shakeMag, gsTriggered ? 3.5 : 2.4);
+      return;
+    }
+
+    // Power Strike (default/fallback): vertical blazing golden cross-beam + ground ring!
+    spawnWeaponSwoosh(hx, hz, tx, tz, false, 44, "#ffe27a");
+    spawnAbilityStreak({
+      x0: tx,
+      y0: ty + 28,
+      z0: tz - 3,
+      length: 56,
+      thickness: 14,
+      angleZ: Math.PI / 2,
+      dur: 0.24,
+      colorHex: "#ffd54a",
+      growLength: 0.3,
+    });
+    spawnAbilityStreak({
+      x0: tx,
+      y0: ty + 28,
+      z0: tz - 3.2,
+      length: 48,
+      thickness: 6,
+      angleZ: Math.PI / 2,
+      dur: 0.2,
+      colorHex: "#ffffff",
+      growLength: 0.25,
+    });
+    spawnAbilityRing(tx, tz, 12, 46, 0.3, "#ffcf40", 3, 0, 0.95, 1.4);
+    spawnFlashCard(tx, ty + 20, tz, 36, 0.25, "#fff4b0", 1.35, 0, 2.4);
+    if (gsTriggered) spawnGoldShotImpactVfx(tx, tz);
+    else spawnBurst(tx, tz, new Color4(1, 0.82, 0.3, 1), 22, 16, new Color4(1, 1, 1, 1));
+    shakeMag = Math.max(shakeMag, gsTriggered ? 3.6 : 2.6);
   }
 
   // Subtle golden halo under Bot when Gold Shots is toggled ON
@@ -1888,23 +2280,90 @@ async function play() {
   };
 
   const enemies: Actor[] = [];
-  function buildEnemyStats(kind: MobKind, danger: number, currentStretch: number) {
-    const scale = 1 + (currentStretch - 1) * 0.22 + danger * 0.38;
-    if (kind === "pig") return { baseHp: Math.round(48 * scale), baseDmg: Math.round(5 * scale), speed: 44, aggro: 82, xp: Math.round(11 * scale) };
-    if (kind === "cow") return { baseHp: Math.round(74 * scale), baseDmg: Math.round(6 * scale), speed: 36, aggro: 78, xp: Math.round(14 * scale) };
-    if (kind === "slime") return { baseHp: Math.round(86 * scale), baseDmg: Math.round(7 * scale), speed: 34, aggro: 90, xp: Math.round(16 * scale) };
-    if (kind === "boar") return { baseHp: Math.round(78 * scale), baseDmg: Math.round(10 * scale), speed: 66, aggro: 118, xp: Math.round(20 * scale) };
-    if (kind === "shroom") return { baseHp: Math.round(84 * scale), baseDmg: Math.round(9 * scale), speed: 42, aggro: 96, xp: Math.round(22 * scale) };
-    if (kind === "spider") return { baseHp: Math.round(66 * scale), baseDmg: Math.round(11 * scale), speed: 70, aggro: 122, xp: Math.round(22 * scale) };
-    if (kind === "wolf") return { baseHp: Math.round(68 * scale), baseDmg: Math.round(11 * scale), speed: 74, aggro: 128, xp: Math.round(22 * scale) };
-    if (kind === "bear") return { baseHp: Math.round(495 * scale), baseDmg: Math.round(36 * scale), speed: 54, aggro: 118, xp: Math.round(115 * scale) };
-    return { baseHp: Math.round(98 * scale), baseDmg: Math.round(11 * scale), speed: 48, aggro: 108, xp: Math.round(34 * scale) };
+
+  // Early grassland/forest Bandit strength profile (clean hook for a future bandit-spawn & strength controller).
+  const BANDIT_CONFIG = {
+    meadowMin: 0.0,
+    meadowMax: 0.62,
+    forestMin: 0.22,
+    forestMax: 1.0,
+    extraPerStretch: 1,
+    maxExtra: 6,
+  } as const;
+
+  const lerpRange = (lo: number, hi: number, t: number) => lo + (hi - lo) * t;
+
+  /**
+   * Fixed characteristic creature stats with natural individual variance (NO player-level or stretch stat inflation).
+   * Higher stretches add MORE enemies & extra Bears instead of inflating per-creature stats.
+   */
+  function buildEnemyStats(kind: MobKind, zoneHint = 0.5) {
+    const r = Math.random();
+    if (kind === "pig") {
+      return { baseHp: Math.round(lerpRange(42, 56, r)), baseDmg: Math.round(lerpRange(4, 6, r)), speed: Math.round(lerpRange(42, 48, Math.random())), aggro: 82, xp: Math.round(lerpRange(10, 13, r)), strength: r };
+    }
+    if (kind === "cow") {
+      return { baseHp: Math.round(lerpRange(66, 86, r)), baseDmg: Math.round(lerpRange(5, 7, r)), speed: Math.round(lerpRange(34, 40, Math.random())), aggro: 78, xp: Math.round(lerpRange(13, 17, r)), strength: r };
+    }
+    if (kind === "slime") {
+      return { baseHp: Math.round(lerpRange(74, 98, r)), baseDmg: Math.round(lerpRange(6, 9, r)), speed: Math.round(lerpRange(32, 38, Math.random())), aggro: 90, xp: Math.round(lerpRange(15, 19, r)), strength: r };
+    }
+    if (kind === "boar") {
+      return { baseHp: Math.round(lerpRange(72, 96, r)), baseDmg: Math.round(lerpRange(9, 13, r)), speed: Math.round(lerpRange(62, 70, Math.random())), aggro: 118, xp: Math.round(lerpRange(19, 24, r)), strength: r };
+    }
+    if (kind === "shroom") {
+      return { baseHp: Math.round(lerpRange(78, 104, r)), baseDmg: Math.round(lerpRange(8, 12, r)), speed: Math.round(lerpRange(38, 46, Math.random())), aggro: 96, xp: Math.round(lerpRange(20, 26, r)), strength: r };
+    }
+    if (kind === "spider") {
+      return { baseHp: Math.round(lerpRange(58, 78, r)), baseDmg: Math.round(lerpRange(10, 14, r)), speed: Math.round(lerpRange(66, 74, Math.random())), aggro: 122, xp: Math.round(lerpRange(20, 25, r)), strength: r };
+    }
+    if (kind === "wolf") {
+      return { baseHp: Math.round(lerpRange(62, 84, r)), baseDmg: Math.round(lerpRange(10, 14, r)), speed: Math.round(lerpRange(70, 78, Math.random())), aggro: 128, xp: Math.round(lerpRange(20, 26, r)), strength: r };
+    }
+    if (kind === "bear") {
+      // Multiple strength Brown Bears (lean young bear up to hulking alpha): stays a genuine challenge up to ~Lv.10!
+      return { baseHp: Math.round(lerpRange(420, 640, r)), baseDmg: Math.round(lerpRange(32, 48, r)), speed: Math.round(lerpRange(50, 58, Math.random())), aggro: 118, xp: Math.round(lerpRange(105, 145, r)), strength: r };
+    }
+    // Bandits: wide natural stat & Cloth gear range within early grassland/forest bounds.
+    const minS = zoneHint < 0.4 ? BANDIT_CONFIG.meadowMin : BANDIT_CONFIG.forestMin;
+    const maxS = zoneHint < 0.4 ? BANDIT_CONFIG.meadowMax : BANDIT_CONFIG.forestMax;
+    const s = lerpRange(minS, maxS, r);
+    return {
+      baseHp: Math.round(lerpRange(72, 155, s)),
+      baseDmg: Math.round(lerpRange(8, 20, s)),
+      speed: Math.round(lerpRange(44, 54, Math.random())),
+      aggro: 108,
+      xp: Math.round(lerpRange(26, 62, s)),
+      strength: s,
+    };
+  }
+
+  function disposeActor(a: Actor) {
+    uncast(a.mesh);
+    a.mesh.dispose();
+    (a.bar.material as StandardMaterial | null)?.dispose();
+    a.bar.dispose();
+    (a.fill.material as StandardMaterial | null)?.dispose();
+    a.fill.dispose();
+    a.mat.dispose();
+    a.sheet?.texture.dispose();
+  }
+
+  function pickSafeSpawnRow(minRow: number, maxRow: number): number {
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const row = minRow + Math.random() * (maxRow - minRow);
+      if (row > 3120 || row < MAP_MIN_ROW + 340) continue;
+      // Keep a clear sanctuary buffer around all roadside campfires
+      const nearFire = fires.some(f => Math.abs(f.row - row) < 260);
+      if (!nearFire) return Math.round(row);
+    }
+    return Math.round((minRow + maxRow) * 0.5);
   }
 
   for (let i = 0; i < ENCOUNTER_SLOTS.length; i++) {
     const slot = ENCOUNTER_SLOTS[i];
-    const danger = i / (ENCOUNTER_SLOTS.length - 1);
-    const st = buildEnemyStats(slot.kind, danger, stretch);
+    const zoneHint = i / (ENCOUNTER_SLOTS.length - 1);
+    const st = buildEnemyStats(slot.kind, zoneHint);
     const label = `${MOB_NAMES[slot.kind]} ${i + 1}`;
     enemies.push(
       makeActor({
@@ -1912,8 +2371,8 @@ async function play() {
         kind: slot.kind,
         row: slot.row,
         offsetX: slot.offsetX,
-        equipped: slot.kind === "human" ? rollNpcEquipment(danger) : {},
-        danger,
+        equipped: slot.kind === "human" ? rollNpcEquipment(st.strength) : {},
+        danger: st.strength,
         ...st,
       })
     );
@@ -2820,16 +3279,24 @@ async function play() {
   };
 
   function respawnAllEnemies(currentStretch: number) {
+    // Cleanly dispose any extra actors added by previous higher stretches before rebuilding
+    while (enemies.length > ENCOUNTER_SLOTS.length) {
+      const extra = enemies.pop()!;
+      if (priorityTarget === extra) priorityTarget = null;
+      disposeActor(extra);
+    }
+
+    // Reset the 24 base road encounters with fresh fixed-stat rolls (no stat inflation)
     enemies.forEach((e, i) => {
-      const danger = i / (enemies.length - 1);
-      const st = buildEnemyStats(e.kind, danger, currentStretch);
-      e.danger = danger;
+      const zoneHint = i / (ENCOUNTER_SLOTS.length - 1);
+      const st = buildEnemyStats(e.kind, zoneHint);
+      e.danger = st.strength;
       e.baseHp = st.baseHp;
       e.baseDmg = st.baseDmg;
       e.baseSpeed = st.speed;
       e.aggro = st.aggro;
       e.xpReward = st.xp;
-      e.equipped = e.kind === "human" ? rollNpcEquipment(Math.min(1, danger + (currentStretch - 1) * 0.18)) : {};
+      e.equipped = e.kind === "human" ? rollNpcEquipment(st.strength) : {};
       e.equipStats = sumEquipmentStats(e.equipped);
       e.maxHp = e.baseHp + e.equipStats.hp;
       e.hp = e.maxHp;
@@ -2842,6 +3309,60 @@ async function play() {
       e.respawnAt = 0;
       if (e.sheet) void e.sheet.compose(e.equipped);
     });
+
+    // Surviving into higher stretches spawns MORE enemies & extra Bears (instead of inflating stats!)
+    if (currentStretch > 1) {
+      const extraTier = currentStretch - 1;
+      const extraBears = Math.min(8, extraTier * 2);
+      const extraBandits = Math.min(BANDIT_CONFIG.maxExtra, extraTier * BANDIT_CONFIG.extraPerStretch);
+      const extraWildlife = Math.min(28, extraTier * 5);
+
+      const spawnExtra = (kind: MobKind, minRow: number, maxRow: number) => {
+        const row = pickSafeSpawnRow(minRow, maxRow);
+        const zoneHint = Math.max(0, Math.min(1, (3100 - row) / 10000));
+        const st = buildEnemyStats(kind, zoneHint);
+        const offsetX = Math.round((Math.random() - 0.5) * 44);
+        const actor = makeActor({
+          name: `${MOB_NAMES[kind]} ${enemies.length + 1}`,
+          kind,
+          row,
+          offsetX,
+          equipped: kind === "human" ? rollNpcEquipment(st.strength) : {},
+          danger: st.strength,
+          ...st,
+        });
+        actor.start = time;
+        actor.next = time;
+        if (actor.sheet) void actor.sheet.compose(actor.equipped);
+        enemies.push(actor);
+      };
+
+      // Extra Bears: mainly woodland & deep forest, with occasional bold bears roaming south on St.3+
+      for (let i = 0; i < extraBears; i++) {
+        const southAllowed = currentStretch >= 3 && i % 3 === 2;
+        spawnExtra("bear", -6820, southAllowed ? 1600 : -450);
+      }
+
+      // Extra Bandits across meadow & forest (hooked to BANDIT_CONFIG)
+      for (let i = 0; i < extraBandits; i++) {
+        spawnExtra("human", -6820, 2200);
+      }
+
+      // Extra biome-appropriate wildlife packs along the 3-chunk road
+      const meadowKinds: MobKind[] = ["pig", "cow", "slime", "boar"];
+      const woodlandKinds: MobKind[] = ["boar", "wolf", "spider", "shroom"];
+      const forestKinds: MobKind[] = ["wolf", "spider", "shroom", "boar"];
+      for (let i = 0; i < extraWildlife; i++) {
+        const band = i % 3;
+        if (band === 0) {
+          spawnExtra(meadowKinds[Math.floor(Math.random() * meadowKinds.length)], 320, 2980);
+        } else if (band === 1) {
+          spawnExtra(woodlandKinds[Math.floor(Math.random() * woodlandKinds.length)], -3520, -60);
+        } else {
+          spawnExtra(forestKinds[Math.floor(Math.random() * forestKinds.length)], -6820, -3720);
+        }
+      }
+    }
   }
 
   function resetBotRun() {
@@ -3071,11 +3592,11 @@ async function play() {
     // Only Humans (Bandits) and Special Mobs (Bears, Walking Toadstools) drop gold!
     const goldVal =
       b.kind === "human"
-        ? 5 + stretch * 2
+        ? Math.round(5 + b.danger * 9)
         : b.kind === "bear"
-          ? 14 + stretch * 3
+          ? Math.round(14 + b.danger * 10)
           : b.kind === "shroom"
-            ? 4 + stretch
+            ? 5
             : 0;
     if (goldVal > 0) {
       goldDrops.push(dropGold(b.x - 9, b.z, goldVal));
@@ -3143,7 +3664,7 @@ async function play() {
     // Reduced chest odds by 50% (Bears keep higher mini-boss chest odds)
     const chestChance = b.kind === "bear" ? 0.45 : 0.16 + b.danger * 0.08;
     if (Math.random() < chestChance) {
-      chestDrops.push(dropChest(rollChestId(Math.min(1, b.danger + (stretch - 1) * 0.15)), b.x, b.z - 12));
+      chestDrops.push(dropChest(rollChestId(b.danger), b.x, b.z - 12));
     }
     b.respawnAt = t + (mode === "dev" ? 30 : 45);
     pose(b, "death", t);
@@ -3355,26 +3876,21 @@ async function play() {
       gsTriggered = true;
     }
 
-    shakeMag = Math.max(shakeMag, gsTriggered ? 3.5 : 2.2);
     if (ab.kind !== "volley") {
-      spawnWeaponSwoosh(hero.x, hero.z, mainTarget.x, mainTarget.z, Boolean(hero.equipped.weapon2), ab.aoeRadius ? 44 : 38);
       sfx.play("weapon_swoosh", 0.95);
     }
     if (ab.aoeRadius) {
       const hitList = living.filter(en => distTo(hero, en) <= ab.aoeRadius!);
       sfx.play(gsTriggered ? "goldshot_hit" : "special_slam");
+      spawnWeaponSpecialVfx(ab, mainTarget, hitList, gsTriggered);
       for (const en of hitList) {
         applyDamage(hero, en, dmg, time, true, true);
-        if (gsTriggered) spawnGoldShotImpactVfx(en.x, en.z);
-        else spawnBurst(en.x, en.z, new Color4(1, 0.78, 0.3, 1), 16, 12);
       }
-      spawnBurst(hero.x, hero.z, new Color4(1, 0.85, 0.35, 1), 24, ab.aoeRadius * 0.55);
       showToast(`${ab.name}! Hit ${hitList.length} for ${dmg}`, 1.4, ab.icon);
     } else {
       sfx.play(gsTriggered ? "goldshot_hit" : ab.kind === "volley" ? "bow_shot" : "special_slam");
+      spawnWeaponSpecialVfx(ab, mainTarget, [mainTarget], gsTriggered);
       applyDamage(hero, mainTarget, dmg, time, true, true);
-      if (gsTriggered) spawnGoldShotImpactVfx(mainTarget.x, mainTarget.z);
-      else spawnBurst(mainTarget.x, mainTarget.z, ab.kind === "volley" ? new Color4(0.55, 0.9, 1, 1) : new Color4(1, 0.75, 0.35, 1), 18, 14);
       if (ab.kind === "flurry") hasteUntil = Math.max(hasteUntil, time + 3);
       showToast(`${ab.name}! ${dmg} dmg`, 1.4, ab.icon);
     }
@@ -3656,7 +4172,8 @@ async function play() {
                 priorityTarget = null;
                 respawnAllEnemies(stretch);
                 ep = Math.min(maxEp, ep + 15);
-                showToast(`Stretch ${stretch} · Road grows more dangerous!`, 2.6);
+                const bearCount = enemies.filter(e => e.kind === "bear").length;
+                showToast(`Stretch ${stretch} · ${enemies.length} foes ahead (${bearCount} Bears)!`, 2.8);
               } else {
                 const nextRow = Math.max(MAP_MIN_ROW + 180, curRow - 64);
                 heroRunning = move(hero, road(nextRow), depth(nextRow), heroSpeed, dt);
@@ -3799,8 +4316,15 @@ async function play() {
     let nearestDist = Infinity;
     for (const en of enemies) {
       if (!en.hp && en.respawnAt && time >= en.respawnAt) {
-        const st = buildEnemyStats(en.kind, en.danger, stretch);
-        en.equipped = en.kind === "human" ? rollNpcEquipment(en.danger) : {};
+        const zoneHint = Math.max(0, Math.min(1, (3100 - en.spawnRow) / 10000));
+        const st = buildEnemyStats(en.kind, zoneHint);
+        en.danger = st.strength;
+        en.baseHp = st.baseHp;
+        en.baseDmg = st.baseDmg;
+        en.baseSpeed = st.speed;
+        en.aggro = st.aggro;
+        en.xpReward = st.xp;
+        en.equipped = en.kind === "human" ? rollNpcEquipment(st.strength) : {};
         en.equipStats = sumEquipmentStats(en.equipped);
         en.maxHp = st.baseHp + en.equipStats.hp;
         en.hp = en.maxHp;
@@ -3900,6 +4424,11 @@ async function play() {
 
     for (let i = activeFlashes.length - 1; i >= 0; i--) {
       const fl = activeFlashes[i];
+      if (time < fl.born) {
+        fl.mesh.isVisible = false;
+        continue;
+      }
+      fl.mesh.isVisible = true;
       const age = (time - fl.born) / fl.dur;
       if (age >= 1) {
         fl.mesh.isVisible = false;
@@ -3915,6 +4444,11 @@ async function play() {
 
     for (let i = activeSwooshes.length - 1; i >= 0; i--) {
       const sw = activeSwooshes[i];
+      if (time < sw.born) {
+        sw.mesh.isVisible = false;
+        continue;
+      }
+      sw.mesh.isVisible = true;
       const age = (time - sw.born) / sw.dur;
       if (age >= 1) {
         sw.mesh.isVisible = false;
@@ -3926,6 +4460,51 @@ async function play() {
         sw.mesh.scaling.y = sw.flipY * s;
         sw.mesh.rotation.z += sw.spinSpeed * dt;
         sw.mat.alpha = Math.max(0, (1 - age) * (1 - age) * 0.92);
+      }
+    }
+
+    // Animate pooled Expanding Shockwave Ground Rings (Crushing Blow, Whirlwind Cleave, Flurry Haste, Piercing Shot)
+    for (let i = activeAbilityRings.length - 1; i >= 0; i--) {
+      const rg = activeAbilityRings[i];
+      if (time < rg.born) {
+        rg.mesh.isVisible = false;
+        continue;
+      }
+      rg.mesh.isVisible = true;
+      const age = (time - rg.born) / rg.dur;
+      if (age >= 1) {
+        rg.mesh.isVisible = false;
+        abilityRingPool.push({ mesh: rg.mesh, mat: rg.mat });
+        activeAbilityRings.splice(i, 1);
+      } else {
+        const easeOut = 1 - (1 - age) * (1 - age);
+        const s = rg.startSize + (rg.endSize - rg.startSize) * easeOut;
+        rg.mesh.scaling.set(s, s, 1);
+        rg.mesh.rotation.y += rg.spinSpeed * dt;
+        rg.mat.alpha = Math.max(0, (1 - age * age) * rg.peakAlpha);
+      }
+    }
+
+    // Animate pooled Slash / Piercing Arrow Streaks
+    for (let i = activeStreaks.length - 1; i >= 0; i--) {
+      const st = activeStreaks[i];
+      if (time < st.born) {
+        st.mesh.isVisible = false;
+        continue;
+      }
+      st.mesh.isVisible = true;
+      const age = (time - st.born) / st.dur;
+      if (age >= 1) {
+        st.mesh.isVisible = false;
+        streakPool.push({ mesh: st.mesh, mat: st.mat });
+        activeStreaks.splice(i, 1);
+      } else {
+        const moveK = 1 - Math.pow(1 - age, 1.5);
+        st.mesh.position.set(st.x0 + st.dx * moveK, st.y0 + st.dy * moveK, st.z0 + st.dz * moveK);
+        const lenScale = 1 + age * st.growLength;
+        const thickScale = Math.max(0.25, 1.15 - age * 0.85);
+        st.mesh.scaling.set(st.length * lenScale, st.thickness * thickScale, 1);
+        st.mat.alpha = Math.max(0, (1 - age * age) * st.peakAlpha);
       }
     }
 
@@ -4303,15 +4882,30 @@ async function play() {
 
       // Bright VFX illuminate the fog dynamically!
       for (const fl of activeFlashes) {
+        if (!fl.mesh.isVisible) continue;
         const fx = projectX(fl.mesh.position.x);
         const fy = projectY(fl.mesh.position.z, fl.mesh.position.y);
         const fr = minDim * Math.min(0.85, 0.24 + fl.baseSize * 0.012);
         carveLight(fx, fy, fr, fl.mat.alpha * 0.95);
       }
       for (const sw of activeSwooshes) {
+        if (!sw.mesh.isVisible) continue;
         const sx = projectX(sw.mesh.position.x);
         const sy = projectY(sw.mesh.position.z, sw.mesh.position.y);
         carveLight(sx, sy, minDim * 0.24, sw.mat.alpha * 0.55);
+      }
+      for (const rg of activeAbilityRings) {
+        if (!rg.mesh.isVisible) continue;
+        const rx = projectX(rg.mesh.position.x);
+        const ry = projectY(rg.mesh.position.z, rg.mesh.position.y);
+        const rr = minDim * Math.min(0.75, 0.24 + rg.mesh.scaling.x * 0.005);
+        carveLight(rx, ry, rr, rg.mat.alpha * 0.72);
+      }
+      for (const st of activeStreaks) {
+        if (!st.mesh.isVisible) continue;
+        const sx = projectX(st.mesh.position.x);
+        const sy = projectY(st.mesh.position.z, st.mesh.position.y);
+        carveLight(sx, sy, minDim * 0.28, st.mat.alpha * 0.78);
       }
       for (const p of activeLvlPillars) {
         const px = projectX(hero.x + p.ox);

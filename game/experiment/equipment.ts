@@ -929,18 +929,19 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
   return { items, gold };
 }
 
-/** Roll randomized NPC Cloth equipment weighted by road progress (0 = south, 1 = north). */
-export function rollNpcEquipment(danger = 0): EquippedMap {
+/** Roll randomized NPC Cloth equipment weighted by individual bandit strength (0 = scrappy thug, 1 = sturdy forest highwayman). */
+export function rollNpcEquipment(strength = 0.35): EquippedMap {
+  const s = Math.max(0, Math.min(1, strength));
   const equipped: EquippedMap = {};
   const rollStar = (): 0 | 1 | 2 | 3 => {
     const r = Math.random();
-    if (r < 0.04 + danger * 0.24) return 3;
-    if (r < 0.16 + danger * 0.34) return 2;
-    if (r < 0.44 + danger * 0.32) return 1;
+    if (r < 0.02 + s * 0.16) return 3;
+    if (r < 0.12 + s * 0.34) return 2;
+    if (r < 0.4 + s * 0.36) return 1;
     return 0;
   };
-  // Southern bandits wear 2–3 pieces; northern bandits wear up to a full 6-piece Cloth set.
-  const targetPieces = Math.min(6, Math.max(2, Math.round(2 + danger * 4)));
+  // Scrawny meadow thugs wear 1–2 Cloth pieces; sturdy forest highwaymen wear up to 5–6 pieces (reasonable for early grassland/forest).
+  const targetPieces = Math.min(6, Math.max(1, Math.round(1 + s * 4.5 + (Math.random() - 0.5) * 1.2)));
   const pool = [...CLOTH_SPECS].sort(() => Math.random() - 0.5).slice(0, targetPieces);
   for (const spec of pool) {
     equipped[spec.slot] = `cloth-${spec.key}-${rollStar()}`;
