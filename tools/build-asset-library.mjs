@@ -189,8 +189,10 @@ const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&
 const md = text => text.split(/\n\s*\n/).map(block => {
   const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*(.+?)\*/g, "<i>$1</i>").replace(/`(.+?)`/g, "<code>$1</code>");
   if (block.startsWith(">")) return `<blockquote>${inline(block.replace(/^>\s?/gm, ""))}</blockquote>`;
-  if (block.startsWith("- ")) return `<ul>${block.split(/\n(?=- )/).map(l => `<li>${inline(l.slice(2))}</li>`).join("")}</ul>`;
-  return `<p>${inline(block)}</p>`;
+  const [lead, ...items] = block.split(/\n(?=- )/);
+  const list = l => `<ul>${l.map(x => `<li>${inline(x.slice(2))}</li>`).join("")}</ul>`;
+  if (lead.startsWith("- ")) return list([lead, ...items]);
+  return `<p>${inline(lead)}</p>` + (items.length ? list(items) : "");
 }).join("\n");
 
 const built = new Date().toISOString().slice(0, 10);

@@ -79,6 +79,14 @@ Add the requested dimensions, view, pose or animation. Very big trees use a 256�
 
 Confirmed production human base body (64×64, PixelLab character `e4c8a309-ec5d-464e-a370-4436361e1f7d`): *Skin-colored male humanoid mannequin wearing beige linen shorts, blank smooth head (faceless), natural adult body proportions, barefoot, relaxed standing pose, arms at sides. low detail. lineless. flat shaded.*
 
+**Generation settings** (read from PixelLab's API, 2026-12-07). Objects store no outline, shading or detail setting, so the style comes from the prompt words. Characters keep PixelLab defaults except the base body.
+- **Environment objects:** create object, 1 direction, top-down, transparent. Canvases: coins 16, logs/twigs/branches/bushes 32, grass 48, rocks 64, trees 168 or 256. Size is often written into the prompt (`64x64px warm grey rocks. …`). Fallen logs also add "no outline, low detail".
+- **Directional props** (fences, barricade, chests): 8-direction object, low top-down (fence 136×136).
+- **Ambient loops:** 5 frames. Prompt: *Only the outer leaf or blade tips stir slightly in a soft breeze. Roots fixed. Locked camera. Preserve shape, colors and size.*
+- **Creatures & NPCs:** create character, low top-down, 48–80px; 8 directions for humans, big animals and the trader, 4 for small mobs. The prompt often adds "low top-down view" and "no face" where needed.
+- **Human base body:** 64px figure on a 96×96 canvas, 8 directions, low top-down, lineless, low detail, flat shaded. Equipment layers share its 96×96 cells.
+- **Icons:** 32×32, 1 direction.
+
 **Confirmed equipment & animation budget rules:**
 - **Weapons do not use `character_equipment`.** Humans use 1–2 generic unarmed weapon-motion animations with per-frame hand sockets `(x, y, angle, depth)` that stamp standalone weapon sprites into `ActorSheet.compose()`.
 - **MVP human animation cap:** Freeze dressed human animations at 5–6 max (`Running`, `Falling Back Death`, `Cross Punch`, `High Kick`, plus `1H Weapon Swing` and optionally `Bow Shoot` when bows land). Non-MVP animations (`Walking`, `Fight Stance Idle`, `Lead Jab`, etc.) are shelved and not dressed or shown in game. **Unarmed vs armed rule:** `High Kick` (and future unarmed-only attacks) only play when the human holds no weapons; while holding a weapon, humans use `Cross Punch` (`attack1`, jab) as the placeholder weapon attack animation until a dedicated armed swing lands.
@@ -138,7 +146,7 @@ The playable Wildflower Meadow build is the project's first alpha. It opens in `
 - **2026-12-06** — Playable MVP loop (`5d3b38a`): full `0★–3★` Cloth armor set (all 6 slots = 24 animated sheets at 216 frames each), starter weapon/loot/cooked icons, 3× grassland-to-forest road (`640×10,944`) with 8 wildlife mob types + rare bandits, dual-wield hand sockets, lower HUD (Gold Shots, Food/Drink slots, Golden Potion, W1/W2 Specials, Rescue Strike), campfire cooking, combat VFX, and Web Audio SFX/ambience/music (`game/experiment/audio.ts`).
 - **2026-12-06** — Mobile audio fix (`eac511e`) and mobile 60fps optimization pass (`15a555c`): Web Audio travel music + focus/visibility teardown, HUD/stat caching, pooled 3D VFX, offscreen culling, Z-band scenery bucketing, 1 shared campfire light, 10-minute Golden Hour Day/Dusk/Night/Dawn cycle, dithered Diablo 2 Fog of War, startup loading screen + shader pre-warm, 0★ cooking tier + cooking SFX, and left-docked `5×5` inventory with pull-down shop.
 - **2026-12-07** — Inventory stacking & UI opacity pass (`8836af0`): stacked all non-equipment items (consumables, raw/cooked food, loot, unopened chests) by item ID with `×N` count badges, kept equipment 1-per-slot, and unified dark UI panel/slot backgrounds to 70% opaque black (`rgba(0, 0, 0, 0.7)`).
-- **2026-12-07** — GitHub Pages deploy (shareable phone link) and auto-generated artist asset library page (`/library/`) with PixelLab prompt style.
+- **2026-12-07** — GitHub Pages deploy (shareable phone link) and auto-generated artist asset library page (`/library/`) with PixelLab prompt style and generation settings.
 
 ## Current work
 
