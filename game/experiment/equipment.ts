@@ -153,8 +153,8 @@ export const LOOT: Record<string, LootDef> = {
     id: "artifact-gold-shots",
     name: "Gold Shots Relic",
     icon: "./hud/gold-shot.png",
-    price: 45,
-    sellPrice: 18,
+    price: 60,
+    sellPrice: 22,
     unlockAbility: "goldShots",
     tutorialTitle: "GOLD SHOTS UNLOCKED",
     tutorialBody: "Toggle Gold Shots on your lower HUD to deal 2× attack damage at a small gold cost per hit.",
@@ -165,8 +165,8 @@ export const LOOT: Record<string, LootDef> = {
     id: "artifact-golden-potion",
     name: "Golden Flask",
     icon: "./hud/golden-potion.png",
-    price: 55,
-    sellPrice: 22,
+    price: 75,
+    sellPrice: 28,
     unlockAbility: "goldenPotion",
     tutorialTitle: "GOLDEN POTION UNLOCKED",
     tutorialBody: "Tap Golden Potion on your lower HUD to instantly restore 55% HP & EP using gold.",
@@ -177,8 +177,8 @@ export const LOOT: Record<string, LootDef> = {
     id: "artifact-rescue-strike",
     name: "Divine Rescue Seal",
     icon: "./hud/rescue-strike.png",
-    price: 65,
-    sellPrice: 26,
+    price: 90,
+    sellPrice: 34,
     unlockAbility: "rescueStrike",
     tutorialTitle: "DIVINE RESCUE UNLOCKED",
     tutorialBody: "Tap Divine Rescue on your lower HUD to spend 1 Grace and smite every enemy on screen.",
@@ -189,8 +189,8 @@ export const LOOT: Record<string, LootDef> = {
     id: "loot-grace-feather",
     name: "Grace Feather",
     icon: "./hud/grace-feather.png",
-    price: 48,
-    sellPrice: 18,
+    price: 65,
+    sellPrice: 22,
     grantGrace: 1,
     tutorialTitle: "GRACE GAINED",
     tutorialBody: "Each Grace is an extra life — at 0 HP it revives your Bot automatically in crimson light.",
@@ -418,6 +418,63 @@ export const LOOT: Record<string, LootDef> = {
 
 export function isLoot(id: string): boolean {
   return id in LOOT;
+}
+
+const ARMOR_SLOT_ORDER: Partial<Record<EquipSlot, number>> = {
+  head: 0,
+  shoulders: 1,
+  chest: 2,
+  gloves: 3,
+  pants: 4,
+  boots: 5,
+  back: 6,
+  wings: 7,
+};
+
+const CHEST_SORT_RANK: Record<string, number> = {
+  "chest-prismatic": 0,
+  "chest-red": 1,
+  "chest-wooden": 2,
+};
+
+function bagSortTuple(id: string): [number, number, number, string] {
+  const loot = LOOT[id];
+  if (loot) {
+    if (loot.unlockAbility) return [0, 0, 0, loot.name];
+    if (loot.grantGrace) return [1, 0, 0, loot.name];
+    if (loot.isFood && !loot.cookable) return [5, 0, -(loot.healHp ?? 0), loot.name];
+    if (loot.isDrink) return [5, 1, -(loot.restoreEp ?? 0), loot.name];
+    if (loot.isFood && loot.cookable) return [5, 2, -(loot.healHp ?? 0), loot.name];
+    if (loot.isFuel) return [6, 0, 0, loot.name];
+    if (loot.isKindling) return [6, 1, 0, loot.name];
+    if (loot.powerBoostSec || loot.speedBoostSec || loot.healHp || loot.restoreEp) {
+      return [5, 3, -loot.sellPrice, loot.name];
+    }
+    return [7, 0, -loot.sellPrice, loot.name];
+  }
+  if (CHESTS[id]) {
+    return [2, CHEST_SORT_RANK[id] ?? 3, 0, CHESTS[id].name];
+  }
+  const item = ITEMS[id];
+  if (item) {
+    if (item.category === "weapon") {
+      return [3, -item.star, -item.price, item.name];
+    }
+    return [4, ARMOR_SLOT_ORDER[item.slot] ?? 9, -item.star, item.name];
+  }
+  return [9, 0, 0, id];
+}
+
+/** Auto-sort bag in-place by item type: Relics -> Grace -> Chests -> Weapons -> Armor -> Food/Drinks -> Fuel/Kindling -> Loot. */
+export function sortBag(bag: string[]): void {
+  bag.sort((a, b) => {
+    const ta = bagSortTuple(a);
+    const tb = bagSortTuple(b);
+    if (ta[0] !== tb[0]) return ta[0] - tb[0];
+    if (ta[1] !== tb[1]) return ta[1] - tb[1];
+    if (ta[2] !== tb[2]) return ta[2] - tb[2];
+    return ta[3].localeCompare(tb[3]);
+  });
 }
 
 /** Everything in the inventory stacks except gear/equipment (ITEMS). */
@@ -793,15 +850,15 @@ export function pickDiscoverableArtifact(ctx?: DiscoveryCtx): string | null {
 
 export type EnemyDropTier = "weak" | "mid" | "bandit" | "boss";
 
-/** Roll a rare artifact or Grace Feather bonus drop from a defeated enemy (tiny lucky odds on weak wildlife, reliable on toughest threats). */
+/** Roll a very rare artifact or Grace Feather drop from a defeated enemy (tiny lucky odds on weak wildlife, meaningful on toughest threats). */
 export function rollEnemyDiscoveryDrop(tier: EnemyDropTier, ctx: DiscoveryCtx): string | null {
   const artifactChance =
-    tier === "boss" ? 0.35 : tier === "bandit" ? 0.22 : tier === "mid" ? 0.04 : 0.015;
+    tier === "boss" ? 0.15 : tier === "bandit" ? 0.06 : tier === "mid" ? 0.012 : 0.004;
   const art = pickDiscoverableArtifact(ctx);
   if (art && Math.random() < artifactChance) return art;
 
   const graceChance =
-    tier === "boss" ? 0.25 : tier === "bandit" ? 0.14 : tier === "mid" ? 0.03 : 0.012;
+    tier === "boss" ? 0.12 : tier === "bandit" ? 0.05 : tier === "mid" ? 0.012 : 0.005;
   if (Math.random() < graceChance) return "loot-grace-feather";
   return null;
 }
@@ -821,8 +878,8 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
     else { items = [r < 0.985 ? clothId(2) : clothId(3)]; gold = 3; }
     if (Math.random() < 0.48) items.push(Math.random() < 0.62 ? "loot-firewood" : "loot-dry-grass");
     const art = pickDiscoverableArtifact(ctx);
-    if (art && Math.random() < 0.03) items.push(art);
-    if (Math.random() < 0.025) items.push("loot-grace-feather");
+    if (art && Math.random() < 0.008) items.push(art);
+    if (Math.random() < 0.008) items.push("loot-grace-feather");
     return { items, gold };
   }
   if (chest.tier === "red") {
@@ -835,18 +892,18 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
       if (Math.random() < 0.45) items.push("loot-dry-grass");
     }
     const art = pickDiscoverableArtifact(ctx);
-    if (art && Math.random() < 0.12) items.push(art);
-    if (Math.random() < 0.09) items.push("loot-grace-feather");
+    if (art && Math.random() < 0.04) items.push(art);
+    if (Math.random() < 0.035) items.push("loot-grace-feather");
     return { items, gold };
   }
-  // Prismatic (highest-quality chest: reliable source of relics & Grace)
+  // Prismatic (highest-quality chest: best source of rare relics & Grace)
   if (r < 0.38) { items = [clothId(2), clothId(2)]; gold = 6; }
   else if (r < 0.78) { items = [clothId(3)]; gold = 8; }
   else { items = [clothId(3), clothId(2)]; gold = 10; }
   if (Math.random() < 0.6) items.push("loot-firewood", "loot-firewood");
   const art = pickDiscoverableArtifact(ctx);
-  if (art && Math.random() < 0.55) items.push(art);
-  if (Math.random() < 0.40) items.push("loot-grace-feather");
+  if (art && Math.random() < 0.28) items.push(art);
+  if (Math.random() < 0.22) items.push("loot-grace-feather");
   return { items, gold };
 }
 
@@ -899,15 +956,15 @@ export function rollShopStock(tab: ShopCategory, count = 6, ctx?: DiscoveryCtx):
       "chest-prismatic",
     ];
     const items = Array.from({ length: count }, () => pick(pool));
-    // Rare specialty rolls: unowned HUD artifacts & Grace Feathers show up occasionally in MISC stock.
+    // Very rare specialty rolls: unowned HUD artifacts & Grace Feathers show up rarely in MISC stock.
     const usedSlots = new Set<number>();
     const art = pickDiscoverableArtifact(ctx);
-    if (art && count > 0 && Math.random() < 0.12) {
+    if (art && count > 0 && Math.random() < 0.035) {
       const idx = Math.floor(Math.random() * count);
       items[idx] = art;
       usedSlots.add(idx);
     }
-    if (count > 0 && Math.random() < 0.14) {
+    if (count > 0 && Math.random() < 0.05) {
       let idx = Math.floor(Math.random() * count);
       if (usedSlots.has(idx) && count > 1) idx = (idx + 1) % count;
       items[idx] = "loot-grace-feather";
@@ -990,7 +1047,7 @@ export function combineThree(
   bag: string[],
   itemId: string,
   equipped: EquippedMap = {}
-): { created: string; autoEquipped: boolean } | null {
+): { created: string; autoEquipped: boolean; equippedSlot?: EquipSlot } | null {
   const next = ITEMS[itemId]?.nextId;
   if (!next) return null;
 
@@ -1014,7 +1071,7 @@ export function combineThree(
     bag.splice(matches[1], 1);
     bag.splice(matches[0], 1);
     equipped[equippedSlot] = next;
-    return { created: next, autoEquipped: true };
+    return { created: next, autoEquipped: true, equippedSlot };
   }
 
   bag[matches[0]] = next;

@@ -24,6 +24,7 @@ import {
   isStackableItem,
   openChest,
   rollShopStock,
+  sortBag,
   sumEquipmentStats,
 } from "./equipment";
 
@@ -89,28 +90,29 @@ const STYLES = `
 .inv-stat-row small{opacity:.88;font-size:8.5px;letter-spacing:.3px}
 .inv-slot{
   position:relative;width:42px;height:42px;flex:0 0 auto;aspect-ratio:1 / 1;padding:0;border-radius:4px;
-  background:rgba(0,0,0,0.7);border:1.5px solid #6b5a42;color:#b8aa8f;
+  background:rgba(0,0,0,0.7);border:1.5px solid #4e4539;color:#b8aa8f;
   display:flex;align-items:center;justify-content:center;
   font:600 8.5px/1 system-ui;text-shadow:1px 1px 0 #000;cursor:pointer;touch-action:none;
   overflow:visible;box-sizing:border-box;
 }
-.inv-slot.filled{background:rgba(0,0,0,0.7);border-color:#8f7a58}
-/* Equipment rarity/quality colored BGs and outlines (80% opaque dark base) */
-.inv-slot.eq-q0{background:rgba(20,22,26,0.7);border-color:#8a9099}
-.inv-slot.eq-q1{background:rgba(12,34,15,0.7);border-color:#5ed44e;box-shadow:inset 0 0 8px #49c43833}
+.inv-slot.filled{background:rgba(0,0,0,0.7);border-color:#5e5344}
+/* Minimal outlines for common gear (0★–1★); vivid glowing outlines reserved for rare (2★–3★), relics, chests & combinables */
+.inv-slot.eq-q0{background:rgba(16,18,22,0.7);border-color:#544f46}
+.inv-slot.eq-q1{background:rgba(14,22,16,0.7);border-color:#635c4e}
 .inv-slot.eq-q2{background:rgba(10,24,48,0.7);border-color:#4fa8ff;box-shadow:inset 0 0 9px #3b96ff44}
 .inv-slot.eq-q3{background:rgba(46,32,6,0.7);border-color:#f7c948;box-shadow:inset 0 0 11px #ffd44d55,0 0 6px #f7c94844}
-/* Visibly distinct Consumable slots (rounded pill corners, sheen, corner badge, quality border) */
+/* Visibly distinct Consumable slots (rounded pill corners, muted neutral borders for common, bright borders for 2★–3★) */
 .inv-slot.cons-slot{
   border-radius:10px;
-  background:linear-gradient(145deg,rgba(26,22,16,0.7),rgba(0,0,0,0.7));
+  background:linear-gradient(145deg,rgba(24,20,16,0.7),rgba(0,0,0,0.7));
+  border-color:#5a5144;
 }
-.inv-slot.cons-hp{background:linear-gradient(145deg,rgba(14,40,18,0.7),rgba(4,12,6,0.7));border-color:#63db57}
-.inv-slot.cons-ep{background:linear-gradient(145deg,rgba(10,34,52,0.7),rgba(4,10,18,0.7));border-color:#4cc6ff}
-.inv-slot.cons-buff{background:linear-gradient(145deg,rgba(40,16,48,0.7),rgba(12,4,16,0.7));border-color:#d47cff}
-.inv-slot.cons-raw{background:linear-gradient(145deg,rgba(48,26,10,0.7),rgba(12,6,4,0.7));border-color:#e08a42}
-.inv-slot.cons-q0{border-color:#989ca3}
-.inv-slot.cons-q1{border-color:#5ed44e}
+.inv-slot.cons-hp{background:linear-gradient(145deg,rgba(14,34,16,0.7),rgba(4,10,6,0.7));border-color:#585a48}
+.inv-slot.cons-ep{background:linear-gradient(145deg,rgba(10,28,42,0.7),rgba(4,10,16,0.7));border-color:#4b5f6e}
+.inv-slot.cons-buff{background:linear-gradient(145deg,rgba(32,16,40,0.7),rgba(10,4,14,0.7));border-color:#664e70}
+.inv-slot.cons-raw{background:linear-gradient(145deg,rgba(38,22,10,0.7),rgba(12,6,4,0.7));border-color:#69503b}
+.inv-slot.cons-q0{border-color:#59564e}
+.inv-slot.cons-q1{border-color:#686050}
 .inv-slot.cons-q2{border-color:#4fa8ff;box-shadow:inset 0 0 8px #3b96ff38}
 .inv-slot.cons-q3{border-color:#f7c948;box-shadow:inset 0 0 10px #ffd44d55}
 .inv-cons-tag{
@@ -123,7 +125,7 @@ const STYLES = `
 .inv-cons-tag.buff{color:#e6a8ff;border:1px solid #bf66f288}
 .inv-cons-tag.raw{color:#ffbe78;border:1px solid #e0863a88}
 .inv-cons-tag.fuel{color:#ffcf7a;border:1px solid #d98c3288}
-.inv-cons-tag.tinder{color:#e8d39b;border:1px solid #a8925a88}
+.inv-cons-tag.kindling{color:#e8d39b;border:1px solid #a8925a88}
 .inv-cons-tag.relic{color:#ffe678;border:1px solid #f7c948aa;background:rgba(42,28,4,0.85)}
 .inv-cons-tag.grace{color:#ff9b8f;border:1px solid #e64d45aa;background:rgba(44,10,10,0.85)}
 .inv-slot.relic-slot{
@@ -186,7 +188,49 @@ const STYLES = `
   25%{opacity:1;transform:translateY(-5px) scale(1.15)}
   100%{opacity:0;transform:translateY(-20px) scale(.3)}
 }
-.inv-slot.match{border-color:#5ce03c;box-shadow:inset 0 0 0 1.5px #5ce03c,0 0 8px #5ce03c66}
+.inv-slot.match{
+  border-color:#5ce03c;
+  box-shadow:inset 0 0 10px #5ce03c55,0 0 8px #5ce03c77;
+  animation:combinePulse 1.5s ease-in-out infinite;
+}
+.combine-spark{
+  position:absolute;width:4px;height:4px;border-radius:50%;pointer-events:none;z-index:3;
+  background:#b8ffa8;box-shadow:0 0 6px #4ff035,0 0 2px #fff;
+  animation:chestSparkFloat 1.35s ease-out infinite;
+}
+.combine-spark.s1{left:15%;bottom:14%;animation-delay:0s}
+.combine-spark.s2{right:15%;bottom:22%;animation-delay:.45s;width:3px;height:3px}
+.combine-spark.s3{left:48%;bottom:8%;animation-delay:.9s;width:3.5px;height:3.5px}
+@keyframes combinePulse{
+  0%,100%{box-shadow:inset 0 0 8px #5ce03c44,0 0 6px #5ce03c66}
+  50%{box-shadow:inset 0 0 14px #7cff5e88,0 0 12px #5ce03caa}
+}
+@keyframes combinePop{
+  0%{transform:scale(1);filter:brightness(1)}
+  28%{transform:scale(1.24);filter:brightness(1.75)}
+  62%{transform:scale(.95);filter:brightness(1.2)}
+  100%{transform:scale(1);filter:brightness(1)}
+}
+@keyframes combineRing{
+  0%{opacity:1;transform:translate(-50%,-50%) scale(.45)}
+  100%{opacity:0;transform:translate(-50%,-50%) scale(1.95)}
+}
+@keyframes combineBurstDot{
+  0%{opacity:1;transform:translate(-50%,-50%) translate(0,0) scale(1.2)}
+  70%{opacity:1}
+  100%{opacity:0;transform:translate(-50%,-50%) translate(var(--bx),var(--by)) scale(.25)}
+}
+.inv-slot.combine-pop{animation:combinePop .58s cubic-bezier(.22,1,.36,1)}
+.combine-ring{
+  position:absolute;left:50%;top:50%;width:44px;height:44px;border-radius:50%;
+  border:2.5px solid #8cff70;box-shadow:0 0 12px #66ff4d,inset 0 0 8px #fff59e;
+  pointer-events:none;z-index:12;animation:combineRing .52s ease-out forwards;
+}
+.combine-ring.gold{border-color:#ffe166;box-shadow:0 0 14px #ffd44d,inset 0 0 10px #fff}
+.combine-burst-dot{
+  position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;
+  pointer-events:none;z-index:13;animation:combineBurstDot .58s cubic-bezier(.16,1,.3,1) forwards;
+}
 .inv-slot.dragging{opacity:.35}
 .inv-slot canvas,.inv-slot img{
   position:static;width:32px;height:32px;object-fit:contain;image-rendering:pixelated;display:block;pointer-events:none;
@@ -254,13 +298,13 @@ const STYLES = `
   display:flex;flex-direction:column;overflow:hidden;border-radius:4px;
 }
 
-/* Pull-down Shop Drawer covering ONLY the 5x5 inventory grid area */
+/* Pull-down Shop Drawer covering ONLY the 5x5 inventory grid area (solid opaque dark backdrop) */
 .shop-drawer{
   position:absolute;inset:0;z-index:25;
-  background:rgba(0,0,0,0.7);border:1.5px solid #7a6346;border-radius:4px;color:#f5efe0;
-  display:flex;flex-direction:column;gap:3px;
-  padding:4px 5px 22px;
-  box-shadow:0 6px 18px #000000aa;
+  background:#12100d;border:1.5px solid #7a6346;border-radius:4px;color:#f5efe0;
+  display:flex;flex-direction:column;gap:4px;
+  padding:5px 6px 24px;
+  box-shadow:0 6px 18px #000000cc;
   will-change:transform;
 }
 .shop-drawer.animating{transition:transform .22s cubic-bezier(.22,1,.36,1)}
@@ -272,35 +316,35 @@ const STYLES = `
   cursor:grab;padding:0;text-shadow:none;touch-action:none;
 }
 .shop-handle:active,.inv-sell-handle:active{cursor:grabbing}
-.shop-head{display:flex;align-items:center;justify-content:space-between;padding:0 2px;touch-action:none}
-.shop-head h3{margin:0;font:800 11px/1 system-ui;letter-spacing:.5px;color:#fff7e2}
-.shop-tabs{display:flex;gap:0;border-bottom:1.5px solid #171917}
+.shop-head{display:flex;align-items:center;justify-content:flex-start;padding:0 2px;touch-action:none}
+.shop-head h3{margin:0;font:800 11.5px/1 system-ui;letter-spacing:.5px;color:#fff7e2}
+.shop-tabs{display:flex;gap:2px;border-bottom:1.5px solid #2b241c}
 .shop-tab{
-  flex:1;padding:3px 2px;border:1px solid #171917;border-bottom:none;
-  background:#f7c948;color:#14120c;font:800 9px/1 system-ui;letter-spacing:.3px;
+  flex:1;min-height:38px;padding:10px 4px;border:1px solid #3c3328;border-bottom:none;border-radius:4px 4px 0 0;
+  background:#1c1712;color:#d6c8a4;font:800 11px/1 system-ui;letter-spacing:.4px;
   cursor:pointer;text-shadow:none;
 }
-.shop-tab.active{background:#241c14;color:#fff7e2}
+.shop-tab.active{background:#f7c948;color:#14120c;border-color:#171510}
 .shop-grid{
   display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;
   flex:1;min-height:0;align-content:start;overflow-y:auto;
 }
 .shop-card{
   position:relative;display:flex;flex-direction:column;padding:0;
-  background:rgba(0,0,0,0.7);border:1px solid #6b5a42;border-radius:3px;color:#f5efe0;
+  background:#1b1713;border:1px solid #594b39;border-radius:3px;color:#f5efe0;
   cursor:pointer;overflow:hidden;text-shadow:none;
 }
 .shop-card:disabled{opacity:.42;cursor:default}
 .shop-card-art{
-  position:relative;height:48px;width:100%;display:flex;align-items:center;justify-content:center;
-  background:radial-gradient(circle at 50% 50%,rgba(26,26,26,0.7) 0%,rgba(0,0,0,0.7) 85%);
+  position:relative;height:44px;width:100%;display:flex;align-items:center;justify-content:center;
+  background:radial-gradient(circle at 50% 50%,#26211b 0%,#161310 85%);
 }
 .shop-card-art canvas,.shop-card-art img{
   position:static;width:32px;height:32px;object-fit:contain;image-rendering:pixelated;display:block;pointer-events:none;
 }
 .shop-price{
-  background:rgba(0,0,0,0.7);color:#fff4d4;padding:2px;font:800 9.5px/1 system-ui;
-  display:flex;align-items:center;justify-content:center;gap:2px;border-top:1px solid #4a3d2d;
+  background:#12100d;color:#fff4d4;padding:2px;font:800 9.5px/1 system-ui;
+  display:flex;align-items:center;justify-content:center;gap:2px;border-top:1px solid #3d3326;
 }
 .shop-foot{
   display:flex;align-items:center;justify-content:space-between;gap:4px;margin-top:1px;
@@ -318,14 +362,22 @@ const STYLES = `
   box-shadow:0 6px 16px #00000099;transition:transform .08s ease;
 }
 .inv-ghost.hot{transform:translate(-50%,-50%) scale(1.14);border-color:#ffe87a;background:rgba(48,38,10,0.84)}
+.inv-ghost.drop-hot{transform:translate(-50%,-50%) scale(1.1);border-color:#ff9e66;background:rgba(48,22,12,0.84)}
+.inv-ghost-tag{
+  position:absolute;top:-15px;left:50%;transform:translateX(-50%);white-space:nowrap;
+  padding:1px 5px;border-radius:4px;font:900 8.5px/1.15 system-ui;letter-spacing:.3px;
+  background:rgba(0,0,0,0.85);color:#ffe89e;border:1px solid #f7c948;pointer-events:none;
+}
+.inv-ghost.drop-hot .inv-ghost-tag{color:#ffb894;border-color:#ff9e66}
+.inv-ghost-tag[hidden]{display:none}
 .inv-ghost canvas,.inv-ghost img{
   position:static;width:88%;height:88%;object-fit:contain;image-rendering:pixelated;
   filter:drop-shadow(0 2px 3px #000000aa);pointer-events:none;
 }
-/* Compact RPG Tap-and-Hold Item Info Card */
+/* Compact RPG Tap-and-Hold Item Info Card (anchored high so thumbs never obscure it) */
 .inv-card-backdrop{
-  position:absolute;inset:0;z-index:45;display:flex;align-items:center;justify-content:center;
-  background:#0a0b0988;padding:16px;
+  position:absolute;inset:0;z-index:45;display:flex;align-items:flex-start;justify-content:center;
+  background:#0a0b0978;padding:max(18px,calc(env(safe-area-inset-top) + 14px)) 16px 16px;
 }
 .inv-card-backdrop[hidden]{display:none}
 .inv-card{
@@ -402,10 +454,11 @@ export function createInventoryUI(options: {
   onChange: () => void;
   onGoldChange?: (delta: number) => void;
   onConsume?: (lootId: string) => string | { consumed: boolean; message: string };
+  onDropItem?: (itemId: string, count: number) => void;
   onBlockedAction?: (msg: string) => void;
   getDiscoveryCtx?: () => DiscoveryCtx;
 }): InventoryController {
-  const { mount, equipped, bag, sheet, onChange, onGoldChange, onConsume, onBlockedAction, getDiscoveryCtx } = options;
+  const { mount, equipped, bag, sheet, onChange, onGoldChange, onConsume, onDropItem, onBlockedAction, getDiscoveryCtx } = options;
 
   if (!document.getElementById("inv-styles")) {
     const style = document.createElement("style");
@@ -448,7 +501,6 @@ export function createInventoryUI(options: {
         <div class="shop-drawer" data-shop hidden>
           <div class="shop-head">
             <span class="shop-head-title"><img class="shop-trader-ico" src="./hud/goblin-trader.png" alt=""><h3>GOBLIN SHOP</h3></span>
-            <div class="inv-meta"><span><img class="inv-coin" data-coin src="${COIN_FRAMES[0]}" alt="G"><b data-shop-gold>0</b></span></div>
           </div>
           <div class="shop-tabs">
             <button type="button" class="shop-tab active" data-tab="weapon">WEAPON</button>
@@ -465,10 +517,7 @@ export function createInventoryUI(options: {
           <button type="button" class="shop-handle" data-shop-close aria-label="Close shop">▲</button>
         </div>
       </div>
-      <div class="inv-info"><span data-note>Tap: equip/use · Hold: info · Drag to yellow: sell</span></div>
-    </div>
-    <div class="inv-side-col">
-      <div data-combine-slot></div>
+      <div class="inv-info"><span data-note>Tap: equip/use · Hold: info · Drag out: drop</span></div>
     </div>
     <span data-gold hidden>0</span>
     <span data-count hidden>0/${BAG_SLOTS}</span>
@@ -478,6 +527,7 @@ export function createInventoryUI(options: {
   `;
   mount.appendChild(root);
 
+  const leftStack = root.querySelector<HTMLElement>(".inv-left-stack")!;
   const leftCol = root.querySelector<HTMLElement>('[data-col="left"]')!;
   const rightCol = root.querySelector<HTMLElement>('[data-col="right"]')!;
   const preview = root.querySelector<HTMLCanvasElement>(".inv-preview")!;
@@ -485,12 +535,10 @@ export function createInventoryUI(options: {
   const statsEl = root.querySelector<HTMLElement>(".inv-stats")!;
   const goldEl = root.querySelector<HTMLElement>("[data-gold]")!;
   const levelEl = root.querySelector<HTMLElement>(".inv-title small")!;
-  const shopGoldEl = root.querySelector<HTMLElement>("[data-shop-gold]")!;
   const countEl = root.querySelector<HTMLElement>("[data-count]")!;
   const infoEl = root.querySelector<HTMLElement>(".inv-info")!;
   const bagStage = root.querySelector<HTMLElement>("[data-bag-stage]")!;
   const gridEl = root.querySelector<HTMLElement>(".inv-grid")!;
-  const combineSlot = root.querySelector<HTMLElement>("[data-combine-slot]")!;
   const sellBar = root.querySelector<HTMLElement>("[data-sellbar]")!;
   const sellLeft = root.querySelector<HTMLElement>("[data-sell-left]")!;
   const sellRight = root.querySelector<HTMLElement>("[data-sell-right]")!;
@@ -554,7 +602,6 @@ export function createInventoryUI(options: {
     gold = Math.max(0, gold + delta);
     onGoldChange?.(delta);
     goldEl.textContent = String(gold);
-    shopGoldEl.textContent = String(gold);
   }
 
   function renderIcon(itemId: string): HTMLElement {
@@ -973,7 +1020,6 @@ export function createInventoryUI(options: {
   };
 
   function renderShop() {
-    shopGoldEl.textContent = String(gold);
     shopNoteEl.textContent = shopNote;
     const offers = stock[activeTab];
     const cards: HTMLButtonElement[] = [];
@@ -1102,33 +1148,52 @@ export function createInventoryUI(options: {
       }, 300);
 
       const isOverSell = (cx: number, cy: number) => {
+        if (!canTrade) return false;
         const r = sellBar.getBoundingClientRect();
         return cx >= r.left && cx <= r.right && cy >= r.top - 12 && cy <= r.bottom + 24;
       };
+      const isOutsideInv = (cx: number, cy: number) => {
+        const r = leftStack.getBoundingClientRect();
+        return cx < r.left - 10 || cx > r.right + 10 || cy < r.top - 10 || cy > r.bottom + 10;
+      };
+      let ghostTag: HTMLSpanElement | null = null;
 
       const positionGhost = (ev: PointerEvent) => {
         if (!ghost) return;
         const lift = ev.pointerType === "touch" ? 14 : 0;
         ghost.style.left = `${ev.clientX}px`;
         ghost.style.top = `${ev.clientY - lift}px`;
-        const over = isOverSell(ev.clientX, ev.clientY);
-        ghost.classList.toggle("hot", over);
-        sellBar.classList.toggle("hot", over);
+        const overSell = isOverSell(ev.clientX, ev.clientY);
+        const outside = !overSell && isOutsideInv(ev.clientX, ev.clientY);
+        ghost.classList.toggle("hot", overSell);
+        ghost.classList.toggle("drop-hot", outside);
+        sellBar.classList.toggle("hot", overSell);
+        if (ghostTag) {
+          if (overSell) {
+            ghostTag.textContent = `+${totalSellVal}G`;
+            ghostTag.hidden = false;
+          } else if (outside) {
+            ghostTag.textContent = count > 1 ? `DROP ×${count}` : "DROP";
+            ghostTag.hidden = false;
+          } else {
+            ghostTag.hidden = true;
+          }
+        }
       };
 
       const onMove = (ev: PointerEvent) => {
         if (ev.pointerId !== pointerId || held) return;
         const dist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
-        if (!canTrade) {
-          if (dist > 7) window.clearTimeout(holdTimer);
-          return;
-        }
         if (!dragging && dist > 6) {
           window.clearTimeout(holdTimer);
           dragging = true;
           btn.classList.add("dragging");
           ghost = document.createElement("div");
           ghost.className = "inv-ghost";
+          ghostTag = document.createElement("span");
+          ghostTag.className = "inv-ghost-tag";
+          ghostTag.hidden = true;
+          ghost.appendChild(ghostTag);
           ghost.appendChild(renderIcon(itemId));
           const starVal = ITEMS[itemId]?.star ?? LOOT[itemId]?.star;
           if (starVal !== undefined) {
@@ -1146,9 +1211,11 @@ export function createInventoryUI(options: {
           }
           // Mount inside #inv-overlay so the sprite stays visible even in fullscreen mode.
           root.appendChild(ghost);
-          sellLeft.textContent =
-            count > 1 ? `DROP TO SELL ×${count} (+${totalSellVal}G)` : `DROP TO SELL (+${totalSellVal}G)`;
-          sellRight.textContent = "";
+          if (canTrade) {
+            sellLeft.textContent =
+              count > 1 ? `DROP TO SELL ×${count} (+${totalSellVal}G)` : `DROP TO SELL (+${totalSellVal}G)`;
+            sellRight.textContent = "";
+          }
         }
         if (dragging) positionGhost(ev);
       };
@@ -1166,6 +1233,7 @@ export function createInventoryUI(options: {
         btn.classList.remove("dragging");
         ghost?.remove();
         ghost = null;
+        ghostTag = null;
         sellBar.classList.remove("hot");
         sellLeft.textContent = "SELL AREA";
         sellRight.textContent = "DRAG DOWN FOR SHOP";
@@ -1176,6 +1244,7 @@ export function createInventoryUI(options: {
         const wasDragging = dragging;
         const wasHeld = held;
         const droppedOnSell = wasDragging && isOverSell(ev.clientX, ev.clientY);
+        const droppedOutside = wasDragging && !droppedOnSell && isOutsideInv(ev.clientX, ev.clientY);
         cleanup();
         if (wasDragging || wasHeld) suppressCloseUntil = performance.now() + 260;
         if (droppedOnSell) {
@@ -1187,6 +1256,16 @@ export function createInventoryUI(options: {
           applyGoldDelta(totalSellVal);
           sfx.play("coin_pickup");
           note = `Sold ${soldName}${count > 1 ? ` ×${count}` : ""} for +${totalSellVal}G`;
+          onChange();
+          refresh();
+        } else if (droppedOutside) {
+          const dropName = ITEMS[itemId]
+            ? `${ITEMS[itemId].name} (${ITEMS[itemId].star}★)`
+            : CHESTS[itemId]?.name ?? LOOT[itemId]?.name ?? itemId;
+          const descIndices = [...bagIndices].sort((a, b) => b - a);
+          for (const idx of descIndices) bag.splice(idx, 1);
+          onDropItem?.(itemId, count);
+          note = `Dropped ${dropName}${count > 1 ? ` ×${count}` : ""}`;
           onChange();
           refresh();
         } else if (!wasDragging && !wasHeld) {
@@ -1205,16 +1284,75 @@ export function createInventoryUI(options: {
     });
   }
 
+  let pendingCombineVfx: { itemId: string; equippedSlot?: EquipSlot } | null = null;
+
+  function appendCombineSparks(btn: HTMLElement) {
+    for (const cls of ["s1", "s2", "s3"]) {
+      const sp = document.createElement("span");
+      sp.className = `combine-spark ${cls}`;
+      btn.appendChild(sp);
+    }
+  }
+
+  function spawnCombineVfx(slotEl: HTMLElement, star: number) {
+    slotEl.classList.remove("combine-pop");
+    void slotEl.offsetWidth;
+    slotEl.classList.add("combine-pop");
+    const ring = document.createElement("span");
+    ring.className = `combine-ring${star >= 3 ? " gold" : ""}`;
+    slotEl.appendChild(ring);
+    const colors = star >= 3
+      ? ["#ffe166", "#fff7c2", "#7cff6b", "#ffffff"]
+      : ["#7cff6b", "#baff9e", "#ffe87a", "#ffffff"];
+    for (let i = 0; i < 10; i++) {
+      const ang = (i / 10) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+      const dist = 24 + Math.random() * 18;
+      const dot = document.createElement("span");
+      dot.className = "combine-burst-dot";
+      const col = colors[i % colors.length];
+      dot.style.background = col;
+      dot.style.boxShadow = `0 0 6px ${col}`;
+      dot.style.setProperty("--bx", `${Math.round(Math.cos(ang) * dist)}px`);
+      dot.style.setProperty("--by", `${Math.round(Math.sin(ang) * dist)}px`);
+      slotEl.appendChild(dot);
+      window.setTimeout(() => dot.remove(), 620);
+    }
+    window.setTimeout(() => {
+      ring.remove();
+      slotEl.classList.remove("combine-pop");
+    }, 620);
+  }
+
+  function triggerCombine(itemId: string): boolean {
+    const res = combineThree(bag, itemId, equipped);
+    if (!res) return false;
+    const nextItem = ITEMS[res.created];
+    sfx.playCombine(nextItem?.star ?? 1);
+    pendingCombineVfx = { itemId: res.created, equippedSlot: res.equippedSlot };
+    note = res.autoEquipped
+      ? `Combined & equipped ${nextItem.name} (${nextItem.star}★) · ${formatStats(res.created)}`
+      : `Combined into ${nextItem.name} (${nextItem.star}★) · ${formatStats(res.created)}`;
+    onChange();
+    refresh();
+    return true;
+  }
+
   function makeEquipSlotButton(slot: EquipSlot, label: string, matched: boolean): HTMLButtonElement {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "inv-slot";
+    btn.dataset.eqSlot = slot;
     const id = equipped[slot];
     if (id && ITEMS[id]) {
       const item = ITEMS[id];
       btn.classList.add("filled", `eq-q${item.star}`);
-      if (matched) btn.classList.add("match");
-      btn.title = `${item.name} (${item.star}★) ${formatStats(id)}`;
+      if (matched) {
+        btn.classList.add("match");
+        appendCombineSparks(btn);
+      }
+      btn.title = matched
+        ? `${item.name} (${item.star}★) — Tap to COMBINE 3× into ${item.star + 1}★!`
+        : `${item.name} (${item.star}★) ${formatStats(id)}`;
       btn.appendChild(renderIcon(id));
       const star = document.createElement("span");
       star.className = "inv-star";
@@ -1222,6 +1360,7 @@ export function createInventoryUI(options: {
       star.textContent = `${item.star}★`;
       btn.appendChild(star);
       attachHoldOrTap(btn, id, () => {
+        if (matched && triggerCombine(id)) return;
         if (!canAddToBag(bag, id, BAG_SLOTS)) {
           note = "Bag is full.";
           refresh();
@@ -1253,6 +1392,7 @@ export function createInventoryUI(options: {
   }
 
   function refresh() {
+    sortBag(bag);
     sizePreviewTo2xGamePixels();
     sheet.drawSouthIdle(previewCtx, preview.width, preview.height);
 
@@ -1263,7 +1403,6 @@ export function createInventoryUI(options: {
       <div class="inv-stat-row st-enr"><small>ENR</small><span>${totals.ep}</span></div>
     `;
     goldEl.textContent = String(gold);
-    shopGoldEl.textContent = String(gold);
     const entries = getBagEntries();
     countEl.textContent = `${entries.length}/${BAG_SLOTS}`;
 
@@ -1277,36 +1416,16 @@ export function createInventoryUI(options: {
     infoEl.replaceChildren();
     const noteSpan = document.createElement("span");
     noteSpan.textContent =
-      canEquip && canTrade
-        ? "Tap: equip/use · Hold: info · Drag to yellow: sell"
-        : canEquip
-          ? "Camp · Tap: equip/use · Hold: info · Find Goblin to trade"
-          : canTrade
-            ? "Trader · Drag to yellow: sell · Pull ▼ for Shop · Hold: info"
-            : "Bag only (equip at Camp · trade with Goblin) · Combine 3× anytime";
+      combinable.length > 0
+        ? "Green glow: tap any of the 3 to COMBINE · Drag out: drop"
+        : canEquip && canTrade
+          ? "Tap: equip/use · Hold: info · Drag: sell or drop"
+          : canEquip
+            ? "Camp · Tap: equip/use · Hold: info · Drag out: drop"
+            : canTrade
+              ? "Trader · Drag: sell or drop · Pull ▼ for Shop"
+              : "Bag only (equip at Camp) · Hold: info · Drag out: drop";
     infoEl.appendChild(noteSpan);
-    combineSlot.replaceChildren();
-    if (combinable.length > 0) {
-      const first = combinable[0];
-      const next = ITEMS[ITEMS[first.itemId].nextId!];
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "inv-combine";
-      btn.textContent = `COMBINE → ${next.star}★`;
-      btn.onclick = () => {
-        const res = combineThree(bag, first.itemId, equipped);
-        if (res) {
-          sfx.play("combine_upgrade");
-          const item = ITEMS[res.created];
-          note = res.autoEquipped
-            ? `Combined & equipped ${item.name} (${item.star}★) · ${formatStats(res.created)}`
-            : `Combined into ${item.name} (${item.star}★) · ${formatStats(res.created)}`;
-          onChange();
-          refresh();
-        }
-      };
-      combineSlot.appendChild(btn);
-    }
 
     const totalCells = Math.max(BAG_SLOTS, Math.ceil(entries.length / 5) * 5);
     const cells: HTMLButtonElement[] = [];
@@ -1404,7 +1523,7 @@ export function createInventoryUI(options: {
           btn.appendChild(tag);
         } else if (loot.isFuel || loot.isKindling) {
           const tag = document.createElement("span");
-          tag.className = `inv-cons-tag ${loot.isFuel ? "fuel" : "tinder"}`;
+          tag.className = `inv-cons-tag ${loot.isFuel ? "fuel" : "kindling"}`;
           tag.textContent = loot.isFuel ? "WOOD" : "FIRE";
           btn.appendChild(tag);
         }
@@ -1439,9 +1558,16 @@ export function createInventoryUI(options: {
       } else if (entry && id && ITEMS[id]) {
         const bagIdx = entry.indices[0];
         const item = ITEMS[id];
+        const isMatched = matchBagSet.has(bagIdx);
         btn.classList.add("filled", `eq-q${item.star}`);
-        if (matchBagSet.has(bagIdx)) btn.classList.add("match");
-        btn.title = `${item.name} (${item.star}★) ${formatStats(id)} · Sell ${item.sellPrice}G`;
+        btn.dataset.bagItem = id;
+        if (isMatched) {
+          btn.classList.add("match");
+          appendCombineSparks(btn);
+        }
+        btn.title = isMatched
+          ? `${item.name} (${item.star}★) — Tap to COMBINE 3× into ${item.star + 1}★!`
+          : `${item.name} (${item.star}★) ${formatStats(id)} · Sell ${item.sellPrice}G`;
         btn.appendChild(renderIcon(id));
         const star = document.createElement("span");
         star.className = "inv-star";
@@ -1449,6 +1575,7 @@ export function createInventoryUI(options: {
         star.textContent = `${item.star}★`;
         btn.appendChild(star);
         attachDragToSell(btn, entry.indices, id, () => {
+          if (isMatched && triggerCombine(id)) return;
           if (!canEquip) {
             sfx.play("ui_click", 0.55);
             note = "Equip gear at Camp.";
@@ -1473,6 +1600,15 @@ export function createInventoryUI(options: {
       cells.push(btn);
     }
     gridEl.replaceChildren(...cells);
+    if (pendingCombineVfx) {
+      const target = pendingCombineVfx;
+      pendingCombineVfx = null;
+      const star = ITEMS[target.itemId]?.star ?? 1;
+      const slotEl = target.equippedSlot
+        ? root.querySelector<HTMLElement>(`[data-eq-slot="${target.equippedSlot}"]`)
+        : gridEl.querySelector<HTMLElement>(`[data-bag-item="${target.itemId}"]`);
+      if (slotEl) spawnCombineVfx(slotEl, star);
+    }
     if (shopOpen) renderShop();
   }
 
@@ -1530,6 +1666,7 @@ export function createInventoryUI(options: {
     addItem(itemId: string) {
       if (!canAddToBag(bag, itemId, BAG_SLOTS)) return false;
       bag.push(itemId);
+      sortBag(bag);
       note = isChest(itemId)
         ? `Picked up ${CHESTS[itemId].name}`
         : isLoot(itemId)
@@ -1542,7 +1679,6 @@ export function createInventoryUI(options: {
       gold = amount;
       if (!root.hidden) {
         goldEl.textContent = String(gold);
-        shopGoldEl.textContent = String(gold);
       }
     },
     setLevel(level: number) {

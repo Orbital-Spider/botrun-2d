@@ -404,6 +404,57 @@ class AudioEngine {
     src.start(now);
   }
 
+  /** Juicy forge-chime + ascending crystalline sparkle arpeggio when combining 3 matching items. */
+  playCombine(targetStar = 1) {
+    this.play("combine_upgrade", 0.9);
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    // Warm anvil punch + ascending harmonic chord scaled by target star tier (1★ -> 2★ -> 3★)
+    const rootFreq = targetStar >= 3 ? 659.25 : targetStar === 2 ? 587.33 : 523.25;
+    const notes = targetStar >= 3 ? [1, 1.25, 1.5, 2.0] : [1, 1.25, 1.5];
+
+    // Subtle tactile forge impact thump
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = "triangle";
+    sub.frequency.setValueAtTime(190, now);
+    sub.frequency.exponentialRampToValueAtTime(72, now + 0.14);
+    subGain.gain.setValueAtTime(0.0001, now);
+    subGain.gain.linearRampToValueAtTime(0.28, now + 0.012);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    sub.connect(subGain);
+    subGain.connect(this.master);
+    sub.start(now);
+    sub.stop(now + 0.18);
+
+    // Shimmering ascending bell tones
+    notes.forEach((mult, idx) => {
+      const t0 = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      const over = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      over.type = "triangle";
+      osc.frequency.setValueAtTime(rootFreq * mult, t0);
+      over.frequency.setValueAtTime(rootFreq * mult * 2, t0);
+      const peak = idx === notes.length - 1 ? 0.22 : 0.14;
+      const tail = idx === notes.length - 1 ? 0.44 : 0.24;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(peak, t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + tail);
+      osc.connect(g);
+      over.connect(g);
+      g.connect(this.master!);
+      osc.start(t0);
+      over.start(t0);
+      osc.stop(t0 + tail + 0.02);
+      over.stop(t0 + tail + 0.02);
+    });
+  }
+
   /** Distinct escalating RPG SFX for each campfire cooking outcome: burned, 0★, 1★, 2★, 3★. */
   playCookOutcome(tier: "burn" | 0 | 1 | 2 | 3) {
     this.stopCookSizzle();

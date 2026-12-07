@@ -299,6 +299,8 @@ interface MobSheetSpec {
   cols: number;
   cardSize: number;
   footY: number;
+  deathLiftY?: number;
+  atk2LiftY?: number;
   barY: number;
   clips: Record<Action, ClipDef>;
 }
@@ -308,8 +310,9 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
     url: atlas,
     cols: 27,
     cardSize: 96,
-    footY: 30 * Math.SQRT2,
-    barY: 68 * Math.SQRT2,
+    footY: 31 * Math.SQRT2,
+    atk2LiftY: 4 * Math.SQRT2,
+    barY: 70 * Math.SQRT2,
     clips: {
       idle: { column: 0, count: 1, fps: 8 },
       move: { column: 1, count: 6, fps: 12 },
@@ -323,7 +326,8 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
     cols: 25,
     cardSize: 64,
     footY: 16 * Math.SQRT2,
-    barY: 40 * Math.SQRT2,
+    deathLiftY: 2 * Math.SQRT2,
+    barY: 38 * Math.SQRT2,
     clips: {
       idle: { column: 0, count: 1, fps: 8 },
       move: { column: 1, count: 8, fps: 10 },
@@ -336,8 +340,8 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
     url: "./mobs/wolf.png",
     cols: 23,
     cardSize: 96,
-    footY: 26 * Math.SQRT2,
-    barY: 54 * Math.SQRT2,
+    footY: 31 * Math.SQRT2,
+    barY: 69 * Math.SQRT2,
     clips: {
       idle: { column: 0, count: 1, fps: 8 },
       move: { column: 1, count: 6, fps: 12 },
@@ -350,8 +354,8 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
     url: "./mobs/bear.png",
     cols: 22,
     cardSize: 80,
-    footY: 22 * Math.SQRT2,
-    barY: 52 * Math.SQRT2,
+    footY: 35 * Math.SQRT2,
+    barY: 76 * Math.SQRT2,
     clips: {
       idle: { column: 0, count: 1, fps: 8 },
       move: { column: 1, count: 6, fps: 10 },
@@ -364,8 +368,9 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
     url: "./mobs/cow.png",
     cols: 21,
     cardSize: 80,
-    footY: 22 * Math.SQRT2,
-    barY: 50 * Math.SQRT2,
+    footY: 36 * Math.SQRT2,
+    deathLiftY: 4 * Math.SQRT2,
+    barY: 78 * Math.SQRT2,
     clips: {
       idle: { column: 0, count: 1, fps: 8 },
       move: { column: 1, count: 6, fps: 8 },
@@ -378,8 +383,8 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
     url: "./mobs/pig.png",
     cols: 23,
     cardSize: 64,
-    footY: 17 * Math.SQRT2,
-    barY: 38 * Math.SQRT2,
+    footY: 14 * Math.SQRT2,
+    barY: 36 * Math.SQRT2,
     clips: {
       idle: { column: 0, count: 1, fps: 8 },
       move: { column: 1, count: 6, fps: 11 },
@@ -392,8 +397,8 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
     url: "./mobs/boar.png",
     cols: 23,
     cardSize: 72,
-    footY: 19 * Math.SQRT2,
-    barY: 42 * Math.SQRT2,
+    footY: 18 * Math.SQRT2,
+    barY: 41 * Math.SQRT2,
     clips: {
       idle: { column: 0, count: 1, fps: 8 },
       move: { column: 1, count: 6, fps: 12 },
@@ -406,8 +411,9 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
     url: "./mobs/spider.png",
     cols: 25,
     cardSize: 72,
-    footY: 18 * Math.SQRT2,
-    barY: 40 * Math.SQRT2,
+    footY: 20 * Math.SQRT2,
+    deathLiftY: 3 * Math.SQRT2,
+    barY: 48 * Math.SQRT2,
     clips: {
       idle: { column: 0, count: 1, fps: 8 },
       move: { column: 1, count: 8, fps: 13 },
@@ -421,7 +427,7 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
     cols: 25,
     cardSize: 64,
     footY: 17 * Math.SQRT2,
-    barY: 38 * Math.SQRT2,
+    barY: 39 * Math.SQRT2,
     clips: {
       idle: { column: 0, count: 1, fps: 8 },
       move: { column: 1, count: 8, fps: 10 },
@@ -434,8 +440,8 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
     url: "./mobs/goblin-trader.png",
     cols: 7,
     cardSize: 48,
-    footY: 23 * Math.SQRT2,
-    barY: 44 * Math.SQRT2,
+    footY: 24 * Math.SQRT2,
+    barY: 46 * Math.SQRT2,
     clips: {
       idle: { column: 0, count: 1, fps: 6 },
       move: { column: 1, count: 6, fps: 9 },
@@ -1866,7 +1872,7 @@ async function play() {
     tradingWithGoblin = true;
     inventory.setCanEquip(mode === "dev" || inCamp);
     inventory.setCanTrade(true);
-    inventory.openWithShop();
+    inventory.open();
   };
 
   const enemies: Actor[] = [];
@@ -2026,6 +2032,24 @@ async function play() {
       showToast(text);
       return text;
     },
+    onDropItem: (itemId, count) => {
+      const label = ITEMS[itemId]
+        ? `${ITEMS[itemId].name} (${ITEMS[itemId].star}★)`
+        : CHESTS[itemId]?.name ?? LOOT[itemId]?.name ?? itemId;
+      for (let i = 0; i < count; i++) {
+        const ang = (i / Math.max(1, count)) * Math.PI * 2 + Math.PI * 0.75;
+        const rad = count > 1 ? 24 + (i % 2) * 8 : 24;
+        const dx = Math.max(24, Math.min(616, hero.x + Math.cos(ang) * rad));
+        const dz = Math.max(24, Math.min(maxWorldZ - 24, hero.z - Math.abs(Math.sin(ang)) * rad - 8));
+        if (CHESTS[itemId]) {
+          chestDrops.push(dropChest(itemId, dx, dz, time + 3.2));
+        } else {
+          itemDrops.push(dropItem(itemId, dx, dz, time + 3.2));
+        }
+      }
+      sfx.play("equip_gear", 0.55);
+      showToast(`Dropped ${label}${count > 1 ? ` ×${count}` : ""}`, 1.8);
+    },
     onBlockedAction: msg => {
       showToast(msg, 1.8);
     },
@@ -2040,12 +2064,16 @@ async function play() {
   updateRunHud();
 
   const toggleBagWithContext = () => {
+    const wasOpen = inventory.isOpen();
     const near = nearestCampfireDist();
     const inCamp = Boolean(atCamp || (near.spot && near.dist < 110));
     const nearTrader = Math.hypot(hero.x - goblinTrader.x, (hero.z - goblinTrader.z) * Math.SQRT1_2) < TRADER_INTERACT_DIST;
+    if (!wasOpen && mode === "play" && inCamp && !atCamp && near.spot && near.spot.burnRemaining > 0) {
+      enterCampRest(true, near.spot);
+    }
     inventory.setCanEquip(mode === "dev" || inCamp);
     inventory.setCanTrade(mode === "dev" || nearTrader);
-    if (!inventory.isOpen()) tradingWithGoblin = false;
+    if (!wasOpen) tradingWithGoblin = false;
     inventory.toggle();
   };
 
@@ -2128,7 +2156,7 @@ async function play() {
     return { value, mesh, mat, shine };
   }
 
-  function dropItem(itemId: string, x: number, z: number) {
+  function dropItem(itemId: string, x: number, z: number, guardUntil = 0) {
     const item = ITEMS[itemId];
     const loot = LOOT[itemId];
     const tex = new DynamicTexture("Dropped " + itemId, { width: 32, height: 32 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
@@ -2184,17 +2212,17 @@ async function play() {
     shine.emitRate = isSpecialDrop ? 6 : 3;
     shine.blendMode = ParticleSystem.BLENDMODE_ADD;
     shine.start();
-    return { itemId, mesh, mat, tex, shine };
+    return { itemId, mesh, mat, tex, shine, guardUntil, mustLeave: guardUntil > 0 };
   }
 
-  function dropChest(chestId: string, x: number, z: number) {
+  function dropChest(chestId: string, x: number, z: number, guardUntil = 0) {
     const frames = chestTextures[chestId];
     const mat = spriteMaterial("Dropped " + chestId, CHESTS[chestId].frames[0]);
     mat.albedoTexture = frames[0];
     const mesh = upright("Dropped " + chestId, 34, 17, mat);
     mesh.position.set(x, height(x, z) + 0.1, z - 0.6);
     cast(mesh);
-    return { chestId, frames, mat, mesh, frame: 0 };
+    return { chestId, frames, mat, mesh, frame: 0, guardUntil, mustLeave: guardUntil > 0 };
   }
 
   const goldDrops: ReturnType<typeof dropGold>[] = [];
@@ -2349,7 +2377,10 @@ async function play() {
     const isLit = spot.burnRemaining > 0;
     const woodHave = countWoodInBag();
     const kindlingMap = getKindlingCounts();
-    const kindlingIds = Array.from(kindlingMap.keys());
+    // Auto-sort kindling ascending by count so lighting a fire defaults to whichever kindling the player has the LEAST of.
+    const kindlingIds = Array.from(kindlingMap.keys()).sort(
+      (a, b) => (kindlingMap.get(a) ?? 0) - (kindlingMap.get(b) ?? 0)
+    );
     if (!fireKindlingChoice || !kindlingMap.has(fireKindlingChoice)) {
       fireKindlingChoice = kindlingIds[0] ?? null;
     }
@@ -2406,7 +2437,7 @@ async function play() {
           img.alt = def.name;
           const tag = document.createElement("span");
           tag.className = "k-tag";
-          tag.textContent = "Tinder";
+          tag.textContent = "Kindling";
           const cnt = document.createElement("small");
           cnt.textContent = `×${kindlingMap.get(id)}`;
           b.append(img, tag, cnt);
@@ -2423,7 +2454,7 @@ async function play() {
     const canAct = woodHave >= fireWoodChoice && (isLit || Boolean(fireKindlingChoice));
     fireActBtn.disabled = !canAct;
     if (!canAct) {
-      fireActBtn.innerHTML = `<img class="camp-ico-md" src="${SPRITE_FIREWOOD}" alt=""><span>${woodHave < 1 ? "NEED WOOD" : "NEED TINDER"}</span>`;
+      fireActBtn.innerHTML = `<img class="camp-ico-md" src="${SPRITE_FIREWOOD}" alt=""><span>${woodHave < 1 ? "NEED WOOD" : "NEED KINDLING"}</span>`;
     } else {
       const ico = isLit ? SPRITE_FIREWOOD : SPRITE_FIRE_ROARING;
       const lbl = isLit ? `ADD ${fireWoodChoice}× WOOD` : `LIGHT (${fireWoodChoice}×)`;
@@ -2443,6 +2474,7 @@ async function play() {
     if (!spot) return;
     fireTargetSpot = spot;
     fireWoodChoice = 1;
+    fireKindlingChoice = null;
     firePopOpen = true;
     firePopEl.hidden = false;
     syncHudOffset();
@@ -3319,7 +3351,9 @@ async function play() {
       a.mat.albedoColor.g += glow * 0.85;
     }
     a.mesh.visibility = a === hero && t < invulnUntil ? (Math.floor(t * 14) % 2 === 0 ? 0.55 : 1) : 1;
-    a.mesh.position.set(x, y + a.spec.footY, z);
+    const extraLift =
+      a.action === "death" ? (a.spec.deathLiftY ?? 0) : a.action === "attack2" ? (a.spec.atk2LiftY ?? 0) : 0;
+    a.mesh.position.set(x, y + a.spec.footY + extraLift, z);
     a.bar.position.set(x, y + a.spec.barY, z - 0.8);
     a.fill.position.copyFrom(a.bar.position);
     a.fill.position.z -= 0.1;
@@ -3474,8 +3508,8 @@ async function play() {
           closeFireUI();
           showToast(fireAnchor && fireAnchor.burnRemaining <= 0 ? "Campfire went out!" : "Left camp · Continuing run!", 1.8);
         }
-      } else if (cookOpen || firePopOpen || tradingWithGoblin) {
-        // Cooking, Fire Lighting, or actively Trading with the Goblin pauses the Bot in place; regular Bag stays live while running!
+      } else if (cookOpen || firePopOpen || tradingWithGoblin || (invOpen && nearestCampfireDist().dist < 110)) {
+        // Cooking, Fire Lighting, Trading, or managing gear inside a camp pauses the Bot in place; regular Bag on the road stays live!
         heroRunning = false;
       } else if (mode === "dev") {
         heroRunning = Boolean(devTarget && move(hero, devTarget.x, devTarget.z, heroSpeed, dt));
@@ -3515,9 +3549,11 @@ async function play() {
             let dropZ = 0;
             let hasDrop = false;
             let bestDropD = 54;
-            const scanDrops = (arr: { mesh: Mesh }[]) => {
+            const scanDrops = (arr: { mesh: Mesh; guardUntil?: number }[]) => {
               for (let i = 0; i < arr.length; i++) {
-                const pos = arr[i].mesh.position;
+                const entry = arr[i];
+                if (entry.guardUntil && time < entry.guardUntil) continue;
+                const pos = entry.mesh.position;
                 const dist = Math.hypot(hero.x - pos.x, (hero.z - pos.z) * Math.SQRT1_2);
                 if (dist < bestDropD) {
                   bestDropD = dist;
@@ -4047,6 +4083,7 @@ async function play() {
 
     for (let i = itemDrops.length - 1; i >= 0; i--) {
       const g = itemDrops[i];
+      if (time < g.guardUntil) continue;
       if (Math.hypot(hero.x - g.mesh.position.x, (hero.z - g.mesh.position.z) * Math.SQRT1_2) < 18) {
         if (inventory.addItem(g.itemId)) {
           const item = ITEMS[g.itemId];
@@ -4079,6 +4116,7 @@ async function play() {
         c.mat.albedoTexture = c.frames[chestSpin];
         c.frame = chestSpin;
       }
+      if (time < c.guardUntil) continue;
       if (Math.hypot(hero.x - c.mesh.position.x, (hero.z - c.mesh.position.z) * Math.SQRT1_2) < 18) {
         if (inventory.addItem(c.chestId)) {
           sfx.play("coin_pickup", 0.9);
