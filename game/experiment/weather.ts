@@ -135,16 +135,18 @@ uniform vec4 uWFogAnim;
 `,
       CUSTOM_FRAGMENT_BEFORE_FOG: `
 if (uWFogFocus.w > 0.002 || uWFogAnim.z > 0.002) {
-  vec2 wfDp = vec2(vPositionW.x - uWFogFocus.x, (vPositionW.z - uWFogFocus.y) * 0.70710678);
+  // Include vertical height projection (vPositionW.y * 0.65) so tall tree canopies & upright sprites are fully covered by fog rather than jutting bright over foggy ground
+  float wfProjZ = vPositionW.z + max(0.0, vPositionW.y) * 0.65;
+  vec2 wfDp = vec2(vPositionW.x - uWFogFocus.x, (wfProjZ - uWFogFocus.y) * 0.70710678);
   float wfDist = length(wfDp);
   float wfT = uWFogAnim.x;
-  float wfW1 = sin(vPositionW.x * 0.015 + wfT * 0.36 + cos(vPositionW.z * 0.011 - wfT * 0.22));
-  float wfW2 = cos(vPositionW.z * 0.017 + wfT * 0.28 - sin(vPositionW.x * 0.013 + wfT * 0.16));
+  float wfW1 = sin(vPositionW.x * 0.015 + wfT * 0.36 + cos(wfProjZ * 0.011 - wfT * 0.22));
+  float wfW2 = cos(wfProjZ * 0.017 + wfT * 0.28 - sin(vPositionW.x * 0.013 + wfT * 0.16));
   float wfWave = (wfW1 * 0.5 + wfW2 * 0.5) * uWFogAnim.y;
-  float wfH = clamp(1.0 - max(0.0, vPositionW.y) * uWFogColor.w, 0.88, 1.04);
+  float wfH = clamp(1.0 - max(0.0, vPositionW.y) * uWFogColor.w, 0.94, 1.02);
   float wfRad = smoothstep(uWFogFocus.z * 0.24, uWFogFocus.z * 1.15, wfDist + wfWave * 42.0);
   float wfMist = uWFogAnim.z * smoothstep(uWFogFocus.z * 0.14, uWFogFocus.z * 1.08, wfDist + wfWave * 54.0);
-  float wfAmt = clamp((wfRad * uWFogFocus.w + wfMist * (0.68 + 0.32 * (0.5 + wfWave))) * wfH, 0.0, 0.94);
+  float wfAmt = clamp((wfRad * uWFogFocus.w + wfMist * (0.72 + 0.28 * (0.5 + wfWave))) * wfH, 0.0, 0.94);
   if (uWFogFire.w > 0.01) {
     vec2 wfDf = vec2(vPositionW.x - uWFogFire.x, (vPositionW.z - uWFogFire.y) * 0.70710678);
     float wfFireClr = (1.0 - smoothstep(uWFogFire.z * 0.16, uWFogFire.z, length(wfDf))) * uWFogFire.w;
@@ -174,18 +176,18 @@ interface WeatherProfile {
   cloud: number;
   rain: number;
   storm: number;
-  windX: number;
+  windMag: number; // max 3D wind strength (direction shifts dynamically: straight down, left, right, north, south!)
   minDur: number;
   maxDur: number;
   label: string;
 }
 
 const WEATHER_PROFILES: Record<WeatherKind, WeatherProfile> = {
-  clear: { cloud: 0, rain: 0, storm: 0, windX: -12, minDur: 240, maxDur: 420, label: "Clear" },
-  cloudy: { cloud: 0.72, rain: 0, storm: 0, windX: -24, minDur: 75, maxDur: 135, label: "Cloudy" },
-  drizzle: { cloud: 0.82, rain: 0.34, storm: 0, windX: -36, minDur: 45, maxDur: 80, label: "Drizzle" },
-  rain: { cloud: 0.94, rain: 0.72, storm: 0.12, windX: -54, minDur: 40, maxDur: 75, label: "Rain" },
-  storm: { cloud: 1.0, rain: 1.0, storm: 1.0, windX: -95, minDur: 35, maxDur: 60, label: "Storm" },
+  clear: { cloud: 0, rain: 0, storm: 0, windMag: 10, minDur: 240, maxDur: 420, label: "Clear" },
+  cloudy: { cloud: 0.72, rain: 0, storm: 0, windMag: 18, minDur: 75, maxDur: 135, label: "Cloudy" },
+  drizzle: { cloud: 0.82, rain: 0.34, storm: 0, windMag: 16, minDur: 45, maxDur: 80, label: "Drizzle" },
+  rain: { cloud: 0.94, rain: 0.72, storm: 0.12, windMag: 52, minDur: 40, maxDur: 75, label: "Rain" },
+  storm: { cloud: 1.0, rain: 1.0, storm: 1.0, windMag: 108, minDur: 35, maxDur: 60, label: "Storm" },
 };
 
 const WEATHER_MODE_ORDER: readonly WeatherMode[] = ["auto", "clear", "cloudy", "drizzle", "rain", "storm"];
@@ -216,8 +218,8 @@ export function createWeatherSystem(
 ) {
   const slope = Math.SQRT1_2;
 
-  // --- 1. Procedural 3D Rain Streak Batch (1 draw call) ---
-  const MAX_DROPS = 210;
+  // --- 1. True 3D World-Space Volumetric Rain Particle Batch (1 draw call) ---
+  const MAX_DROPS = 240;
   const rainTex = new DynamicTexture("RainDropTex", { width: 8, height: 32 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
   {
     rainTex.hasAlpha = true;
@@ -280,24 +282,27 @@ export function createWeatherSystem(
   rainMesh.setEnabled(false);
 
   interface RainDrop {
-    ox: number; // local offset around camera X (-300..+300)
-    oz: number; // local offset around camera Z (-520..+520)
-    y: number;  // height above ground (0..260)
+    x: number; // true 3D world X
+    y: number; // true 3D world height above ground (0..280)
+    z: number; // true 3D world Z
     speed: number;
     len: number;
     width: number;
+    driftSeed: number;
   }
   const drops: RainDrop[] = Array.from({ length: MAX_DROPS }, () => ({
-    ox: (Math.random() - 0.5) * 620,
-    oz: (Math.random() - 0.5) * 1080,
-    y: Math.random() * 260,
+    x: 320 + (Math.random() - 0.5) * 620,
+    y: Math.random() * 270,
+    z: 380 + (Math.random() - 0.5) * 1080,
     speed: 245 + Math.random() * 145,
-    len: 16 + Math.random() * 16,
-    width: 1.9 + Math.random() * 1.0,
+    len: 14 + Math.random() * 15,
+    width: 1.8 + Math.random() * 1.0,
+    driftSeed: Math.random() * Math.PI * 2,
   }));
+  let dropsInitialized = false;
 
-  // --- 2. Procedural 3D Ground Puddle Splash Ripples (1 draw call) ---
-  const MAX_SPLASHES = 68;
+  // --- 2. Procedural 3D Ground Puddle Splash Ripples (1 draw call, spawned by actual 3D drop impacts) ---
+  const MAX_SPLASHES = 82;
   const splashTex = new DynamicTexture("RainSplashTex", { width: 32, height: 32 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
   {
     splashTex.hasAlpha = true;
@@ -418,8 +423,8 @@ export function createWeatherSystem(
   }
   const mistBanks: MistBank[] = Array.from({ length: 10 }, (_, idx) => {
     const m = MeshBuilder.CreatePlane("WorldMist_" + idx, { width: 1, height: 1 }, scene);
-    // Nearly horizontal canopy-level 3D mist sheets so mist floats smoothly over creatures & ground while weaving through tall treetops
-    m.rotation.x = Math.PI * 0.42;
+    // Above tall pine tree canopies (y = 238..268) so drifting 3D mist covers trees cleanly and never renders under them
+    m.rotation.x = Math.PI * 0.45;
     m.material = mistMat;
     m.isPickable = false;
     m.receiveShadows = false;
@@ -427,7 +432,7 @@ export function createWeatherSystem(
     return {
       mesh: m,
       x: 60 + Math.random() * 520,
-      y: 68 + (idx % 4) * 16 + Math.random() * 12,
+      y: 238 + (idx % 4) * 8 + Math.random() * 6,
       z: (Math.random() - 0.5) * 900,
       w: 170 + Math.random() * 130,
       h: 72 + Math.random() * 52,
@@ -446,14 +451,37 @@ export function createWeatherSystem(
   let cloudCover = 0;
   let rainIntensity = 0;
   let stormIntensity = 0;
-  let windX = -12;
+  // Multi-directional 3D wind vector (cycles naturally between straight down, left, right, northward, southward & gusts)
+  let windX = 0;
+  let windZ = 0;
+  let targetWindDirX = 0;
+  let targetWindDirZ = 0;
+  let targetWindScale = 0.15;
+  let nextWindShiftAt = 12;
 
-  // Lightning & delayed thunder queue
+  const pickNewWindVector = (nowTime: number) => {
+    const roll = Math.random();
+    if (roll < 0.30) {
+      // Nearly straight down vertical rain!
+      targetWindDirX = (Math.random() - 0.5) * 0.25;
+      targetWindDirZ = (Math.random() - 0.5) * 0.25;
+      targetWindScale = 0.08 + Math.random() * 0.18;
+    } else {
+      // Full 360-degree 3D horizontal wind direction (left, right, forward/north, backward/south, or angled)
+      const ang = Math.random() * Math.PI * 2;
+      targetWindDirX = Math.cos(ang);
+      targetWindDirZ = Math.sin(ang);
+      targetWindScale = 0.45 + Math.random() * 0.55;
+    }
+    nextWindShiftAt = nowTime + 14 + Math.random() * 16;
+  };
+  pickNewWindVector(0);
+
+  // Lightning & randomly delayed thunder queue (never dropped by rapid double strikes)
   let nextLightningAt = 6;
   let lightningFlash = 0;
   let lightningPulse2At = -1;
-  let pendingThunderAt = -1;
-  let pendingThunderPower = 0.7;
+  const pendingThunders: { at: number; power: number }[] = [];
 
   const pickNextAutoWeather = (current: WeatherKind): WeatherKind => {
     const r = Math.random();
@@ -490,8 +518,9 @@ export function createWeatherSystem(
       nextAutoSwitchAt = nowTime + 150 + Math.random() * 110;
     } else {
       targetKind = next;
+      pickNewWindVector(nowTime);
       if (next === "storm") {
-        nextLightningAt = nowTime + 2.2 + Math.random() * 3.0;
+        nextLightningAt = nowTime + 2.0 + Math.random() * 2.8;
       }
     }
   }
@@ -545,41 +574,59 @@ export function createWeatherSystem(
     cloudCover = lerp(cloudCover, prof.cloud, blend);
     rainIntensity = lerp(rainIntensity, prof.rain, blend);
     stormIntensity = lerp(stormIntensity, prof.storm, blend);
-    windX = lerp(windX, prof.windX, blend);
 
-    // Storm lightning + delayed stereo thunder
+    // Dynamic multi-directional 3D wind vector with natural gusts (straight down, left, right, north, south)
+    if (time >= nextWindShiftAt) {
+      pickNewWindVector(time);
+    }
+    const gustWave = 1 + (0.28 + stormIntensity * 0.42) * Math.sin(time * 0.47 + Math.sin(time * 0.19) * 1.4);
+    const gustSwirl = stormIntensity * 0.35 * Math.sin(time * 0.31);
+    const desiredWindMag = prof.windMag * targetWindScale * gustWave;
+    const desiredWx = (targetWindDirX * Math.cos(gustSwirl) - targetWindDirZ * Math.sin(gustSwirl)) * desiredWindMag;
+    const desiredWz = (targetWindDirX * Math.sin(gustSwirl) + targetWindDirZ * Math.cos(gustSwirl)) * desiredWindMag;
+    const windBlend = 1 - Math.exp(-0.65 * Math.max(0, dt));
+    windX = lerp(windX, desiredWx, windBlend);
+    windZ = lerp(windZ, desiredWz, windBlend);
+
+    // Storm lightning + randomly delayed stereo thunder (0.65s–3.6s speed-of-sound delay)
     if (dt > 0) {
       lightningFlash = Math.max(0, lightningFlash - dt * 3.8);
       if (lightningPulse2At > 0 && time >= lightningPulse2At) {
         lightningPulse2At = -1;
         lightningFlash = Math.max(lightningFlash, 0.72 + Math.random() * 0.25);
       }
-      if (pendingThunderAt > 0 && time >= pendingThunderAt) {
-        pendingThunderAt = -1;
-        options.onThunder?.(pendingThunderPower);
+      for (let i = pendingThunders.length - 1; i >= 0; i--) {
+        if (time >= pendingThunders[i].at) {
+          const item = pendingThunders.splice(i, 1)[0];
+          options.onThunder?.(item.power);
+        }
       }
-      if (stormIntensity > 0.38 && time >= nextLightningAt) {
-        const power = 0.45 + Math.random() * 0.55;
+      if (stormIntensity > 0.32 && time >= nextLightningAt) {
+        const power = 0.42 + Math.random() * 0.58;
         lightningFlash = 0.55 + power * 0.45;
-        if (Math.random() < 0.6) {
+        if (Math.random() < 0.55) {
           lightningPulse2At = time + 0.11 + Math.random() * 0.09;
         }
-        // Speed-of-sound delay: closer bright bolts thunder quickly (~0.45s), distant flashes rumble ~1.5s later!
-        pendingThunderPower = power;
-        pendingThunderAt = time + (1.55 - power * 1.1) + Math.random() * 0.25;
+        // Random speed-of-sound delay: nearby bright bolts thunder in 0.65–1.5s; distant flashes rumble 1.8–3.6s later
+        const delay = 0.65 + (1 - power) * 1.9 + Math.random() * 1.05;
+        pendingThunders.push({ at: time + delay, power });
         nextLightningAt = time + (7.5 + Math.random() * 13.5) / Math.max(0.5, stormIntensity);
       }
     }
 
-    // --- Update 3D World Fog Uniforms (Night Indigo Fog + Rainy/Cloudy Daytime Blue-White Mist) ---
+    // --- Update 3D World Fog Uniforms (Night Indigo Fog + Soft Dusk/Dawn Twilight + 10-15% Rainy Day Mist) ---
     const dayFactor = Math.max(0, 1 - nightFactor * 1.15);
     const dayMistFactor = dayFactor * cloudCover; // Blue-white fog ONLY on rainy/cloudy days!
-    const nightFogBase = Math.max(0, nightFactor * 0.88 + duskFactor * 0.30 + dawnFactor * 0.34);
+    // Deep night fog ramps cleanly only in true Night (nightFactor > 0.66); Dusk & Dawn get 66%-reduced soft twilight fog!
+    const deepNightK = Math.max(0, Math.min(1, (nightFactor - 0.66) / 0.30));
+    const deepNight = deepNightK * deepNightK * (3 - 2 * deepNightK);
+    const duskDawnFog = Math.max(duskFactor * 0.21, dawnFactor * 0.24);
+    const nightFogBase = Math.max(deepNight * 0.88, duskDawnFog);
 
     // Color blends smoothly:
     // - Rainy/Cloudy Day -> cozy blue-white atmospheric mist (0.76, 0.86, 0.96)
-    // - Dusk -> warm dark violet-amber twilight (0.14, 0.08, 0.12)
-    // - Dawn -> cool misty blue-slate (0.20, 0.28, 0.42)
+    // - Dusk -> warm dark violet-amber twilight (0.15, 0.08, 0.13)
+    // - Dawn -> cool misty blue-slate (0.20, 0.28, 0.44)
     // - Night -> deep moonlit indigo-navy (0.03, 0.045, 0.105), lifted slightly misty slate when raining
     let fr = 0.03 + rainIntensity * 0.035;
     let fg = 0.045 + rainIntensity * 0.05;
@@ -595,8 +642,7 @@ export function createWeatherSystem(
       fb = lerp(fb, 0.44 + cloudCover * 0.24, dawnFactor);
     }
     if (dayMistFactor > 0.01) {
-      // Cozy bright blue-white daytime fog on cloudy/rainy days (slightly cooler slate in heavy storm)
-      const stormMute = 1 - stormIntensity * 0.16;
+      const stormMute = 1 - stormIntensity * 0.14;
       const mr = 0.76 * stormMute;
       const mg = 0.86 * stormMute;
       const mb = 0.96 * stormMute;
@@ -611,17 +657,17 @@ export function createWeatherSystem(
       fb = lerp(fb, 1.0, lightningFlash * 0.45);
     }
 
-    const baseFogRad = Math.min(viewHalfW, viewHalfH) * (1.28 - nightFactor * 0.34);
+    const baseFogRad = Math.min(viewHalfW, viewHalfH) * (1.28 - deepNight * 0.34);
     worldFogState.focusX = heroX;
     worldFogState.focusZ = heroZ;
     worldFogState.radius = Math.max(150, baseFogRad);
     worldFogState.strength = fogScale <= 0 ? 0 : Math.min(0.92, nightFogBase * fogScale);
-    // Rainy/cloudy daytime blue-white fog kept light & airy (66% reduced from initial pass)
-    worldFogState.dayMist = fogScale <= 0 ? 0 : Math.min(0.22, dayMistFactor * (0.115 + rainIntensity * 0.075) * Math.min(1.2, fogScale));
+    // Heavy rain/cloudy daytime blue-white fog strictly capped to 10-15% combined opacity (shader <= 11.5% + mist <= 4%)
+    worldFogState.dayMist = fogScale <= 0 ? 0 : Math.min(0.115, dayMistFactor * (0.06 + rainIntensity * 0.045) * Math.min(1.15, fogScale));
     worldFogState.r = fr;
     worldFogState.g = fg;
     worldFogState.b = fb;
-    worldFogState.heightFalloff = lerp(0.0007, 0.0011, dayMistFactor);
+    worldFogState.heightFalloff = 0.00025;
     worldFogState.time = time;
     worldFogState.driftAmp = 0.22 + cloudCover * 0.28;
 
@@ -643,11 +689,12 @@ export function createWeatherSystem(
       worldFogState.flashStrength = 0;
     }
 
-    // --- Update 3D Drifting World-Space Mist Banks ---
-    const wantMistStrength =
-      fogScale <= 0 ? 0 : Math.max(dayMistFactor * (0.155 + rainIntensity * 0.09), nightFactor * 0.28) * Math.min(1.2, fogScale);
-    const zSpan = (viewHalfH + 140) / slope;
-    const xSpan = viewHalfW + 140;
+    // --- Update 3D Drifting World-Space Mist Banks (above tall pine canopies so mist covers trees cleanly) ---
+    const dayMistCap = dayMistFactor * (0.045 + rainIntensity * 0.025);
+    const nightMistCap = deepNight * 0.26;
+    const wantMistStrength = fogScale <= 0 ? 0 : Math.max(dayMistCap, nightMistCap) * Math.min(1.15, fogScale);
+    const zSpan = (viewHalfH + 160) / slope;
+    const xSpan = viewHalfW + 150;
     if (!mistInitialized) {
       mistInitialized = true;
       for (const b of mistBanks) {
@@ -655,8 +702,7 @@ export function createWeatherSystem(
         b.z = camZ + (Math.random() - 0.5) * zSpan * 2;
       }
     }
-    if (wantMistStrength > 0.02) {
-      // Mist tint: crisp blue-white on cloudy/rainy days, silvery indigo-blue at night
+    if (wantMistStrength > 0.015) {
       const mistR = lerp(0.28, 0.80, dayMistFactor);
       const mistG = lerp(0.36, 0.90, dayMistFactor);
       const mistB = lerp(0.56, 0.98, dayMistFactor);
@@ -665,18 +711,17 @@ export function createWeatherSystem(
         Math.min(1, mistG + lightningFlash * 0.35),
         Math.min(1, mistB + lightningFlash * 0.35)
       );
+      const maxVis = lerp(0.26, 0.045, dayMistFactor);
       for (const b of mistBanks) {
         if (!b.mesh.isEnabled()) b.mesh.setEnabled(true);
-        b.x += (b.speedX + windX * 0.22) * dt;
-        b.z += b.speedZ * dt;
-        // Seamless world wrap around camera so you continually walk through fresh 3D banks of mist
+        b.x += (b.speedX * 0.4 + windX * 0.25) * dt;
+        b.z += (b.speedZ * 0.4 + windZ * 0.25) * dt;
         if (b.x < camX - xSpan) b.x += xSpan * 2;
         else if (b.x > camX + xSpan) b.x -= xSpan * 2;
         if (b.z < camZ - zSpan) b.z += zSpan * 2;
         else if (b.z > camZ + zSpan) b.z -= zSpan * 2;
         b.mesh.position.set(b.x, b.y + Math.sin(time * 0.6 + b.phase) * 2.5, b.z);
         b.mesh.scaling.set(b.w, b.h, 1);
-        // Gently thin out mist banks right over the Bot & lit campfire so visibility stays clear
         const dHero = Math.hypot(b.x - heroX, (b.z - heroZ) * slope);
         let clearMult = Math.min(1, Math.max(0.25, (dHero - 36) / 110));
         if (nearestFire) {
@@ -684,7 +729,7 @@ export function createWeatherSystem(
           clearMult *= Math.min(1, Math.max(0.18, (dFire - 30) / 130));
         }
         const breath = 0.82 + 0.18 * Math.sin(time * 0.8 + b.phase);
-        b.mesh.visibility = Math.min(0.42, b.baseAlpha * wantMistStrength * clearMult * breath);
+        b.mesh.visibility = Math.min(maxVis, b.baseAlpha * wantMistStrength * clearMult * breath);
       }
     } else {
       for (const b of mistBanks) {
@@ -692,65 +737,113 @@ export function createWeatherSystem(
       }
     }
 
-    // --- Update 3D Falling Raindrop Streaks (1 draw call) ---
-    const dCamX = camX - lastCamX;
-    const dCamZ = camZ - lastCamZ;
+    // --- Update True 3D World-Space Volumetric Rain Particles (1 draw call, velocity-aligned 3D ribbons) ---
     lastCamX = camX;
     lastCamZ = camZ;
 
-    const activeDrops = rainIntensity > 0.015 ? Math.min(MAX_DROPS, Math.max(24, Math.round(rainIntensity * MAX_DROPS))) : 0;
+    const activeDrops = rainIntensity > 0.015 ? Math.min(MAX_DROPS, Math.max(28, Math.round(rainIntensity * MAX_DROPS))) : 0;
     if (activeDrops > 0) {
       if (!rainMesh.isEnabled()) rainMesh.setEnabled(true);
-      const wrapX = viewHalfW + 90;
-      const wrapZ = (viewHalfH + 120) / slope;
+      const wrapX = viewHalfW + 105;
+      const wrapZ = (viewHalfH + 140) / slope;
+      if (!dropsInitialized) {
+        dropsInitialized = true;
+        for (const d of drops) {
+          d.x = camX + (Math.random() - 0.5) * wrapX * 2;
+          d.z = camZ + (Math.random() - 0.5) * wrapZ * 2;
+          d.y = Math.random() * 270;
+        }
+      }
       // Brighter crisp silver-blue streaks by day, softly moonlit cool blue-silver at night
-      const rCol = lerp(0.86, 0.56, nightFactor) + lightningFlash * 0.35;
-      const gCol = lerp(0.94, 0.68, nightFactor) + lightningFlash * 0.32;
-      const bCol = lerp(1.0, 0.86, nightFactor) + lightningFlash * 0.18;
+      const rCol = lerp(0.86, 0.58, nightFactor) + lightningFlash * 0.35;
+      const gCol = lerp(0.94, 0.70, nightFactor) + lightningFlash * 0.32;
+      const bCol = lerp(1.0, 0.88, nightFactor) + lightningFlash * 0.18;
       rainMat.emissiveColor.set(Math.min(1, rCol), Math.min(1, gCol), Math.min(1, bCol));
-      rainMat.alpha = Math.min(0.86, 0.42 + rainIntensity * 0.44);
+      rainMat.alpha = Math.min(0.82, 0.38 + rainIntensity * 0.42);
 
       const speedMult = 0.82 + rainIntensity * 0.42 + stormIntensity * 0.28;
-      const slantX = windX * 0.055; // visual horizontal lean along each raindrop streak
       let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
 
       for (let i = 0; i < activeDrops; i++) {
         const d = drops[i];
-        d.ox += (windX * dt) - dCamX;
-        d.oz -= dCamZ;
-        d.y -= d.speed * speedMult * dt;
-        if (d.y <= 0) {
-          d.y = 220 + Math.random() * 75;
-          d.ox = (Math.random() - 0.5) * wrapX * 2;
-          d.oz = (Math.random() - 0.5) * wrapZ * 2;
-        }
-        if (d.ox < -wrapX) d.ox += wrapX * 2;
-        else if (d.ox > wrapX) d.ox -= wrapX * 2;
-        if (d.oz < -wrapZ) d.oz += wrapZ * 2;
-        else if (d.oz > wrapZ) d.oz -= wrapZ * 2;
+        // Per-particle 3D velocity with subtle turbulence so drops feel genuinely volumetric & organic
+        const turb = 8 + stormIntensity * 14;
+        const vx = windX + Math.sin(time * 2.1 + d.driftSeed) * turb;
+        const vy = d.speed * speedMult;
+        const vz = windZ + Math.cos(time * 1.9 + d.driftSeed * 1.3) * turb;
 
-        const wx = camX + d.ox;
-        const wz = camZ + d.oz;
-        const wy = d.y;
+        d.x += vx * dt;
+        d.y -= vy * dt;
+        d.z += vz * dt;
+
+        // When a real 3D raindrop strikes the ground (y <= 0), spawn a 3D puddle ripple right where it landed!
+        if (d.y <= 0) {
+          if (
+            dt > 0 &&
+            splashes.length < MAX_SPLASHES &&
+            Math.abs(d.x - camX) <= viewHalfW + 25 &&
+            Math.abs(d.z - camZ) <= (viewHalfH + 35) / slope &&
+            Math.random() < 0.42 + rainIntensity * 0.38
+          ) {
+            splashes.push({
+              x: d.x,
+              z: d.z,
+              age: 0,
+              dur: 0.22 + Math.random() * 0.15,
+              maxR: 3.4 + Math.random() * 3.8,
+            });
+          }
+          d.y = 225 + Math.random() * 80;
+          d.x = camX + (Math.random() - 0.5) * wrapX * 2;
+          d.z = camZ + (Math.random() - 0.5) * wrapZ * 2;
+        }
+
+        // Seamless 3D world-volume wrapping around camera (drops stay world-anchored as you run through them!)
+        if (d.x < camX - wrapX) d.x += wrapX * 2;
+        else if (d.x > camX + wrapX) d.x -= wrapX * 2;
+        if (d.z < camZ - wrapZ) d.z += wrapZ * 2;
+        else if (d.z > camZ + wrapZ) d.z -= wrapZ * 2;
+
+        // True 3D velocity-aligned camera-faced ribbon: cross(travelDir, cameraViewDir(0, -slope, slope))
+        const vMag = Math.hypot(vx, vy, vz) || 1;
+        const dx = vx / vMag;
+        const dy = -vy / vMag;
+        const dz = vz / vMag;
+        const sxRaw = (dy + dz) * slope;
+        const syRaw = -dx * slope;
+        const szRaw = -dx * slope;
+        const sMag = Math.hypot(sxRaw, syRaw, szRaw) || 1;
         const hw = d.width * 0.5;
+        const sx = (sxRaw / sMag) * hw;
+        const sy = (syRaw / sMag) * hw;
+        const sz = (szRaw / sMag) * hw;
+
         const len = d.len * (0.85 + rainIntensity * 0.35);
-        const topX = wx - slantX * (len * 0.25);
-        const topY = wy + len;
+        const bx = d.x;
+        const by = d.y;
+        const bz = d.z;
+        const tx = bx - dx * len;
+        const ty = by - dy * len;
+        const tz = bz - dz * len;
+
         const pi = i * 12;
-        rainPos[pi] = wx - hw; rainPos[pi + 1] = wy; rainPos[pi + 2] = wz;
-        rainPos[pi + 3] = wx + hw; rainPos[pi + 4] = wy; rainPos[pi + 5] = wz;
-        rainPos[pi + 6] = topX + hw; rainPos[pi + 7] = topY; rainPos[pi + 8] = wz;
-        rainPos[pi + 9] = topX - hw; rainPos[pi + 10] = topY; rainPos[pi + 11] = wz;
-        if (wx < minX) minX = wx; if (wx > maxX) maxX = wx;
-        if (wy < minY) minY = wy; if (topY > maxY) maxY = topY;
-        if (wz < minZ) minZ = wz; if (wz > maxZ) maxZ = wz;
+        rainPos[pi] = bx - sx; rainPos[pi + 1] = by - sy; rainPos[pi + 2] = bz - sz;
+        rainPos[pi + 3] = bx + sx; rainPos[pi + 4] = by + sy; rainPos[pi + 5] = bz + sz;
+        rainPos[pi + 6] = tx + sx; rainPos[pi + 7] = ty + sy; rainPos[pi + 8] = tz + sz;
+        rainPos[pi + 9] = tx - sx; rainPos[pi + 10] = ty - sy; rainPos[pi + 11] = tz - sz;
+
+        if (bx < minX) minX = bx; if (bx > maxX) maxX = bx;
+        if (tx < minX) minX = tx; if (tx > maxX) maxX = tx;
+        if (by < minY) minY = by; if (ty > maxY) maxY = ty;
+        if (bz < minZ) minZ = bz; if (bz > maxZ) maxZ = bz;
+        if (tz < minZ) minZ = tz; if (tz > maxZ) maxZ = tz;
       }
       rainMesh.updateVerticesData(VertexBuffer.PositionKind, rainPos, false, false);
       rainMesh.subMeshes[0].verticesCount = activeDrops * 4;
       rainMesh.subMeshes[0].indexCount = activeDrops * 6;
       rainBounds.reConstruct(
-        tmpMin.set(minX - 4, minY, minZ - 4),
-        tmpMax.set(maxX + 4, maxY, maxZ + 4),
+        tmpMin.set(minX - 4, minY - 2, minZ - 4),
+        tmpMax.set(maxX + 4, maxY + 2, maxZ + 4),
         rainMesh.getWorldMatrix()
       );
     } else if (rainMesh.isEnabled()) {
@@ -759,23 +852,6 @@ export function createWeatherSystem(
     }
 
     // --- Update 3D Ground Puddle Splash Ripples (1 draw call) ---
-    if (rainIntensity > 0.03 && dt > 0) {
-      splashAccum += dt * (24 + rainIntensity * 115);
-      const wrapX = viewHalfW + 30;
-      const wrapZ = (viewHalfH + 40) / slope;
-      while (splashAccum >= 1) {
-        splashAccum -= 1;
-        if (splashes.length < MAX_SPLASHES) {
-          splashes.push({
-            x: camX + (Math.random() - 0.5) * wrapX * 2,
-            z: camZ + (Math.random() - 0.5) * wrapZ * 2,
-            age: 0,
-            dur: 0.22 + Math.random() * 0.14,
-            maxR: 3.5 + Math.random() * 3.8,
-          });
-        }
-      }
-    }
     for (let i = splashes.length - 1; i >= 0; i--) {
       splashes[i].age += dt;
       if (splashes[i].age >= splashes[i].dur) splashes.splice(i, 1);
