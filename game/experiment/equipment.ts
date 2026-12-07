@@ -56,6 +56,9 @@ export interface ItemDef {
   sheet?: string;
   /** Optional 32x32 PixelLab icon URL; falls back to prototype icon */
   icon?: string;
+  /** Wooden weapons can burn as campfire wood fuel; Cloth armor can burn as campfire kindling */
+  isFuel?: boolean;
+  isKindling?: boolean;
   /** Simple shape colors for prototype 32x32 icon rendering */
   palette: [string, string, string];
 }
@@ -420,6 +423,21 @@ export function isLoot(id: string): boolean {
   return id in LOOT;
 }
 
+/** Whether `id` can burn as campfire wood fuel (Firewood bundles or wooden weapons). */
+export function isCampFuel(id: string): boolean {
+  return Boolean(LOOT[id]?.isFuel || ITEMS[id]?.isFuel);
+}
+
+/** Whether `id` can serve as campfire kindling (Dry Grass, Battle Scraps, or unequipped Cloth armor). */
+export function isCampKindling(id: string): boolean {
+  return Boolean(LOOT[id]?.isKindling || ITEMS[id]?.isKindling);
+}
+
+/** Resolve the icon URL for any gear, loot, or chest ID. */
+export function getItemIcon(id: string): string | undefined {
+  return ITEMS[id]?.icon ?? LOOT[id]?.icon ?? CHESTS[id]?.frames[0];
+}
+
 const ARMOR_SLOT_ORDER: Partial<Record<EquipSlot, number>> = {
   head: 0,
   shoulders: 1,
@@ -675,6 +693,7 @@ function buildClothItems(): Record<string, ItemDef> {
         sellPrice: CLOTH_SELL[star],
         sheet: `./equipment/${id}.png`,
         icon: `./equipment/icons/${id}.png`,
+        isKindling: true,
         palette: CLOTH_PALETTES[star],
       };
     }
@@ -695,6 +714,7 @@ const WEAPON_ITEMS: Record<string, ItemDef> = {
     price: 9,
     sellPrice: 3,
     icon: "./equipment/icons/weapon-club.png",
+    isFuel: true,
     palette: ["#b38756", "#805a34", "#4a321b"],
   },
   "weapon-club-1": {
@@ -708,6 +728,7 @@ const WEAPON_ITEMS: Record<string, ItemDef> = {
     price: 20,
     sellPrice: 8,
     icon: "./equipment/icons/weapon-club-1.png",
+    isFuel: true,
     palette: ["#c29460", "#7c5838", "#4d4640"],
   },
   "weapon-shank-0": {
@@ -748,6 +769,7 @@ const WEAPON_ITEMS: Record<string, ItemDef> = {
     price: 12,
     sellPrice: 5,
     icon: "./equipment/icons/weapon-bow.png",
+    isFuel: true,
     palette: ["#b88d59", "#855d34", "#4a331d"],
   },
   "weapon-hammer-0": {

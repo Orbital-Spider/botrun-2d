@@ -73,12 +73,19 @@ main.inv-open #top-left{display:none}
 /* Toast + Harmonized Camp Actions & Popups (70% black, centered below player & strictly above HUD) */
 main{--hud-bottom:168px}
 output{
-  position:absolute;bottom:calc(var(--hud-bottom) + 72px);left:50%;transform:translateX(-50%);
-  max-width:min(280px,calc(100% - 24px));text-align:center;
-  background:rgba(0,0,0,0.7);color:#fff4d8;border:1px solid #6b563c;border-radius:4px;
-  padding:4px 9px;font:600 10.5px/1.25 system-ui;pointer-events:none;z-index:18;
-  text-shadow:1px 1px 0 #000;
+  position:absolute;bottom:calc(var(--hud-bottom) + 70px);left:50%;transform:translateX(-50%);
+  max-width:min(316px,calc(100% - 18px));
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  background:rgba(0,0,0,0.78);color:#fff4d8;border:1.5px solid #6b5a42;border-radius:7px;
+  padding:7px 11px;font:700 13px/1.25 system-ui;pointer-events:none;z-index:25;
+  box-shadow:0 6px 18px #000b;text-shadow:1px 1px 0 #000;text-align:left;
 }
+output[hidden]{display:none}
+#fire-pop:not([hidden])~output,#cook-pop:not([hidden])~output{bottom:calc(var(--hud-bottom) + 128px)}
+output .toast-ico{
+  width:28px;height:28px;image-rendering:pixelated;object-fit:contain;flex:0 0 28px;display:block;
+}
+output .toast-ico[hidden]{display:none}
 #camp-actions{
   position:absolute;bottom:var(--hud-bottom);left:50%;transform:translateX(-50%);
   display:flex;align-items:center;justify-content:center;gap:5px;flex-wrap:wrap;
@@ -86,8 +93,8 @@ output{
 }
 #camp-actions[hidden]{display:none}
 #camp-btn,#cook-btn,#fire-btn,#trade-btn{
-  background:rgba(0,0,0,0.7);border:1.5px solid #d4b66a;color:#fff4d8;
-  height:64px;padding:0 10px 0 7px;border-radius:6px;font:800 12px/1.15 system-ui;letter-spacing:.25px;
+  background:rgba(0,0,0,0.7);border:1.5px solid #6b5a42;color:#fff4d8;
+  height:58px;padding:0 10px 0 7px;border-radius:6px;font:800 12px/1.15 system-ui;letter-spacing:.25px;
   box-shadow:0 3px 10px #0009;text-shadow:1px 1px 0 #000;white-space:nowrap;
   display:inline-flex;align-items:center;gap:5px;flex:0 1 auto;
 }
@@ -100,101 +107,103 @@ output{
 .camp-ico-sm{
   width:18px;height:18px;image-rendering:pixelated;object-fit:contain;flex-shrink:0;pointer-events:none;
 }
-.fire-head-title{display:inline-flex;align-items:center;gap:5px;min-width:0}
+.fire-head-title{display:inline-flex;align-items:center;gap:5px;min-width:0;overflow:hidden}
 .fire-wood-pill{
   display:inline-flex;align-items:center;gap:3px;padding:1px 5px;border-radius:4px;
-  background:rgba(0,0,0,0.7);border:1px solid #5e4b36;font:800 10px/1 system-ui;color:#ffe6a8;
-  margin-left:auto;
+  background:rgba(0,0,0,0.7);border:1px solid #594a38;font:800 10px/1 system-ui;color:#ffe6a8;
+  margin-left:auto;flex-shrink:0;
 }
 #camp-btn:active,#cook-btn:active,#fire-btn:active,#trade-btn:active{transform:scale(.96)}
 #camp-btn[hidden],#cook-btn[hidden],#fire-btn[hidden],#trade-btn[hidden]{display:none}
-#camp-btn.resting{border-color:#72db5c;color:#e7ffd9}
-#cook-btn{border-color:#f09642;color:#ffebd2}
-#fire-btn{border-color:#f7c948;color:#fff3d1}
-#trade-btn{border-color:#98db63;color:#e9ffcf}
+#camp-btn.resting{color:#fff7e2;background:rgba(18,22,16,0.76)}
 
-/* Compact Campfire Lighting / Stoking Popup (responsive, centered below player, strictly above HUD) */
+/* Compact Campfire Lighting / Stoking Popup (neutral border, 1-row when stoking, strictly above HUD) */
 #fire-pop{
   position:absolute;left:50%;bottom:var(--hud-bottom);transform:translateX(-50%);z-index:24;
-  width:min(296px,calc(100% - 16px));background:rgba(0,0,0,0.7);
-  border:1.5px solid #6b563c;border-radius:6px;box-shadow:0 6px 20px #000a;
-  padding:6px 7px;display:flex;flex-direction:column;gap:5px;color:#f5efe0;
+  width:min(324px,calc(100% - 12px));background:rgba(0,0,0,0.74);
+  border:1.5px solid #6b5a42;border-radius:6px;box-shadow:0 6px 20px #000a;
+  padding:5px 6px;display:flex;flex-direction:column;gap:4px;color:#f5efe0;
 }
 #fire-pop[hidden]{display:none}
-.fire-sub{font:700 10px/1.15 system-ui;color:#d6c6a5;text-shadow:1px 1px 0 #000}
+.fire-sub{font:700 10px/1.15 system-ui;color:#d6c6a5;text-shadow:1px 1px 0 #000;white-space:nowrap}
+.fire-body{display:flex;flex-direction:column;gap:4px}
+#fire-pop.is-stoke .fire-body{flex-direction:row;align-items:stretch;flex-wrap:wrap}
 .fire-wood-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+#fire-pop.is-stoke .fire-wood-row{flex:1 1 160px}
 .fire-wood-btn{
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
-  height:42px;padding:3px 4px;border-radius:4px;min-width:0;
-  background:rgba(0,0,0,0.7);border:1.5px solid #5e4b36;color:#fff4d8;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  height:40px;padding:2px 3px;border-radius:4px;min-width:0;
+  background:rgba(0,0,0,0.7);border:1.5px solid #594a38;color:#fff4d8;
 }
-.fire-wood-top{display:inline-flex;align-items:center;gap:3px}
-.fire-wood-btn.sel{border-color:#f7c948;background:rgba(46,32,6,0.75);box-shadow:inset 0 0 8px #ffd44d44}
+#fire-pop.is-stoke .fire-wood-btn{height:48px}
+.fire-wood-top{display:inline-flex;align-items:center;gap:2px}
+.fire-wood-btn.sel{border-color:#d8ba72;background:rgba(46,34,12,0.78)}
 .fire-wood-btn:disabled{opacity:.36;cursor:default}
-.fire-wood-btn b{font:800 11px/1 system-ui;color:#ffe6a8;text-shadow:1px 1px 0 #000}
-.fire-wood-btn small{font:700 9px/1 system-ui;color:#c9b896}
-.fire-action-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:5px}
+.fire-wood-btn b{font:800 10.5px/1 system-ui;color:#ffe6a8;text-shadow:1px 1px 0 #000}
+.fire-wood-btn small{font:700 8.5px/1 system-ui;color:#c9b896}
+.fire-action-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:4px}
+#fire-pop.is-stoke .fire-action-row{flex:0 1 auto}
 .fire-kindling-row{display:flex;flex-wrap:wrap;gap:4px;align-items:stretch;flex:0 1 auto;max-width:100%}
 .fire-kindling-row[hidden]{display:none}
 .fire-kindling-btn{
-  position:relative;width:46px;min-height:52px;border-radius:5px;flex:0 0 auto;
-  background:rgba(0,0,0,0.7);border:1.5px solid #5e4b36;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:2px;
+  position:relative;width:44px;height:48px;border-radius:5px;flex:0 0 auto;
+  background:rgba(0,0,0,0.7);border:1.5px solid #594a38;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;padding:2px;
 }
-.fire-kindling-btn.sel{border-color:#f7c948;background:rgba(46,32,6,0.75);box-shadow:inset 0 0 8px #ffd44d44}
-.fire-kindling-btn img{width:32px;height:32px;image-rendering:pixelated;object-fit:contain;pointer-events:none}
-.fire-kindling-btn .k-tag{font:800 7.5px/1 system-ui;color:#d6c6a5;letter-spacing:.2px;text-transform:uppercase;pointer-events:none}
+.fire-kindling-btn.sel{border-color:#d8ba72;background:rgba(46,34,12,0.78)}
+.fire-kindling-btn img{width:28px;height:28px;image-rendering:pixelated;object-fit:contain;pointer-events:none}
+.fire-kindling-btn .k-tag{font:800 7px/1 system-ui;color:#d6c6a5;letter-spacing:.15px;text-transform:uppercase;pointer-events:none}
 .fire-kindling-btn small{
-  position:absolute;right:3px;top:2px;font:800 9.5px/1 system-ui;color:#fff6de;
+  position:absolute;right:2px;top:1px;font:800 9px/1 system-ui;color:#fff6de;
   text-shadow:1px 1px 0 #000,-1px 0 0 #000;pointer-events:none;
 }
 .fire-kindling-miss{
-  width:52px;min-height:52px;border-radius:5px;padding:3px;text-align:center;flex:0 0 auto;
-  background:rgba(36,16,12,0.7);border:1.5px dashed #8a5040;
+  width:52px;height:48px;border-radius:5px;padding:3px;text-align:center;flex:0 0 auto;
+  background:rgba(36,16,12,0.7);border:1.5px dashed #7a5244;
   display:flex;align-items:center;justify-content:center;
   font:700 8.5px/1.15 system-ui;color:#e0b0a0;
 }
 #fire-act{
-  flex:1 1 124px;min-width:124px;height:64px;padding:0 10px;border-radius:5px;font:900 13.5px/1.15 system-ui;letter-spacing:.35px;
+  flex:1 1 112px;min-width:112px;height:48px;padding:0 10px;border-radius:5px;font:900 12.5px/1.1 system-ui;letter-spacing:.3px;
   background:#f7c948;border:1.5px solid #161510;color:#14120c;white-space:nowrap;
   text-shadow:none;box-shadow:0 2px 0 #161510;
-  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
 }
 #fire-act:active:not(:disabled){transform:translateY(1px)}
 #fire-act:disabled{opacity:.38;cursor:default}
 
-/* Compact Campfire Cooking Popup (responsive, centered below player, strictly above HUD) */
+/* Compact Campfire Cooking Popup (neutral border, single compact row under gauge) */
 #cook-pop{
   position:absolute;left:50%;bottom:var(--hud-bottom);transform:translateX(-50%);z-index:24;
-  width:min(296px,calc(100% - 16px));background:rgba(0,0,0,0.7);
-  border:1.5px solid #6b563c;border-radius:6px;box-shadow:0 6px 20px #000a;
-  padding:6px 7px;display:flex;flex-direction:column;gap:5px;color:#f5efe0;
+  width:min(324px,calc(100% - 12px));background:rgba(0,0,0,0.74);
+  border:1.5px solid #6b5a42;border-radius:6px;box-shadow:0 6px 20px #000a;
+  padding:5px 6px;display:flex;flex-direction:column;gap:4px;color:#f5efe0;
 }
 #cook-pop[hidden]{display:none}
 .cook-head{display:flex;align-items:center;justify-content:space-between;gap:5px}
-.cook-head b{font:800 11.5px/1 system-ui;letter-spacing:.45px;color:#ffe6a8;text-shadow:1px 1px 0 #000}
+.cook-head b{font:800 11px/1 system-ui;letter-spacing:.4px;color:#ffe6a8;text-shadow:1px 1px 0 #000;flex-shrink:0}
 .cook-close{
-  width:24px;height:24px;border-radius:4px;background:rgba(0,0,0,0.7);border:1px solid #6b563c;
-  color:#f5e4c2;font:700 15px/1 system-ui;display:flex;align-items:center;justify-content:center;flex-shrink:0;
+  width:22px;height:22px;border-radius:4px;background:rgba(0,0,0,0.7);border:1px solid #594a38;
+  color:#f5e4c2;font:700 14px/1 system-ui;display:flex;align-items:center;justify-content:center;flex-shrink:0;
 }
-.cook-action-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:5px}
+.cook-action-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:4px}
 .cook-list{display:flex;flex-wrap:wrap;gap:4px;align-items:stretch;flex:0 1 auto;max-width:100%}
 .cook-item{
-  position:relative;width:48px;min-height:52px;border-radius:5px;flex:0 0 auto;
-  background:rgba(0,0,0,0.7);border:1.5px solid #5e4b36;
+  position:relative;width:44px;height:48px;border-radius:5px;flex:0 0 auto;
+  background:rgba(0,0,0,0.7);border:1.5px solid #594a38;
   display:flex;align-items:center;justify-content:center;
 }
-.cook-item.sel{border-color:#f7c948;background:rgba(46,32,6,0.75);box-shadow:inset 0 0 8px #ffd44d44}
-.cook-item img{width:32px;height:32px;image-rendering:pixelated;object-fit:contain;pointer-events:none}
+.cook-item.sel{border-color:#d8ba72;background:rgba(46,34,12,0.78)}
+.cook-item img{width:30px;height:30px;image-rendering:pixelated;object-fit:contain;pointer-events:none}
 .cook-item small{
-  position:absolute;right:3px;bottom:2px;font:800 10px/1 system-ui;color:#fff6de;
+  position:absolute;right:2px;bottom:1px;font:800 9.5px/1 system-ui;color:#fff6de;
   text-shadow:1px 1px 0 #000,-1px 0 0 #000;pointer-events:none;
 }
 .cook-empty{font:600 10px/1.25 system-ui;color:#bfb095;align-self:center;padding:0 4px}
 .cook-gauge-wrap{display:flex;flex-direction:column;gap:2px}
-.cook-labels{display:flex;justify-content:space-between;font:800 9px/1 system-ui;color:#cbbba0;letter-spacing:.2px}
+.cook-labels{display:flex;justify-content:space-between;font:800 8.5px/1 system-ui;color:#cbbba0;letter-spacing:.2px}
 .cook-bar{
-  position:relative;height:20px;border-radius:4px;overflow:hidden;border:1.5px solid #69543a;
+  position:relative;height:18px;border-radius:4px;overflow:hidden;border:1.5px solid #594a38;
   background:linear-gradient(90deg,
     #4b1510 0%,#4b1510 12%,
     #5c5852 12%,#5c5852 34%,
@@ -213,21 +222,21 @@ output{
   box-shadow:0 0 6px #fff59d,0 0 3px #ffffff;
 }
 #cook-act{
-  flex:1 1 124px;min-width:124px;height:64px;padding:0 10px;border-radius:5px;font:900 13.5px/1.15 system-ui;letter-spacing:.35px;
+  flex:1 1 112px;min-width:112px;height:48px;padding:0 10px;border-radius:5px;font:900 12.5px/1.1 system-ui;letter-spacing:.3px;
   background:#f7c948;border:1.5px solid #161510;color:#14120c;white-space:nowrap;
   text-shadow:none;box-shadow:0 2px 0 #161510;
-  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
 }
 #cook-act.sizzling{
-  background:#4fd632;border-color:#16360e;color:#0e1c0a;
-  box-shadow:0 2px 0 #16360e;
+  background:#fff0b3;border-color:#161510;color:#14120c;
+  box-shadow:0 2px 0 #161510;
 }
 #cook-act:disabled{opacity:.38;cursor:default}
 #cook-result{
-  min-height:22px;display:flex;align-items:center;gap:5px;padding:3px 6px;
-  background:rgba(0,0,0,0.7);border:1px solid #4a3f30;border-radius:4px;font:600 10.5px/1.2 system-ui;color:#f3e5c6;
+  flex:1;min-width:0;display:inline-flex;align-items:center;gap:4px;
+  font:600 10px/1.15 system-ui;color:#d6c6a5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
-#cook-result img{width:20px;height:20px;image-rendering:pixelated;object-fit:contain}
+#cook-result img{width:18px;height:18px;image-rendering:pixelated;object-fit:contain;flex-shrink:0}
 
 /* WoW-style Food & Drink Action Bar Slots (inline between Gold Shots & Golden Potion) */
 #btn-food,#btn-drink{
@@ -549,14 +558,20 @@ output{
     <span id="fire-wood-have" class="fire-wood-pill"><img class="camp-ico-sm" src="./equipment/icons/loot-firewood.png" alt=""><b>0</b></span>
     <button id="fire-close" class="cook-close" type="button" aria-label="Close campfire fuel">×</button>
   </div>
-  <div id="fire-wood-row" class="fire-wood-row"></div>
-  <div class="fire-action-row">
-    <div id="fire-kindling-row" class="fire-kindling-row"></div>
-    <button id="fire-act" type="button"><img class="camp-ico-md" src="./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png" alt=""><span>LIGHT FIRE</span></button>
+  <div class="fire-body">
+    <div id="fire-wood-row" class="fire-wood-row"></div>
+    <div class="fire-action-row">
+      <div id="fire-kindling-row" class="fire-kindling-row"></div>
+      <button id="fire-act" type="button"><img class="camp-ico-md" src="./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png" alt=""><span>LIGHT FIRE</span></button>
+    </div>
   </div>
 </div>
 <div id="cook-pop" hidden>
-  <div class="cook-head"><span class="fire-head-title"><img class="camp-ico-md" src="./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png" alt=""><b>COOKING</b></span><button id="cook-close" class="cook-close" type="button" aria-label="Close cooking">×</button></div>
+  <div class="cook-head">
+    <span class="fire-head-title"><img class="camp-ico-md" src="./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png" alt=""><b>COOK</b></span>
+    <div id="cook-result">Pull off on gold!</div>
+    <button id="cook-close" class="cook-close" type="button" aria-label="Close cooking">×</button>
+  </div>
   <div class="cook-gauge-wrap">
     <div class="cook-labels"><span>BURN</span><span>0★</span><span>1★</span><span style="color:#ffe26b">2·3★</span><span>1★</span><span>0★</span><span>BURN</span></div>
     <div class="cook-bar"><div id="cook-cursor"></div></div>
@@ -565,9 +580,8 @@ output{
     <div id="cook-list" class="cook-list"></div>
     <button id="cook-act" type="button"><span>PUT ON FIRE</span></button>
   </div>
-  <div id="cook-result">Pick raw meat, heat it over the fire, and pull off on gold!</div>
 </div>
-<output>Loading meadow…</output>
+<output hidden><img class="toast-ico" alt="" hidden><span class="toast-txt"></span></output>
 
 <div id="hud-lower">
   <div class="hud-groups">

@@ -52,7 +52,10 @@ import {
   type LootDef,
   countBagSlots,
   drawPrototypeIcon,
+  getItemIcon,
   getWeaponAbility,
+  isCampFuel,
+  isCampKindling,
   rollChestId,
   rollEnemyDiscoveryDrop,
   rollNpcEquipment,
@@ -186,6 +189,8 @@ const runOverEl = document.querySelector<HTMLElement>("#run-over")!;
 const runSummaryEl = runOverEl.querySelector<HTMLElement>("[data-summary]")!;
 const newBotBtn = document.querySelector<HTMLButtonElement>("#new-bot")!;
 const output = document.querySelector("output")!;
+const toastIcoEl = output.querySelector<HTMLImageElement>(".toast-ico")!;
+const toastTxtEl = output.querySelector<HTMLElement>(".toast-txt")!;
 
 function syncHudOffset() {
   const hudLower = document.querySelector<HTMLElement>("#hud-lower");
@@ -756,8 +761,15 @@ async function play() {
   }
 
   let toastUntil = 0;
-  function showToast(text: string, duration = 2.4) {
-    output.textContent = text;
+  function showToast(text: string, duration = 2.4, iconUrl?: string) {
+    toastTxtEl.textContent = text;
+    if (iconUrl) {
+      toastIcoEl.src = iconUrl;
+      toastIcoEl.hidden = false;
+    } else {
+      toastIcoEl.hidden = true;
+      toastIcoEl.removeAttribute("src");
+    }
     output.hidden = false;
     toastUntil = time + duration;
   }
@@ -1640,7 +1652,7 @@ async function play() {
     sfx.play("golden_potion", 0.85);
     spawnBurst(hero.x, hero.z, new Color4(0.45, 1, 0.55, 1), 18, 14, new Color4(1, 0.94, 0.65, 1));
     spawnFloatingText(hero.x, 42, hero.z, `+${Math.max(healed, def.healHp ?? 0)} HP`, "heal");
-    showToast(`Ate ${def.name}${def.star ? ` (${def.star}★)` : ""} · ${def.description}`, 1.8);
+    showToast(`Ate ${def.name}${def.star ? ` (${def.star}★)` : ""} · ${def.description}`, 1.8, def.icon);
     updateBagLabel();
     updateRunHud();
     inventory.refresh();
@@ -1699,7 +1711,7 @@ async function play() {
     sfx.play("golden_potion", 0.85);
     spawnBurst(hero.x, hero.z, new Color4(0.32, 0.82, 1, 1), 18, 14, new Color4(0.85, 0.98, 1, 1));
     spawnFloatingText(hero.x, 42, hero.z, `+${def.restoreEp ?? 0} EP`, "gold");
-    showToast(`Drank ${def.name} · ${def.description}`, 1.8);
+    showToast(`Drank ${def.name} · ${def.description}`, 1.8, def.icon);
     updateBagLabel();
     updateRunHud();
     inventory.refresh();
@@ -1866,7 +1878,7 @@ async function play() {
     closeFireUI();
     menuPop.hidden = true;
     const quip = sfx.playGoblinQuip();
-    showToast(`Goblin Trader: ${quip}`, 3.2);
+    showToast(`Goblin Trader: ${quip}`, 3.2, "./hud/goblin-trader.png");
     const near = nearestCampfireDist();
     const inCamp = Boolean(atCamp || (near.spot && near.dist < 110));
     tradingWithGoblin = true;
@@ -1980,7 +1992,7 @@ async function play() {
         if (unlockedAbilities[key]) {
           sfx.play("ui_click", 0.55);
           const dupMsg = `${loot.name} already unlocked — sell duplicate to Goblin Trader (+${loot.sellPrice}G)`;
-          showToast(dupMsg, 2.2);
+          showToast(dupMsg, 2.2, loot.icon);
           return { consumed: false, message: dupMsg };
         }
         unlockedAbilities[key] = true;
@@ -1991,7 +2003,7 @@ async function play() {
         pulseHudUnlock(targetBtn);
         openUnlockPopup(loot);
         const msg = `Unlocked ${loot.tutorialTitle ?? loot.name}!`;
-        showToast(msg, 2.2);
+        showToast(msg, 2.2, loot.icon);
         return { consumed: true, message: msg };
       }
       if (loot.grantGrace) {
@@ -2004,7 +2016,7 @@ async function play() {
           openUnlockPopup(loot);
         }
         const msg = `Gained +${loot.grantGrace} Grace (Total: ${grace})`;
-        showToast(msg, 2.0);
+        showToast(msg, 2.0, loot.icon);
         return { consumed: true, message: msg };
       }
       const msgs: string[] = [];
@@ -2029,7 +2041,7 @@ async function play() {
       sfx.play("golden_potion", 0.85);
       updateRunHud();
       const text = `Used ${loot.name}: ${msgs.join(" · ") || loot.description}`;
-      showToast(text);
+      showToast(text, 2.2, loot.icon);
       return text;
     },
     onDropItem: (itemId, count) => {
@@ -2048,7 +2060,7 @@ async function play() {
         }
       }
       sfx.play("equip_gear", 0.55);
-      showToast(`Dropped ${label}${count > 1 ? ` ×${count}` : ""}`, 1.8);
+      showToast(`Dropped ${label}${count > 1 ? ` ×${count}` : ""}`, 1.8, getItemIcon(itemId));
     },
     onBlockedAction: msg => {
       showToast(msg, 1.8);
@@ -2257,17 +2269,17 @@ async function play() {
     if (!goldShotsOn) {
       const cost = goldShotCost();
       if (getGold() < cost) {
-        showToast(`Need ${cost}G for Gold Shots`, 1.4);
+        showToast(`Need ${cost}G for Gold Shots`, 1.4, "./hud/gold-shot.png");
         return;
       }
       goldShotsOn = true;
       sfx.play("goldshot_charge");
       spawnGoldShotChargeVfx(hero.x, hero.z);
-      showToast(`Gold Shots ON (2× dmg · ${cost}G/hit)`, 1.6);
+      showToast(`Gold Shots ON (2× dmg · ${cost}G/hit)`, 1.6, "./hud/gold-shot.png");
     } else {
       goldShotsOn = false;
       sfx.play("ui_click");
-      showToast("Gold Shots OFF", 1.2);
+      showToast("Gold Shots OFF", 1.2, "./hud/gold-shot.png");
     }
     updateRunHud();
   };
@@ -2276,7 +2288,7 @@ async function play() {
     if (!unlockedAbilities.goldenPotion || hero.hp <= 0 || time < potionReadyAt) return;
     const cost = goldenPotionCost();
     if (getGold() < cost) {
-      showToast(`Need ${cost}G for Golden Potion`, 1.4);
+      showToast(`Need ${cost}G for Golden Potion`, 1.4, "./hud/golden-potion.png");
       return;
     }
     setGold(getGold() - cost);
@@ -2288,7 +2300,7 @@ async function play() {
     sfx.play("golden_potion");
     spawnBurst(hero.x, hero.z, new Color4(0.35, 1, 0.72, 1), 26, 18, new Color4(1, 0.9, 0.4, 1));
     spawnFloatingText(hero.x, 42, hero.z, `+${healHp} HP`, "heal");
-    showToast(`Golden Potion (-${cost}G) · +${healHp} HP · +${healEp} EP`, 1.8);
+    showToast(`Golden Potion (-${cost}G) · +${healHp} HP · +${healEp} EP`, 1.8, "./hud/golden-potion.png");
     updateRunHud();
   };
 
@@ -2301,7 +2313,7 @@ async function play() {
       return dx <= camera.orthoRight! + 40 && dz <= camera.orthoTop! + 50;
     });
     if (onScreen.length === 0) {
-      showToast("No enemies on screen to smite", 1.4);
+      showToast("No enemies on screen to smite", 1.4, "./hud/rescue-strike.png");
       return;
     }
     grace--;
@@ -2321,7 +2333,7 @@ async function play() {
       spawnBurst(en.x, en.z, new Color4(1, 0.9, 0.35, 1), 26, 22, new Color4(1, 1, 1, 1));
       applyDamage(hero, en, en.hp + 9999, time, true);
     }
-    showToast(`RESCUE STRIKE! Wiped ${onScreen.length} enemies (-1 Grace)`, 2.5);
+    showToast(`RESCUE STRIKE! Wiped ${onScreen.length} enemies (-1 Grace)`, 2.5, "./hud/rescue-strike.png");
     updateRunHud();
   };
 
@@ -2346,11 +2358,34 @@ async function play() {
   let fireWoodChoice = 1;
   let fireKindlingChoice: string | null = null;
 
-  const countWoodInBag = () => bag.filter(id => Boolean(LOOT[id]?.isFuel)).length;
+  // Campfire fuel includes Firewood bundles plus unequipped wooden weapons (Firewood consumed first).
+  const getOrderedFuelIndices = (): number[] => {
+    const idxs: number[] = [];
+    for (let i = 0; i < bag.length; i++) {
+      if (isCampFuel(bag[i])) idxs.push(i);
+    }
+    idxs.sort((a, b) => {
+      const idA = bag[a];
+      const idB = bag[b];
+      const isLootA = Boolean(LOOT[idA]?.isFuel);
+      const isLootB = Boolean(LOOT[idB]?.isFuel);
+      if (isLootA !== isLootB) return isLootA ? -1 : 1;
+      const itemA = ITEMS[idA];
+      const itemB = ITEMS[idB];
+      if (itemA && itemB) {
+        if (itemA.star !== itemB.star) return itemA.star - itemB.star;
+        if (itemA.sellPrice !== itemB.sellPrice) return itemA.sellPrice - itemB.sellPrice;
+      }
+      return idA.localeCompare(idB);
+    });
+    return idxs;
+  };
+  const countWoodInBag = () => bag.filter(id => isCampFuel(id)).length;
+  // Kindling includes natural kindling (Dry Grass, Battle Scraps) plus unequipped Cloth armor in bag.
   const getKindlingCounts = () => {
     const counts = new Map<string, number>();
     for (const id of bag) {
-      if (LOOT[id]?.isKindling) counts.set(id, (counts.get(id) ?? 0) + 1);
+      if (isCampKindling(id)) counts.set(id, (counts.get(id) ?? 0) + 1);
     }
     return counts;
   };
@@ -2375,12 +2410,24 @@ async function play() {
     }
     fireTargetSpot = spot;
     const isLit = spot.burnRemaining > 0;
-    const woodHave = countWoodInBag();
+    firePopEl.classList.toggle("is-stoke", isLit);
+    const orderedFuel = getOrderedFuelIndices();
+    const woodHave = orderedFuel.length;
     const kindlingMap = getKindlingCounts();
-    // Auto-sort kindling ascending by count so lighting a fire defaults to whichever kindling the player has the LEAST of.
-    const kindlingIds = Array.from(kindlingMap.keys()).sort(
-      (a, b) => (kindlingMap.get(a) ?? 0) - (kindlingMap.get(b) ?? 0)
-    );
+    // Natural kindling first (sorted ascending by count so least-owned auto-selects),
+    // then unequipped Cloth armor (sorted by ascending star then count) so players can burn cloth if desired.
+    const kindlingIds = Array.from(kindlingMap.keys()).sort((a, b) => {
+      const natA = Boolean(LOOT[a]?.isKindling);
+      const natB = Boolean(LOOT[b]?.isKindling);
+      if (natA !== natB) return natA ? -1 : 1;
+      if (!natA && !natB) {
+        const starDiff = (ITEMS[a]?.star ?? 0) - (ITEMS[b]?.star ?? 0);
+        if (starDiff !== 0) return starDiff;
+      }
+      const cntDiff = (kindlingMap.get(a) ?? 0) - (kindlingMap.get(b) ?? 0);
+      if (cntDiff !== 0) return cntDiff;
+      return a.localeCompare(b);
+    });
     if (!fireKindlingChoice || !kindlingMap.has(fireKindlingChoice)) {
       fireKindlingChoice = kindlingIds[0] ?? null;
     }
@@ -2407,7 +2454,14 @@ async function play() {
       b.className = `fire-wood-btn${fireWoodChoice === n && woodHave >= n ? " sel" : ""}`;
       b.disabled = woodHave < n;
       const addedSec = Math.max(0, Math.min(FIRE_MAX_BURN_SEC - spot.burnRemaining, n * FIRE_WOOD_SEC));
-      b.innerHTML = `<span class="fire-wood-top"><img class="camp-ico-sm" src="${SPRITE_FIREWOOD}" alt=""><b>${n}×</b></span><small>+${formatBurnTime(addedSec)}</small>`;
+      const previewSlice = orderedFuel.slice(0, n).map(idx => bag[idx]);
+      const lastFuelId = previewSlice[previewSlice.length - 1];
+      const previewIco = (lastFuelId && getItemIcon(lastFuelId)) || SPRITE_FIREWOOD;
+      if (previewSlice.length > 0) {
+        const names = previewSlice.map(id => ITEMS[id]?.name ?? LOOT[id]?.name ?? "Wood");
+        b.title = `Burns: ${names.join(" + ")}`;
+      }
+      b.innerHTML = `<span class="fire-wood-top"><img class="camp-ico-sm" src="${previewIco}" alt=""><b>${n}×</b></span><small>+${formatBurnTime(addedSec)}</small>`;
       b.onclick = () => {
         if (woodHave < n) return;
         fireWoodChoice = n;
@@ -2427,17 +2481,19 @@ async function play() {
         fireKindlingRowEl.appendChild(empty);
       } else {
         for (const id of kindlingIds) {
-          const def = LOOT[id];
+          const lootDef = LOOT[id];
+          const itemDef = ITEMS[id];
+          const labelName = lootDef?.name ?? (itemDef ? `${itemDef.name} (${itemDef.star}★)` : id);
           const b = document.createElement("button");
           b.type = "button";
           b.className = `fire-kindling-btn${id === fireKindlingChoice ? " sel" : ""}`;
-          b.title = def.name;
+          b.title = `${labelName} (Kindling)`;
           const img = document.createElement("img");
-          img.src = def.icon;
-          img.alt = def.name;
+          img.src = getItemIcon(id) ?? SPRITE_FIREWOOD;
+          img.alt = labelName;
           const tag = document.createElement("span");
           tag.className = "k-tag";
-          tag.textContent = "Kindling";
+          tag.textContent = itemDef ? `${itemDef.star}★ Cloth` : "Kindling";
           const cnt = document.createElement("small");
           cnt.textContent = `×${kindlingMap.get(id)}`;
           b.append(img, tag, cnt);
@@ -2457,7 +2513,7 @@ async function play() {
       fireActBtn.innerHTML = `<img class="camp-ico-md" src="${SPRITE_FIREWOOD}" alt=""><span>${woodHave < 1 ? "NEED WOOD" : "NEED KINDLING"}</span>`;
     } else {
       const ico = isLit ? SPRITE_FIREWOOD : SPRITE_FIRE_ROARING;
-      const lbl = isLit ? `ADD ${fireWoodChoice}× WOOD` : `LIGHT (${fireWoodChoice}×)`;
+      const lbl = isLit ? `ADD ${fireWoodChoice}×` : `LIGHT (${fireWoodChoice}×)`;
       fireActBtn.innerHTML = `<img class="camp-ico-md" src="${ico}" alt=""><span>${lbl}</span>`;
     }
   }
@@ -2488,24 +2544,27 @@ async function play() {
     const spot = fireTargetSpot;
     if (!spot) return;
     const isLit = spot.burnRemaining > 0;
-    const woodHave = countWoodInBag();
-    if (woodHave < fireWoodChoice) return;
+    const fuelIndices = getOrderedFuelIndices();
+    if (fuelIndices.length < fireWoodChoice) return;
     if (!isLit && (!fireKindlingChoice || !bag.includes(fireKindlingChoice))) return;
 
-    // Consume 1-3 Firewood
-    let remainingWood = fireWoodChoice;
-    for (let i = bag.length - 1; i >= 0 && remainingWood > 0; i--) {
-      if (LOOT[bag[i]]?.isFuel) {
-        bag.splice(i, 1);
-        remainingWood--;
-      }
+    // Consume 1-3 fuel items (Firewood first, then lowest-tier wooden weapons)
+    const chosenIndices = fuelIndices.slice(0, fireWoodChoice);
+    const burnedWeaponNames: string[] = [];
+    for (const idx of chosenIndices) {
+      const it = ITEMS[bag[idx]];
+      if (it) burnedWeaponNames.push(it.name);
     }
-    // Consume 1 Kindling when lighting a cold campfire
+    for (const idx of [...chosenIndices].sort((a, b) => b - a)) {
+      bag.splice(idx, 1);
+    }
+    // Consume 1 Kindling (Dry Grass, Battle Scraps, or unequipped Cloth armor) when lighting a cold campfire
     let kindlingName = "";
     if (!isLit && fireKindlingChoice) {
       const kIdx = bag.indexOf(fireKindlingChoice);
       if (kIdx !== -1) {
-        kindlingName = LOOT[fireKindlingChoice]?.name ?? "Kindling";
+        const kItem = ITEMS[fireKindlingChoice];
+        kindlingName = kItem ? `${kItem.name} (${kItem.star}★)` : LOOT[fireKindlingChoice]?.name ?? "Kindling";
         bag.splice(kIdx, 1);
       }
     }
@@ -2519,11 +2578,18 @@ async function play() {
     inventory.refresh();
     closeFireUI();
 
+    const fuelSummary =
+      burnedWeaponNames.length === fireWoodChoice && burnedWeaponNames.length === 1
+        ? burnedWeaponNames[0]
+        : burnedWeaponNames.length > 0
+          ? `${fireWoodChoice}× Fuel (${burnedWeaponNames.join(", ")})`
+          : `${fireWoodChoice}× Wood`;
+
     if (!isLit && mode === "play" && !atCamp) {
       enterCampRest(true, spot);
-      showToast(`Lit campfire (${fireWoodChoice}× Wood + ${kindlingName} · ${formatBurnTime(spot.burnRemaining)})`, 2.4);
+      showToast(`Lit campfire (${fuelSummary} + ${kindlingName} · ${formatBurnTime(spot.burnRemaining)})`, 2.4, SPRITE_FIRE_ROARING);
     } else {
-      showToast(`Stoked campfire (+${fireWoodChoice}× Wood · ${formatBurnTime(spot.burnRemaining)} left)`, 2.0);
+      showToast(`Stoked campfire (+${fuelSummary} · ${formatBurnTime(spot.burnRemaining)} left)`, 2.0, SPRITE_FIRE_ROARING);
     }
   };
 
@@ -2612,8 +2678,8 @@ async function play() {
       // Destroyed / burnt to ash
       sfx.playCookOutcome("burn");
       spawnBurst(hero.x, hero.z, new Color4(0.35, 0.32, 0.3, 0.9), 14, 12, new Color4(0.85, 0.32, 0.12, 0.9));
-      cookResultEl.innerHTML = `<span style="color:#ff8672">Burnt to ash! ${def.name} was destroyed.</span>`;
-      showToast(`Burnt ${def.name} to ash!`, 1.8);
+      cookResultEl.innerHTML = `<span style="color:#ff8672">Burnt ${def.name}!</span>`;
+      showToast(`Burnt ${def.name} to ash!`, 1.8, def.icon);
     } else if (pos >= 0.475 && pos <= 0.525) {
       outcomeId = def.cookedTiers[3];
       tierLabel = "3★ PERFECT!";
@@ -2638,8 +2704,8 @@ async function play() {
       bag.push(outcomeId);
       const outDef = LOOT[outcomeId];
       const color = FOOD_STAR_COLORS[outDef.star ?? 0];
-      cookResultEl.innerHTML = `<img src="${outDef.icon}" alt=""><span style="color:${color}">${tierLabel}</span> <span>${outDef.name} (+${outDef.healHp} HP)</span>`;
-      showToast(`Cooked ${outDef.name} (${outDef.star}★ · +${outDef.healHp} HP)`, 2.0);
+      cookResultEl.innerHTML = `<img src="${outDef.icon}" alt=""><span style="color:${color}">${tierLabel}</span> <span>+${outDef.healHp} HP</span>`;
+      showToast(`Cooked ${outDef.name} (${outDef.star}★ · +${outDef.healHp} HP)`, 2.0, outDef.icon);
     }
     cookPos = 0;
     cookCursorEl.style.left = "0%";
@@ -2658,7 +2724,7 @@ async function play() {
     const near = nearestCampfireDist();
     const fireSpot = activeCampFire ?? near.spot;
     if (!fireSpot || fireSpot.burnRemaining <= 0) {
-      showToast("Light the campfire first!", 1.8);
+      showToast("Light the campfire first!", 1.8, SPRITE_FIRE_COLD);
       return;
     }
     sfx.play("ui_click");
@@ -2869,7 +2935,7 @@ async function play() {
   function enterCampRest(quiet = false, chosenSpot?: FireSpot) {
     const spot = chosenSpot ?? nearestCampfireDist().spot;
     if (!spot || spot.burnRemaining <= 0) {
-      showToast("Campfire is cold — light it with Firewood & Kindling first!", 2.2);
+      showToast("Campfire is cold — light it with Firewood & Kindling first!", 2.2, SPRITE_FIRE_COLD);
       return;
     }
     atCamp = true;
@@ -2878,7 +2944,11 @@ async function play() {
     activeCampFire = spot;
     inventory.setCanEquip(true);
     if (!quiet) {
-      showToast("Resting at Camp · Equip gear, Cook, or tap to walk around", 2.6);
+      showToast(
+        "Resting at Camp · Equip gear, Cook, or tap to walk around",
+        2.6,
+        "./meadow/woodland/846b006e-c814-4aeb-8f68-7455509a826b.png"
+      );
     }
   }
 
@@ -3127,7 +3197,7 @@ async function play() {
         invulnUntil = t + 2.8;
         sfx.play("grace_revive");
         triggerGraceReviveVfx();
-        showToast(`Grace saved your Bot! (${grace} left)`, 2.8);
+        showToast(`Grace saved your Bot! (${grace} left)`, 2.8, "./hud/grace-feather.png");
       } else {
         atCamp = false;
         campTarget = null;
@@ -3214,7 +3284,7 @@ async function play() {
           sfx.play("goldshot_hit");
         } else {
           goldShotsOn = false;
-          showToast("Out of gold · Gold Shots turned OFF", 1.6);
+          showToast("Out of gold · Gold Shots turned OFF", 1.6, "./hud/gold-shot.png");
         }
       }
       if (!empowered) {
@@ -3261,7 +3331,7 @@ async function play() {
       }
     }
     if (!mainTarget) {
-      showToast(`No enemy within ${ab.name} range`, 1.2);
+      showToast(`No enemy within ${ab.name} range`, 1.2, ab.icon);
       return;
     }
 
@@ -3299,14 +3369,14 @@ async function play() {
         else spawnBurst(en.x, en.z, new Color4(1, 0.78, 0.3, 1), 16, 12);
       }
       spawnBurst(hero.x, hero.z, new Color4(1, 0.85, 0.35, 1), 24, ab.aoeRadius * 0.55);
-      showToast(`${ab.name}! Hit ${hitList.length} for ${dmg}`, 1.4);
+      showToast(`${ab.name}! Hit ${hitList.length} for ${dmg}`, 1.4, ab.icon);
     } else {
       sfx.play(gsTriggered ? "goldshot_hit" : ab.kind === "volley" ? "bow_shot" : "special_slam");
       applyDamage(hero, mainTarget, dmg, time, true, true);
       if (gsTriggered) spawnGoldShotImpactVfx(mainTarget.x, mainTarget.z);
       else spawnBurst(mainTarget.x, mainTarget.z, ab.kind === "volley" ? new Color4(0.55, 0.9, 1, 1) : new Color4(1, 0.75, 0.35, 1), 18, 14);
       if (ab.kind === "flurry") hasteUntil = Math.max(hasteUntil, time + 3);
-      showToast(`${ab.name}! ${dmg} dmg`, 1.4);
+      showToast(`${ab.name}! ${dmg} dmg`, 1.4, ab.icon);
     }
     updateRunHud();
   }
@@ -3473,7 +3543,7 @@ async function play() {
         activeCampFire = null;
         closeCookingUI();
         if (firePopOpen) renderFireUI();
-        showToast("The campfire burned out! Add Firewood & Kindling to relight.", 2.6);
+        showToast("The campfire burned out! Add Firewood & Kindling to relight.", 2.6, SPRITE_FIRE_COLD);
       }
     }
 
@@ -3506,7 +3576,12 @@ async function play() {
           activeCampFire = null;
           closeCookingUI();
           closeFireUI();
-          showToast(fireAnchor && fireAnchor.burnRemaining <= 0 ? "Campfire went out!" : "Left camp · Continuing run!", 1.8);
+          const fireOut = Boolean(fireAnchor && fireAnchor.burnRemaining <= 0);
+          showToast(
+            fireOut ? "Campfire went out!" : "Left camp · Continuing run!",
+            1.8,
+            fireOut ? SPRITE_FIRE_COLD : undefined
+          );
         }
       } else if (cookOpen || firePopOpen || tradingWithGoblin || (invOpen && nearestCampfireDist().dist < 110)) {
         // Cooking, Fire Lighting, Trading, or managing gear inside a camp pauses the Bot in place; regular Bag on the road stays live!
@@ -4098,7 +4173,8 @@ async function play() {
                 : loot?.grantGrace
                   ? `Found ${loot.name}! Tap in Bag for +1 Grace.`
                   : `Looted ${loot?.name ?? g.itemId}`,
-            loot?.unlockAbility || loot?.grantGrace ? 2.6 : 1.8
+            loot?.unlockAbility || loot?.grantGrace ? 2.6 : 1.8,
+            getItemIcon(g.itemId)
           );
           g.shine.dispose(false);
           g.mesh.dispose();
@@ -4121,7 +4197,7 @@ async function play() {
         if (inventory.addItem(c.chestId)) {
           sfx.play("coin_pickup", 0.9);
           updateBagLabel();
-          showToast(`Looted ${CHESTS[c.chestId].name}`);
+          showToast(`Looted ${CHESTS[c.chestId].name}`, 2.0, CHESTS[c.chestId].frames[0]);
           uncast(c.mesh);
           c.mesh.dispose();
           c.mat.dispose();
@@ -4332,7 +4408,8 @@ const start =
     : play();
 start.catch(e => {
   hideLoadingScreen();
+  toastIcoEl.hidden = true;
+  toastTxtEl.textContent = "Meadow could not load: " + e.message;
   output.hidden = false;
-  output.textContent = "Meadow could not load: " + e.message;
   console.error(e);
 });

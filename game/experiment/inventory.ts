@@ -705,6 +705,8 @@ export function createInventoryUI(options: {
       if (item.stats.ep) chips.push({ text: `+${item.stats.ep} EP`, cls: "ep" });
       if (item.stats.power) chips.push({ text: `+${item.stats.power} PWR`, cls: "pwr" });
       if (item.stats.speed) chips.push({ text: `+${item.stats.speed} SPD`, cls: "spd" });
+      if (item.isFuel) chips.push({ text: "Campfire Wood" });
+      if (item.isKindling) chips.push({ text: "Campfire Kindling" });
     } else if (loot) {
       if (loot.unlockAbility) chips.push({ text: "Unlocks HUD Slot", cls: "pwr" });
       if (loot.grantGrace) chips.push({ text: `+${loot.grantGrace} Grace`, cls: "pwr" });
