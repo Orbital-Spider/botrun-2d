@@ -64,6 +64,7 @@ import {
 } from "./equipment";
 import { createInventoryUI } from "./inventory";
 import { sfx } from "./audio";
+import { createWeatherSystem } from "./weather";
 
 const viewport = document.querySelector("main")!;
 const pauseBtn = document.querySelector<HTMLButtonElement>("#pause-btn")!;
@@ -77,34 +78,15 @@ const modeBtn = document.querySelector<HTMLButtonElement>("#mode")!;
 const devGearBtn = document.querySelector<HTMLButtonElement>("#dev-gear")!;
 const nightBtn = document.querySelector<HTMLButtonElement>("#night")!;
 const fogBtn = document.querySelector<HTMLButtonElement>("#fog")!;
-const fogCanvas = document.querySelector<HTMLCanvasElement>("#fog-overlay")!;
-const fogCtx = fogCanvas.getContext("2d")!;
+const weatherBtn = document.querySelector<HTMLButtonElement>("#weather")!;
+const lightningFlashEl = document.querySelector<HTMLElement>("#lightning-flash")!;
 const FOG_MODES = ["Off", "Low", "Mid", "High"] as const;
-let fogModeIdx = 2; // Default to Mid fog of war
+let fogModeIdx = 2; // Default to Mid 3D world fog
 fogBtn.onclick = () => {
   fogModeIdx = (fogModeIdx + 1) % FOG_MODES.length;
   fogBtn.textContent = `Fog: ${FOG_MODES[fogModeIdx]}`;
   sfx.play("ui_click");
 };
-// Pre-baked 64x64 fine dither grain pattern to break up 8-bit gradient banding on phone screens.
-const fogDitherPattern = (() => {
-  const c = document.createElement("canvas");
-  c.width = 64;
-  c.height = 64;
-  const g = c.getContext("2d")!;
-  const img = g.createImageData(64, 64);
-  let seed = 0x9e3779b9;
-  for (let i = 0; i < img.data.length; i += 4) {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    const v = (seed >>> 24) & 255;
-    img.data[i] = v;
-    img.data[i + 1] = v;
-    img.data[i + 2] = v;
-    img.data[i + 3] = 255;
-  }
-  g.putImageData(img, 0, 0);
-  return fogCtx.createPattern(c, "repeat");
-})();
 const muteBtn = document.querySelector<HTMLButtonElement>("#mute")!;
 const campActionsEl = document.querySelector<HTMLElement>("#camp-actions")!;
 const campBtn = document.querySelector<HTMLButtonElement>("#camp-btn")!;
@@ -191,13 +173,16 @@ const runSummaryEl = runOverEl.querySelector<HTMLElement>("[data-summary]")!;
 const newBotBtn = document.querySelector<HTMLButtonElement>("#new-bot")!;
 const output = document.querySelector("output")!;
 const toastIcoEl = output.querySelector<HTMLImageElement>(".toast-ico")!;
+const toastStripEl = output.querySelector<HTMLElement>(".loot-strip")!;
 const toastTxtEl = output.querySelector<HTMLElement>(".toast-txt")!;
+let smartUiCallback: (() => void) | null = null;
 
 function syncHudOffset() {
   const hudLower = document.querySelector<HTMLElement>("#hud-lower");
   if (hudLower && hudLower.offsetHeight > 0) {
     viewport.style.setProperty("--hud-bottom", `${hudLower.offsetHeight + 8}px`);
   }
+  smartUiCallback?.();
 }
 function updateResButton() {
   const info = getResolutionInfo();
@@ -774,10 +759,103 @@ async function play() {
   }
 
   let toastUntil = 0;
+  let lootStripItems: { icon: string; count: number }[] = [];
+  let lastSmartUiAt = 0;
+
+  /**
+   * Smart, surroundings-aware adaptive UI layout:
+   * - Keeps #camp-actions buttons compact and side-by-side on one clean row whenever 2+ buttons would wrap awkwardly.
+   * - Positions <output> toasts above active bottom panels, outside open Inventory slots/Sell Area, and above the Bot's head if they would overlap.
+   */
+  function syncSmartUI() {
+    const vpRect = viewport.getBoundingClientRect();
+    if (vpRect.width <= 0 || vpRect.height <= 0) return;
+
+    const hudLower = document.querySelector<HTMLElement>("#hud-lower");
+    const hudBottom = (hudLower && hudLower.offsetHeight > 0 ? hudLower.offsetHeight : 160) + 8;
+
+    // 1) Adaptive single-row layout for #camp-actions when multiple buttons are visible
+    if (!campActionsEl.hidden) {
+      const visibleBtns = [campBtn, cookBtn, fireBtn, tradeBtn].filter(b => !b.hidden);
+      if (visibleBtns.length >= 2) {
+        campActionsEl.classList.remove("compact");
+        const wrapped = campActionsEl.offsetHeight > 66 || campActionsEl.scrollWidth > vpRect.width - 14;
+        campActionsEl.classList.toggle("compact", wrapped);
+      } else {
+        campActionsEl.classList.remove("compact");
+      }
+    }
+
+    // 2) Collision-aware positioning for active toast <output>
+    if (output.hidden) return;
+    const outW = output.offsetWidth || 120;
+    const outH = output.offsetHeight || 42;
+    const invOpen = viewport.classList.contains("inv-open");
+
+    if (invOpen) {
+      const leftStack = viewport.querySelector<HTMLElement>(".inv-left-stack");
+      const shopDrawer = viewport.querySelector<HTMLElement>(".shop-drawer.open");
+      const stackRect = leftStack?.getBoundingClientRect();
+      if (stackRect && stackRect.height > 0) {
+        const freeAbove = stackRect.top - vpRect.top;
+        const freeRight = vpRect.right - stackRect.right;
+        const shopCoversRight = Boolean(shopDrawer && shopDrawer.getBoundingClientRect().height > 20);
+        if (freeAbove >= outH + 14) {
+          // Bag-only mode: dock cleanly right above the inventory stack, never overlapping bag slots
+          const centerX = Math.max(outW / 2 + 8, Math.min(vpRect.width - outW / 2 - 8, stackRect.left - vpRect.left + stackRect.width / 2));
+          output.style.left = `${Math.round(centerX)}px`;
+          output.style.bottom = `${Math.round(vpRect.bottom - stackRect.top + 8)}px`;
+          return;
+        }
+        if (!shopCoversRight && freeRight >= outW + 12) {
+          // Camp/Trader full-height stack: dock cleanly in the clear right strip
+          const rightCenter = stackRect.right - vpRect.left + freeRight / 2;
+          output.style.left = `${Math.round(Math.min(vpRect.width - outW / 2 - 6, rightCenter))}px`;
+          output.style.bottom = `${Math.round(hudBottom + 16)}px`;
+          return;
+        }
+      }
+      // Fallback when both bag & shop are open: dock cleanly near top-center clear of top-right menu buttons
+      output.style.left = `${Math.round(Math.max(outW / 2 + 8, (vpRect.width - 54) / 2))}px`;
+      output.style.bottom = `${Math.round(Math.max(hudBottom + 12, vpRect.height - outH - 12))}px`;
+      return;
+    }
+
+    // Normal gameplay / camp popups: clear the highest active bottom UI panel
+    let highestBottom = hudBottom;
+    for (const panel of [campActionsEl, firePopEl, cookPopEl]) {
+      if (!panel.hidden && panel.offsetHeight > 0) {
+        const pr = panel.getBoundingClientRect();
+        const topFromBottom = vpRect.bottom - pr.top;
+        if (topFromBottom > highestBottom) highestBottom = topFromBottom;
+      }
+    }
+    let desiredBottom = highestBottom + 10;
+
+    // Avoid covering the Bot: if the toast's vertical band intersects the Bot's sprite, lift cleanly above their head
+    if (camera.orthoTop && camera.orthoTop > 0) {
+      const dy = (hero.z - lastCamZ) * Math.SQRT1_2 + 24 * Math.SQRT1_2;
+      const heroScreenY = (0.5 - dy / (2 * camera.orthoTop)) * vpRect.height;
+      const outBotY = vpRect.height - desiredBottom;
+      const outTopY = outBotY - outH;
+      if (outTopY < heroScreenY + 24 && outBotY > heroScreenY - 38) {
+        const lifted = Math.round(vpRect.height - (heroScreenY - 46));
+        desiredBottom = Math.min(Math.round(vpRect.height - outH - 58), Math.max(desiredBottom, lifted));
+      }
+    }
+
+    output.style.left = "50%";
+    output.style.bottom = `${Math.round(Math.max(hudBottom + 6, Math.min(vpRect.height - outH - 52, desiredBottom)))}px`;
+  }
+  smartUiCallback = syncSmartUI;
+
   function showToast(text: string, duration = 2.4, iconUrl?: string) {
     const hasText = Boolean(text);
     const hasIcon = Boolean(iconUrl);
     if (!hasText && !hasIcon) return;
+    lootStripItems = [];
+    toastStripEl.hidden = true;
+    toastStripEl.replaceChildren();
     toastTxtEl.textContent = text;
     toastTxtEl.hidden = !hasText;
     if (iconUrl) {
@@ -790,6 +868,48 @@ async function play() {
     output.classList.toggle("icon-only", !hasText && hasIcon);
     output.hidden = false;
     toastUntil = time + duration;
+    syncSmartUI();
+  }
+
+  /** Sprite-only loot pickup pill that groups rapid pickups side-by-side into one clean horizontal row. */
+  function showLootToast(iconUrl: string, duration = 1.4) {
+    if (!iconUrl) return;
+    const extending = !output.hidden && output.classList.contains("icon-only") && lootStripItems.length > 0 && time < toastUntil;
+    if (extending) {
+      const existing = lootStripItems.find(it => it.icon === iconUrl);
+      if (existing) {
+        existing.count++;
+      } else {
+        lootStripItems.push({ icon: iconUrl, count: 1 });
+        if (lootStripItems.length > 5) lootStripItems.shift();
+      }
+    } else {
+      lootStripItems = [{ icon: iconUrl, count: 1 }];
+    }
+    toastIcoEl.hidden = true;
+    toastIcoEl.removeAttribute("src");
+    toastTxtEl.hidden = true;
+    toastTxtEl.textContent = "";
+    toastStripEl.replaceChildren();
+    for (const item of lootStripItems) {
+      const chip = document.createElement("span");
+      chip.className = "loot-chip";
+      const img = document.createElement("img");
+      img.src = item.icon;
+      img.alt = "";
+      chip.appendChild(img);
+      if (item.count > 1) {
+        const qty = document.createElement("small");
+        qty.textContent = `×${item.count}`;
+        chip.appendChild(qty);
+      }
+      toastStripEl.appendChild(chip);
+    }
+    toastStripEl.hidden = false;
+    output.classList.add("icon-only");
+    output.hidden = false;
+    toastUntil = Math.max(toastUntil, time + duration);
+    syncSmartUI();
   }
 
   // Visual additive multi-plane Starburst flashes for Gold Shot & Rescue Strike (pooled to avoid GPU/GC churn)
@@ -2578,6 +2698,7 @@ async function play() {
     inventory.setCanTrade(mode === "dev" || nearTrader);
     if (!wasOpen) tradingWithGoblin = false;
     inventory.toggle();
+    requestAnimationFrame(() => syncSmartUI());
   };
 
   bagBtn.onclick = () => {
@@ -2889,6 +3010,7 @@ async function play() {
     firePopOpen = false;
     fireTargetSpot = null;
     firePopEl.hidden = true;
+    syncSmartUI();
   }
 
   function renderFireUI() {
@@ -3067,6 +3189,7 @@ async function play() {
     cookCursorEl.style.left = "0%";
     cookActBtn.classList.remove("sizzling");
     cookActBtn.innerHTML = `<img class="camp-ico-sm" src="${SPRITE_FIRE_ROARING}" alt=""><span>PUT ON FIRE</span>`;
+    syncSmartUI();
   }
 
   function renderCookingUI() {
@@ -3539,6 +3662,17 @@ async function play() {
   });
 
   const fire = campfire();
+  const weather = createWeatherSystem(scene, {
+    onThunder: power => sfx.playThunder(power),
+  });
+  weatherBtn.textContent = weather.getButtonLabel();
+  weatherBtn.onclick = () => {
+    weather.stepMode(time);
+    const lbl = weather.getButtonLabel();
+    weatherBtn.textContent = lbl;
+    sfx.play("ui_click");
+    showToast(lbl, 1.8);
+  };
   function pose(a: Actor, action: Action, t: number) {
     if (a.action !== action) {
       a.action = action;
@@ -3983,7 +4117,24 @@ async function play() {
     draw(goblinTrader, 0);
     draw(traderMule, 0);
     for (const en of enemies) draw(en, 0);
-    fire.update(0);
+    const initSky = fire.getSkyState();
+    const initWeather = weather.update({
+      dt: 0,
+      time: 0,
+      camX: initCx,
+      camZ: initCz,
+      heroX: hero.x,
+      heroZ: hero.z,
+      viewHalfW: camera.orthoRight!,
+      viewHalfH: camera.orthoTop!,
+      nightFactor: initSky.nightFactor,
+      duskFactor: initSky.duskFactor,
+      dawnFactor: initSky.dawnFactor,
+      fogScale: 1.0,
+      nearestFire: null,
+      brightFlash: null,
+    });
+    fire.update(0, initWeather);
     updateRunHud();
     // Pre-warm 1 pooled instance of combat text, flash, and swoosh so the first combat hit never hitches on shader compile.
     const warmText = acquireCombatText();
@@ -4014,7 +4165,6 @@ async function play() {
   output.hidden = true;
 
   let lastFpsUpdate = 0;
-  let fogFrameTick = 0;
   let perfFrames = 0;
   let perfSim = 0;
   let perfScenery = 0;
@@ -4323,6 +4473,7 @@ async function play() {
         fireBtn.hidden = true;
         campActionsEl.hidden = !showTradeBtn;
       }
+      syncSmartUI();
     }
     if (cookOpen && (!canCook || (campBase === "hide" && campDist > 130))) closeCookingUI();
     if (firePopOpen && campDist > 130) closeFireUI();
@@ -4765,7 +4916,8 @@ async function play() {
           const loot = LOOT[g.itemId];
           sfx.play(loot?.unlockAbility || loot?.grantGrace ? "combine_upgrade" : "equip_gear", 0.72);
           updateBagLabel();
-          showToast("", loot?.unlockAbility || loot?.grantGrace ? 2.0 : 1.4, getItemIcon(g.itemId));
+          const lootIco = getItemIcon(g.itemId);
+          if (lootIco) showLootToast(lootIco, loot?.unlockAbility || loot?.grantGrace ? 2.0 : 1.4);
           g.shine.dispose(false);
           g.mesh.dispose();
           g.mat.dispose();
@@ -4791,7 +4943,7 @@ async function play() {
         if (inventory.addItem(c.chestId)) {
           sfx.play("coin_pickup", 0.9);
           updateBagLabel();
-          showToast("", 1.5, CHESTS[c.chestId].frames[0]);
+          showLootToast(CHESTS[c.chestId].frames[0], 1.5);
           uncast(c.mesh);
           c.mesh.dispose();
           chestDrops.splice(i, 1);
@@ -4800,6 +4952,66 @@ async function play() {
     }
 
     const skyState = fire.getSkyState();
+    const tFog0 = performance.now();
+    // True 3D World-Space Fog + Cozy Weather System (Clear / Cloudy / Drizzle / Rain / Storm)
+    // Blue-white daytime fog appears ONLY on cloudy/rainy days; Night/Dusk/Dawn fog carves around campfires & VFX.
+    const fogScale = fogModeIdx === 0 ? 0 : fogModeIdx === 1 ? 0.55 : fogModeIdx === 2 ? 1.0 : 1.35;
+    let nearestFogFire: { x: number; z: number; range: number; embers: boolean } | null = null;
+    let nearestFogFireD = Infinity;
+    for (const f of skyState.activeFires) {
+      const fd = Math.hypot(f.x - hero.x, (f.z - hero.z) * Math.SQRT1_2);
+      if (fd < nearestFogFireD) {
+        nearestFogFireD = fd;
+        nearestFogFire = f;
+      }
+    }
+    let brightFlash: { x: number; z: number; radius: number; strength: number } | null = null;
+    const considerFlash = (x: number, z: number, radius: number, strength: number) => {
+      if (strength > 0.04 && (!brightFlash || strength > brightFlash.strength)) {
+        brightFlash = { x, z, radius, strength: Math.min(1, strength) };
+      }
+    };
+    for (const p of activeLvlPillars) {
+      considerFlash(hero.x + p.ox, hero.z + p.oz, 220, p.outerMat.alpha * 1.9);
+    }
+    if (graceAnim) {
+      const gAge = (time - graceAnim.born) / graceAnim.dur;
+      considerFlash(hero.x, hero.z, 200, Math.max(0, 1 - gAge * 0.9));
+    }
+    for (const fl of activeFlashes) {
+      if (fl.mesh.isVisible) considerFlash(fl.mesh.position.x, fl.mesh.position.z, 110 + fl.baseSize * 2.2, fl.mat.alpha * 0.95);
+    }
+    for (const rg of activeAbilityRings) {
+      if (rg.mesh.isVisible) considerFlash(rg.mesh.position.x, rg.mesh.position.z, 100 + rg.mesh.scaling.x * 1.2, rg.mat.alpha * 0.72);
+    }
+    for (const st of activeStreaks) {
+      if (st.mesh.isVisible) considerFlash(st.mesh.position.x, st.mesh.position.z, 115, st.mat.alpha * 0.75);
+    }
+
+    const weatherState = weather.update({
+      dt,
+      time,
+      camX: cx,
+      camZ: cz,
+      heroX: hero.x,
+      heroZ: hero.z,
+      viewHalfW: camera.orthoRight!,
+      viewHalfH: camera.orthoTop!,
+      nightFactor: skyState.nightFactor,
+      duskFactor: skyState.duskFactor,
+      dawnFactor: skyState.dawnFactor,
+      fogScale,
+      nearestFire: nearestFogFire,
+      brightFlash,
+    });
+    const weatherLbl = weather.getButtonLabel();
+    if (hudChanged("weatherLbl", weatherLbl)) weatherBtn.textContent = weatherLbl;
+    const flashOpacity = weatherState.lightningFlash > 0.02 ? +(weatherState.lightningFlash * 0.36).toFixed(3) : 0;
+    if (hudChanged("lightningOp", flashOpacity)) {
+      lightningFlashEl.style.opacity = flashOpacity > 0 ? String(flashOpacity) : "0";
+    }
+    const tFog1 = performance.now();
+
     const litFireDist = nearestLitCampfireDist();
     sfx.update({
       dt: rawDt,
@@ -4810,150 +5022,22 @@ async function play() {
       running: !paused && heroRunning && hero.hp > 0,
       sprint: hero.sprinting,
       alive: hero.hp > 0,
+      rainIntensity: weatherState.rainIntensity,
+      stormIntensity: weatherState.stormIntensity,
     });
 
-    const tFog0 = performance.now();
-    // Diablo 2-style Fog of War (Off / Low / Mid / High)
-    // Tied smoothly to time of day (minimal at bright noon, heavy dark at night),
-    // multi-color dithered to eliminate phone banding, and dynamically lit by campfires & bright VFX!
-    const fogMode = FOG_MODES[fogModeIdx];
-    const fw = fogCanvas.width;
-    const fh = fogCanvas.height;
-    fogFrameTick++;
-    // On mobile, update soft fog canvas at 30 Hz (every 2nd frame) to halve 2D->GPU compositor uploads.
-    const shouldDrawFog = desktopPointer.matches || fogFrameTick % 2 === 0;
-    if (fogMode !== "Off") {
-      if (fogCanvas.hidden) fogCanvas.hidden = false;
-      if (shouldDrawFog) {
-      const nf = skyState.nightFactor; // 0 = brightest noon, 1 = deepest night
-      const duskF = skyState.duskFactor;
-      const dawnF = skyState.dawnFactor;
-      // Time of day continuously drives fog density & visibility radius; Low/Mid/High scales base strength.
-      const strengthMult = fogMode === "Low" ? 0.68 : fogMode === "Mid" ? 1.0 : 1.32;
-      const timeCurve = Math.pow(nf, 0.72); // gently present at noon, noticeably richer in Dusk/Dawn, heavy at Night
-      const darkness = Math.min(0.99, (0.24 + timeCurve * 0.72) * (fogMode === "Low" ? 0.8 : fogMode === "Mid" ? 1.0 : 1.08));
-      const edgeDarkness = Math.min(0.995, darkness + (0.14 + timeCurve * 0.08));
-      // Visibility radius shrinks continuously from daytime through Dusk/Dawn into deep Night
-      const dayRad = 1.18 / Math.sqrt(strengthMult);
-      const nightRad = 0.62 / Math.sqrt(strengthMult);
-      const radFactor = dayRad + (nightRad - dayRad) * timeCurve;
-
-      const projectX = (wx: number) => (0.5 + (wx - lastCamX) / (2 * camera.orthoRight!)) * fw;
-      const projectY = (wz: number, wyOff = 18) =>
-        (0.5 - ((wz - lastCamZ) * Math.SQRT1_2 + wyOff * Math.SQRT1_2) / (2 * camera.orthoTop!)) * fh;
-
-      const hx = projectX(hero.x);
-      const hy = projectY(hero.z, 22);
-      const minDim = Math.min(fw, fh);
-      const maxDim = Math.max(fw, fh);
-      const gsBoost = goldShotsOn && hero.hp > 0 ? 1.15 : 1;
-      const baseR = minDim * radFactor * gsBoost * (1 + Math.sin(time * 7.5) * 0.012);
-
-      // Rich multi-color atmospheric darkness gradient that keeps deepening toward the outer screen edges
-      const midR = Math.round(14 + duskF * 34 + dawnF * 12 - nf * 8);
-      const midG = Math.round(20 + duskF * 10 + dawnF * 24 - nf * 10);
-      const midB = Math.round(24 + duskF * 20 + dawnF * 48 + nf * 16);
-      const edgeR = Math.round(3 + duskF * 10 + dawnF * 3 - nf * 2);
-      const edgeG = Math.round(5 + duskF * 3 + dawnF * 8 - nf * 3);
-      const edgeB = Math.round(8 + duskF * 8 + dawnF * 18 + nf * 4);
-
-      fogCtx.globalCompositeOperation = "source-over";
-      fogCtx.globalAlpha = 1;
-      fogCtx.clearRect(0, 0, fw, fh);
-
-      const outerR = Math.max(baseR * 1.45, maxDim * 0.85);
-      const stopMid = Math.min(0.82, (baseR * 0.62) / outerR);
-      const stopBase = Math.min(0.92, baseR / outerR);
-      const bgGrad = fogCtx.createRadialGradient(hx, hy, baseR * 0.22, hx, hy, outerR);
-      bgGrad.addColorStop(0, `rgba(${midR},${midG},${midB},0)`);
-      bgGrad.addColorStop(stopMid * 0.5, `rgba(${midR},${midG},${midB},${(darkness * 0.16).toFixed(3)})`);
-      bgGrad.addColorStop(stopMid, `rgba(${midR},${midG},${midB},${(darkness * 0.56).toFixed(3)})`);
-      bgGrad.addColorStop(stopBase, `rgba(${edgeR},${edgeG},${edgeB},${(darkness * 0.92).toFixed(3)})`);
-      bgGrad.addColorStop(1, `rgba(1,2,5,${edgeDarkness.toFixed(3)})`);
-      fogCtx.fillStyle = bgGrad;
-      fogCtx.fillRect(0, 0, fw, fh);
-
-      // Carve light pools with destination-out (campfires + bright combat/level/grace VFX)
-      fogCtx.globalCompositeOperation = "destination-out";
-      const carveLight = (cx: number, cy: number, r: number, strength: number) => {
-        if (r <= 1 || strength <= 0.01) return;
-        const g = fogCtx.createRadialGradient(cx, cy, r * 0.12, cx, cy, r);
-        g.addColorStop(0, `rgba(0,0,0,${Math.min(1, strength).toFixed(3)})`);
-        g.addColorStop(0.45, `rgba(0,0,0,${Math.min(1, strength * 0.72).toFixed(3)})`);
-        g.addColorStop(0.78, `rgba(0,0,0,${Math.min(1, strength * 0.26).toFixed(3)})`);
-        g.addColorStop(1, "rgba(0,0,0,0)");
-        fogCtx.fillStyle = g;
-        fogCtx.fillRect(cx - r, cy - r, r * 2, r * 2);
-      };
-
-      // Lit campfires glow like Diablo 2 waypoints in the dark
-      for (const f of skyState.activeFires) {
-        const fx = projectX(f.x);
-        const fy = projectY(f.z, 10);
-        const fr = minDim * (f.embers ? 0.34 : 0.52) * (1 + Math.sin(time * 13 + f.x) * 0.03);
-        carveLight(fx, fy, fr, 0.96);
-      }
-
-      // Bright VFX illuminate the fog dynamically!
-      for (const fl of activeFlashes) {
-        if (!fl.mesh.isVisible) continue;
-        const fx = projectX(fl.mesh.position.x);
-        const fy = projectY(fl.mesh.position.z, fl.mesh.position.y);
-        const fr = minDim * Math.min(0.85, 0.24 + fl.baseSize * 0.012);
-        carveLight(fx, fy, fr, fl.mat.alpha * 0.95);
-      }
-      for (const sw of activeSwooshes) {
-        if (!sw.mesh.isVisible) continue;
-        const sx = projectX(sw.mesh.position.x);
-        const sy = projectY(sw.mesh.position.z, sw.mesh.position.y);
-        carveLight(sx, sy, minDim * 0.24, sw.mat.alpha * 0.55);
-      }
-      for (const rg of activeAbilityRings) {
-        if (!rg.mesh.isVisible) continue;
-        const rx = projectX(rg.mesh.position.x);
-        const ry = projectY(rg.mesh.position.z, rg.mesh.position.y);
-        const rr = minDim * Math.min(0.75, 0.24 + rg.mesh.scaling.x * 0.005);
-        carveLight(rx, ry, rr, rg.mat.alpha * 0.72);
-      }
-      for (const st of activeStreaks) {
-        if (!st.mesh.isVisible) continue;
-        const sx = projectX(st.mesh.position.x);
-        const sy = projectY(st.mesh.position.z, st.mesh.position.y);
-        carveLight(sx, sy, minDim * 0.28, st.mat.alpha * 0.78);
-      }
-      for (const p of activeLvlPillars) {
-        const px = projectX(hero.x + p.ox);
-        const py = projectY(hero.z + p.oz, 36);
-        carveLight(px, py, minDim * 0.95, Math.min(1, p.outerMat.alpha * 1.9));
-      }
-      if (graceAnim) {
-        const gAge = (time - graceAnim.born) / graceAnim.dur;
-        const gStrength = Math.max(0, 1 - gAge * 0.9);
-        carveLight(hx, hy, minDim * 0.82, gStrength);
-      }
-
-      // Fine dither grain masked onto the fog darkness to eliminate 8-bit gradient banding on phone screens
-      if (fogDitherPattern) {
-        fogCtx.globalCompositeOperation = "source-atop";
-        fogCtx.globalAlpha = 0.045;
-        fogCtx.fillStyle = fogDitherPattern;
-        fogCtx.fillRect(0, 0, fw, fh);
-        fogCtx.globalAlpha = 1;
-      }
-      }
-    } else if (!fogCanvas.hidden) {
-      fogCanvas.hidden = true;
-    }
-
-    const tFog1 = performance.now();
     const tHud0 = performance.now();
     updateRunHud();
     if (toastUntil && time >= toastUntil) {
       output.hidden = true;
+      lootStripItems = [];
       toastUntil = 0;
+    } else if (!output.hidden && t0 - lastSmartUiAt >= 120) {
+      lastSmartUiAt = t0;
+      syncSmartUI();
     }
     const tFire0 = performance.now();
-    fire.update(time);
+    fire.update(time, weatherState);
     const tRender0 = performance.now();
     scene.render();
     while (pendingParticleDispose.length) {

@@ -100,6 +100,10 @@ class AudioEngine {
   private ambGains: Partial<Record<keyof typeof AMBIENCE_FILES, GainNode>> = {};
   private ambSources: AudioBufferSourceNode[] = [];
   private ambStarted = false;
+  // Synthesized cozy weather ambience channels (drizzle/light rain, heavy downpour, storm wind)
+  private rainLightGain: GainNode | null = null;
+  private rainHeavyGain: GainNode | null = null;
+  private windGain: GainNode | null = null;
 
   // Active campfire cooking sizzle loop
   private sizzleSrc: AudioBufferSourceNode | null = null;
@@ -227,6 +231,9 @@ class AudioEngine {
     }
     this.ambSources = [];
     this.ambGains = {};
+    this.rainLightGain = null;
+    this.rainHeavyGain = null;
+    this.windGain = null;
     this.ambStarted = false;
     if (this.ctx && this.ctx.state !== "closed") {
       void this.ctx.close().catch(() => {});
@@ -620,11 +627,241 @@ class AudioEngine {
     src.start();
   }
 
+  /** Cozy stereo rolling thunderclap scaled by storm strike proximity/power (0.3..1.0). */
+  playThunder(power = 0.7) {
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+
+    const p = Math.max(0.25, Math.min(1, power));
+    const now = ctx.currentTime;
+    const dur = 3.6 + p * 1.8;
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * dur);
+    const buf = ctx.createBuffer(2, len, sr);
+    const echo1 = 0.24 + Math.random() * 0.12;
+    const echo2 = 0.50 + Math.random() * 0.14;
+
+    for (let ch = 0; ch < 2; ch++) {
+      const out = buf.getChannelData(ch);
+      const chShift = ch === 0 ? 0 : 0.025 + Math.random() * 0.02;
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < len; i++) {
+        const k = i / len;
+        const w = Math.random() * 2 - 1;
+        // Warm low-heavy pink/brown rumble
+        b0 = 0.996 * b0 + w * 0.045;
+        b1 = 0.985 * b1 + w * 0.095;
+        b2 = 0.920 * b2 + w * 0.14;
+        const rumble = (b0 * 1.4 + b1 * 0.85 + b2 * 0.32);
+
+        // Initial rolling boom + two staggered valley echo swells
+        const attack = Math.min(1, k / (0.045 + (1 - p) * 0.04));
+        const mainEnv = attack * Math.pow(1 - k, 1.85);
+        const swell1 = Math.exp(-Math.pow((k - (echo1 + chShift)) / 0.11, 2)) * 0.52;
+        const swell2 = Math.exp(-Math.pow((k - (echo2 - chShift * 0.6)) / 0.16, 2)) * 0.30;
+        const env = Math.min(1.2, mainEnv + swell1 * (1 - k * 0.5) + swell2 * (1 - k * 0.3));
+        const tailFade = k > 0.9 ? (1 - k) / 0.1 : 1;
+        out[i] = Math.max(-1, Math.min(1, rumble * env * tailFade * 2.4));
+      }
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(140 + p * 120, now);
+    lp.frequency.exponentialRampToValueAtTime(52, now + dur * 0.85);
+    lp.Q.value = 0.85;
+
+    const subShelf = ctx.createBiquadFilter();
+    subShelf.type = "lowshelf";
+    subShelf.frequency.value = 95;
+    subShelf.gain.value = 4 + p * 4;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.30 + p * 0.42, now + 0.06);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    src.connect(lp);
+    lp.connect(subShelf);
+    subShelf.connect(gain);
+    gain.connect(this.master);
+    src.start(now);
+
+    // Nearby storm strikes get a brief muffled sky-crack ahead of the main rumble
+    if (p > 0.58) {
+      const cDur = 0.38;
+      const cLen = Math.floor(sr * cDur);
+      const cBuf = ctx.createBuffer(2, cLen, sr);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = cBuf.getChannelData(ch);
+        let lpVal = 0;
+        for (let i = 0; i < cLen; i++) {
+          const k = i / cLen;
+          lpVal = lpVal * 0.65 + (Math.random() * 2 - 1) * 0.35;
+          const env = Math.sin(Math.min(1, k / 0.08) * (Math.PI / 2)) * Math.pow(1 - k, 2.2);
+          d[i] = lpVal * env * 1.4;
+        }
+      }
+      const cSrc = ctx.createBufferSource();
+      cSrc.buffer = cBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(860, now);
+      bp.frequency.exponentialRampToValueAtTime(185, now + cDur);
+      bp.Q.value = 0.7;
+      const cg = ctx.createGain();
+      cg.gain.value = (p - 0.52) * 0.58;
+      cSrc.connect(bp);
+      bp.connect(cg);
+      cg.connect(this.master);
+      cSrc.start(now);
+    }
+  }
+
+  private buildWeatherBuffers(ctx: AudioContext) {
+    const sr = ctx.sampleRate;
+    const dur = 6.0;
+    const len = Math.floor(sr * dur);
+    const fadeLen = Math.floor(sr * 0.45);
+
+    const makeSeamless = (buf: AudioBuffer) => {
+      for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+        const d = buf.getChannelData(ch);
+        for (let i = 0; i < fadeLen; i++) {
+          const k = i / fadeLen;
+          const a = Math.sin(k * (Math.PI / 2));
+          const b = Math.cos(k * (Math.PI / 2));
+          const head = d[i];
+          const tail = d[len - fadeLen + i];
+          d[i] = head * a + tail * b;
+          d[len - fadeLen + i] = tail * a + head * b;
+        }
+      }
+      return buf;
+    };
+
+    // 1) Cozy drizzle & light rain on meadow leaves (soft pink bed + gentle organic droplets)
+    const lightBuf = ctx.createBuffer(2, len, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = lightBuf.getChannelData(ch);
+      let p0 = 0, p1 = 0, p2 = 0;
+      let dropEnv = 0;
+      let dropPhase = 0;
+      let dropFreq = 1800;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        p0 = 0.992 * p0 + w * 0.06;
+        p1 = 0.960 * p1 + w * 0.14;
+        p2 = 0.760 * p2 + w * 0.24;
+        if (Math.random() < 0.0011) {
+          dropEnv = 0.28 + Math.random() * 0.36;
+          dropFreq = 1100 + Math.random() * 1650;
+          dropPhase = 0;
+        }
+        let droplet = 0;
+        if (dropEnv > 0.002) {
+          dropPhase += (Math.PI * 2 * dropFreq) / sr;
+          droplet = Math.sin(dropPhase) * dropEnv * (0.45 + 0.55 * w);
+          dropEnv *= 0.986;
+        }
+        d[i] = Math.max(-1, Math.min(1, (p0 * 0.7 + p1 * 0.65 + p2 * 0.42 + droplet) * 0.78));
+      }
+    }
+
+    // 2) Warm plush steady downpour wash (deep cozy rain without harsh hiss)
+    const heavyBuf = ctx.createBuffer(2, len, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = heavyBuf.getChannelData(ch);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.996 * b0 + w * 0.04;
+        b1 = 0.978 * b1 + w * 0.10;
+        b2 = 0.880 * b2 + w * 0.16;
+        const swell = 0.92 + 0.08 * Math.sin((i / len) * Math.PI * 2 + ch * 1.4);
+        d[i] = Math.max(-1, Math.min(1, (b0 * 1.15 + b1 * 0.85 + b2 * 0.45) * swell * 0.95));
+      }
+    }
+
+    // 3) Soft hollow storm breeze (gentle rolling gusts)
+    const windBuf = ctx.createBuffer(2, len, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = windBuf.getChannelData(ch);
+      let b0 = 0, b1 = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.997 * b0 + w * 0.035;
+        b1 = 0.988 * b1 + w * 0.075;
+        const gust = 0.55 + 0.45 * Math.sin((i / len) * Math.PI * 2 * (ch === 0 ? 1 : 2) + ch * 1.8);
+        d[i] = Math.max(-1, Math.min(1, (b0 * 1.45 + b1 * 0.85) * gust * 1.25));
+      }
+    }
+
+    return {
+      light: makeSeamless(lightBuf),
+      heavy: makeSeamless(heavyBuf),
+      wind: makeSeamless(windBuf),
+    };
+  }
+
   private async startAmbience() {
     if (this.ambStarted) return;
     this.ambStarted = true;
     const ctx = this.ensureContext();
     if (!ctx || !this.master) return;
+
+    // Synthesize cozy stereo weather ambience loops immediately (zero network/decode wait)
+    const wb = this.buildWeatherBuffers(ctx);
+    const startLoop = (
+      buf: AudioBuffer,
+      configure: (src: AudioBufferSourceNode, gain: GainNode) => void
+    ): GainNode => {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      configure(src, gain);
+      gain.connect(this.master!);
+      src.start();
+      this.ambSources.push(src);
+      return gain;
+    };
+
+    this.rainLightGain = startLoop(wb.light, (src, gain) => {
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = 1650;
+      bp.Q.value = 0.42;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 3700;
+      src.connect(bp);
+      bp.connect(lp);
+      lp.connect(gain);
+    });
+
+    this.rainHeavyGain = startLoop(wb.heavy, (src, gain) => {
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 920;
+      src.connect(lp);
+      lp.connect(gain);
+    });
+
+    this.windGain = startLoop(wb.wind, (src, gain) => {
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = 310;
+      bp.Q.value = 1.35;
+      src.connect(bp);
+      bp.connect(gain);
+    });
 
     for (const [key, url] of Object.entries(AMBIENCE_FILES) as [keyof typeof AMBIENCE_FILES, string][]) {
       const buf = await this.loadBuffer(url);
@@ -728,21 +965,46 @@ class AudioEngine {
     });
   }
 
-  /** Call once per frame from the render loop to smoothly crossfade ambience, footsteps, and occasional music. */
-  update(options: { dt: number; isNight: boolean; nightFactor?: number; campfireDist: number; campfireLit?: boolean; running: boolean; sprint?: boolean; alive?: boolean }) {
+  /** Call once per frame from the render loop to smoothly crossfade ambience, weather, footsteps, and occasional music. */
+  update(options: {
+    dt: number;
+    isNight: boolean;
+    nightFactor?: number;
+    campfireDist: number;
+    campfireLit?: boolean;
+    running: boolean;
+    sprint?: boolean;
+    alive?: boolean;
+    rainIntensity?: number;
+    stormIntensity?: number;
+  }) {
     if (document.hidden || this.backgrounded) return;
     if (!this.unlocked) return;
     this.elapsed += options.dt;
 
-    // Crossfade Day / Night meadow ambience + clearly audible proximity campfire crackle
+    // Crossfade Day / Night meadow ambience + cozy rain/storm ambience + proximity campfire crackle
     if (this.ctx && this.ctx.state === "running") {
       const now = this.ctx.currentTime;
       const dayGain = this.ambGains.day;
       const nightGain = this.ambGains.night;
       const fireGain = this.ambGains.campfire;
       const nf = options.nightFactor ?? (options.isNight ? 1 : 0);
-      if (dayGain) dayGain.gain.setTargetAtTime(0.02 + (1 - nf) * 0.22, now, 0.6);
-      if (nightGain) nightGain.gain.setTargetAtTime(nf * 0.24, now, 0.6);
+      const rain = Math.max(0, Math.min(1, options.rainIntensity ?? 0));
+      const storm = Math.max(0, Math.min(1, options.stormIntensity ?? 0));
+      if (dayGain) dayGain.gain.setTargetAtTime((0.02 + (1 - nf) * 0.22) * (1 - rain * 0.65), now, 0.6);
+      if (nightGain) nightGain.gain.setTargetAtTime(nf * 0.24 * (1 - rain * 0.45), now, 0.6);
+      if (this.rainLightGain) {
+        const targetLight = rain > 0.01 ? 0.07 + rain * 0.21 : 0;
+        this.rainLightGain.gain.setTargetAtTime(targetLight, now, 0.55);
+      }
+      if (this.rainHeavyGain) {
+        const targetHeavy = Math.max(0, rain - 0.22) * 0.40;
+        this.rainHeavyGain.gain.setTargetAtTime(targetHeavy, now, 0.65);
+      }
+      if (this.windGain) {
+        const targetWind = storm * 0.24;
+        this.windGain.gain.setTargetAtTime(targetWind, now, 0.75);
+      }
       if (fireGain) {
         const lit = options.campfireLit ?? true;
         const proximity = lit ? Math.max(0, 1 - options.campfireDist / 240) : 0;

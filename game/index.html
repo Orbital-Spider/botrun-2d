@@ -6,8 +6,6 @@
 body{margin:0;background:#171e18;color:#fff7e4;font:13px system-ui,sans-serif;user-select:none;-webkit-user-select:none}
 main{position:relative;overflow:hidden;margin:auto;width:min(100vw,65dvh);height:100dvh}
 canvas{position:absolute;width:100%;height:100%;display:block;touch-action:none;image-rendering:pixelated}
-#fog-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;image-rendering:auto}
-#fog-overlay[hidden]{display:none}
 main:fullscreen,main.expanded{width:100vw;height:100dvh}
 button{background:none;border:0;color:#fff4d8;padding:0;font:700 12px system-ui;cursor:pointer}
 
@@ -59,7 +57,7 @@ main.inv-open #top-left{display:none}
 }
 #pause-banner[hidden]{display:none}
 #menu-pop{
-  position:absolute;right:8px;top:calc(max(8px,env(safe-area-inset-top)) + 45px);z-index:12;
+  position:absolute;right:8px;top:calc(max(8px,env(safe-area-inset-top)) + 45px);z-index:26;
   min-width:154px;background:#1e211cf2;border:2px solid #b59b5c;border-radius:6px;
   padding:5px;display:flex;flex-direction:column;gap:4px;box-shadow:0 8px 20px #000c;
 }
@@ -70,7 +68,7 @@ main.inv-open #top-left{display:none}
 }
 #menu-pop button:active{background:#3a4036}
 
-/* Toast + Harmonized Camp Actions & Popups (70% black, centered below player & strictly above HUD) */
+/* Toast + Harmonized Camp Actions & Popups (collision-aware adaptive positioning via syncSmartUI) */
 main{--hud-bottom:168px}
 output{
   position:absolute;bottom:calc(var(--hud-bottom) + 70px);left:50%;transform:translateX(-50%);
@@ -79,21 +77,41 @@ output{
   background:rgba(0,0,0,0.78);color:#fff4d8;border:1.5px solid #6b5a42;border-radius:7px;
   padding:7px 11px;font:700 13px/1.25 system-ui;pointer-events:none;z-index:25;
   box-shadow:0 6px 18px #000b;text-shadow:1px 1px 0 #000;text-align:left;
+  transition:bottom .15s ease-out,left .15s ease-out;
 }
 output[hidden]{display:none}
-#fire-pop:not([hidden])~output{bottom:calc(var(--hud-bottom) + 128px)}
-#cook-pop:not([hidden])~output{bottom:calc(var(--hud-bottom) + 168px)}
-output.icon-only{padding:6px;gap:0;border-radius:8px}
+output.icon-only{padding:5px 7px;gap:4px;border-radius:8px}
 output .toast-ico{
   width:28px;height:28px;image-rendering:pixelated;object-fit:contain;flex:0 0 28px;display:block;
 }
 output.icon-only .toast-ico{width:34px;height:34px;flex:0 0 34px}
-output .toast-ico[hidden],output .toast-txt[hidden]{display:none}
+output .toast-ico[hidden],output .toast-txt[hidden],output .loot-strip[hidden]{display:none}
+output .loot-strip{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;flex-wrap:nowrap;
+}
+output .loot-chip{
+  position:relative;width:34px;height:34px;flex:0 0 34px;
+  display:flex;align-items:center;justify-content:center;
+}
+output .loot-chip img{
+  width:34px;height:34px;image-rendering:pixelated;object-fit:contain;display:block;
+}
+output .loot-chip small{
+  position:absolute;right:-2px;bottom:-2px;padding:0 3px;border-radius:3px;
+  background:rgba(0,0,0,0.85);border:1px solid #8a7547;color:#ffe699;
+  font:800 9px/1.2 system-ui;text-shadow:1px 1px 0 #000;
+}
 #camp-actions{
   position:absolute;bottom:var(--hud-bottom);left:50%;transform:translateX(-50%);
   display:flex;align-items:center;justify-content:center;gap:5px;flex-wrap:wrap;
   max-width:min(340px,calc(100% - 12px));z-index:23;
+  transition:bottom .15s ease-out;
 }
+#camp-actions.compact{flex-wrap:nowrap;gap:4px;max-width:calc(100% - 10px)}
+#camp-actions.compact #camp-btn,#camp-actions.compact #cook-btn,#camp-actions.compact #fire-btn,#camp-actions.compact #trade-btn{
+  height:48px;padding:0 7px 0 5px;font-size:11px;gap:4px;
+}
+#camp-actions.compact .camp-ico{width:24px;height:24px}
 #camp-actions[hidden]{display:none}
 #camp-btn,#cook-btn,#fire-btn,#trade-btn{
   background:rgba(0,0,0,0.7);border:1.5px solid #6b5a42;color:#fff4d8;
@@ -266,6 +284,11 @@ output .toast-ico[hidden],output .toast-txt[hidden]{display:none}
 #btn-food .food-empty-lbl,#btn-drink .food-empty-lbl{font:800 8px/1 system-ui;color:#7a705c;letter-spacing:.3px;pointer-events:none}
 #btn-food .food-empty-lbl[hidden],#btn-drink .food-empty-lbl[hidden]{display:none}
 
+#lightning-flash{
+  position:absolute;inset:0;z-index:14;pointer-events:none;opacity:0;
+  background:radial-gradient(circle at 50% 25%,rgba(225,240,255,0.92) 0%,rgba(175,212,255,0.48) 55%,rgba(110,155,220,0.18) 100%);
+  transition:opacity .06s linear;
+}
 #smite-flash,#grace-flash{
   position:absolute;inset:0;z-index:15;pointer-events:none;opacity:0;
   transition:opacity .45s ease-out;
@@ -519,8 +542,8 @@ output .toast-ico[hidden],output .toast-txt[hidden]{display:none}
 }
 </style></head><body><main>
 <canvas aria-label="Wildflower Meadow"></canvas>
-<canvas id="fog-overlay" width="220" height="412" hidden></canvas>
 <div id="float-layer"></div>
+<div id="lightning-flash"></div>
 <div id="smite-flash"></div>
 <div id="grace-flash"></div>
 <img id="grace-feather-fall" src="./hud/grace-feather.png" alt="" hidden>
@@ -546,6 +569,7 @@ output .toast-ico[hidden],output .toast-txt[hidden]{display:none}
   <button id="fullscreen" type="button">Full screen</button>
   <button id="night" type="button">Time: Day</button>
   <button id="fog" type="button">Fog: Mid</button>
+  <button id="weather" type="button">Weather: Auto (Clear)</button>
   <button id="mute" type="button">Audio: On</button>
 </div>
 
@@ -584,7 +608,7 @@ output .toast-ico[hidden],output .toast-txt[hidden]{display:none}
     <button id="cook-act" type="button"><span>PUT ON FIRE</span></button>
   </div>
 </div>
-<output hidden><img class="toast-ico" alt="" hidden><span class="toast-txt"></span></output>
+<output hidden><img class="toast-ico" alt="" hidden><span class="loot-strip" hidden></span><span class="toast-txt"></span></output>
 
 <div id="hud-lower">
   <div class="hud-groups">

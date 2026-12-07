@@ -26,6 +26,7 @@ import placements from "./placements.json";
 import footprints from "./footprints.json";
 import shadowTable from "./shadows.json";
 import {paint,CHUNK_HEIGHT,MAP_CHUNKS,MAP_MIN_ROW,MAP_MAX_ROW,road,pathRadius} from "./ground";
+import {attachWorldFog} from "./weather";
 export {MAP_MIN_ROW,MAP_MAX_ROW};
 
 export const canvas=document.querySelector("canvas")!;
@@ -199,6 +200,7 @@ export function spriteMaterial(id:string,url:string){
   m.diffuseTexture=texture(url);m.diffuseTexture.hasAlpha=true;
   m.alphaCutOff=.45;
   m.specularColor=Color3.Black();m.backFaceCulling=false;m.twoSidedLighting=true;
+  attachWorldFog(m);
   return m;
 }
 export function upright(id:string,size:number,foot:number,mat:StandardMaterial){
@@ -243,7 +245,7 @@ export async function setupWorld(onProgress?:(pct:number,label:string)=>void){
     paint(surface.getContext("2d")!,sheet,rowOffset,shade);
     const ground=new StandardMaterial("Painted terrain "+c,scene);
     const tex=new DynamicTexture("Road "+c,surface,scene,false,Texture.NEAREST_SAMPLINGMODE);
-    tex.update();ground.diffuseTexture=tex;ground.specularColor=Color3.Black();terrains[c].material=ground;
+    tex.update();ground.diffuseTexture=tex;ground.specularColor=Color3.Black();attachWorldFog(ground);terrains[c].material=ground;
   }
   onProgress?.(0.38,"Packing scenery atlas…");
   await new Promise(r=>requestAnimationFrame(r));
@@ -552,6 +554,7 @@ async function scenery(){
     fm.alpha=1;
     fm.specularColor=Color3.Black();fm.backFaceCulling=false;fm.twoSidedLighting=true;
     fm.disableDepthWrite=true;
+    attachWorldFog(fm);
     list=frames.map((f,i)=>{
       const c=f.clone(key+" fade frame "+i,null,true)!;
       c.material=fm;c.isVisible=false;c.isPickable=false;c.receiveShadows=false;
@@ -749,7 +752,7 @@ async function scenery(){
         m.specularColor=Color3.Black();
         m.backFaceCulling=false;
         if(unlit)m.disableLighting=true;
-        else m.twoSidedLighting=true;
+        else {m.twoSidedLighting=true;attachWorldFog(m);}
         return m;
       };
       // All <=64px visible scenery shares ONE draw call (receiveShadows = false on sprites, only flat ground receives shadows)
