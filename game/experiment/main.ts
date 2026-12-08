@@ -31,7 +31,7 @@ import {
   fires,
   randomizeCampfires,
   tickCampfires,
-  stokeCampfire,
+  lightCampfire,
   FIRE_WOOD_SEC,
   FIRE_MAX_BURN_SEC,
   type FireSpot,
@@ -65,6 +65,17 @@ import {
 import { createInventoryUI } from "./inventory";
 import { sfx } from "./audio";
 import { attachWorldFog, createWeatherSystem } from "./weather";
+import {
+  type ComputedStats,
+  type CoreStatAllocation,
+  type CoreStatKey,
+  SP_PER_LEVEL,
+  computeHeroStats,
+  createEmptyAllocation,
+  effectiveEpCost,
+  getNextLevelExp,
+  rollBasicAttackDamage,
+} from "./stats";
 
 const viewport = document.querySelector("main")!;
 const pauseBtn = document.querySelector<HTMLButtonElement>("#pause-btn")!;
@@ -160,9 +171,48 @@ const castFill = document.querySelector<HTMLElement>("#cast-bar i")!;
 const castText = document.querySelector<HTMLElement>("#cast-bar span")!;
 const castNameEl = document.querySelector<HTMLElement>("#cast-name")!;
 const graceCountEl = document.querySelector<HTMLElement>("#grace-count")!;
+const lvlBoxBtn = document.querySelector<HTMLButtonElement>("#lvl-box")!;
 const lvlNumEl = document.querySelector<HTMLElement>("#lvl-num")!;
+const lvlSpPlusEl = document.querySelector<HTMLElement>("#lvl-sp-plus")!;
+const spChoiceEl = document.querySelector<HTMLElement>("#sp-choice-ui")!;
+const spChoiceTitleEl = document.querySelector<HTMLElement>("#sp-choice-title")!;
+const spChoiceLeftEl = document.querySelector<HTMLElement>("#sp-choice-left")!;
+const spChoiceBtns = Array.from(spChoiceEl.querySelectorAll<HTMLButtonElement>("[data-sp-pick]"));
+const statsSheetEl = document.querySelector<HTMLElement>("#stats-sheet")!;
+const stCloseBtn = document.querySelector<HTMLButtonElement>("#st-close")!;
+const stEl = {
+  lvl: document.querySelector<HTMLElement>("#st-lvl")!,
+  expTxt: document.querySelector<HTMLElement>("#st-exp-txt")!,
+  expFill: document.querySelector<HTMLElement>("#st-exp-fill")!,
+  acc: document.querySelector<HTMLElement>("#st-acc")!,
+  atkEp: document.querySelector<HTMLElement>("#st-atk-ep")!,
+  pwr: document.querySelector<HTMLElement>("#st-pwr")!,
+  dmgAmp: document.querySelector<HTMLElement>("#st-dmg-amp")!,
+  crit: document.querySelector<HTMLElement>("#st-crit")!,
+  epMult: document.querySelector<HTMLElement>("#st-ep-mult")!,
+  spd: document.querySelector<HTMLElement>("#st-spd")!,
+  move: document.querySelector<HTMLElement>("#st-move")!,
+  aspd: document.querySelector<HTMLElement>("#st-aspd")!,
+  blk: document.querySelector<HTMLElement>("#st-blk")!,
+  ddg: document.querySelector<HTMLElement>("#st-ddg")!,
+  enr: document.querySelector<HTMLElement>("#st-enr")!,
+  maxhp: document.querySelector<HTMLElement>("#st-maxhp")!,
+  hpreg: document.querySelector<HTMLElement>("#st-hpreg")!,
+  maxep: document.querySelector<HTMLElement>("#st-maxep")!,
+  epreg: document.querySelector<HTMLElement>("#st-epreg")!,
+  lck: document.querySelector<HTMLElement>("#st-lck")!,
+  drop: document.querySelector<HTMLElement>("#st-drop")!,
+  rare: document.querySelector<HTMLElement>("#st-rare")!,
+  lckCrit: document.querySelector<HTMLElement>("#st-lck-crit")!,
+  lckDdg: document.querySelector<HTMLElement>("#st-lck-ddg")!,
+  baseAtk: document.querySelector<HTMLElement>("#st-base-atk")!,
+  critDmg: document.querySelector<HTMLElement>("#st-crit-dmg")!,
+  blkRed: document.querySelector<HTMLElement>("#st-blk-red")!,
+};
+const hpBarEl = document.querySelector<HTMLElement>("#hp-bar")!;
 const hpFill = document.querySelector<HTMLElement>("#hp-bar i")!;
 const hpText = document.querySelector<HTMLElement>("#hp-bar span")!;
+const epBarEl = document.querySelector<HTMLElement>("#ep-bar")!;
 const epFill = document.querySelector<HTMLElement>("#ep-bar i")!;
 const epText = document.querySelector<HTMLElement>("#ep-bar span")!;
 const xpFill = document.querySelector<HTMLElement>("#xp-bar i")!;
@@ -227,6 +277,45 @@ if (!desktopPointer.matches) {
     tryMobileFullscreen();
   });
 }
+
+// Keep mobile screens from dimming/sleeping while the game is open and visible (Screen Wake Lock API).
+type WakeLockSentinelLike = {
+  released?: boolean;
+  release: () => Promise<void>;
+  addEventListener?: (type: string, fn: () => void) => void;
+};
+type WakeLockNav = Navigator & { wakeLock?: { request: (type: "screen") => Promise<WakeLockSentinelLike> } };
+let screenWakeLock: WakeLockSentinelLike | null = null;
+let wakeLockPending = false;
+async function requestScreenWakeLock() {
+  if (document.hidden || wakeLockPending || (screenWakeLock && !screenWakeLock.released)) return;
+  const api = (navigator as WakeLockNav).wakeLock;
+  if (!api?.request) return;
+  wakeLockPending = true;
+  try {
+    const sentinel = await api.request("screen");
+    screenWakeLock = sentinel;
+    sentinel.addEventListener?.("release", () => {
+      if (screenWakeLock === sentinel) screenWakeLock = null;
+    });
+  } catch {
+    // Ignored when denied before gesture, in low-power mode, or on non-HTTPS LAN preview.
+  } finally {
+    wakeLockPending = false;
+  }
+}
+void requestScreenWakeLock();
+window.addEventListener("pointerdown", () => { void requestScreenWakeLock(); }, { passive: true });
+window.addEventListener("touchend", () => { void requestScreenWakeLock(); }, { passive: true });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) void requestScreenWakeLock();
+});
+window.addEventListener("focus", () => { void requestScreenWakeLock(); });
+window.addEventListener("pagehide", () => {
+  const lock = screenWakeLock;
+  screenWakeLock = null;
+  void lock?.release().catch(() => {});
+});
 full.onclick = async () => {
   sfx.play("ui_click");
   if (document.fullscreenElement) {
@@ -680,10 +769,17 @@ async function play() {
   let lastRow = 3380;
   let level = 1;
   let xp = 0;
+  let unspentSP = 0;
+  let spPulseUntil = 0;
+  let spChoiceClosing = false;
+  let spCloseTimer = 0;
+  let allocatedStats: CoreStatAllocation = createEmptyAllocation();
   let grace = 0;
   let kills = 0;
   let ep = 50;
   let maxEp = 50;
+  let heroStats!: ComputedStats;
+  let lastBuffSig = "";
   const unlockedAbilities: Record<HudArtifactKey, boolean> = {
     goldShots: false,
     goldenPotion: false,
@@ -754,13 +850,41 @@ async function play() {
     }
   };
 
+  function refreshHeroStats(): ComputedStats {
+    const pwrActive = time < powerBoostUntil;
+    const hasteActive = time < hasteUntil;
+    const eq = hero.equipStats;
+    heroStats = computeHeroStats({
+      level,
+      exp: xp,
+      unspentSP,
+      allocated: allocatedStats,
+      equipStats: eq,
+      hasWeapon: Boolean(hero.equipped.weapon1 || hero.equipped.weapon2),
+      isDualWield: Boolean(hero.equipped.weapon1 && hero.equipped.weapon2),
+      powerBuff: pwrActive ? 5 : 0,
+      hasteActive,
+    });
+    lastBuffSig = `${pwrActive ? 1 : 0}:${hasteActive ? 1 : 0}`;
+    return heroStats;
+  }
+
+  function getLiveHeroStats(): ComputedStats {
+    const sig = `${time < powerBoostUntil ? 1 : 0}:${time < hasteUntil ? 1 : 0}`;
+    if (!heroStats || sig !== lastBuffSig) {
+      return refreshHeroStats();
+    }
+    return heroStats;
+  }
+
   function recalcHeroCaps(keepRatio = false) {
     const eq = sumEquipmentStats(hero.equipped);
     hero.equipStats = eq;
     const prevMaxHp = hero.maxHp;
     const prevMaxEp = maxEp;
-    hero.maxHp = 100 + (level - 1) * 12 + eq.hp;
-    maxEp = 50 + (level - 1) * 4 + eq.ep;
+    const st = refreshHeroStats();
+    hero.maxHp = st.maxHp;
+    maxEp = st.maxEp;
     if (keepRatio) {
       if (hero.hp > 0) hero.hp = Math.max(1, Math.min(hero.maxHp, hero.hp + Math.max(0, hero.maxHp - prevMaxHp)));
       ep = Math.max(0, Math.min(maxEp, ep + Math.max(0, maxEp - prevMaxEp)));
@@ -835,7 +959,7 @@ async function play() {
 
     // Normal gameplay / camp popups: clear the highest active bottom UI panel
     let highestBottom = hudBottom;
-    for (const panel of [campActionsEl, firePopEl, cookPopEl]) {
+    for (const panel of [campActionsEl, firePopEl, cookPopEl, spChoiceEl, statsSheetEl]) {
       if (!panel.hidden && panel.offsetHeight > 0) {
         const pr = panel.getBoundingClientRect();
         const topFromBottom = vpRect.bottom - pr.top;
@@ -1932,6 +2056,18 @@ async function play() {
     return true;
   };
 
+  function applyMeterDividers(el: HTMLElement, count: number) {
+    const n = Math.max(1, Math.min(10, count));
+    const imgs: string[] = [];
+    const pos: string[] = [];
+    for (let i = 1; i <= n; i++) {
+      imgs.push("linear-gradient(#0b1c08b0,#0b1c08b0)");
+      pos.push(`${((i / (n + 1)) * 100).toFixed(4)}% 0`);
+    }
+    el.style.setProperty("--div-img", imgs.join(","));
+    el.style.setProperty("--div-pos", pos.join(","));
+  }
+
   function updateRunHud() {
     const distInt = Math.floor(distanceMeters);
     if (hudChanged("dist", `${distInt}:${stretch}`)) runDistEl.textContent = `${distInt}m · St.${stretch}`;
@@ -1942,18 +2078,52 @@ async function play() {
     const hpPct = Math.round(Math.max(0, Math.min(100, (hero.hp / hero.maxHp) * 100)) * 2) / 2;
     if (hudChanged("hpPct", hpPct)) hpFill.style.width = `${hpPct}%`;
     if (hudChanged("hpTxt", `${hpCeil}/${hero.maxHp}`)) hpText.textContent = `${hpCeil} / ${hero.maxHp}`;
+    const hpDivs = Math.max(2, Math.min(10, 2 + Math.floor(((hero.maxHp - 100) / 900) * 8)));
+    if (hudChanged("hpDivs", hpDivs)) applyMeterDividers(hpBarEl, hpDivs);
 
     const epFloor = Math.floor(ep);
     const epPct = Math.round(Math.max(0, Math.min(100, (ep / maxEp) * 100)) * 2) / 2;
     if (hudChanged("epPct", epPct)) epFill.style.width = `${epPct}%`;
     if (hudChanged("epTxt", `${epFloor}/${maxEp}`)) epText.textContent = `${epFloor} / ${maxEp}`;
+    // Offset EP dividers by -1 vs HP (1..9) so EP and HP ticks stay staggered instead of aligning
+    const epDivs = Math.max(1, Math.min(9, 1 + Math.floor(((maxEp - 50) / 450) * 8)));
+    if (hudChanged("epDivs", epDivs)) applyMeterDividers(epBarEl, epDivs);
 
-    const xpNeed = 40 + (level - 1) * 30;
+    const xpNeed = getNextLevelExp(level);
     const xpPct = Math.round(Math.max(0, Math.min(100, (xp / xpNeed) * 100)) * 2) / 2;
     if (hudChanged("xpPct", xpPct)) xpFill.style.width = `${xpPct}%`;
 
+    const st = getLiveHeroStats();
+    // HUD Level Box unspent SP indicator: 15s golden "+" pulse -> settled golden animated outline + divine particles
+    const spVisualState =
+      unspentSP <= 0
+        ? "none"
+        : performance.now() < spPulseUntil
+          ? `pulse:${unspentSP}`
+          : `settled:${unspentSP}`;
+    if (hudChanged("lvlSpState", spVisualState)) {
+      const hasSp = unspentSP > 0;
+      const isPulse = spVisualState.startsWith("pulse:");
+      const isSettled = spVisualState.startsWith("settled:");
+      lvlBoxBtn.classList.toggle("sp-pulse", isPulse);
+      lvlBoxBtn.classList.toggle("sp-settled", isSettled);
+      lvlSpPlusEl.hidden = !isPulse;
+      if (isPulse) {
+        lvlSpPlusEl.textContent = unspentSP > 1 ? `+${unspentSP}` : "+";
+        lvlSpPlusEl.classList.toggle("multi", unspentSP > 1);
+      }
+      lvlBoxBtn.title = hasSp ? `Spend ${unspentSP} Stat Point${unspentSP > 1 ? "s" : ""}` : "View Bot Stats";
+    }
+
+    if (!statsSheetEl.hidden) {
+      const sheetSig = `${level}|${Math.floor(xp)}/${xpNeed}|${st.power}:${st.speed}:${st.energy}:${st.luck}|${st.maxHp}:${st.maxEp}|${st.moveSpeed.toFixed(1)}:${st.attackSpeed.toFixed(2)}`;
+      if (hudChanged("statsSheetSig", sheetSig)) {
+        renderStatsSheet(st);
+      }
+    }
+
     if (inventory.isOpen()) {
-      const invSig = `${hpCeil}/${hero.maxHp}|${epFloor}/${maxEp}|${xp}/${xpNeed}`;
+      const invSig = `${hpCeil}/${hero.maxHp}|${epFloor}/${maxEp}|${xp}/${xpNeed}|${st.power}:${st.speed}:${st.energy}:${st.luck}:${unspentSP}`;
       if (hudChanged("invVitals", invSig)) {
         inventory.setVitals({ hp: hero.hp, maxHp: hero.maxHp, ep, maxEp, xp, xpNeed });
       }
@@ -2034,9 +2204,10 @@ async function play() {
       }
     }
     if (ab1) {
+      const ab1Cost = effectiveEpCost(ab1.epCost, st);
       if (hudChanged("w1CdH", cd1Hidden)) w1CdEl.hidden = cd1Hidden;
       if (!cd1Hidden && hudChanged("w1CdT", cd1Text)) w1CdEl.textContent = cd1Text;
-      const w1Dis = !alive || !cd1Hidden || ep < ab1.epCost;
+      const w1Dis = !alive || !cd1Hidden || ep < ab1Cost;
       if (hudChanged("w1Dis", w1Dis)) {
         w1Btn.disabled = w1Dis;
         w1Btn.classList.toggle("ready", !w1Dis);
@@ -2063,9 +2234,10 @@ async function play() {
       }
     }
     if (ab2) {
+      const ab2Cost = effectiveEpCost(ab2.epCost, st);
       if (hudChanged("w2CdH", cd2Hidden)) w2CdEl.hidden = cd2Hidden;
       if (!cd2Hidden && hudChanged("w2CdT", cd2Text)) w2CdEl.textContent = cd2Text;
-      const w2Dis = !alive || !cd2Hidden || ep < ab2.epCost;
+      const w2Dis = !alive || !cd2Hidden || ep < ab2Cost;
       if (hudChanged("w2Dis", w2Dis)) {
         w2Btn.disabled = w2Dis;
         w2Btn.classList.toggle("ready", !w2Dis);
@@ -2083,9 +2255,10 @@ async function play() {
         if (hudChanged("castW", pct)) castFill.style.width = `${pct}%`;
         if (hudChanged("castT", txt)) castText.textContent = txt;
       } else {
-        const ready = ep >= activeAb.epCost;
-        const pct = ready ? 100 : Math.round(Math.min(100, (ep / activeAb.epCost) * 100));
-        const txt = ready ? `${activeAb.epCost} EP · READY` : `NEED ${activeAb.epCost} EP`;
+        const activeCost = effectiveEpCost(activeAb.epCost, st);
+        const ready = ep >= activeCost;
+        const pct = ready ? 100 : Math.round(Math.min(100, (ep / Math.max(1, activeCost)) * 100));
+        const txt = ready ? `${activeCost} EP · READY` : `NEED ${activeCost} EP`;
         if (hudChanged("castW", pct)) castFill.style.width = `${pct}%`;
         if (hudChanged("castT", txt)) castText.textContent = txt;
       }
@@ -2586,7 +2759,223 @@ async function play() {
       groundIds,
       kills,
       grace,
+      luckMult: getLiveHeroStats().rareFindMult,
     };
+  }
+
+  const STAT_VFX_COLOR: Record<CoreStatKey, { hex: string; label: string; c4: Color4 }> = {
+    power: { hex: "#ff594f", label: "PWR", c4: new Color4(1, 0.36, 0.3, 1) },
+    speed: { hex: "#47a8ff", label: "SPD", c4: new Color4(0.32, 0.68, 1, 1) },
+    energy: { hex: "#4ce664", label: "ENR", c4: new Color4(0.32, 0.92, 0.42, 1) },
+    luck: { hex: "#ffd645", label: "LCK", c4: new Color4(1, 0.85, 0.28, 1) },
+  };
+
+  function spawnStatChoiceBurst(btn: HTMLElement, stat: CoreStatKey) {
+    const meta = STAT_VFX_COLOR[stat];
+    const rect = btn.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+
+    const ring = document.createElement("div");
+    ring.className = "sp-burst-ring";
+    ring.style.left = `${cx}px`;
+    ring.style.top = `${cy}px`;
+    ring.style.setProperty("--c", meta.hex);
+    document.body.appendChild(ring);
+    window.setTimeout(() => ring.remove(), 480);
+
+    // Secondary delayed gilded shockwave halo for extra arcane punch
+    const ring2 = document.createElement("div");
+    ring2.className = "sp-burst-ring";
+    ring2.style.left = `${cx}px`;
+    ring2.style.top = `${cy}px`;
+    ring2.style.animationDelay = "70ms";
+    ring2.style.setProperty("--c", "#fff0a6");
+    document.body.appendChild(ring2);
+    window.setTimeout(() => ring2.remove(), 560);
+
+    const pop = document.createElement("div");
+    pop.className = "sp-burst-pop";
+    pop.textContent = `+1 ${meta.label}!`;
+    pop.style.left = `${cx}px`;
+    pop.style.top = `${cy - 10}px`;
+    pop.style.setProperty("--c", meta.hex);
+    document.body.appendChild(pop);
+    window.setTimeout(() => pop.remove(), 760);
+
+    const count = 22;
+    for (let i = 0; i < count; i++) {
+      const dot = document.createElement("div");
+      dot.className = "sp-burst-dot";
+      const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+      const dist = 36 + Math.random() * 52;
+      const sz = i % 3 === 0 ? 7 : i % 2 === 0 ? 5 : 4;
+      dot.style.width = `${sz}px`;
+      dot.style.height = `${sz}px`;
+      dot.style.left = `${cx}px`;
+      dot.style.top = `${cy}px`;
+      dot.style.setProperty("--c", i % 3 === 0 ? "#fff9d6" : meta.hex);
+      dot.style.setProperty("--dx", `${Math.round(Math.cos(ang) * dist)}px`);
+      dot.style.setProperty("--dy", `${Math.round(Math.sin(ang) * dist)}px`);
+      document.body.appendChild(dot);
+      window.setTimeout(() => dot.remove(), 580);
+    }
+  }
+
+  function syncSpChoiceValues(fromLevelUp = false) {
+    const st = getLiveHeroStats();
+    spChoiceTitleEl.textContent = fromLevelUp ? `LEVEL ${level}` : "CHOOSE STAT";
+    spChoiceLeftEl.textContent = `${unspentSP} SP`;
+    for (const btn of spChoiceBtns) {
+      const k = btn.dataset.spPick as CoreStatKey;
+      const valEl = btn.querySelector<HTMLElement>(`[data-sp-val="${k}"]`);
+      if (valEl) valEl.textContent = String(st[k]);
+      btn.classList.remove("picked");
+    }
+  }
+
+  function openSpChoiceUI(fromLevelUp = false) {
+    if (unspentSP <= 0 || hero.hp <= 0 || !runOverEl.hidden) return;
+    if (spCloseTimer) {
+      window.clearTimeout(spCloseTimer);
+      spCloseTimer = 0;
+    }
+    spChoiceClosing = false;
+    closeStatsSheet(false);
+    const wasHidden = spChoiceEl.hidden;
+    syncSpChoiceValues(fromLevelUp);
+    spChoiceEl.classList.remove("closing");
+    spChoiceEl.hidden = false;
+    if (wasHidden) sfx.playStatUiOpen();
+    syncSmartUI();
+  }
+
+  function closeSpChoiceUI(playSfx = false) {
+    if (spCloseTimer) {
+      window.clearTimeout(spCloseTimer);
+      spCloseTimer = 0;
+    }
+    spChoiceClosing = false;
+    const wasOpen = !spChoiceEl.hidden;
+    spChoiceEl.hidden = true;
+    spChoiceEl.classList.remove("closing");
+    if (wasOpen && playSfx) sfx.playStatUiClose();
+    if (wasOpen) syncSmartUI();
+  }
+
+  function renderStatsSheet(st: ComputedStats) {
+    const xpNeed = st.nextLvlExp;
+    const pct = Math.max(0, Math.min(100, (xp / xpNeed) * 100));
+    stEl.lvl.textContent = String(st.level);
+    stEl.expTxt.textContent = `EXP ${Math.floor(xp)} / ${xpNeed}`;
+    stEl.expFill.style.width = `${pct.toFixed(1)}%`;
+    stEl.acc.textContent = `${(st.accuracy * 100).toFixed(1)}%`;
+    stEl.atkEp.textContent = `${effectiveEpCost(st.attackEpCost, st)} EP`;
+
+    stEl.pwr.textContent = String(st.power);
+    stEl.dmgAmp.textContent = `×${st.damageAmp.toFixed(2)}`;
+    stEl.crit.textContent = `${Math.round(st.critChance * 100)}%`;
+    stEl.epMult.textContent = `×${st.epCostMult.toFixed(2)}`;
+
+    stEl.spd.textContent = String(st.speed);
+    stEl.move.textContent = `${Math.round(st.moveSpeed)}`;
+    stEl.aspd.textContent = `${st.attackSpeed.toFixed(2)}/s`;
+    stEl.blk.textContent = `${Math.round(st.blockChance * 100)}%`;
+    stEl.ddg.textContent = `${Math.round(st.dodgeChance * 100)}%`;
+
+    stEl.enr.textContent = String(st.energy);
+    stEl.maxhp.textContent = String(st.maxHp);
+    stEl.hpreg.textContent = `${st.hpRegen.toFixed(1)}/s`;
+    stEl.maxep.textContent = String(st.maxEp);
+    stEl.epreg.textContent = `${st.epRegen.toFixed(1)}/s`;
+
+    stEl.lck.textContent = String(st.luck);
+    stEl.drop.textContent = `×${st.dropRateMult.toFixed(2)}`;
+    stEl.rare.textContent = `×${st.rareFindMult.toFixed(2)}`;
+    stEl.lckCrit.textContent = `+${(st.luck * 0.8).toFixed(1)}%`;
+    stEl.lckDdg.textContent = `+${(st.luck * 0.5).toFixed(1)}%`;
+
+    stEl.baseAtk.textContent = `${st.minBasicAtkDmg}–${st.maxBasicAtkDmg}`;
+    stEl.critDmg.textContent = `×${st.critDmgMult.toFixed(2)}`;
+    stEl.blkRed.textContent = `${Math.round(st.blockDmgRdct * 100)}%`;
+  }
+
+  function openStatsSheet() {
+    if (hero.hp <= 0 || !runOverEl.hidden) return;
+    closeSpChoiceUI(false);
+    renderStatsSheet(getLiveHeroStats());
+    const wasHidden = statsSheetEl.hidden;
+    statsSheetEl.hidden = false;
+    if (wasHidden) sfx.playStatUiOpen();
+    syncSmartUI();
+  }
+
+  function closeStatsSheet(playSfx = false) {
+    const wasOpen = !statsSheetEl.hidden;
+    statsSheetEl.hidden = true;
+    if (wasOpen && playSfx) sfx.playStatUiClose();
+    if (wasOpen) syncSmartUI();
+  }
+
+  for (const btn of spChoiceBtns) {
+    btn.addEventListener("pointerdown", e => e.stopPropagation());
+    btn.onclick = e => {
+      e.stopPropagation();
+      if (spChoiceClosing || unspentSP <= 0) return;
+      const stat = btn.dataset.spPick as CoreStatKey;
+      if (!spendStatPoint(stat)) return;
+      sfx.playStatChoose(stat);
+      spawnStatChoiceBurst(btn, stat);
+      spawnBurst(hero.x, hero.z, STAT_VFX_COLOR[stat].c4, 18, 16, new Color4(1, 0.98, 0.86, 1));
+      if (inventory.isOpen()) inventory.refresh();
+      if (unspentSP > 0) {
+        btn.classList.remove("picked");
+        void btn.offsetWidth;
+        btn.classList.add("picked");
+        syncSpChoiceValues(false);
+      } else {
+        spChoiceClosing = true;
+        btn.classList.add("picked");
+        spChoiceEl.classList.add("closing");
+        spCloseTimer = window.setTimeout(() => {
+          spCloseTimer = 0;
+          closeSpChoiceUI(false);
+        }, 230);
+      }
+    };
+  }
+  spChoiceEl.addEventListener("pointerdown", e => e.stopPropagation());
+  statsSheetEl.addEventListener("pointerdown", e => e.stopPropagation());
+  stCloseBtn.onclick = e => {
+    e.stopPropagation();
+    closeStatsSheet(true);
+  };
+  lvlBoxBtn.onclick = e => {
+    e.stopPropagation();
+    if (hero.hp <= 0 || !runOverEl.hidden) return;
+    menuPop.hidden = true;
+    closeFireUI();
+    closeCookingUI();
+    if (inventory.isOpen()) {
+      inventory.close();
+      updateBagLabel();
+    }
+    if (unspentSP > 0) {
+      if (!spChoiceEl.hidden) closeSpChoiceUI(true);
+      else openSpChoiceUI(false);
+    } else {
+      if (!statsSheetEl.hidden) closeStatsSheet(true);
+      else openStatsSheet();
+    }
+  };
+
+  function spendStatPoint(stat: CoreStatKey): boolean {
+    if (unspentSP <= 0) return false;
+    unspentSP--;
+    allocatedStats[stat] = (allocatedStats[stat] ?? 0) + 1;
+    recalcHeroCaps(true);
+    updateRunHud();
+    return true;
   }
 
   gold.textContent = "25";
@@ -2596,6 +2985,7 @@ async function play() {
     bag,
     sheet: hero.sheet!,
     getDiscoveryCtx: () => getDiscoveryCtx(),
+    getHeroStats: () => getLiveHeroStats(),
     onChange: () => {
       recalcHeroCaps(true);
       updateBagLabel();
@@ -2717,6 +3107,8 @@ async function play() {
     sfx.play("ui_click");
     menuPop.hidden = true;
     closeFireUI();
+    closeSpChoiceUI(false);
+    closeStatsSheet(false);
     toggleBagWithContext();
   };
   window.addEventListener("keydown", e => {
@@ -2724,6 +3116,8 @@ async function play() {
       e.preventDefault();
       sfx.play("ui_click");
       closeFireUI();
+      closeSpChoiceUI(false);
+      closeStatsSheet(false);
       toggleBagWithContext();
     } else if (e.key === "p" || e.key === "P") {
       if (!inventory.isOpen() && runOverEl.hidden) {
@@ -2732,6 +3126,8 @@ async function play() {
       }
     } else if (e.key === "Escape") {
       if (!unlockPopWrap.hidden) closeUnlockPopup();
+      else if (!spChoiceEl.hidden) closeSpChoiceUI(true);
+      else if (!statsSheetEl.hidden) closeStatsSheet(true);
       else if (firePopOpen) closeFireUI();
       else if (cookOpen) closeCookingUI();
       else if (inventory.isOpen()) inventory.close();
@@ -3027,13 +3423,11 @@ async function play() {
 
   function renderFireUI() {
     const spot = fireTargetSpot ?? nearestCampfireDist().spot;
-    if (!spot) {
+    if (!spot || spot.burnRemaining > 0) {
       closeFireUI();
       return;
     }
     fireTargetSpot = spot;
-    const isLit = spot.burnRemaining > 0;
-    firePopEl.classList.toggle("is-stoke", isLit);
     const woodHave = countWoodInBag();
     const kindlingMap = getKindlingCounts();
     // Auto-sort kindling ascending by count so lighting a fire defaults to whichever kindling the player has the LEAST of.
@@ -3049,15 +3443,10 @@ async function play() {
       fireWoodChoice = 1;
     }
 
-    fireHeadIcoEl.src =
-      spot.visualState === "cold"
-        ? SPRITE_FIRE_COLD
-        : spot.visualState === "embers"
-          ? SPRITE_FIRE_EMBERS
-          : SPRITE_FIRE_ROARING;
+    fireHeadIcoEl.src = SPRITE_FIRE_COLD;
     fireWoodHaveEl.textContent = String(woodHave);
-    fireTitleEl.textContent = isLit ? "STOKE" : "LIGHT FIRE";
-    fireStatusEl.textContent = isLit ? `· ${formatBurnTime(spot.burnRemaining)}` : "· Cold";
+    fireTitleEl.textContent = "LIGHT FIRE";
+    fireStatusEl.textContent = "· Cold";
 
     fireWoodRowEl.replaceChildren();
     for (let n = 1; n <= 3; n++) {
@@ -3065,7 +3454,7 @@ async function play() {
       b.type = "button";
       b.className = `fire-wood-btn${fireWoodChoice === n && woodHave >= n ? " sel" : ""}`;
       b.disabled = woodHave < n;
-      const addedSec = Math.max(0, Math.min(FIRE_MAX_BURN_SEC - spot.burnRemaining, n * FIRE_WOOD_SEC));
+      const addedSec = Math.min(FIRE_MAX_BURN_SEC, n * FIRE_WOOD_SEC);
       b.innerHTML = `<span class="fire-wood-top"><img class="camp-ico-sm" src="${SPRITE_FIREWOOD}" alt=""><b>${n}×</b></span><small>+${formatBurnTime(addedSec)}</small>`;
       b.onclick = () => {
         if (woodHave < n) return;
@@ -3076,49 +3465,45 @@ async function play() {
       fireWoodRowEl.appendChild(b);
     }
 
-    fireKindlingRowEl.hidden = isLit;
-    if (!isLit) {
-      fireKindlingRowEl.replaceChildren();
-      if (kindlingIds.length === 0) {
-        const empty = document.createElement("div");
-        empty.className = "fire-kindling-miss";
-        empty.textContent = "Need Kindling";
-        fireKindlingRowEl.appendChild(empty);
-      } else {
-        for (const id of kindlingIds) {
-          const def = LOOT[id];
-          if (!def) continue;
-          const b = document.createElement("button");
-          b.type = "button";
-          b.className = `fire-kindling-btn${id === fireKindlingChoice ? " sel" : ""}`;
-          b.title = `${def.name} (Kindling)`;
-          const img = document.createElement("img");
-          img.src = def.icon;
-          img.alt = def.name;
-          const tag = document.createElement("span");
-          tag.className = "k-tag";
-          tag.textContent = "Kindling";
-          const cnt = document.createElement("small");
-          cnt.textContent = `×${kindlingMap.get(id)}`;
-          b.append(img, tag, cnt);
-          b.onclick = () => {
-            fireKindlingChoice = id;
-            sfx.play("ui_click", 0.7);
-            renderFireUI();
-          };
-          fireKindlingRowEl.appendChild(b);
-        }
+    fireKindlingRowEl.hidden = false;
+    fireKindlingRowEl.replaceChildren();
+    if (kindlingIds.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "fire-kindling-miss";
+      empty.textContent = "Need Kindling";
+      fireKindlingRowEl.appendChild(empty);
+    } else {
+      for (const id of kindlingIds) {
+        const def = LOOT[id];
+        if (!def) continue;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `fire-kindling-btn${id === fireKindlingChoice ? " sel" : ""}`;
+        b.title = `${def.name} (Kindling)`;
+        const img = document.createElement("img");
+        img.src = def.icon;
+        img.alt = def.name;
+        const tag = document.createElement("span");
+        tag.className = "k-tag";
+        tag.textContent = "Kindling";
+        const cnt = document.createElement("small");
+        cnt.textContent = `×${kindlingMap.get(id)}`;
+        b.append(img, tag, cnt);
+        b.onclick = () => {
+          fireKindlingChoice = id;
+          sfx.play("ui_click", 0.7);
+          renderFireUI();
+        };
+        fireKindlingRowEl.appendChild(b);
       }
     }
 
-    const canAct = woodHave >= fireWoodChoice && (isLit || Boolean(fireKindlingChoice));
+    const canAct = woodHave >= fireWoodChoice && Boolean(fireKindlingChoice);
     fireActBtn.disabled = !canAct;
     if (!canAct) {
       fireActBtn.innerHTML = `<img class="camp-ico-md" src="${SPRITE_FIREWOOD}" alt=""><span>${woodHave < 1 ? "NEED WOOD" : "NEED KINDLING"}</span>`;
     } else {
-      const ico = isLit ? SPRITE_FIREWOOD : SPRITE_FIRE_ROARING;
-      const lbl = isLit ? `ADD ${fireWoodChoice}×` : `LIGHT (${fireWoodChoice}×)`;
-      fireActBtn.innerHTML = `<img class="camp-ico-md" src="${ico}" alt=""><span>${lbl}</span>`;
+      fireActBtn.innerHTML = `<img class="camp-ico-md" src="${SPRITE_FIRE_ROARING}" alt=""><span>LIGHT (${fireWoodChoice}×)</span>`;
     }
   }
 
@@ -3131,7 +3516,7 @@ async function play() {
     }
     closeCookingUI();
     const { spot } = nearestCampfireDist();
-    if (!spot) return;
+    if (!spot || spot.burnRemaining > 0) return;
     fireTargetSpot = spot;
     fireWoodChoice = 1;
     fireKindlingChoice = null;
@@ -3146,11 +3531,13 @@ async function play() {
   };
   fireActBtn.onclick = () => {
     const spot = fireTargetSpot;
-    if (!spot) return;
-    const isLit = spot.burnRemaining > 0;
+    if (!spot || spot.burnRemaining > 0) {
+      closeFireUI();
+      return;
+    }
     const woodHave = countWoodInBag();
     if (woodHave < fireWoodChoice) return;
-    if (!isLit && (!fireKindlingChoice || !bag.includes(fireKindlingChoice))) return;
+    if (!fireKindlingChoice || !bag.includes(fireKindlingChoice)) return;
 
     // Consume 1-3 Firewood
     let remainingWood = fireWoodChoice;
@@ -3162,15 +3549,13 @@ async function play() {
     }
     // Consume 1 Kindling when lighting a cold campfire
     let kindlingName = "";
-    if (!isLit && fireKindlingChoice) {
-      const kIdx = bag.indexOf(fireKindlingChoice);
-      if (kIdx !== -1) {
-        kindlingName = LOOT[fireKindlingChoice]?.name ?? "Kindling";
-        bag.splice(kIdx, 1);
-      }
+    const kIdx = bag.indexOf(fireKindlingChoice);
+    if (kIdx !== -1) {
+      kindlingName = LOOT[fireKindlingChoice]?.name ?? "Kindling";
+      bag.splice(kIdx, 1);
     }
 
-    stokeCampfire(spot, fireWoodChoice);
+    lightCampfire(spot, fireWoodChoice);
     sfx.playFireLight();
     const fz = depth(spot.row);
     spawnBurst(spot.x, fz, new Color4(1, 0.72, 0.2, 1), 24, 16, new Color4(1, 0.35, 0.08, 1));
@@ -3179,12 +3564,10 @@ async function play() {
     inventory.refresh();
     closeFireUI();
 
-    if (!isLit && mode === "play" && !atCamp) {
+    if (mode === "play" && !atCamp) {
       enterCampRest(true, spot);
-      showToast(`Lit campfire (${fireWoodChoice}× Wood + ${kindlingName} · ${formatBurnTime(spot.burnRemaining)})`, 2.4, SPRITE_FIRE_ROARING);
-    } else {
-      showToast(`Stoked campfire (+${fireWoodChoice}× Wood · ${formatBurnTime(spot.burnRemaining)} left)`, 2.0, SPRITE_FIRE_ROARING);
     }
+    showToast(`Lit campfire (${fireWoodChoice}× Wood + ${kindlingName} · ${formatBurnTime(spot.burnRemaining)})`, 2.4, SPRITE_FIRE_ROARING);
   };
 
   const steerRing = makeGroundRing("Steer ring", "#f7d45c", 14);
@@ -3392,6 +3775,8 @@ async function play() {
     );
     setGold(Math.max(getGold(), 120));
     grace = Math.max(grace, 3);
+    unspentSP = Math.max(unspentSP, 3);
+    spPulseUntil = performance.now() + 15000;
     unlockedAbilities.goldShots = true;
     unlockedAbilities.goldenPotion = true;
     unlockedAbilities.rescueStrike = true;
@@ -3545,6 +3930,11 @@ async function play() {
     hero.equipped.weapon1 = "weapon-club-0";
     bag.splice(0, bag.length, "loot-wolf-meat", "chest-wooden", "weapon-shank-0", "loot-firewood", "loot-dry-grass");
     setGold(25);
+    unspentSP = 0;
+    spPulseUntil = 0;
+    allocatedStats = createEmptyAllocation();
+    closeSpChoiceUI(false);
+    closeStatsSheet(false);
     inventory.setLevel(1);
     recalcHeroCaps(false);
     hero.hp = hero.maxHp;
@@ -3625,6 +4015,14 @@ async function play() {
   };
 
   canvas.addEventListener("pointerdown", e => {
+    if (!spChoiceEl.hidden) {
+      closeSpChoiceUI(true);
+      return;
+    }
+    if (!statsSheetEl.hidden) {
+      closeStatsSheet(true);
+      return;
+    }
     if (firePopOpen) {
       closeFireUI();
       return;
@@ -3707,18 +4105,26 @@ async function play() {
 
   function awardXp(amount: number) {
     xp += amount;
-    let xpNeed = 40 + (level - 1) * 30;
+    let xpNeed = getNextLevelExp(level);
+    let leveled = false;
     while (xp >= xpNeed) {
       xp -= xpNeed;
       level++;
+      unspentSP += SP_PER_LEVEL;
+      spPulseUntil = performance.now() + 15000;
+      leveled = true;
       inventory.setLevel(level);
       recalcHeroCaps(true);
       hero.hp = Math.min(hero.maxHp, hero.hp + hero.maxHp * 0.3);
       ep = Math.min(maxEp, ep + maxEp * 0.3);
       triggerLevelUpVfx(level);
-      showToast(`Level Up! Bot reached Lv.${level}`, 2.5);
-      xpNeed = 40 + (level - 1) * 30;
+      showToast(`Level Up! Bot reached Lv.${level} (+${SP_PER_LEVEL} SP)`, 2.5);
+      xpNeed = getNextLevelExp(level);
     }
+    if (leveled && !inventory.isOpen() && hero.hp > 0) {
+      openSpChoiceUI(true);
+    }
+    if (inventory.isOpen()) inventory.refresh();
   }
 
   function handleEnemyDeath(b: Actor, t: number) {
@@ -3736,8 +4142,9 @@ async function play() {
       spawnSplatter(b.x, b.z, "blood", 28, 1.15);
     }
 
+    const st = getLiveHeroStats();
     // Only Humans (Bandits) and Special Mobs (Bears, Walking Toadstools) drop gold!
-    const goldVal =
+    const baseGold =
       b.kind === "human"
         ? Math.round(5 + b.danger * 9)
         : b.kind === "bear"
@@ -3745,11 +4152,12 @@ async function play() {
           : b.kind === "shroom"
             ? 5
             : 0;
+    const goldVal = baseGold > 0 ? Math.max(1, Math.round(baseGold * (1 + (st.rareFindMult - 1) * 0.35))) : 0;
     if (goldVal > 0) {
       goldDrops.push(dropGold(b.x - 9, b.z, goldVal));
     }
 
-    // Restrained wildlife drop rates (reduced by 50%)
+    // Restrained wildlife drop rates (scaled by Luck's DropRateMult)
     const UNIQUE_LOOT: Partial<Record<MobKind, { id: string; chance: number }>> = {
       slime: { id: "loot-slime-gel", chance: 0.38 },
       wolf: { id: "loot-wolf-meat", chance: 0.38 },
@@ -3763,38 +4171,39 @@ async function play() {
 
     if (b.kind === "human") {
       const worn = Object.entries(b.equipped).filter(([, id]) => Boolean(id)) as [keyof EquippedMap, string][];
+      // Higher Luck preserves more intact bandit equipment instead of turning it to Battle Scraps.
+      const intactOdds = Math.min(0.85, 0.5 * st.dropRateMult);
       worn.forEach(([slot, id], i) => {
         const angle = (i / Math.max(1, worn.length)) * Math.PI * 2;
-        // ~50% of worn bandit equipment is damaged in battle and drops as Battle Scraps instead!
         const scrapIds = ["loot-scraps", "loot-scraps-2", "loot-scraps-3"] as const;
-        const dropId = Math.random() < 0.5 ? id : scrapIds[Math.floor(Math.random() * scrapIds.length)];
+        const dropId = Math.random() < intactOdds ? id : scrapIds[Math.floor(Math.random() * scrapIds.length)];
         itemDrops.push(dropItem(dropId, b.x + 10 + Math.cos(angle) * 6, b.z + Math.sin(angle) * 4));
         delete b.equipped[slot];
       });
       if (worn.length && b.sheet) void b.sheet.compose(b.equipped);
     } else {
       const drop = UNIQUE_LOOT[b.kind];
-      if (drop && Math.random() < drop.chance) {
+      if (drop && Math.random() < Math.min(0.95, drop.chance * st.dropRateMult)) {
         itemDrops.push(dropItem(drop.id, b.x + 10, b.z + 2));
       }
     }
 
     // Bonus campfire fuel (Firewood) & kindling (Dry Grass) drops along the wilderness road
     const woodChance =
-      b.kind === "bear" || b.kind === "boar" || b.kind === "shroom" || b.kind === "human"
+      (b.kind === "bear" || b.kind === "boar" || b.kind === "shroom" || b.kind === "human"
         ? 0.34
-        : 0.16;
+        : 0.16) * st.dropRateMult;
     const grassChance =
-      b.kind === "pig" || b.kind === "cow" || b.kind === "slime"
+      (b.kind === "pig" || b.kind === "cow" || b.kind === "slime"
         ? 0.32
-        : 0.18;
-    if (Math.random() < woodChance) {
+        : 0.18) * st.dropRateMult;
+    if (Math.random() < Math.min(0.85, woodChance)) {
       itemDrops.push(dropItem("loot-firewood", b.x - 10, b.z + 4));
-    } else if (Math.random() < grassChance) {
+    } else if (Math.random() < Math.min(0.85, grassChance)) {
       itemDrops.push(dropItem("loot-dry-grass", b.x - 10, b.z + 4));
     }
 
-    // Rare artifact & stackable Grace Feather discovery drops (tiny lucky odds on weak wildlife, reliable on toughest threats)
+    // Rare artifact & stackable Grace Feather discovery drops (scaled by Luck's RareFindMult)
     const dropTier =
       b.kind === "bear"
         ? "boss"
@@ -3808,10 +4217,11 @@ async function play() {
       itemDrops.push(dropItem(discoveryDrop, b.x + 12, b.z - 6));
     }
 
-    // Reduced chest odds by 50% (Bears keep higher mini-boss chest odds)
-    const chestChance = b.kind === "bear" ? 0.45 : 0.16 + b.danger * 0.08;
+    // Reduced chest odds scaled by Luck's DropRateMult & RareFindMult
+    const chestChance = Math.min(0.85, (b.kind === "bear" ? 0.45 : 0.16 + b.danger * 0.08) * st.dropRateMult);
     if (Math.random() < chestChance) {
-      chestDrops.push(dropChest(rollChestId(b.danger), b.x, b.z - 12));
+      const luckDanger = Math.min(1, b.danger + (st.rareFindMult - 1) * 0.25);
+      chestDrops.push(dropChest(rollChestId(luckDanger), b.x, b.z - 12));
     }
     b.respawnAt = t + (mode === "dev" ? 30 : 45);
     pose(b, "death", t);
@@ -3821,8 +4231,23 @@ async function play() {
     if (target.hp <= 0) return;
     if (target === hero && t < invulnUntil) return;
     if (attacker === hero || target === hero) lastCombat = t;
+
+    let finalDamage = rawDamage;
+    let blocked = false;
+    if (target === hero && rawDamage > 0 && rawDamage < 5000) {
+      const st = getLiveHeroStats();
+      if (Math.random() < st.dodgeChance) {
+        spawnFloatingText(hero.x, 44, hero.z, "DODGE", "normal");
+        return;
+      }
+      if (Math.random() < st.blockChance) {
+        blocked = true;
+        finalDamage = Math.max(1, Math.round(rawDamage * (1 - st.blockDmgRdct)));
+      }
+    }
+
     target.hitFlashUntil = t + (isCrit ? 0.14 : 0.09);
-    target.hp = Math.max(0, target.hp - rawDamage);
+    target.hp = Math.max(0, target.hp - finalDamage);
 
     // Hit particles + juicy combat numbers + micro camera shake!
     if (target !== hero) {
@@ -3840,19 +4265,19 @@ async function play() {
         spawnBurst(target.x, target.z, new Color4(1, 0.96, 0.85, 0.9), 6, 9, new Color4(1, 0.85, 0.55, 0.85));
         shakeMag = Math.max(shakeMag, empowered ? 2.2 : 0.85);
       }
-      if (rawDamage < 5000) {
+      if (finalDamage < 5000) {
         if (isCrit) {
-          spawnFloatingText(target.x, 42, target.z, `${rawDamage}!`, "crit");
+          spawnFloatingText(target.x, 42, target.z, `${finalDamage}!`, "crit");
         } else if (empowered) {
-          spawnFloatingText(target.x, 38, target.z, `${rawDamage}!`, "gold");
+          spawnFloatingText(target.x, 38, target.z, `${finalDamage}!`, "gold");
         } else {
-          spawnFloatingText(target.x, 38, target.z, `-${rawDamage}`, "normal");
+          spawnFloatingText(target.x, 38, target.z, `-${finalDamage}`, "normal");
         }
       }
     } else {
-      spawnSplatter(hero.x, hero.z, "blood", 6, 0.6);
-      spawnFloatingText(hero.x, 42, hero.z, `-${rawDamage}`, "hurt");
-      shakeMag = Math.max(shakeMag, 1.1);
+      spawnSplatter(hero.x, hero.z, "blood", blocked ? 3 : 6, blocked ? 0.45 : 0.6);
+      spawnFloatingText(hero.x, 42, hero.z, blocked ? `BLK -${finalDamage}` : `-${finalDamage}`, "hurt");
+      shakeMag = Math.max(shakeMag, blocked ? 0.55 : 1.1);
     }
 
     if (target.hp <= 0) {
@@ -3870,6 +4295,8 @@ async function play() {
         atCamp = false;
         campTarget = null;
         closeCookingUI();
+        closeSpChoiceUI(false);
+        closeStatsSheet(false);
         goldShotsOn = false;
         sfx.onPlayerDeath();
         sfx.play("player_death");
@@ -3894,9 +4321,10 @@ async function play() {
     // Kicks (attack2) are reserved strictly for unarmed combat; armed humans use jab (attack1) as placeholder weapon swing.
     const hasWeapon = Boolean(a.equipped.weapon1 || a.equipped.weapon2);
     const attack: Action = a.kind === "human" && !hasWeapon && Math.random() < 0.5 ? "attack2" : "attack1";
-    const hasteMult = a === hero && t < hasteUntil ? 0.72 : 1;
-    const baseCd =
-      a.kind === "wolf" || a.kind === "spider"
+    const st = a === hero ? getLiveHeroStats() : null;
+    const baseCd = st
+      ? 1 / st.attackSpeed
+      : a.kind === "wolf" || a.kind === "spider"
         ? 0.76
         : a.kind === "slime" || a.kind === "cow"
           ? 1.15
@@ -3907,10 +4335,8 @@ async function play() {
               : 0.85;
     a.action = attack;
     a.start = t;
-    a.next = t + baseCd * hasteMult;
-    const pwrBuff = a === hero && t < powerBoostUntil ? 5 : 0;
-    const bonus = a.equipStats.power + (a === hero ? (level - 1) * 2 + pwrBuff : 0);
-    let totalDamage = damage + bonus;
+    a.next = t + baseCd;
+    let totalDamage = st ? rollBasicAttackDamage(st) : damage + a.equipStats.power;
 
     // Player basic melee attacks cleave multiple nearby mobs in an AoE!
     const targets: Actor[] = [b];
@@ -3928,18 +4354,28 @@ async function play() {
 
     let empowered = false;
     let isCrit = false;
-    if (a === hero) {
-      ep = Math.min(maxEp, ep + 3);
+    if (a === hero && st) {
+      const atkEpCost = effectiveEpCost(st.attackEpCost, st);
+      if (ep >= atkEpCost) {
+        ep = Math.max(0, ep - atkEpCost);
+      } else {
+        // Low EP never locks up auto-run attacks; drains remaining EP at reduced tired damage.
+        ep = 0;
+        totalDamage = Math.max(1, Math.round(totalDamage * 0.78));
+      }
       const isMelee = a.equipped.weapon1 !== "weapon-bow-0";
       const isDual = Boolean(a.equipped.weapon1 && a.equipped.weapon2);
       if (isMelee) {
         spawnWeaponSwoosh(hero.x, hero.z, b.x, b.z, isDual, 34);
         sfx.play("weapon_swoosh", 0.85);
       }
-      const critChance = 0.18 + (isDual ? 0.06 : 0);
-      if (Math.random() < critChance) {
+      if (Math.random() > st.accuracy) {
+        spawnFloatingText(b.x, 40, b.z, "MISS", "normal");
+        return;
+      }
+      if (Math.random() < st.critChance) {
         isCrit = true;
-        totalDamage = Math.round(totalDamage * 1.65);
+        totalDamage = Math.round(totalDamage * st.critDmgMult);
       }
       if (goldShotsOn) {
         const cost = goldShotCost();
@@ -3982,8 +4418,10 @@ async function play() {
     const weaponId = hand === "w1" ? hero.equipped.weapon1 : hero.equipped.weapon2;
     const ab = getWeaponAbility(weaponId);
     if (!ab) return;
+    const st = getLiveHeroStats();
+    const abCost = effectiveEpCost(ab.epCost, st);
     const readyAt = hand === "w1" ? w1ReadyAt : w2ReadyAt;
-    if (time < readyAt || ep < ab.epCost) return;
+    if (time < readyAt || ep < abCost) return;
 
     const distTo = (a: Actor, b: Actor) => Math.hypot(a.x - b.x, (a.z - b.z) * Math.SQRT1_2);
     const living = enemies.filter(e => e.hp > 0);
@@ -4003,7 +4441,7 @@ async function play() {
       return;
     }
 
-    ep = Math.max(0, ep - ab.epCost);
+    ep = Math.max(0, ep - abCost);
     if (hand === "w1") w1ReadyAt = time + ab.cooldown;
     else w2ReadyAt = time + ab.cooldown;
     lastCastHand = hand;
@@ -4014,8 +4452,7 @@ async function play() {
     hero.start = time;
     hero.next = Math.max(hero.next, time + 0.55);
 
-    const pwrBuff = time < powerBoostUntil ? 5 : 0;
-    let dmg = Math.round((hero.baseDmg + hero.equipStats.power + (level - 1) * 2 + pwrBuff) * ab.damageMult);
+    let dmg = Math.round(rollBasicAttackDamage(st) * ab.damageMult);
     let gsTriggered = false;
     if (goldShotsOn && getGold() >= goldShotCost()) {
       setGold(getGold() - goldShotCost());
@@ -4195,7 +4632,6 @@ async function play() {
     time += dt;
 
     const distTo = (a: Actor, b: Actor) => Math.hypot(a.x - b.x, (a.z - b.z) * Math.SQRT1_2);
-    const hasteSpeed = time < hasteUntil ? 26 : 0;
     const heroRange = hero.equipped.weapon1 === "weapon-bow-0" ? 122 : 24;
     const engageRange = Math.max(108, heroRange + 15);
 
@@ -4218,8 +4654,9 @@ async function play() {
         }
       }
     }
-    const heroSprintSpeed = 92 + hero.equipStats.speed * 4 + hasteSpeed;
-    const heroJogSpeed = 55 + hero.equipStats.speed * 2.4 + hasteSpeed * 0.6;
+    const liveStats = getLiveHeroStats();
+    const heroSprintSpeed = liveStats.moveSpeed;
+    const heroJogSpeed = liveStats.moveSpeed * 0.6;
     hero.sprinting = heroThreatNearby;
     const heroSpeed = hero.sprinting ? heroSprintSpeed : heroJogSpeed;
     hero.animScale = hero.sprinting
@@ -4374,8 +4811,6 @@ async function play() {
     const fireSpotForCamp = activeCampFire ?? nearestFireSpot;
     const campLit = Boolean(fireSpotForCamp && fireSpotForCamp.burnRemaining > 0);
     const canCook = campLit && hasRawMeatInBag();
-    const hasWood = countWoodInBag() > 0;
-    const canStoke = campLit && hasWood && (fireSpotForCamp?.burnRemaining ?? 0) < 160;
     const burnLabel = campLit && fireSpotForCamp ? formatBurnTime(fireSpotForCamp.burnRemaining) : "";
     const canEquipNow = mode === "dev" || atCamp || campDist < 110;
     inventory.setCanEquip(canEquipNow);
@@ -4441,8 +4876,8 @@ async function play() {
           ? !campLit
             ? "cold"
             : mode === "play"
-              ? `${atCamp ? "play-rest" : "play-near"}:${canCook ? 1 : 0}:${canStoke ? 1 : 0}:${burnLabel}`
-              : `dev-lit:${canCook ? 1 : 0}:${canStoke ? 1 : 0}`
+              ? `${atCamp ? "play-rest" : "play-near"}:${canCook ? 1 : 0}:${burnLabel}`
+              : `dev-lit:${canCook ? 1 : 0}`
           : "hide"
         : "hide";
     const showTradeBtn = hero.hp > 0 && !invOpen && !firePopOpen && !cookOpen && nearTrader;
@@ -4460,9 +4895,7 @@ async function play() {
         campActionsEl.hidden = false;
         campBtn.hidden = false;
         cookBtn.hidden = !canCook;
-        fireBtn.hidden = !canStoke;
-        fireBtnIcon.src = SPRITE_FIREWOOD;
-        fireBtnLbl.textContent = "Stoke";
+        fireBtn.hidden = true;
         campBtnLbl.textContent = `Continue ▶ (${burnLabel})`;
         campBtn.classList.add("resting");
       } else if (campBase.startsWith("play-near")) {
@@ -4474,12 +4907,10 @@ async function play() {
         campBtnLbl.textContent = `Rest (${burnLabel})`;
         campBtn.classList.remove("resting");
       } else if (campBase.startsWith("dev-lit")) {
-        campActionsEl.hidden = !(canCook || canStoke || showTradeBtn);
+        campActionsEl.hidden = !(canCook || showTradeBtn);
         campBtn.hidden = true;
         cookBtn.hidden = !canCook;
-        fireBtn.hidden = !canStoke;
-        fireBtnIcon.src = SPRITE_FIREWOOD;
-        fireBtnLbl.textContent = "Stoke";
+        fireBtn.hidden = true;
       } else {
         campBtn.hidden = true;
         cookBtn.hidden = true;
@@ -4578,9 +5009,10 @@ async function play() {
     }
 
     if (hero.hp > 0 && !paused) {
-      ep = Math.min(maxEp, ep + 3.5 * dt);
+      const liveRegen = getLiveHeroStats();
+      ep = Math.min(maxEp, ep + liveRegen.epRegen * dt);
       if (hero.hp < hero.maxHp && time - lastCombat >= 4) {
-        hero.hp = Math.min(hero.maxHp, hero.hp + hero.maxHp * 0.04 * dt);
+        hero.hp = Math.min(hero.maxHp, hero.hp + liveRegen.hpRegen * dt);
       }
     }
 

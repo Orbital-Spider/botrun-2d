@@ -524,10 +524,11 @@ export function tickCampfires(dt:number):FireSpot[]{
   }
   return burnedOut;
 }
-/** Light or stoke a campfire with 1–3 firewood bundles (more wood = longer burn time). */
-export function stokeCampfire(spot:FireSpot,woodCount:number){
+/** Light a cold campfire with 1–3 firewood bundles (more wood = longer burn time). */
+export function lightCampfire(spot:FireSpot,woodCount:number){
+  if(spot.burnRemaining>0)return;
   const add=Math.max(1,Math.min(3,Math.round(woodCount)))*FIRE_WOOD_SEC;
-  spot.burnRemaining=Math.min(FIRE_MAX_BURN_SEC,Math.max(0,spot.burnRemaining)+add);
+  spot.burnRemaining=Math.min(FIRE_MAX_BURN_SEC,add);
   spot.visualState=visualForBurn(spot.burnRemaining);
   spot.key=keyForVisual(spot.visualState);
 }
