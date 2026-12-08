@@ -13,7 +13,7 @@
 - `game/vite.config.mjs` — dev-only local endpoints (`/__editor/files`, `/__editor/save`) with SHA-256 conflict guard & backups.
 - `game/experiment/{placements,footprints,library,shadows}.json` & `game/woodland.json` — map, sprite metadata, shadow overrides.
 - `game/public/equipment/` — packed 2592×768 transparent equipment layer sheets (all 24 Cloth `0★–3★` pieces aligned with `game/human-combat.png`, 216 frames each incl. `High Kick`, packed via `tools/pack-equipment.ps1`) and `icons/` (49 finalized 32×32 PixelLab icons covering weapons, Cloth armor, wildlife/cooked food, and scraps).
-- `game/public/{mobs,hud,audio}/` — 8 packed wildlife mob sheets (`bear`, `boar`, `cow`, `pig`, `shroom`, `slime`, `spider`, `wolf`, packed via `tools/pack-mobs.ps1`), HUD action/buff/VFX icons, and SFX/ambience/travel music audio files.
+- `game/public/{mobs,hud,audio,loading}/` — 8 packed wildlife mob sheets (`bear`, `boar`, `cow`, `pig`, `shroom`, `slime`, `spider`, `wolf`, packed via `tools/pack-mobs.ps1`), HUD action/buff/VFX icons, SFX/ambience/travel music audio files, and illustrated startup loading screen assets (`bg.jpg`, `logo.png`, `bar-empty.png`, `bar-seg-1..5.png`).
 - `game/meadow.js` / `game/main.js` — retired Phaser 4 alpha (legacy; do not maintain — Babylon.js is the production engine).
 - `tools/` — PixelLab sync/verify scripts, `pack-equipment.ps1`, `pack-mobs.ps1`, & local MCP bridge (`pixellab-mcp-bridge.mjs`, token in gitignored `.botrun-editor/pixellab.dpapi`).
 
