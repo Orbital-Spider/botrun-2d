@@ -184,7 +184,7 @@ The playable Wildflower Meadow build is the project's first alpha. It opens in `
 **Confirmed next batch (refining & building slice by slice):**
 - **Slice A (Done — Inventory & Trade UX):**
   - Auto-sort bag by default (`Relics & Grace → Chests → Weapons → Armor → Food/Drinks → Firewood/Kindling → Other Loot`).
-  - Reduce common item outlining (`0★–1★` cloth/gear & common consumables stay neutral); reserve vivid outlines for rare/special items (`2★–3★`, Relics, Grace, Chests, and combinable matches).
+  - Removed colored outlines and background tints from regular armor/weapons (`0★–3★`) and regular consumables/drinks/raw food; kept the slight green background fill on cooked food (`cons-hp`) and subtle purple background fill on buff consumables (`cons-buff`) without colored outlines, reserving colored outlines for Artifacts (Relics), Sacred Grace, Chests, combinable matches, and future Enchanted items.
   - Tap any combinable item directly (bag or equipped) to combine all 3 copies; remove separate floating `COMBINE` button; add green sparkle particles to combinable slots + juicy forge burst VFX + escalating combine SFX (`sfx.playCombine`).
   - Move hold-to-inspect info card to the upper viewport so thumbs never hide it.
   - Drag any bag item outside the inventory panel to drop it onto the ground beside the Bot (with a brief pickup guard so it isn't immediately re-vacuumed).

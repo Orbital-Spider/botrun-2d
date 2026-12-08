@@ -104,36 +104,32 @@ const STYLES = `
   overflow:visible;box-sizing:border-box;
 }
 .inv-slot.filled{background:rgba(0,0,0,0.7);border-color:#5e5344}
-/* Minimal outlines for common gear (0★–1★); vivid glowing outlines reserved for rare (2★–3★), relics, chests & combinables */
-.inv-slot.eq-q0{background:rgba(16,18,22,0.7);border-color:#544f46}
-.inv-slot.eq-q1{background:rgba(14,22,16,0.7);border-color:#635c4e}
-.inv-slot.eq-q2{background:rgba(10,24,48,0.7);border-color:#4fa8ff;box-shadow:inset 0 0 9px #3b96ff44}
-.inv-slot.eq-q3{background:rgba(46,32,6,0.7);border-color:#f7c948;box-shadow:inset 0 0 11px #ffd44d55,0 0 6px #f7c94844}
-/* Visibly distinct Consumable slots (rounded pill corners, muted neutral borders for common, bright borders for 2★–3★) */
+/* Regular gear (0★–3★) uses clean neutral slots; colored outlines are reserved for artifacts, enchanted items, chests & combinables */
+.inv-slot.eq-q0,.inv-slot.eq-q1,.inv-slot.eq-q2,.inv-slot.eq-q3{background:rgba(0,0,0,0.7);border-color:#5e5344;box-shadow:none}
+.inv-slot.enchanted{border-color:#6bc4ff;box-shadow:inset 0 0 10px #4fa8ff44,0 0 6px #4fa8ff44}
+/* Consumable slots: neutral border only (no colored outlines); keep slight green fill for food and subtle purple fill for buffs */
 .inv-slot.cons-slot{
   border-radius:10px;
-  background:linear-gradient(145deg,rgba(24,20,16,0.7),rgba(0,0,0,0.7));
-  border-color:#5a5144;
+  background:rgba(0,0,0,0.7);
+  border-color:#5e5344;
+  box-shadow:none;
 }
-.inv-slot.cons-hp{background:linear-gradient(145deg,rgba(14,34,16,0.7),rgba(4,10,6,0.7));border-color:#585a48}
-.inv-slot.cons-ep{background:linear-gradient(145deg,rgba(10,28,42,0.7),rgba(4,10,16,0.7));border-color:#4b5f6e}
-.inv-slot.cons-buff{background:linear-gradient(145deg,rgba(32,16,40,0.7),rgba(10,4,14,0.7));border-color:#664e70}
-.inv-slot.cons-raw{background:linear-gradient(145deg,rgba(38,22,10,0.7),rgba(12,6,4,0.7));border-color:#69503b}
-.inv-slot.cons-q0{border-color:#59564e}
-.inv-slot.cons-q1{border-color:#686050}
-.inv-slot.cons-q2{border-color:#4fa8ff;box-shadow:inset 0 0 8px #3b96ff38}
-.inv-slot.cons-q3{border-color:#f7c948;box-shadow:inset 0 0 10px #ffd44d55}
+.inv-slot.cons-hp{background:linear-gradient(145deg,rgba(14,34,16,0.7),rgba(4,10,6,0.7));border-color:#5e5344}
+.inv-slot.cons-ep{background:rgba(0,0,0,0.7);border-color:#5e5344}
+.inv-slot.cons-buff{background:linear-gradient(145deg,rgba(32,16,40,0.7),rgba(10,4,14,0.7));border-color:#5e5344}
+.inv-slot.cons-raw{background:rgba(0,0,0,0.7);border-color:#5e5344}
+.inv-slot.cons-q0,.inv-slot.cons-q1,.inv-slot.cons-q2,.inv-slot.cons-q3{border-color:#5e5344;box-shadow:none}
 .inv-cons-tag{
   position:absolute;top:1px;right:1px;padding:1px 3px;border-radius:3px;
   font:800 7px/1 system-ui;letter-spacing:.2px;color:#fff;background:rgba(0,0,0,0.7);
   pointer-events:none;z-index:2;
 }
-.inv-cons-tag.hp{color:#8bf77e;border:1px solid #4cc43f88}
-.inv-cons-tag.ep{color:#7cd8ff;border:1px solid #3bb2eb88}
-.inv-cons-tag.buff{color:#e6a8ff;border:1px solid #bf66f288}
-.inv-cons-tag.raw{color:#ffbe78;border:1px solid #e0863a88}
-.inv-cons-tag.fuel{color:#ffcf7a;border:1px solid #d98c3288}
-.inv-cons-tag.kindling{color:#e8d39b;border:1px solid #a8925a88}
+.inv-cons-tag.hp{color:#c9e8c5}
+.inv-cons-tag.ep{color:#c6d9e6}
+.inv-cons-tag.buff{color:#dfc9e8}
+.inv-cons-tag.raw{color:#d9ccb8}
+.inv-cons-tag.fuel{color:#d9ccb8}
+.inv-cons-tag.kindling{color:#d9ccb8}
 .inv-cons-tag.relic{color:#ffe678;border:1px solid #f7c948aa;background:rgba(42,28,4,0.85)}
 .inv-cons-tag.grace{color:#ff9b8f;border:1px solid #e64d45aa;background:rgba(44,10,10,0.85)}
 .inv-slot.relic-slot{
