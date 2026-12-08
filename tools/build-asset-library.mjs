@@ -195,9 +195,34 @@ const md = text => text.split(/\n\s*\n/).map(block => {
   return `<p>${inline(lead)}</p>` + (items.length ? list(items) : "");
 }).join("\n");
 
+// --- Screen & camera numbers, read from the engine so the tab stays in sync ---------------
+const world = readText(path.join(game, "experiment", "world.ts"));
+const groundTs = readText(path.join(game, "experiment", "ground.ts"));
+const num = (text, re, fallback) => { const m = text.match(re); return m ? +m[1] : fallback; };
+const screen = {
+  targetW: num(world, /DEFAULT_ART_W\s*=\s*(\d+)/, 360),
+  targetH: num(world, /DEFAULT_ART_H\s*=\s*(\d+)/, 675),
+  baseH: num(world, /physH\s*\/\s*(\d+)/, 480),
+  mapW: num(world, /physW\s*\/\s*(\d+)/, 640),
+  chunkH: num(groundTs, /CHUNK_HEIGHT\s*=\s*(\d+)/, 3648),
+  chunks: num(groundTs, /MAP_CHUNKS\s*=\s*(\d+)/, 3),
+  pitch: /rotation\.x\s*=\s*Math\.PI\s*\/\s*4/.test(world) ? 45 : null,
+};
+const pick = (pred, by = a => -a.w * a.h) => assets.filter(pred).sort((a, b) => by(a) - by(b))[0];
+screen.samples = [
+  pick(a => /^Base body: Idle/.test(a.name)),
+  pick(a => a.category === "Scenery: Tree"),
+  pick(a => a.category === "Scenery: Tree", a => a.w * a.h),
+  pick(a => a.category === "Characters: Creatures & NPCs" && /cow|bear/i.test(a.name)),
+  pick(a => a.category === "Scenery: Grass"),
+  pick(a => a.category === "Scenery: Rock"),
+  pick(a => /campfire/i.test(a.name)),
+].filter(Boolean).map(a => ({ name: a.name, file: a.file, w: a.w, h: a.h, fw: a.fw, fh: a.fh, sheet: !!a.sheet, row: a.sheet ? Math.max(0, a.sheet.dirs.indexOf("South")) : 0 }));
+
 const built = new Date().toISOString().slice(0, 10);
 const html = fs.readFileSync(path.join(root, "tools", "asset-library.html"), "utf8")
   .replace("/*ASSETS*/[]", JSON.stringify(assets).replace(/</g, "\\u003c"))
+  .replace("/*SCREEN*/{}", JSON.stringify(screen).replace(/</g, "\\u003c"))
   .replace("<!--PIXELLAB-->", md(pixellab))
   .replace("<!--LOOK-->", md(lookFeel))
   .replace(/<!--BUILT-->/g, built)

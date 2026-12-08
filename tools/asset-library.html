@@ -42,7 +42,7 @@
   code { background:#0004; padding:1px 5px; border-radius:4px; font-size:13px; }
   .tpl { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin:10px 0; }
   .tpl pre { white-space:pre-wrap; margin:6px 0 10px; font:14px/1.5 ui-monospace, Consolas, monospace; }
-  .tpl button, .modal button { background:var(--accent); color:#1b1408; border:0; border-radius:6px; padding:6px 12px; font:inherit; font-weight:600; cursor:pointer; }
+  .tpl button, .modal button, #sc-me { background:var(--accent); color:#1b1408; border:0; border-radius:6px; padding:6px 12px; font:inherit; font-weight:600; cursor:pointer; }
   .modal { position:fixed; inset:0; background:#000c; z-index:20; display:none; align-items:flex-start; justify-content:center; overflow:auto; padding:30px 12px; }
   .modal.open { display:flex; }
   .box { background:var(--panel); border:1px solid var(--line); border-radius:10px; width:min(1100px, 100%); padding:18px; }
@@ -52,6 +52,19 @@
   .kv { display:grid; grid-template-columns:max-content 1fr; gap:2px 14px; font-size:14px; }
   .kv dt { color:var(--dim); } .kv dd { margin:0; font-family:ui-monospace, Consolas, monospace; word-break:break-all; }
   .empty { color:var(--dim); padding:40px 0; }
+  #screen { max-width:980px; }
+  #screen h3 { color:var(--accent); margin:26px 0 6px; }
+  .big { font:700 30px/1.2 ui-monospace, Consolas, monospace; color:var(--accent); }
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  th, td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); }
+  th { color:var(--dim); font-weight:600; }
+  td.mono, .mono { font-family:ui-monospace, Consolas, monospace; }
+  tr.def td { color:var(--accent); font-weight:600; }
+  .calc { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
+  .calc input { width:90px; }
+  .frame { position:relative; outline:2px solid var(--accent); overflow:hidden; margin:10px 0; }
+  .frame .px { position:absolute; }
+  .frame .lbl { position:absolute; font-size:11px; color:#fff; text-shadow:0 1px 2px #000; white-space:nowrap; }
   @media (max-width: 640px) {
     header, nav, .controls, main { padding-left:12px; padding-right:12px; }
     .controls { position:static; }
@@ -65,7 +78,7 @@
   <h1>Botrun 2D · Asset Library</h1>
   <span class="meta"><!--COUNT--> assets · built <!--BUILT--> from the game files · <a href="../">Play the game</a></span>
 </header>
-<nav><button data-tab="assets" class="on">Assets</button><button data-tab="style">PixelLab style</button></nav>
+<nav><button data-tab="assets" class="on">Assets</button><button data-tab="style">PixelLab style</button><button data-tab="screen">Screen &amp; camera</button></nav>
 
 <section id="assets-tab">
   <div class="controls">
@@ -97,6 +110,31 @@
     <!--PIXELLAB-->
     <h3>Look and feel</h3>
     <!--LOOK-->
+  </main>
+</section>
+
+<section id="screen-tab" hidden>
+  <main id="screen">
+    <h3>Default game resolution</h3>
+    <p>The game is drawn in <b>game pixels</b> (art pixels). Every game pixel is a square block of whole screen pixels (2×2, 3×3…), never a fraction, so the art stays crisp. The game picks the whole-number scale that gets closest to this target view:</p>
+    <div class="big" id="sc-target"></div>
+    <p>So the exact view depends on the phone. On a common 1080×2400 phone the scale is 3, which gives <b>360×800</b> visible game pixels. The in-game <b>Res</b> button shows <b>362×802</b> there, because the game draws one extra hidden pixel on each edge for smooth scrolling. MENU → Res steps through the other whole-number scales.</p>
+
+    <h3>Calculator</h3>
+    <div class="calc">Screen in physical pixels: <input id="sc-w" type="number" min="100"> × <input id="sc-h" type="number" min="100"> <button id="sc-me">Use this device</button></div>
+    <table><thead><tr><th>Scale (screen px per game px)</th><th>Visible game pixels</th><th>Res button shows</th><th></th></tr></thead><tbody id="sc-steps"></tbody></table>
+
+    <h3>Common phones (fullscreen)</h3>
+    <table><thead><tr><th>Screen</th><th>Physical pixels</th><th>Default scale</th><th>Visible game pixels</th></tr></thead><tbody id="sc-phones"></tbody></table>
+    <p class="sub">Browser bars or notches take some height away when the game is not fullscreen, so the visible height can be a little smaller.</p>
+
+    <h3>Camera</h3>
+    <ul id="sc-camera"></ul>
+
+    <h3>To scale</h3>
+    <p>The default view (<span id="sc-frame-size"></span>) with some real game sprites at their in-game size. Pick a zoom to match how big it looks on a phone.</p>
+    <div class="seg" id="sc-zoom" style="display:inline-flex"><button data-z="1" class="on">1×</button><button data-z="2">2×</button><button data-z="3">3×</button></div>
+    <div class="frame bg-grass" id="sc-frame"></div>
   </main>
 </section>
 
@@ -214,11 +252,58 @@ for (const [id, key] of [["#zoom", "z"], ["#bg", "bg"]])
     if (key === "z") state.zoom = +b.dataset.z; else state.bg = b.dataset.bg; render(); };
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
-  $("#assets-tab").hidden = b.dataset.tab !== "assets"; $("#style-tab").hidden = b.dataset.tab !== "style";
+  for (const t of ["assets", "style", "screen"]) $(`#${t}-tab`).hidden = b.dataset.tab !== t;
 });
 document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => {
   navigator.clipboard.writeText(b.previousElementSibling.textContent.trim()); b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1200);
 });
+const SCREEN = /*SCREEN*/{};
+function scaleSteps(W, H) {
+  const min = Math.max(1, Math.ceil(W / SCREEN.mapW)), max = Math.max(min, Math.round(H / SCREEN.baseH));
+  const steps = [];
+  for (let s = max; s >= min; s--) {
+    const vw = Math.floor(W / s), vh = Math.floor(H / s), b = s > 1 ? 2 : 0;
+    steps.push({ s, vw, vh, rw: vw + b, rh: vh + b, err: Math.abs(Math.log(vw / SCREEN.targetW)) + Math.abs(Math.log(vh / SCREEN.targetH)) });
+  }
+  const best = steps.reduce((a, b) => b.err < a.err ? b : a, steps[0]);
+  return { steps, best };
+}
+function renderScreen() {
+  $("#sc-target").textContent = `${SCREEN.targetW} × ${SCREEN.targetH}`;
+  const W = +$("#sc-w").value, H = +$("#sc-h").value;
+  const { steps, best } = scaleSteps(W, H);
+  $("#sc-steps").innerHTML = steps.map(st => `<tr class="${st === best ? "def" : ""}"><td class="mono">${st.s}×</td><td class="mono">${st.vw} × ${st.vh}</td><td class="mono">${st.rw} × ${st.rh}</td><td>${st === best ? "default" : ""}</td></tr>`).join("");
+}
+const phones = [["Small Android (HD+)", 720, 1600], ["Common Android (FHD+)", 1080, 2400], ["Tall Android", 1080, 2340], ["iPhone 13 / 14", 1170, 2532], ["iPhone 15 / 16", 1179, 2556], ["iPhone Pro Max", 1290, 2796], ["Android QHD+", 1440, 3200], ["PC window", 1920, 1080]];
+$("#sc-phones").innerHTML = phones.map(([n, w, h]) => { const { best } = scaleSteps(w, h); return `<tr><td>${n}</td><td class="mono">${w} × ${h}</td><td class="mono">${best.s}×</td><td class="mono">${best.vw} × ${best.vh}</td></tr>`; }).join("");
+const cam = [
+  `<b>Orthographic</b> camera (no perspective): things don't shrink with distance.${SCREEN.pitch ? ` It looks down at ${SCREEN.pitch}°, which matches the top-down, front three-quarter art.` : ""}`,
+  `<b>1 sprite pixel = 1 game pixel.</b> Upright sprites and the ground are counter-stretched for the tilt, so art shows at exactly its PixelLab size. Never resize art; make the canvas bigger instead.`,
+  `The camera follows the Bot and snaps to whole game pixels. Smooth movement between pixels is done on the real screen, so there's no shimmer.`,
+  `The map is <b>${SCREEN.mapW} game pixels wide</b> and ${(SCREEN.chunkH * SCREEN.chunks).toLocaleString("en")} tall (${SCREEN.chunks} chunks of ${SCREEN.mapW}×${SCREEN.chunkH}). The view never gets wider than ${SCREEN.mapW}.`,
+  `Light comes from the upper left. The sun moves through Day, Dusk, Night and Dawn, but painted sprites stay evenly lit.`,
+];
+$("#sc-camera").innerHTML = cam.map(c => `<li>${c}</li>`).join("");
+let scZoom = 1;
+function renderFrame() {
+  const W = SCREEN.targetW, H = SCREEN.targetH, f = $("#sc-frame");
+  $("#sc-frame-size").textContent = `${W}×${H}`;
+  f.style.width = W * scZoom + "px"; f.style.height = H * scZoom + "px"; f.innerHTML = "";
+  const spots = [[0.5, 0.62], [0.3, 0.4], [0.78, 0.3], [0.78, 0.78], [0.2, 0.9], [0.18, 0.62], [0.62, 0.95]];
+  SCREEN.samples.forEach((a, i) => {
+    const [x, y] = spots[i % spots.length], el = pixel(a, scZoom, a.file, 0, a.row);
+    const left = Math.round(x * W - a.fw / 2) * scZoom, top = Math.round(y * H - a.fh) * scZoom;
+    el.style.left = left + "px"; el.style.top = top + "px"; f.append(el);
+    const l = document.createElement("div"); l.className = "lbl"; l.textContent = `${a.name} · ${a.fw}×${a.fh}`;
+    l.style.left = left + "px"; l.style.top = top + a.fh * scZoom + 2 + "px"; f.append(l);
+  });
+}
+$("#sc-zoom").onclick = e => { const b = e.target.closest("button"); if (!b) return; $("#sc-zoom").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); scZoom = +b.dataset.z; renderFrame(); };
+const useDevice = () => { const r = devicePixelRatio || 1; $("#sc-w").value = Math.round(screen.width * r); $("#sc-h").value = Math.round(screen.height * r); renderScreen(); };
+$("#sc-me").onclick = useDevice;
+$("#sc-w").oninput = $("#sc-h").oninput = renderScreen;
+$("#sc-w").value = 1080; $("#sc-h").value = 2400; renderScreen(); renderFrame();
+if (location.hash === "#screen") document.querySelector('nav [data-tab="screen"]').click();
 if (location.hash === "#style") document.querySelector('nav [data-tab="style"]').click();
 render();
 </script>
