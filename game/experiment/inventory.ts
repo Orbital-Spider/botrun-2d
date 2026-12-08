@@ -1,5 +1,6 @@
 import { sfx } from "./audio";
 import { getResolutionInfo } from "./world";
+import type { ComputedStats, CoreStatKey } from "./stats";
 import {
   ActorSheet,
   CHESTS,
@@ -64,30 +65,37 @@ const STYLES = `
 }
 .inv-col{display:flex;flex-direction:column;gap:3px;align-items:center}
 .inv-hero-col{
-  display:flex;flex-direction:column;align-items:center;gap:3px;width:100%;min-width:0;
+  display:flex;flex-direction:column;align-items:center;gap:0;width:100%;min-width:0;
+  background:radial-gradient(circle at 50% 48%,rgba(22,22,22,0.7) 0%,rgba(0,0,0,0.7) 78%);
+  border:1.5px solid #7d6644;border-radius:5px;
+  box-shadow:inset 0 0 12px #000a,0 3px 10px #0008;
+  overflow:hidden;
+}
+.inv-hero-col .inv-head{
+  background:transparent;border:none;border-radius:0;padding:4px 6px 0;min-height:18px;
 }
 .inv-preview{
   position:static;width:152px;height:152px;image-rendering:pixelated;
-  background:radial-gradient(circle at 50% 62%,rgba(22,22,22,0.7) 0%,rgba(0,0,0,0.7) 76%);
-  border:1.5px solid #7d6644;border-radius:5px;box-shadow:inset 0 0 12px #000a;
+  background:transparent;border:none;border-radius:0;box-shadow:none;
 }
 .inv-side-col{
   display:flex;flex-direction:column;gap:5px;padding-top:144px;width:70px;flex:0 0 70px;
 }
 .inv-stats{
-  display:grid;grid-template-columns:1fr 1fr;gap:3px;width:100%;max-width:176px;
-  background:rgba(0,0,0,0.7);padding:4px 5px;border:1.5px solid #6b563c;border-radius:5px;
-  box-shadow:0 3px 10px #0008;
+  display:grid;grid-template-columns:1fr 1fr;gap:3px;width:100%;
+  background:transparent;padding:0 5px 5px;border:none;border-radius:0;
+  box-shadow:none;box-sizing:border-box;
 }
 .inv-stat-row{
   display:flex;align-items:center;justify-content:space-between;gap:3px;
   font:800 10px/1.15 system-ui;text-shadow:1px 1px 0 #000;
-  padding:2px 5px;border-radius:3px;background:rgba(0,0,0,0.7);
+  padding:2px 5px;border-radius:3px;background:rgba(0,0,0,0.7);cursor:pointer;
 }
-.inv-stat-row.st-pwr{color:#ffaa4c;border-left:2px solid #f07b26}
-.inv-stat-row.st-spd{color:#d7a3ff;border-left:2px solid #a864f5}
-.inv-stat-row.st-enr{color:#4b84ff;border-left:2px solid #1e50db;grid-column:1 / -1}
-.inv-stat-row small{opacity:.88;font-size:8.5px;letter-spacing:.3px}
+.inv-stat-row.st-pwr{color:#ff6b61;border-left:2px solid #e03e34}
+.inv-stat-row.st-spd{color:#63b3ff;border-left:2px solid #2b7fff}
+.inv-stat-row.st-enr{color:#69e878;border-left:2px solid #2ebd44}
+.inv-stat-row.st-lck{color:#ffe055;border-left:2px solid #e0ad18}
+.inv-stat-row small{opacity:.9;font-size:8.5px;letter-spacing:.3px}
 .inv-slot{
   position:relative;width:42px;height:42px;flex:0 0 auto;aspect-ratio:1 / 1;padding:0;border-radius:4px;
   background:rgba(0,0,0,0.7);border:1.5px solid #4e4539;color:#b8aa8f;
@@ -412,8 +420,10 @@ const STYLES = `
   font:700 10px/1.2 system-ui;color:#b8f397;
 }
 .inv-card-chip.ep{color:#7cd8ff}
-.inv-card-chip.pwr{color:#ffcf70}
-.inv-card-chip.spd{color:#e6d5ff}
+.inv-card-chip.pwr{color:#ff8278}
+.inv-card-chip.spd{color:#74beff}
+.inv-card-chip.enr{color:#7bf088}
+.inv-card-chip.lck{color:#ffe46b}
 .inv-card-desc{
   font:500 11px/1.35 system-ui;color:#dfd8c4;background:rgba(14,14,14,0.7);border:1px solid #3f382e;
   border-radius:5px;padding:6px 7px;
@@ -464,8 +474,21 @@ export function createInventoryUI(options: {
   onDropItem?: (itemId: string, count: number) => void;
   onBlockedAction?: (msg: string) => void;
   getDiscoveryCtx?: () => DiscoveryCtx;
+  getHeroStats?: () => ComputedStats;
 }): InventoryController {
-  const { mount, equipped, bag, sheet, onChange, onGoldChange, onConsume, onDropItem, onBlockedAction, getDiscoveryCtx } = options;
+  const {
+    mount,
+    equipped,
+    bag,
+    sheet,
+    onChange,
+    onGoldChange,
+    onConsume,
+    onDropItem,
+    onBlockedAction,
+    getDiscoveryCtx,
+    getHeroStats,
+  } = options;
 
   if (!document.getElementById("inv-styles")) {
     const style = document.createElement("style");
@@ -712,6 +735,8 @@ export function createInventoryUI(options: {
       if (item.stats.ep) chips.push({ text: `+${item.stats.ep} EP`, cls: "ep" });
       if (item.stats.power) chips.push({ text: `+${item.stats.power} PWR`, cls: "pwr" });
       if (item.stats.speed) chips.push({ text: `+${item.stats.speed} SPD`, cls: "spd" });
+      if (item.stats.energy) chips.push({ text: `+${item.stats.energy} ENR`, cls: "enr" });
+      if (item.stats.luck) chips.push({ text: `+${item.stats.luck} LCK`, cls: "lck" });
     } else if (loot) {
       if (loot.unlockAbility) chips.push({ text: "Unlocks HUD Slot", cls: "pwr" });
       if (loot.grantGrace) chips.push({ text: `+${loot.grantGrace} Grace`, cls: "pwr" });
@@ -1395,20 +1420,50 @@ export function createInventoryUI(options: {
     // Keep preview at exact integer 2x scale (152px CSS for 152px canvas cropping 76x76 art px -> 2x64 = 128px char, zero fractional scaling).
     preview.style.width = "152px";
     preview.style.height = "152px";
-    statsEl.style.maxWidth = "152px";
+  }
+
+  let lastStatsSig = "";
+  function renderStatsPanel(force = false) {
+    const st = getHeroStats?.();
+    const totals = sumEquipmentStats(equipped);
+    const pwrVal = st ? st.power : totals.power;
+    const spdVal = st ? st.speed : totals.speed;
+    const enrVal = st ? st.energy : totals.energy;
+    const lckVal = st ? st.luck : totals.luck;
+    const sig = `${pwrVal}:${spdVal}:${enrVal}:${lckVal}`;
+    if (!force && sig === lastStatsSig) return;
+    lastStatsSig = sig;
+    statsEl.innerHTML = `
+      <div class="inv-stat-row st-pwr" data-stat-info="power"><small>PWR</small><span>${pwrVal}</span></div>
+      <div class="inv-stat-row st-spd" data-stat-info="speed"><small>SPD</small><span>${spdVal}</span></div>
+      <div class="inv-stat-row st-enr" data-stat-info="energy"><small>ENR</small><span>${enrVal}</span></div>
+      <div class="inv-stat-row st-lck" data-stat-info="luck"><small>LCK</small><span>${lckVal}</span></div>
+    `;
+    statsEl.querySelectorAll<HTMLElement>("[data-stat-info]").forEach(row => {
+      row.addEventListener("click", () => {
+        const cur = getHeroStats?.();
+        if (!cur) return;
+        const key = row.dataset.statInfo as CoreStatKey;
+        if (key === "power") {
+          note = `PWR ${cur.power}: ×${cur.damageAmp.toFixed(2)} DMG · ${Math.round(cur.critChance * 100)}% Crit · ×${cur.epCostMult.toFixed(2)} EP`;
+        } else if (key === "speed") {
+          note = `SPD ${cur.speed}: ${Math.round(cur.moveSpeed)} Move · ${cur.attackSpeed.toFixed(2)}/s · ${Math.round(cur.blockChance * 100)}% Blk · ${Math.round(cur.dodgeChance * 100)}% Ddg`;
+        } else if (key === "energy") {
+          note = `ENR ${cur.energy}: ${cur.maxHp} HP (${cur.hpRegen.toFixed(1)}/s) · ${cur.maxEp} EP (${cur.epRegen.toFixed(1)}/s)`;
+        } else {
+          note = `LCK ${cur.luck}: ×${cur.dropRateMult.toFixed(2)} Drops · ×${cur.rareFindMult.toFixed(2)} Rare · ${Math.round(cur.accuracy * 100)}% Acc`;
+        }
+        const noteSpan = infoEl.querySelector<HTMLElement>("[data-note]");
+        if (noteSpan) noteSpan.textContent = note;
+      });
+    });
   }
 
   function refresh() {
     sortBag(bag);
     sizePreviewTo2xGamePixels();
     sheet.drawSouthIdle(previewCtx, preview.width, preview.height);
-
-    const totals = sumEquipmentStats(equipped);
-    statsEl.innerHTML = `
-      <div class="inv-stat-row st-pwr"><small>PWR</small><span>${totals.power}</span></div>
-      <div class="inv-stat-row st-spd"><small>SPD</small><span>${totals.speed}</span></div>
-      <div class="inv-stat-row st-enr"><small>ENR</small><span>${totals.ep}</span></div>
-    `;
+    renderStatsPanel(true);
     goldEl.textContent = String(gold);
     const entries = getBagEntries();
     countEl.textContent = `${entries.length}/${BAG_SLOTS}`;
@@ -1694,7 +1749,8 @@ export function createInventoryUI(options: {
       levelEl.textContent = `Lv. ${level}`;
     },
     setVitals(_v: InventoryVitals) {
-      // HP/EP/XP bars are shown live on the bottom HUD character bar.
+      // HP/EP/XP bars are shown live on the bottom HUD character bar; keep live buff/SP stat readout fresh.
+      if (!root.hidden) renderStatsPanel(false);
     },
     setCanEquip(allowed: boolean) {
       if (canEquip === allowed) return;

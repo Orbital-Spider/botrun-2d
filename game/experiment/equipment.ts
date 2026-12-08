@@ -35,6 +35,8 @@ export interface ItemStats {
   ep?: number;
   power?: number;
   speed?: number;
+  energy?: number;
+  luck?: number;
 }
 
 export type ShopCategory = "weapon" | "armor" | "misc";
@@ -121,6 +123,8 @@ export interface DiscoveryCtx {
   groundIds?: readonly string[];
   kills?: number;
   grace?: number;
+  /** Luck rare-find multiplier (>= 1.0) from Bot's Luck stat */
+  luckMult?: number;
 }
 
 export interface LootDef {
@@ -611,8 +615,8 @@ const CLOTH_SPECS: readonly ClothSlotSpec[] = [
     stats: [
       { hp: 6, ep: 4 },
       { hp: 14, ep: 8 },
-      { hp: 26, ep: 14, power: 1 },
-      { hp: 46, ep: 24, power: 2 },
+      { hp: 26, ep: 14, power: 1, luck: 1 },
+      { hp: 46, ep: 24, power: 2, luck: 2 },
     ],
   },
   {
@@ -633,8 +637,8 @@ const CLOTH_SPECS: readonly ClothSlotSpec[] = [
     stats: [
       { hp: 12, ep: 4 },
       { hp: 24, ep: 10 },
-      { hp: 44, ep: 18, power: 1 },
-      { hp: 76, ep: 30, power: 3 },
+      { hp: 44, ep: 18, power: 1, energy: 1 },
+      { hp: 76, ep: 30, power: 3, energy: 2 },
     ],
   },
   {
@@ -656,7 +660,7 @@ const CLOTH_SPECS: readonly ClothSlotSpec[] = [
       { hp: 8, ep: 2 },
       { hp: 18, ep: 6, speed: 1 },
       { hp: 34, ep: 12, speed: 2 },
-      { hp: 58, ep: 20, power: 1, speed: 3 },
+      { hp: 58, ep: 20, power: 1, speed: 3, luck: 1 },
     ],
   },
   {
@@ -746,7 +750,7 @@ const WEAPON_ITEMS: Record<string, ItemDef> = {
     category: "weapon",
     grade: "leather",
     star: 1,
-    stats: { power: 7, speed: 3 },
+    stats: { power: 7, speed: 3, luck: 1 },
     price: 22,
     sellPrice: 9,
     icon: "./equipment/icons/weapon-dagger.png",
@@ -759,7 +763,7 @@ const WEAPON_ITEMS: Record<string, ItemDef> = {
     category: "weapon",
     grade: "cloth",
     star: 0,
-    stats: { power: 4, ep: 6, speed: 2 },
+    stats: { power: 4, ep: 6, speed: 2, luck: 1 },
     price: 12,
     sellPrice: 5,
     icon: "./equipment/icons/weapon-bow.png",
@@ -867,13 +871,14 @@ export type EnemyDropTier = "weak" | "mid" | "bandit" | "boss";
 
 /** Roll a very rare artifact or Grace Feather drop from a defeated enemy (tiny lucky odds on weak wildlife, meaningful on toughest threats). */
 export function rollEnemyDiscoveryDrop(tier: EnemyDropTier, ctx: DiscoveryCtx): string | null {
+  const luckMult = Math.max(1, ctx?.luckMult ?? 1);
   const artifactChance =
-    tier === "boss" ? 0.15 : tier === "bandit" ? 0.06 : tier === "mid" ? 0.012 : 0.004;
+    (tier === "boss" ? 0.15 : tier === "bandit" ? 0.06 : tier === "mid" ? 0.012 : 0.004) * luckMult;
   const art = pickDiscoverableArtifact(ctx);
   if (art && Math.random() < artifactChance) return art;
 
   const graceChance =
-    tier === "boss" ? 0.12 : tier === "bandit" ? 0.05 : tier === "mid" ? 0.012 : 0.005;
+    (tier === "boss" ? 0.12 : tier === "bandit" ? 0.05 : tier === "mid" ? 0.012 : 0.005) * luckMult;
   if (Math.random() < graceChance) return "loot-grace-feather";
   return null;
 }
@@ -882,7 +887,10 @@ export function rollEnemyDiscoveryDrop(tier: EnemyDropTier, ctx: DiscoveryCtx): 
 export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[]; gold: number } {
   const chest = CHESTS[chestId];
   if (!chest) return { items: [], gold: 0 };
-  const r = Math.random();
+  const luckMult = Math.max(1, ctx?.luckMult ?? 1);
+  // Higher Luck shifts the chest roll upward toward rarer outcomes (never exceeding 0.999).
+  const luckBias = Math.min(0.18, (luckMult - 1) * 0.12);
+  const r = Math.min(0.999, Math.random() + luckBias * (1 - Math.random()));
   let items: string[] = [];
   let gold = 0;
   if (chest.tier === "wooden") {
@@ -893,8 +901,8 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
     else { items = [r < 0.985 ? clothId(2) : clothId(3)]; gold = 3; }
     if (Math.random() < 0.48) items.push(Math.random() < 0.62 ? "loot-firewood" : "loot-dry-grass");
     const art = pickDiscoverableArtifact(ctx);
-    if (art && Math.random() < 0.008) items.push(art);
-    if (Math.random() < 0.008) items.push("loot-grace-feather");
+    if (art && Math.random() < 0.008 * luckMult) items.push(art);
+    if (Math.random() < 0.008 * luckMult) items.push("loot-grace-feather");
     return { items, gold };
   }
   if (chest.tier === "red") {
@@ -907,8 +915,8 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
       if (Math.random() < 0.45) items.push("loot-dry-grass");
     }
     const art = pickDiscoverableArtifact(ctx);
-    if (art && Math.random() < 0.04) items.push(art);
-    if (Math.random() < 0.035) items.push("loot-grace-feather");
+    if (art && Math.random() < 0.04 * luckMult) items.push(art);
+    if (Math.random() < 0.035 * luckMult) items.push("loot-grace-feather");
     return { items, gold };
   }
   // Prismatic (highest-quality chest: best source of rare relics & Grace)
@@ -917,8 +925,8 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
   else { items = [clothId(3), clothId(2)]; gold = 10; }
   if (Math.random() < 0.6) items.push("loot-firewood", "loot-firewood");
   const art = pickDiscoverableArtifact(ctx);
-  if (art && Math.random() < 0.28) items.push(art);
-  if (Math.random() < 0.22) items.push("loot-grace-feather");
+  if (art && Math.random() < 0.28 * luckMult) items.push(art);
+  if (Math.random() < 0.22 * luckMult) items.push("loot-grace-feather");
   return { items, gold };
 }
 
@@ -973,14 +981,15 @@ export function rollShopStock(tab: ShopCategory, count = 6, ctx?: DiscoveryCtx):
     ];
     const items = Array.from({ length: count }, () => pick(pool));
     // Very rare specialty rolls: unowned HUD artifacts & Grace Feathers show up rarely in MISC stock.
+    const luckMult = Math.max(1, ctx?.luckMult ?? 1);
     const usedSlots = new Set<number>();
     const art = pickDiscoverableArtifact(ctx);
-    if (art && count > 0 && Math.random() < 0.035) {
+    if (art && count > 0 && Math.random() < 0.035 * luckMult) {
       const idx = Math.floor(Math.random() * count);
       items[idx] = art;
       usedSlots.add(idx);
     }
-    if (count > 0 && Math.random() < 0.05) {
+    if (count > 0 && Math.random() < 0.05 * luckMult) {
       let idx = Math.floor(Math.random() * count);
       if (usedSlots.has(idx) && count > 1) idx = (idx + 1) % count;
       items[idx] = "loot-grace-feather";
@@ -1011,7 +1020,7 @@ const BACK_ORDER: readonly EquipSlot[] = [
 ];
 
 export function sumEquipmentStats(equipped: EquippedMap): Required<ItemStats> {
-  let hp = 0, ep = 0, power = 0, speed = 0;
+  let hp = 0, ep = 0, power = 0, speed = 0, energy = 0, luck = 0;
   for (const id of Object.values(equipped)) {
     const item = id ? ITEMS[id] : undefined;
     if (!item) continue;
@@ -1019,8 +1028,10 @@ export function sumEquipmentStats(equipped: EquippedMap): Required<ItemStats> {
     ep += item.stats.ep ?? 0;
     power += item.stats.power ?? 0;
     speed += item.stats.speed ?? 0;
+    energy += item.stats.energy ?? 0;
+    luck += item.stats.luck ?? 0;
   }
-  return { hp, ep, power, speed };
+  return { hp, ep, power, speed, energy, luck };
 }
 
 export interface CombinableGroup {

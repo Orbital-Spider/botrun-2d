@@ -462,6 +462,120 @@ class AudioEngine {
     });
   }
 
+  /** Bright airy rising harp chime when the stat choice or full stats UI opens. */
+  playStatUiOpen() {
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const notes = [587.33, 739.99, 880.0]; // D5 -> F#5 -> A5
+    notes.forEach((freq, i) => {
+      const t0 = now + i * 0.042;
+      const osc = ctx.createOscillator();
+      const over = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      over.type = "triangle";
+      osc.frequency.setValueAtTime(freq, t0);
+      over.frequency.setValueAtTime(freq * 2, t0);
+      const peak = i === 2 ? 0.16 : 0.11;
+      const dur = i === 2 ? 0.34 : 0.18;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(peak, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(g);
+      over.connect(g);
+      g.connect(this.master!);
+      osc.start(t0);
+      over.start(t0);
+      osc.stop(t0 + dur + 0.02);
+      over.stop(t0 + dur + 0.02);
+    });
+  }
+
+  /** Juicy tactile power-up burst + crystalline chord when choosing a level-up stat. */
+  playStatChoose(stat: "power" | "speed" | "energy" | "luck") {
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+
+    // Warm tactile impact thump
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = "triangle";
+    const subStart = stat === "power" ? 155 : stat === "speed" ? 240 : stat === "energy" ? 185 : 215;
+    sub.frequency.setValueAtTime(subStart, now);
+    sub.frequency.exponentialRampToValueAtTime(64, now + 0.16);
+    subGain.gain.setValueAtTime(0.0001, now);
+    subGain.gain.linearRampToValueAtTime(0.28, now + 0.012);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+    sub.connect(subGain);
+    subGain.connect(this.master);
+    sub.start(now);
+    sub.stop(now + 0.2);
+
+    // Distinct harmonic chord tailored to each core stat color/identity
+    const chord =
+      stat === "power"
+        ? [440, 554.37, 659.25, 880] // Bold A major
+        : stat === "speed"
+          ? [587.33, 739.99, 880, 1174.66] // Swift D major
+          : stat === "energy"
+            ? [493.88, 622.25, 739.99, 987.77] // Lush B major
+            : [523.25, 659.25, 783.99, 1046.5, 1318.5]; // Sparkling C maj9 luck shimmer
+    chord.forEach((freq, i) => {
+      const t0 = now + i * 0.036;
+      const osc = ctx.createOscillator();
+      const shimmer = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      shimmer.type = "triangle";
+      osc.frequency.setValueAtTime(freq, t0);
+      shimmer.frequency.setValueAtTime(freq * 2, t0);
+      const isLast = i === chord.length - 1;
+      const peak = isLast ? 0.22 : 0.13;
+      const dur = isLast ? 0.52 : 0.26;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(peak, t0 + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(g);
+      shimmer.connect(g);
+      g.connect(this.master!);
+      osc.start(t0);
+      shimmer.start(t0);
+      osc.stop(t0 + dur + 0.02);
+      shimmer.stop(t0 + dur + 0.02);
+    });
+  }
+
+  /** Soft descending close tone when dismissing the stat choice or full stats UI. */
+  playStatUiClose() {
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const notes = [440, 329.63]; // A4 -> E4 soft settle
+    notes.forEach((freq, i) => {
+      const t0 = now + i * 0.045;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.94, t0 + 0.12);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(i === 0 ? 0.1 : 0.08, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.13);
+      osc.connect(g);
+      g.connect(this.master!);
+      osc.start(t0);
+      osc.stop(t0 + 0.15);
+    });
+  }
+
   /** Distinct escalating RPG SFX for each campfire cooking outcome: burned, 0★, 1★, 2★, 3★. */
   playCookOutcome(tier: "burn" | 0 | 1 | 2 | 3) {
     this.stopCookSizzle();
