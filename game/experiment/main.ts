@@ -3421,6 +3421,8 @@ async function play() {
     syncSmartUI();
   }
 
+  const FIRE_KINDLING_REQ = 5;
+
   function renderFireUI() {
     const spot = fireTargetSpot ?? nearestCampfireDist().spot;
     if (!spot || spot.burnRemaining > 0) {
@@ -3430,7 +3432,9 @@ async function play() {
     fireTargetSpot = spot;
     const woodHave = countWoodInBag();
     const kindlingMap = getKindlingCounts();
-    // Auto-sort kindling ascending by count so lighting a fire defaults to whichever kindling the player has the LEAST of.
+    let totalKindling = 0;
+    for (const c of kindlingMap.values()) totalKindling += c;
+    // Auto-sort kindling ascending by count so lighting a fire defaults to whichever kindling the player has the LEAST of first.
     const kindlingIds = Array.from(kindlingMap.keys()).sort(
       (a, b) => (kindlingMap.get(a) ?? 0) - (kindlingMap.get(b) ?? 0) || a.localeCompare(b)
     );
@@ -3446,7 +3450,7 @@ async function play() {
     fireHeadIcoEl.src = SPRITE_FIRE_COLD;
     fireWoodHaveEl.textContent = String(woodHave);
     fireTitleEl.textContent = "LIGHT FIRE";
-    fireStatusEl.textContent = "· Cold";
+    fireStatusEl.textContent = `· Kindling ${totalKindling}/${FIRE_KINDLING_REQ}`;
 
     fireWoodRowEl.replaceChildren();
     for (let n = 1; n <= 3; n++) {
@@ -3470,7 +3474,7 @@ async function play() {
     if (kindlingIds.length === 0) {
       const empty = document.createElement("div");
       empty.className = "fire-kindling-miss";
-      empty.textContent = "Need Kindling";
+      empty.textContent = `Need ${FIRE_KINDLING_REQ} Kindling`;
       fireKindlingRowEl.appendChild(empty);
     } else {
       for (const id of kindlingIds) {
@@ -3479,7 +3483,7 @@ async function play() {
         const b = document.createElement("button");
         b.type = "button";
         b.className = `fire-kindling-btn${id === fireKindlingChoice ? " sel" : ""}`;
-        b.title = `${def.name} (Kindling)`;
+        b.title = `${def.name} (Kindling · burn first)`;
         const img = document.createElement("img");
         img.src = def.icon;
         img.alt = def.name;
@@ -3498,10 +3502,11 @@ async function play() {
       }
     }
 
-    const canAct = woodHave >= fireWoodChoice && Boolean(fireKindlingChoice);
+    const canAct = woodHave >= fireWoodChoice && totalKindling >= FIRE_KINDLING_REQ;
     fireActBtn.disabled = !canAct;
     if (!canAct) {
-      fireActBtn.innerHTML = `<img class="camp-ico-md" src="${SPRITE_FIREWOOD}" alt=""><span>${woodHave < 1 ? "NEED WOOD" : "NEED KINDLING"}</span>`;
+      const msg = woodHave < 1 ? "NEED WOOD" : `KINDLING ${totalKindling}/${FIRE_KINDLING_REQ}`;
+      fireActBtn.innerHTML = `<img class="camp-ico-md" src="${SPRITE_FIREWOOD}" alt=""><span>${msg}</span>`;
     } else {
       fireActBtn.innerHTML = `<img class="camp-ico-md" src="${SPRITE_FIRE_ROARING}" alt=""><span>LIGHT (${fireWoodChoice}×)</span>`;
     }
@@ -3537,7 +3542,10 @@ async function play() {
     }
     const woodHave = countWoodInBag();
     if (woodHave < fireWoodChoice) return;
-    if (!fireKindlingChoice || !bag.includes(fireKindlingChoice)) return;
+    const kindlingMap = getKindlingCounts();
+    let totalKindling = 0;
+    for (const c of kindlingMap.values()) totalKindling += c;
+    if (totalKindling < FIRE_KINDLING_REQ) return;
 
     // Consume 1-3 Firewood
     let remainingWood = fireWoodChoice;
@@ -3547,12 +3555,21 @@ async function play() {
         remainingWood--;
       }
     }
-    // Consume 1 Kindling when lighting a cold campfire
-    let kindlingName = "";
-    const kIdx = bag.indexOf(fireKindlingChoice);
-    if (kIdx !== -1) {
-      kindlingName = LOOT[fireKindlingChoice]?.name ?? "Kindling";
-      bag.splice(kIdx, 1);
+    // Consume 5 Kindling of any type (preferred/least-owned type first, spilling over to other kindling types cleanly)
+    const burnOrder = Array.from(kindlingMap.keys()).sort((a, b) => {
+      if (a === fireKindlingChoice) return -1;
+      if (b === fireKindlingChoice) return 1;
+      return (kindlingMap.get(a) ?? 0) - (kindlingMap.get(b) ?? 0) || a.localeCompare(b);
+    });
+    let remainingKindling = FIRE_KINDLING_REQ;
+    for (const kId of burnOrder) {
+      for (let i = bag.length - 1; i >= 0 && remainingKindling > 0; i--) {
+        if (bag[i] === kId) {
+          bag.splice(i, 1);
+          remainingKindling--;
+        }
+      }
+      if (remainingKindling <= 0) break;
     }
 
     lightCampfire(spot, fireWoodChoice);
@@ -3567,7 +3584,7 @@ async function play() {
     if (mode === "play" && !atCamp) {
       enterCampRest(true, spot);
     }
-    showToast(`Lit campfire (${fireWoodChoice}× Wood + ${kindlingName} · ${formatBurnTime(spot.burnRemaining)})`, 2.4, SPRITE_FIRE_ROARING);
+    showToast(`Lit campfire (${fireWoodChoice}× Wood + ${FIRE_KINDLING_REQ}× Kindling · ${formatBurnTime(spot.burnRemaining)})`, 2.4, SPRITE_FIRE_ROARING);
   };
 
   const steerRing = makeGroundRing("Steer ring", "#f7d45c", 14);
