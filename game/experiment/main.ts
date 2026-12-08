@@ -520,10 +520,21 @@ function makeStarburstTexture(name: string): DynamicTexture {
 }
 
 const loadingScreen = document.querySelector<HTMLElement>("#loading-screen");
-const loadingBarFill = document.querySelector<HTMLElement>("#loading-bar i");
+const loadingBarSegs = Array.from(document.querySelectorAll<HTMLElement>("#loading-bar .bar-seg"));
 const loadingText = document.querySelector<HTMLElement>("#loading-text");
+const LOAD_BAR_STEPS = [0.12, 0.35, 0.55, 0.74, 0.98];
+let loadingLitCount = 0;
 function setLoadProgress(pct: number, label: string) {
-  if (loadingBarFill) loadingBarFill.style.width = `${Math.max(4, Math.min(100, Math.round(pct * 100)))}%`;
+  let lit = 0;
+  for (let i = 0; i < LOAD_BAR_STEPS.length; i++) {
+    if (pct >= LOAD_BAR_STEPS[i]) lit = i + 1;
+  }
+  if (lit > loadingLitCount) {
+    loadingLitCount = lit;
+    for (let i = 0; i < loadingBarSegs.length; i++) {
+      loadingBarSegs[i].classList.toggle("on", i < loadingLitCount);
+    }
+  }
   if (loadingText) loadingText.textContent = label;
 }
 function hideLoadingScreen() {
@@ -4160,6 +4171,7 @@ async function play() {
     swooshPool.push(warmSwoosh);
   }
   setLoadProgress(1, "Ready!");
+  await new Promise(r => window.setTimeout(r, 120));
   hideLoadingScreen();
   syncHudOffset();
 

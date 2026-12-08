@@ -160,7 +160,7 @@ for (const m of readJson(path.join(pub, "walks", "models.json"), [])) {
 }
 
 // --- Everything else (icons, HUD, …) ------------------------------------------------------
-const folderCategory = { "equipment/icons": "Icons: Items", hud: "Icons: HUD & abilities" };
+const folderCategory = { "equipment/icons": "Icons: Items", hud: "Icons: HUD & abilities", loading: "UI: Loading screen" };
 for (const rel of pngs.filter(p => !claimed.has(p))) {
   const dir = path.dirname(rel);
   const [w, h] = size(rel);
@@ -168,7 +168,7 @@ for (const rel of pngs.filter(p => !claimed.has(p))) {
     file: rel, files: [rel], w, h, fw: w, fh: h });
 }
 // Number repeated names so each variant can be referred to ("Warm grey boulder #3").
-const order = ["Characters", "Equipment", "Icons", "Scenery", "Other", "Archive"];
+const order = ["Characters", "Equipment", "Icons", "UI", "Scenery", "Other", "Archive"];
 const rank = c => (order.indexOf(c.split(":")[0]) + 1 || 99) * 1000 + (c.endsWith("Unlisted") ? 1 : 0);
 const byCat = (a, b) => rank(a.category) - rank(b.category) || a.category.localeCompare(b.category);
 const seen = new Map();
