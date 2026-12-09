@@ -383,7 +383,7 @@ const directions = ["east", "south-east", "south", "south-west", "west", "north-
 const face = (x: number, z: number) => directions[(Math.round(Math.atan2(-z * Math.SQRT1_2, x) / (Math.PI / 4)) + 8) % 8];
 
 type ClipDef = { column: number; count: number; fps: number };
-type MobKind = "human" | "slime" | "wolf" | "bear" | "cow" | "pig" | "boar" | "spider" | "shroom" | "goblin_trader" | "trader_mule";
+type MobKind = "human" | "slime" | "wolf" | "bear" | "cow" | "pig" | "boar" | "spider" | "shroom" | "goblin_trader" | "trader_mule" | "chicken";
 type Action = "idle" | "move" | "attack1" | "attack2" | "death";
 
 interface MobSheetSpec {
@@ -528,6 +528,20 @@ const MOB_SPECS: Record<MobKind, MobSheetSpec> = {
       death: { column: 17, count: 8, fps: 10 },
     },
   },
+  chicken: {
+    url: "./mobs/chicken.png",
+    cols: 7,
+    cardSize: 48,
+    footY: 18 * Math.SQRT2,
+    barY: 39 * Math.SQRT2,
+    clips: {
+      idle: { column: 0, count: 1, fps: 6 },
+      move: { column: 1, count: 6, fps: 9 },
+      attack1: { column: 0, count: 1, fps: 6 },
+      attack2: { column: 0, count: 1, fps: 6 },
+      death: { column: 0, count: 1, fps: 6 },
+    },
+  },
   goblin_trader: {
     url: "./mobs/goblin-trader.png",
     cols: 7,
@@ -655,7 +669,7 @@ async function play() {
   if (!baseHumanTex.isReady()) await new Promise<void>(resolve => baseHumanTex.onLoadObservable.addOnce(() => resolve()));
 
   const sharedMobTex: Partial<Record<MobKind, Texture>> = {};
-  for (const kind of ["slime", "wolf", "bear", "cow", "pig", "boar", "spider", "shroom", "goblin_trader", "trader_mule"] as const) {
+  for (const kind of ["slime", "wolf", "bear", "cow", "pig", "boar", "spider", "shroom", "goblin_trader", "trader_mule", "chicken"] as const) {
     const t = texture(MOB_SPECS[kind].url);
     t.hasAlpha = true;
     t.anisotropicFilteringLevel = 1;
@@ -716,7 +730,7 @@ async function play() {
         ? "#67dc72"
         : options.kind === "slime" || options.kind === "shroom"
           ? "#9be25b"
-          : options.kind === "cow" || options.kind === "pig"
+          : options.kind === "cow" || options.kind === "pig" || options.kind === "chicken"
             ? "#d9c27a"
             : options.kind === "bear" || options.kind === "human"
               ? "#ef6456"
@@ -2652,6 +2666,12 @@ async function play() {
   const ENCOUNTER_SLOTS: readonly { row: number; kind: MobKind; offsetX: number }[] = [
     // South sunny meadow (row 3150 .. 400)
     { row: 3080, kind: "pig", offsetX: -14 },
+    { row: 2620, kind: "chicken", offsetX: 22 }, // near the southern camp (row 2805)
+    { row: 2595, kind: "chicken", offsetX: 38 },
+    { row: 2240, kind: "chicken", offsetX: -20 },
+    { row: 1580, kind: "chicken", offsetX: 18 }, // near the middle meadow camp (row 1757)
+    { row: 1555, kind: "chicken", offsetX: -16 },
+    { row: 900, kind: "chicken", offsetX: -22 }, // near the northern meadow camp (row 690)
     { row: 3045, kind: "pig", offsetX: 16 },
     { row: 2480, kind: "cow", offsetX: 12 },
     { row: 1860, kind: "slime", offsetX: -14 },
@@ -2691,6 +2711,7 @@ async function play() {
     shroom: "Walking Toadstool",
     goblin_trader: "Goblin Trader",
     trader_mule: "Trader Mule",
+    chicken: "Chicken",
   };
 
   // Wandering Goblin Trader & Pack Mule (friendly NPC pair — random camp stays 5–20 min, mostly off-road travel with occasional road crossings)
@@ -2837,6 +2858,9 @@ async function play() {
    */
   function buildEnemyStats(kind: MobKind, zoneHint = 0.5) {
     const r = Math.random();
+    if (kind === "chicken") {
+      return { baseHp: Math.round(lerpRange(18, 26, r)), baseDmg: Math.round(lerpRange(1, 3, r)), speed: Math.round(lerpRange(40, 46, Math.random())), aggro: 60, xp: Math.round(lerpRange(5, 7, r)), strength: r };
+    }
     if (kind === "pig") {
       return { baseHp: Math.round(lerpRange(42, 56, r)), baseDmg: Math.round(lerpRange(4, 6, r)), speed: Math.round(lerpRange(42, 48, Math.random())), aggro: 82, xp: Math.round(lerpRange(10, 13, r)), strength: r };
     }
@@ -4128,7 +4152,7 @@ async function play() {
       }
 
       // Extra biome-appropriate wildlife packs along the 3-chunk road
-      const meadowKinds: MobKind[] = ["pig", "cow", "slime", "boar"];
+      const meadowKinds: MobKind[] = ["pig", "cow", "slime", "boar", "chicken"];
       const woodlandKinds: MobKind[] = ["boar", "wolf", "spider", "shroom"];
       const forestKinds: MobKind[] = ["wolf", "spider", "shroom", "boar"];
       for (let i = 0; i < extraWildlife; i++) {
@@ -4397,7 +4421,10 @@ async function play() {
     awardXp(b.xpReward);
     if (priorityTarget === b) priorityTarget = null;
 
-    if (b.kind === "slime" || b.kind === "shroom") {
+    if (b.kind === "chicken") {
+      // No death clip: the chicken vanishes in a puff of white feathers.
+      spawnBurst(b.x, b.z, new Color4(1, 0.98, 0.92, 1), 22, 14, new Color4(0.93, 0.88, 0.76, 1));
+    } else if (b.kind === "slime" || b.kind === "shroom") {
       sfx.play("slime_splat");
       spawnSplatter(b.x, b.z, "slime", 30, 1.15);
     } else if (b.kind === "wolf" || b.kind === "bear" || b.kind === "boar") {
@@ -4446,6 +4473,11 @@ async function play() {
         delete b.equipped[slot];
       });
       if (worn.length && b.sheet) void b.sheet.compose(b.equipped);
+    } else if (b.kind === "chicken") {
+      const feathers = 2 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < feathers; i++) itemDrops.push(dropItem("loot-feather", b.x + 6 - i * 5, b.z - 8 + (i % 2) * 4));
+      if (Math.random() < Math.min(0.95, 0.45 * st.dropRateMult)) itemDrops.push(dropItem("loot-raw-chicken", b.x + 10, b.z + 2));
+      if (Math.random() < Math.min(0.95, 0.3 * st.dropRateMult)) itemDrops.push(dropItem("loot-egg", b.x - 4, b.z + 6));
     } else {
       const drop = UNIQUE_LOOT[b.kind];
       if (drop && Math.random() < Math.min(0.95, drop.chance * st.dropRateMult)) {
@@ -4469,7 +4501,7 @@ async function play() {
     }
 
     // Plain Feathers (arrow fletching) turn up now and then in wildlife & bandit loot.
-    if (b.kind !== "bear" && Math.random() < Math.min(0.6, 0.12 * st.dropRateMult)) {
+    if (b.kind !== "bear" && b.kind !== "chicken" && Math.random() < Math.min(0.6, 0.12 * st.dropRateMult)) {
       const n = 1 + Math.floor(Math.random() * 2);
       for (let i = 0; i < n; i++) itemDrops.push(dropItem("loot-feather", b.x + 4 - i * 6, b.z - 8));
     }
@@ -4965,7 +4997,7 @@ async function play() {
     if (!a.mesh.isEnabled()) {
       a.mesh.setEnabled(true);
     }
-    a.mesh.isVisible = true;
+    a.mesh.isVisible = a.hp > 0 || a.kind !== "chicken";
     const step = a.action === "move" ? Math.floor(a.animPhase) : Math.floor((t - a.start) * clip.fps);
     const column = clip.column + (a.hp > 0 ? step % clip.count : Math.min(step, clip.count - 1));
     const row = directions.indexOf(a.dir);
