@@ -21,6 +21,7 @@ import {
   getItemPrice,
   getSellPrice,
   getWeaponAbility,
+  isArrow,
   isChest,
   isLoot,
   isStackableItem,
@@ -1205,7 +1206,7 @@ export function createInventoryUI(options: {
     if (tab === "all") return true;
     const item = ITEMS[id];
     if (tab === "armor") return item?.category === "armor";
-    if (tab === "weapons") return item?.category === "weapon";
+    if (tab === "weapons") return item?.category === "weapon" || isArrow(id);
     return !item;
   }
 
@@ -1475,6 +1476,13 @@ export function createInventoryUI(options: {
         onChange();
         refresh();
       });
+    } else if (slot === "weapon2" && equipped.weapon1 && ITEMS[equipped.weapon1]?.twoHanded) {
+      // Two-handed bow: off-hand shows a dimmed ghost of the bow and stays locked.
+      btn.classList.add("eq-locked");
+      btn.title = "Two-handed bow uses both hands";
+      const ghost = renderIcon(equipped.weapon1);
+      ghost.style.opacity = "0.35";
+      btn.appendChild(ghost);
     } else {
       btn.textContent = label;
     }
@@ -1780,14 +1788,20 @@ export function createInventoryUI(options: {
             return;
           }
           let targetSlot: EquipSlot = item.slot;
-          // Fill W2 offhand automatically when equipping a second weapon while W1 is occupied.
-          if (item.slot === "weapon1" && equipped.weapon1 && !equipped.weapon2) {
+          const mainIsTwoHanded = Boolean(equipped.weapon1 && ITEMS[equipped.weapon1]?.twoHanded);
+          // Fill W2 offhand automatically when equipping a second weapon while W1 is occupied (never next to a two-handed bow).
+          if (item.slot === "weapon1" && !item.twoHanded && !mainIsTwoHanded && equipped.weapon1 && !equipped.weapon2) {
             targetSlot = "weapon2";
           }
           const prev = equipped[targetSlot];
           equipped[targetSlot] = id;
           if (prev) bag[bagIdx] = prev;
           else bag.splice(bagIdx, 1);
+          // Two-handed bows take both hands: the off-hand weapon returns to the bag.
+          if (item.twoHanded && equipped.weapon2) {
+            bag.push(equipped.weapon2);
+            delete equipped.weapon2;
+          }
           sfx.play("equip_gear");
           note = `Equipped ${item.name} (${item.star}★) · ${formatStats(id)}`;
           onChange();

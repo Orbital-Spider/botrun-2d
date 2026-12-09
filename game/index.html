@@ -44,7 +44,9 @@ main.inv-open #buff-info-pop{display:none}
   position:absolute;right:6px;top:max(6px,env(safe-area-inset-top));z-index:22;
   display:flex;flex-direction:column;gap:4px;
 }
-main.inv-open #top-left{display:none}
+/* Bag open: distance, FPS and buffs stay in place, drawn above the bag (taps pass through to the bag) */
+main.inv-open #top-left{z-index:21}
+main.inv-open #top-left *{pointer-events:none}
 #mute-top,#pause-btn,#menu-btn{
   width:46px;height:42px;padding:3px 5px;
   background:transparent;border:2px solid #d4b66a;border-radius:4px;
@@ -126,12 +128,12 @@ output .loot-chip small{
   transition:bottom .15s ease-out;
 }
 #camp-actions.compact{flex-wrap:nowrap;gap:4px;max-width:calc(100% - 10px)}
-#camp-actions.compact #camp-btn,#camp-actions.compact #cook-btn,#camp-actions.compact #fire-btn,#camp-actions.compact #trade-btn{
+#camp-actions.compact #camp-btn,#camp-actions.compact #cook-btn,#camp-actions.compact #craft-btn,#camp-actions.compact #fire-btn,#camp-actions.compact #trade-btn{
   height:48px;padding:0 7px 0 5px;font-size:11px;gap:4px;
 }
 #camp-actions.compact .camp-ico{width:24px;height:24px}
 #camp-actions[hidden]{display:none}
-#camp-btn,#cook-btn,#fire-btn,#trade-btn{
+#camp-btn,#cook-btn,#craft-btn,#fire-btn,#trade-btn{
   background:rgba(0,0,0,0.7);border:1.5px solid #6b5a42;color:#fff4d8;
   height:58px;padding:0 10px 0 7px;border-radius:6px;font:800 12px/1.15 system-ui;letter-spacing:.25px;
   box-shadow:0 3px 10px #0009;text-shadow:1px 1px 0 #000;white-space:nowrap;
@@ -152,8 +154,8 @@ output .loot-chip small{
   background:rgba(0,0,0,0.7);border:1px solid #594a38;font:800 10px/1 system-ui;color:#ffe6a8;
   margin-left:auto;flex-shrink:0;
 }
-#camp-btn:active,#cook-btn:active,#fire-btn:active,#trade-btn:active{transform:scale(.96)}
-#camp-btn[hidden],#cook-btn[hidden],#fire-btn[hidden],#trade-btn[hidden]{display:none}
+#camp-btn:active,#cook-btn:active,#craft-btn:active,#fire-btn:active,#trade-btn:active{transform:scale(.96)}
+#camp-btn[hidden],#cook-btn[hidden],#craft-btn[hidden],#fire-btn[hidden],#trade-btn[hidden]{display:none}
 #camp-btn.resting{color:#fff7e2;background:rgba(18,22,16,0.76)}
 
 /* Compact Campfire Lighting Popup (neutral border, strictly above HUD) */
@@ -295,6 +297,8 @@ output .loot-chip small{
   position:absolute;right:3px;top:2px;font:800 9.5px/1 system-ui;color:#fff6de;
   text-shadow:1px 1px 0 #000,-1px 0 0 #000;pointer-events:none;
 }
+#btn-w2 .w2-cnt{position:absolute;right:6px;top:5px;font:800 10px/1 system-ui;color:#fff6de;text-shadow:1px 1px 0 #000,-1px 0 0 #000;pointer-events:none}
+#btn-w2 .w2-cnt[hidden]{display:none}
 #btn-food .food-empty-lbl,#btn-drink .food-empty-lbl{font:800 8px/1 system-ui;color:#7a705c;letter-spacing:.3px;pointer-events:none}
 #btn-food .food-empty-lbl[hidden],#btn-drink .food-empty-lbl[hidden]{display:none}
 
@@ -955,6 +959,7 @@ output .loot-chip small{
 <div id="camp-actions" hidden>
   <button id="camp-btn" type="button"><img class="camp-ico" src="./meadow/woodland/846b006e-c814-4aeb-8f68-7455509a826b.png" alt=""><span>Rest at Camp</span></button>
   <button id="cook-btn" type="button"><img class="camp-ico" src="./equipment/icons/food-roast-3.png" alt=""><span>Cook</span></button>
+  <button id="craft-btn" type="button" hidden><img class="camp-ico" src="./hud/craft.png" alt=""><span>Craft</span></button>
   <button id="fire-btn" type="button" hidden><img class="camp-ico" src="./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png" alt=""><span>Light Fire</span></button>
   <button id="trade-btn" type="button" hidden><img class="camp-ico" src="./hud/goblin-trader.png" alt=""><span>Trade</span></button>
 </div>
@@ -1028,6 +1033,7 @@ output .loot-chip small{
         <button id="btn-w2" class="act-btn big empty" type="button" title="Off-hand Weapon Special">
           <img data-w2-icon src="" alt="W2 Special" hidden>
           <span class="act-cd" data-w2-cd hidden></span>
+          <span class="food-cnt w2-cnt" data-w2-cnt hidden></span>
         </button>
       </div>
       <div class="cast-wrap">

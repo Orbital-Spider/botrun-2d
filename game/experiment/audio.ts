@@ -577,6 +577,136 @@ class AudioEngine {
   }
 
   /** Distinct escalating RPG SFX for each campfire cooking outcome: burned, 0★, 1★, 2★, 3★. */
+  /** Arrow impact: short dull thunk + tiny shaft rattle (no blade ring). */
+  playArrowHit() {
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(70, now + 0.09);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, now);
+    og.gain.linearRampToValueAtTime(0.32, now + 0.004);
+    og.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+    osc.connect(og);
+    og.connect(this.master);
+    osc.start(now);
+    osc.stop(now + 0.14);
+    const len = Math.floor(ctx.sampleRate * 0.07);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.25));
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 1400;
+    bp.Q.value = 3;
+    const ng = ctx.createGain();
+    ng.gain.value = 0.14;
+    src.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.master);
+    src.start(now);
+  }
+
+  /** Bow draw: rising string creak + low wooden limb groan over the draw time. */
+  playBowDraw(dur: number) {
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const d = Math.max(0.12, Math.min(1.2, dur));
+    // String tension: filtered noise sweeping upward
+    const len = Math.floor(ctx.sampleRate * d);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (0.35 + 0.65 * (i / len));
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.Q.value = 6;
+    bp.frequency.setValueAtTime(700, now);
+    bp.frequency.exponentialRampToValueAtTime(2300, now + d);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, now);
+    ng.gain.linearRampToValueAtTime(0.11, now + d * 0.6);
+    ng.gain.linearRampToValueAtTime(0.0001, now + d);
+    src.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.master);
+    src.start(now);
+    // Wooden limb creak: low sawtooth with a wobbling pitch
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(70, now);
+    osc.frequency.linearRampToValueAtTime(105, now + d);
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 22;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 9;
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 600;
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, now);
+    og.gain.linearRampToValueAtTime(0.07, now + d * 0.3);
+    og.gain.linearRampToValueAtTime(0.0001, now + d);
+    osc.connect(lp);
+    lp.connect(og);
+    og.connect(this.master);
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + d + 0.02);
+    lfo.stop(now + d + 0.02);
+  }
+
+  /** Workbench mini-game tap: knock (shaft), tink (tip), soft puff (fletching), pitched by quality. */
+  playCraftTap(quality: "perfect" | "good" | "miss", part: string) {
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const tone = (freq: number, endFreq: number, dur: number, delay: number, type: OscillatorType, vol: number) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now + delay);
+      if (endFreq !== freq) osc.frequency.exponentialRampToValueAtTime(Math.max(30, endFreq), now + delay + dur);
+      gain.gain.setValueAtTime(0.0001, now + delay);
+      gain.gain.linearRampToValueAtTime(vol, now + delay + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
+      osc.connect(gain);
+      gain.connect(this.master!);
+      osc.start(now + delay);
+      osc.stop(now + delay + dur + 0.02);
+    };
+    if (quality === "miss") {
+      tone(180, 110, 0.16, 0, "sawtooth", 0.12);
+      return;
+    }
+    const lift = quality === "perfect" ? 1.5 : 1;
+    if (part === "tip") {
+      tone(1760 * lift, 1700 * lift, 0.12, 0, "triangle", 0.16);
+      tone(2640 * lift, 2600 * lift, 0.08, 0.01, "sine", 0.07);
+    } else if (part === "shaft") {
+      tone(320 * lift, 180 * lift, 0.09, 0, "square", 0.1);
+      tone(640 * lift, 420 * lift, 0.06, 0.005, "triangle", 0.08);
+    } else {
+      tone(900 * lift, 1300 * lift, 0.1, 0, "sine", 0.1);
+    }
+    if (quality === "perfect") tone(1568, 1568, 0.16, 0.05, "sine", 0.08);
+  }
+
   playCookOutcome(tier: "burn" | 0 | 1 | 2 | 3) {
     this.stopCookSizzle();
     if (this.muted || this.backgrounded || document.hidden) return;
