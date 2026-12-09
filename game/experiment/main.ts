@@ -45,6 +45,7 @@ import { campfire } from "./fire";
 import {
   ActorSheet,
   CHESTS,
+  DEFAULT_BAG_CAPACITY,
   type DiscoveryCtx,
   type EquippedMap,
   type HudArtifactKey,
@@ -58,6 +59,7 @@ import {
   isCampFuel,
   isCampKindling,
   rollChestId,
+  rollDestroyedScrapId,
   rollEnemyDiscoveryDrop,
   rollNpcEquipment,
   sumEquipmentStats,
@@ -139,6 +141,7 @@ const smiteFlashEl = document.querySelector<HTMLElement>("#smite-flash")!;
 const graceFlashEl = document.querySelector<HTMLElement>("#grace-flash")!;
 const graceFeatherEl = document.querySelector<HTMLImageElement>("#grace-feather-fall")!;
 const statusBarEl = document.querySelector<HTMLElement>("#status-bar")!;
+const buffInfoPop = document.querySelector<HTMLElement>("#buff-info-pop")!;
 const runDistEl = document.querySelector<HTMLElement>("#run-dist")!;
 
 // Running HUD lower controls
@@ -794,10 +797,32 @@ async function play() {
   let lastCastTotal = 1;
   let rescueUsedStretch = 0;
   let hasteUntil = 0;
+  let hasteMaxDur = 600;
   let powerBoostUntil = 0;
+  let powerBoostMaxDur = 600;
   let invulnUntil = 0;
   let atCamp = false;
   let time = 0;
+
+  function applyHasteBuff(durSec: number) {
+    if (time + durSec > hasteUntil) {
+      hasteUntil = time + durSec;
+      hasteMaxDur = durSec;
+    }
+  }
+  function applyPowerBuff(durSec: number) {
+    if (time + durSec > powerBoostUntil) {
+      powerBoostUntil = time + durSec;
+      powerBoostMaxDur = durSec;
+    }
+  }
+  function formatBuffDurLabel(sec: number): string {
+    return sec >= 60 ? `${Math.round(sec / 60)}m` : `${sec}s`;
+  }
+  function formatBuffCountdown(remSec: number): string {
+    if (remSec >= 60) return `${Math.ceil(remSec / 60)}m`;
+    return `${Math.max(1, Math.ceil(remSec))}s`;
+  }
   let lastCombat = -99;
   let shakeMag = 0;
   let lastCamX = 320;
@@ -846,7 +871,7 @@ async function play() {
   const updateBagLabel = () => {
     bagVersion++;
     if (!viewport.classList.contains("inv-open")) {
-      bagCountEl.textContent = `${countBagSlots(bag)} / 25`;
+      bagCountEl.textContent = `${countBagSlots(bag)} / ${inventory.getBagCapacity()}`;
     }
   };
 
@@ -2031,22 +2056,186 @@ async function play() {
     shakeMag = Math.max(shakeMag, 2.2);
   }
 
-  // Status chips (top-left)
+  // Status chips (top-left) with compact countdown labels directly underneath timed buffs + long-press info panel
   let lastStatusSig = "";
+  let activeBuffInfoKey: string | null = null;
+  let lastBuffPopSig = "";
+  let suppressBuffPopDismissUntil = 0;
+
+  function formatExactBuffTime(remSec: number): string {
+    const s = Math.max(1, Math.ceil(remSec));
+    if (s >= 60) {
+      const m = Math.floor(s / 60);
+      const rem = s % 60;
+      return rem > 0 ? `${m}m ${rem}s` : `${m}m`;
+    }
+    return `${s}s`;
+  }
+
+  function getBuffInfo(key: string): { title: string; icon: string; timeText: string; desc: string } | null {
+    if (key === "haste" && time < hasteUntil) {
+      return {
+        title: "Haste",
+        icon: "./hud/buff-haste.png",
+        timeText: formatExactBuffTime(hasteUntil - time),
+        desc: "+22 Move Speed & +32% Attack Speed.",
+      };
+    }
+    if (key === "pwr" && time < powerBoostUntil) {
+      return {
+        title: "Power Boost",
+        icon: "./hud/ab-cleave.png",
+        timeText: formatExactBuffTime(powerBoostUntil - time),
+        desc: "+5 PWR (higher damage & crit chance).",
+      };
+    }
+    if (key === "gs" && goldShotsOn) {
+      return {
+        title: "Gold Shots",
+        icon: "./hud/gold-shot.png",
+        timeText: "ACTIVE",
+        desc: `2× attack damage (${goldShotCost()}G per hit).`,
+      };
+    }
+    if (key === "camp" && atCamp) {
+      return {
+        title: "Camp Rest",
+        icon: "./hud/buff-regen.png",
+        timeText: "CAMP",
+        desc: "Rapid HP recovery (+25% Max HP/s) by the fire.",
+      };
+    }
+    if (key === "invuln" && time < invulnUntil) {
+      return {
+        title: "Grace Shield",
+        icon: "./hud/grace-feather.png",
+        timeText: formatExactBuffTime(invulnUntil - time),
+        desc: "Briefly immune to all damage after revival.",
+      };
+    }
+    return null;
+  }
+
+  function closeBuffInfoPop() {
+    activeBuffInfoKey = null;
+    lastBuffPopSig = "";
+    buffInfoPop.hidden = true;
+  }
+
+  function renderBuffInfoPop() {
+    if (!activeBuffInfoKey) return;
+    if (viewport.classList.contains("inv-open")) {
+      closeBuffInfoPop();
+      return;
+    }
+    const info = getBuffInfo(activeBuffInfoKey);
+    if (!info) {
+      closeBuffInfoPop();
+      return;
+    }
+    const sig = `${activeBuffInfoKey}:${info.timeText}:${info.desc}`;
+    if (sig === lastBuffPopSig && !buffInfoPop.hidden) return;
+    lastBuffPopSig = sig;
+    buffInfoPop.innerHTML = `<div class="buff-pop-head"><img src="${info.icon}" alt=""><b>${info.title}</b><span class="buff-pop-time">${info.timeText}</span></div><div class="buff-pop-desc">${info.desc}</div>`;
+    buffInfoPop.hidden = false;
+  }
+
+  function openBuffInfoPop(key: string) {
+    if (!getBuffInfo(key)) return;
+    activeBuffInfoKey = key;
+    lastBuffPopSig = "";
+    suppressBuffPopDismissUntil = performance.now() + 260;
+    renderBuffInfoPop();
+    sfx.play("ui_click", 0.65);
+  }
+
+  // Long-press any top-left buff icon to open its compact info panel (event delegation survives timer re-renders).
+  statusBarEl.addEventListener("pointerdown", e => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const item = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-status-key]");
+    const key = item?.dataset.statusKey;
+    if (!key) return;
+    e.stopPropagation();
+    const pointerId = e.pointerId;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const timer = window.setTimeout(() => {
+      openBuffInfoPop(key);
+    }, 260);
+    const cleanup = () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onEnd);
+      window.removeEventListener("pointercancel", onEnd);
+    };
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 10) cleanup();
+    };
+    const onEnd = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      cleanup();
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onEnd);
+    window.addEventListener("pointercancel", onEnd);
+  });
+
+  buffInfoPop.addEventListener("pointerdown", e => {
+    e.stopPropagation();
+    closeBuffInfoPop();
+  });
+  window.addEventListener("pointerdown", () => {
+    if (activeBuffInfoKey && performance.now() >= suppressBuffPopDismissUntil) {
+      closeBuffInfoPop();
+    }
+  });
+
   function renderStatusChips() {
-    const chips: { key: string; icon: string; pct: number; gold?: boolean }[] = [];
+    const chips: { key: string; icon: string; pct: number; gold?: boolean; timeLabel?: string }[] = [];
     if (goldShotsOn) chips.push({ key: "gs", icon: "./hud/gold-shot.png", pct: 100, gold: true });
-    if (time < hasteUntil) chips.push({ key: "haste", icon: "./hud/buff-haste.png", pct: Math.min(100, ((hasteUntil - time) / 10) * 100) });
-    if (time < powerBoostUntil) chips.push({ key: "pwr", icon: "./hud/ab-cleave.png", pct: Math.min(100, ((powerBoostUntil - time) / 10) * 100), gold: true });
-    if (time < invulnUntil) chips.push({ key: "invuln", icon: "./hud/grace-feather.png", pct: Math.min(100, ((invulnUntil - time) / 2.5) * 100), gold: true });
+    if (time < hasteUntil) {
+      const rem = hasteUntil - time;
+      chips.push({
+        key: "haste",
+        icon: "./hud/buff-haste.png",
+        pct: Math.min(100, (rem / Math.max(1, hasteMaxDur)) * 100),
+        timeLabel: formatBuffCountdown(rem),
+      });
+    }
+    if (time < powerBoostUntil) {
+      const rem = powerBoostUntil - time;
+      chips.push({
+        key: "pwr",
+        icon: "./hud/ab-cleave.png",
+        pct: Math.min(100, (rem / Math.max(1, powerBoostMaxDur)) * 100),
+        gold: true,
+        timeLabel: formatBuffCountdown(rem),
+      });
+    }
+    if (time < invulnUntil) {
+      const rem = invulnUntil - time;
+      chips.push({
+        key: "invuln",
+        icon: "./hud/grace-feather.png",
+        pct: Math.min(100, (rem / 2.5) * 100),
+        gold: true,
+        timeLabel: formatBuffCountdown(rem),
+      });
+    }
     if (atCamp) chips.push({ key: "camp", icon: "./hud/buff-regen.png", pct: 100 });
 
-    const sig = chips.map(c => `${c.key}:${Math.round(c.pct / 5)}`).join("|");
-    if (sig === lastStatusSig) return;
-    lastStatusSig = sig;
-    statusBarEl.innerHTML = chips
-      .map(c => `<div class="status-chip${c.gold ? " gold" : ""}"><img src="${c.icon}" alt=""><i><b style="width:${c.pct}%"></b></i></div>`)
-      .join("");
+    const sig = chips.map(c => `${c.key}:${Math.round(c.pct / 5)}:${c.timeLabel ?? ""}`).join("|");
+    if (sig !== lastStatusSig) {
+      lastStatusSig = sig;
+      statusBarEl.innerHTML = chips
+        .map(
+          c =>
+            `<div class="status-item" data-status-key="${c.key}"><div class="status-chip${c.gold ? " gold" : ""}"><img src="${c.icon}" alt=""><i><b style="width:${c.pct}%"></b></i></div>${c.timeLabel ? `<span class="status-time">${c.timeLabel}</span>` : ""}</div>`
+        )
+        .join("");
+    }
+    renderBuffInfoPop();
   }
 
   const hudCache: Record<string, string | number | boolean> = {};
@@ -2426,7 +2615,7 @@ async function play() {
     const def = LOOT[best.id];
     bag.splice(best.index, 1);
     if (def.restoreEp) ep = Math.min(maxEp, ep + def.restoreEp);
-    if (def.speedBoostSec) hasteUntil = Math.max(hasteUntil, time + def.speedBoostSec);
+    if (def.speedBoostSec) applyHasteBuff(def.speedBoostSec);
     sfx.play("golden_potion", 0.85);
     spawnBurst(hero.x, hero.z, new Color4(0.32, 0.82, 1, 1), 18, 14, new Color4(0.85, 0.98, 1, 1));
     spawnFloatingText(hero.x, 42, hero.z, `+${def.restoreEp ?? 0} EP`, "gold");
@@ -3044,12 +3233,12 @@ async function play() {
         msgs.push(`+${Math.round(ep - before)} EP`);
       }
       if (loot.speedBoostSec) {
-        hasteUntil = Math.max(hasteUntil, time + loot.speedBoostSec);
-        msgs.push(`${loot.speedBoostSec}s Haste`);
+        applyHasteBuff(loot.speedBoostSec);
+        msgs.push(`${formatBuffDurLabel(loot.speedBoostSec)} Haste`);
       }
       if (loot.powerBoostSec) {
-        powerBoostUntil = Math.max(powerBoostUntil, time + loot.powerBoostSec);
-        msgs.push(`+5 PWR (${loot.powerBoostSec}s)`);
+        applyPowerBuff(loot.powerBoostSec);
+        msgs.push(`+5 PWR (${formatBuffDurLabel(loot.powerBoostSec)})`);
       }
       sfx.play("golden_potion", 0.85);
       updateRunHud();
@@ -3385,6 +3574,7 @@ async function play() {
   let steerTarget: { x: number; z: number } | null = null;
   let steerUntil = 0;
   let priorityTarget: Actor | null = null;
+  let pendingSpecial: { hand: "w1" | "w2"; target: Actor } | null = null;
 
   // Compact Campfire Cooking state (1-by-1 interactive heat gauge)
   let cookOpen = false;
@@ -3787,8 +3977,9 @@ async function play() {
       "cloth-head-0", "cloth-shoulders-0", "cloth-chest-0", "cloth-hands-0", "cloth-pants-0", "cloth-boots-0",
       "cloth-head-1", "cloth-shoulders-1", "cloth-chest-1", "cloth-hands-1", "cloth-pants-1", "cloth-boots-1",
       "cloth-head-2", "cloth-shoulders-2", "cloth-chest-2", "cloth-hands-2", "cloth-pants-2", "cloth-boots-2",
-      "cloth-head-0", "loot-bear-fur", "loot-cow-milk", "loot-pork-chop", "loot-boar-tusk", "loot-spider-silk", "loot-shroom-cap", "weapon-bow-0",
-      "loot-firewood", "loot-firewood", "loot-firewood", "loot-dry-grass", "loot-dry-grass", "loot-grace-feather"
+      "cloth-head-0", "loot-bear-fur", "loot-cow-milk", "loot-slime-gel", "loot-pork-chop", "loot-boar-tusk", "loot-spider-silk", "loot-shroom-cap", "weapon-bow-0",
+      "loot-firewood", "loot-firewood", "loot-firewood", "loot-dry-grass", "loot-dry-grass", "loot-grace-feather",
+      "loot-metal-scraps", "loot-rusty-scraps", "loot-leather-scraps", "loot-wood-scraps"
     );
     setGold(Math.max(getGold(), 120));
     grace = Math.max(grace, 3);
@@ -3936,11 +4127,15 @@ async function play() {
     steerTarget = null;
     devTarget = null;
     priorityTarget = null;
+    pendingSpecial = null;
     potionReadyAt = 0;
     w1ReadyAt = 0;
     w2ReadyAt = 0;
     hasteUntil = 0;
+    hasteMaxDur = 600;
     powerBoostUntil = 0;
+    powerBoostMaxDur = 600;
+    inventory.setBagCapacity(DEFAULT_BAG_CAPACITY);
     setPaused(false);
     invulnUntil = time + 1.5;
     for (const k of Object.keys(hero.equipped) as (keyof EquippedMap)[]) delete hero.equipped[k];
@@ -4078,12 +4273,14 @@ async function play() {
     }
     if (tappedEnemy) {
       priorityTarget = tappedEnemy;
+      if (pendingSpecial) pendingSpecial.target = tappedEnemy;
       steerTarget = null;
       sfx.play("ui_click", 0.7);
       showToast(`Priority target: ${tappedEnemy.name.replace(/\s+\d+$/, "")}`, 1.4);
       return;
     }
 
+    pendingSpecial = null;
     steerTarget = p.clone();
     steerUntil = time + 1.45;
   });
@@ -4188,12 +4385,12 @@ async function play() {
 
     if (b.kind === "human") {
       const worn = Object.entries(b.equipped).filter(([, id]) => Boolean(id)) as [keyof EquippedMap, string][];
-      // Higher Luck preserves more intact bandit equipment instead of turning it to Battle Scraps.
-      const intactOdds = Math.min(0.85, 0.5 * st.dropRateMult);
+      // 70% of worn equipment is destroyed on death at base Luck (30% intact base, capped at 55% with Luck).
+      // Destroyed pieces drop fitting raw-material scraps matching the equipment's material & condition.
+      const intactOdds = Math.min(0.55, 0.3 * st.dropRateMult);
       worn.forEach(([slot, id], i) => {
         const angle = (i / Math.max(1, worn.length)) * Math.PI * 2;
-        const scrapIds = ["loot-scraps", "loot-scraps-2", "loot-scraps-3"] as const;
-        const dropId = Math.random() < intactOdds ? id : scrapIds[Math.floor(Math.random() * scrapIds.length)];
+        const dropId = Math.random() < intactOdds ? id : rollDestroyedScrapId(id);
         itemDrops.push(dropItem(dropId, b.x + 10 + Math.cos(angle) * 6, b.z + Math.sin(angle) * 4));
         delete b.equipped[slot];
       });
@@ -4430,6 +4627,13 @@ async function play() {
     }
   }
 
+  function isEnemyOnScreen(en: Actor): boolean {
+    if (en.hp <= 0) return false;
+    const dx = Math.abs(en.x - lastCamX);
+    const dz = Math.abs(en.z - lastCamZ) * Math.SQRT1_2;
+    return dx <= (camera.orthoRight ?? 200) + 18 && dz <= (camera.orthoTop ?? 340) + 24;
+  }
+
   function triggerWeaponSpecial(hand: "w1" | "w2") {
     if (hero.hp <= 0 || paused || !runOverEl.hidden) return;
     const weaponId = hand === "w1" ? hero.equipped.weapon1 : hero.equipped.weapon2;
@@ -4454,10 +4658,41 @@ async function play() {
       }
     }
     if (!mainTarget) {
-      showToast(`No enemy within ${ab.name} range`, 1.2, ab.icon);
+      // No target in immediate cast range: seek nearest on-screen enemy and auto-chase to cast on arrival.
+      let seekTarget: Actor | null =
+        priorityTarget && isEnemyOnScreen(priorityTarget) ? priorityTarget : null;
+      if (!seekTarget) {
+        let bestD = Infinity;
+        for (const en of living) {
+          if (!isEnemyOnScreen(en)) continue;
+          const d = distTo(hero, en);
+          if (d < bestD) {
+            bestD = d;
+            seekTarget = en;
+          }
+        }
+      }
+      if (!seekTarget) {
+        pendingSpecial = null;
+        showToast("No target", 1.2, ab.icon);
+        return;
+      }
+      pendingSpecial = { hand, target: seekTarget };
+      priorityTarget = seekTarget;
+      steerTarget = null;
+      devTarget = null;
+      if (atCamp) {
+        atCamp = false;
+        campTarget = null;
+        activeCampFire = null;
+        closeCookingUI();
+        closeFireUI();
+      }
+      sfx.play("ui_click", 0.55);
       return;
     }
 
+    pendingSpecial = null;
     ep = Math.max(0, ep - abCost);
     if (hand === "w1") w1ReadyAt = time + ab.cooldown;
     else w2ReadyAt = time + ab.cooldown;
@@ -4491,7 +4726,7 @@ async function play() {
       sfx.play(gsTriggered ? "goldshot_hit" : ab.kind === "volley" ? "bow_shot" : "special_slam");
       spawnWeaponSpecialVfx(ab, mainTarget, [mainTarget], gsTriggered);
       applyDamage(hero, mainTarget, dmg, time, true, true);
-      if (ab.kind === "flurry") hasteUntil = Math.max(hasteUntil, time + 3);
+      if (ab.kind === "flurry") applyHasteBuff(3);
     }
     updateRunHud();
   }
@@ -4653,12 +4888,19 @@ async function play() {
     const engageRange = Math.max(108, heroRange + 15);
 
     if (priorityTarget && priorityTarget.hp <= 0) priorityTarget = null;
+    if (pendingSpecial && (pendingSpecial.target.hp <= 0 || hero.hp <= 0)) {
+      pendingSpecial = null;
+    }
+    if (pendingSpecial) {
+      const pWeapon = pendingSpecial.hand === "w1" ? hero.equipped.weapon1 : hero.equipped.weapon2;
+      if (!getWeaponAbility(pWeapon)) pendingSpecial = null;
+    }
 
-    // Sprint whenever any living creature is in aggro/engage range; otherwise travel at half-speed Jog.
+    // Sprint whenever any living creature is in aggro/engage range or chasing a queued weapon special; otherwise travel at half-speed Jog.
     // Both Jog and Sprint scale cleanly with the SPD stat and haste.
     let heroThreatNearby = false;
     if (hero.hp > 0 && !atCamp) {
-      if (priorityTarget && distTo(hero, priorityTarget) <= 180) {
+      if (pendingSpecial || (priorityTarget && distTo(hero, priorityTarget) <= 180)) {
         heroThreatNearby = true;
       } else {
         for (const en of enemies) {
@@ -4734,6 +4976,21 @@ async function play() {
       } else if (cookOpen || firePopOpen || tradingWithGoblin || (invOpen && nearestCampfireDist().dist < 110)) {
         // Cooking, Fire Lighting, Trading, or managing gear inside a camp pauses the Bot in place; regular Bag on the road stays live!
         heroRunning = false;
+      } else if (pendingSpecial) {
+        // Auto-chase queued weapon special target until within cast range, then fire immediately.
+        const pWeapon = pendingSpecial.hand === "w1" ? hero.equipped.weapon1 : hero.equipped.weapon2;
+        const pAb = getWeaponAbility(pWeapon);
+        if (!pAb) {
+          pendingSpecial = null;
+        } else {
+          combatTarget = pendingSpecial.target;
+          const d = distTo(hero, pendingSpecial.target);
+          if (d <= pAb.range) {
+            triggerWeaponSpecial(pendingSpecial.hand);
+          } else {
+            heroRunning = move(hero, pendingSpecial.target.x, pendingSpecial.target.z, heroSpeed, dt);
+          }
+        }
       } else if (mode === "dev") {
         heroRunning = Boolean(devTarget && move(hero, devTarget.x, devTarget.z, heroSpeed, dt));
         if (!heroRunning) devTarget = null;
