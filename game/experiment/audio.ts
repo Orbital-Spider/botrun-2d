@@ -577,6 +577,44 @@ class AudioEngine {
   }
 
   /** Distinct escalating RPG SFX for each campfire cooking outcome: burned, 0★, 1★, 2★, 3★. */
+  /** Workbench mini-game tap: knock (shaft), tink (tip), soft puff (fletching), pitched by quality. */
+  playCraftTap(quality: "perfect" | "good" | "miss", part: string) {
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const tone = (freq: number, endFreq: number, dur: number, delay: number, type: OscillatorType, vol: number) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now + delay);
+      if (endFreq !== freq) osc.frequency.exponentialRampToValueAtTime(Math.max(30, endFreq), now + delay + dur);
+      gain.gain.setValueAtTime(0.0001, now + delay);
+      gain.gain.linearRampToValueAtTime(vol, now + delay + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
+      osc.connect(gain);
+      gain.connect(this.master!);
+      osc.start(now + delay);
+      osc.stop(now + delay + dur + 0.02);
+    };
+    if (quality === "miss") {
+      tone(180, 110, 0.16, 0, "sawtooth", 0.12);
+      return;
+    }
+    const lift = quality === "perfect" ? 1.5 : 1;
+    if (part === "tip") {
+      tone(1760 * lift, 1700 * lift, 0.12, 0, "triangle", 0.16);
+      tone(2640 * lift, 2600 * lift, 0.08, 0.01, "sine", 0.07);
+    } else if (part === "shaft") {
+      tone(320 * lift, 180 * lift, 0.09, 0, "square", 0.1);
+      tone(640 * lift, 420 * lift, 0.06, 0.005, "triangle", 0.08);
+    } else {
+      tone(900 * lift, 1300 * lift, 0.1, 0, "sine", 0.1);
+    }
+    if (quality === "perfect") tone(1568, 1568, 0.16, 0.05, "sine", 0.08);
+  }
+
   playCookOutcome(tier: "burn" | 0 | 1 | 2 | 3) {
     this.stopCookSizzle();
     if (this.muted || this.backgrounded || document.hidden) return;

@@ -56,6 +56,12 @@ import {
   drawPrototypeIcon,
   getItemIcon,
   getWeaponAbility,
+  ARROW_DMG_MULT,
+  BOW_SHOT_ABILITY,
+  bestArrowId,
+  countArrows,
+  getBowTiming,
+  isBow,
   isCampFuel,
   isCampKindling,
   rollChestId,
@@ -65,6 +71,7 @@ import {
   sumEquipmentStats,
 } from "./equipment";
 import { createInventoryUI } from "./inventory";
+import { createCraftingUI } from "./crafting";
 import { sfx } from "./audio";
 import { attachWorldFog, createWeatherSystem } from "./weather";
 import {
@@ -105,6 +112,7 @@ const campActionsEl = document.querySelector<HTMLElement>("#camp-actions")!;
 const campBtn = document.querySelector<HTMLButtonElement>("#camp-btn")!;
 const campBtnLbl = campBtn.querySelector<HTMLElement>("span")!;
 const cookBtn = document.querySelector<HTMLButtonElement>("#cook-btn")!;
+const craftBtn = document.querySelector<HTMLButtonElement>("#craft-btn")!;
 const fireBtn = document.querySelector<HTMLButtonElement>("#fire-btn")!;
 const fireBtnIcon = fireBtn.querySelector<HTMLImageElement>("img")!;
 const fireBtnLbl = fireBtn.querySelector<HTMLElement>("span")!;
@@ -157,6 +165,7 @@ const w1IconEl = w1Btn.querySelector<HTMLImageElement>("[data-w1-icon]")!;
 const w1CdEl = w1Btn.querySelector<HTMLElement>("[data-w1-cd]")!;
 const w2Btn = document.querySelector<HTMLButtonElement>("#btn-w2")!;
 const w2IconEl = w2Btn.querySelector<HTMLImageElement>("[data-w2-icon]")!;
+const w2CntEl = w2Btn.querySelector<HTMLElement>("[data-w2-cnt]")!;
 const w2CdEl = w2Btn.querySelector<HTMLElement>("[data-w2-cd]")!;
 const rescueBtn = document.querySelector<HTMLButtonElement>("#btn-rescue")!;
 const rescueIconEl = rescueBtn.querySelector<HTMLImageElement>("[data-rescue-icon]")!;
@@ -793,6 +802,9 @@ async function play() {
   let potionReadyAt = 0;
   let w1ReadyAt = 0;
   let w2ReadyAt = 0;
+  // Bow stop-to-shoot: aim → draw → release → recover. The arrow is spent on release; steering cancels for free.
+  let bowShot: { target: ReturnType<typeof makeActor>; phase: "aim" | "draw" | "recover"; until: number } | null = null;
+  const flyingArrows: { target: ReturnType<typeof makeActor>; hitAt: number; mult: number }[] = [];
   let lastCastHand: "w1" | "w2" = "w1";
   let lastCastTotal = 1;
   let rescueUsedStretch = 0;
@@ -937,7 +949,7 @@ async function play() {
 
     // 1) Adaptive single-row layout for #camp-actions when multiple buttons are visible
     if (!campActionsEl.hidden) {
-      const visibleBtns = [campBtn, cookBtn, fireBtn, tradeBtn].filter(b => !b.hidden);
+      const visibleBtns = [campBtn, cookBtn, craftBtn, fireBtn, tradeBtn].filter(b => !b.hidden);
       if (visibleBtns.length >= 2) {
         campActionsEl.classList.remove("compact");
         const wrapped = campActionsEl.offsetHeight > 66 || campActionsEl.scrollWidth > vpRect.width - 14;
@@ -984,7 +996,9 @@ async function play() {
 
     // Normal gameplay / camp popups: clear the highest active bottom UI panel
     let highestBottom = hudBottom;
-    for (const panel of [campActionsEl, firePopEl, cookPopEl, spChoiceEl, statsSheetEl]) {
+    const craftPopEl = document.querySelector<HTMLElement>("#craft-pop");
+    for (const panel of [campActionsEl, firePopEl, cookPopEl, craftPopEl, spChoiceEl, statsSheetEl]) {
+      if (!panel) continue;
       if (!panel.hidden && panel.offsetHeight > 0) {
         const pr = panel.getBoundingClientRect();
         const topFromBottom = vpRect.bottom - pr.top;
@@ -2370,8 +2384,10 @@ async function play() {
     }
 
     // Dual Weapon Specials (W1 & W2) — ONLY shown when a weapon granting that skill is equipped in that hand
-    const ab1 = getWeaponAbility(hero.equipped.weapon1);
-    const ab2 = getWeaponAbility(hero.equipped.weapon2);
+    const ab1 = handAbility("w1");
+    const ab2 = handAbility("w2");
+    const hudArrows = isBow(hero.equipped.weapon1) ? countArrows(bag) : 0;
+    const hudArrowId = bestArrowId(bag) ?? "ammo-arrow-0";
 
     const cd1 = Math.max(0, w1ReadyAt - time);
     const cd1Hidden = cd1 <= 0.05;
@@ -2382,7 +2398,7 @@ async function play() {
         w1Btn.classList.remove("empty");
         w1IconEl.hidden = false;
         if (w1IconEl.getAttribute("src") !== ab1.icon) w1IconEl.src = ab1.icon;
-        w1Btn.title = `${ab1.name} (${ab1.epCost} EP)`;
+        w1Btn.title = `${ab1.name} (${effectiveEpCost(ab1.epCost, st)} EP)`;
       } else {
         w1Btn.classList.add("empty");
         w1Btn.classList.remove("ready");
@@ -2394,10 +2410,10 @@ async function play() {
     }
     if (ab1) {
       const ab1Cost = effectiveEpCost(ab1.epCost, st);
-      if (hudChanged("w1CdH", cd1Hidden)) w1CdEl.hidden = cd1Hidden;
+      if (hudChanged("w1CdH", `${w1Id}:${cd1Hidden}`)) w1CdEl.hidden = cd1Hidden;
       if (!cd1Hidden && hudChanged("w1CdT", cd1Text)) w1CdEl.textContent = cd1Text;
-      const w1Dis = !alive || !cd1Hidden || ep < ab1Cost;
-      if (hudChanged("w1Dis", w1Dis)) {
+      const w1Dis = !alive || !cd1Hidden || ep < ab1Cost || (ab1.kind === "volley" && hudArrows <= 0);
+      if (hudChanged("w1Dis", `${w1Id}:${w1Dis}`)) {
         w1Btn.disabled = w1Dis;
         w1Btn.classList.toggle("ready", !w1Dis);
       }
@@ -2406,13 +2422,19 @@ async function play() {
     const cd2 = Math.max(0, w2ReadyAt - time);
     const cd2Hidden = cd2 <= 0.05;
     const cd2Text = cd2Hidden ? "" : cd2.toFixed(1);
-    const w2Id = ab2?.name ?? "";
+    const w2Icon = ab2?.kind === "shot" ? LOOT[hudArrowId].icon : ab2?.icon ?? "";
+    const w2Id = `${ab2?.name ?? ""}:${w2Icon}`;
+    const w2Cnt = ab2?.kind === "shot" ? `×${hudArrows}` : "";
+    if (hudChanged("w2Cnt", w2Cnt)) {
+      w2CntEl.hidden = !w2Cnt;
+      w2CntEl.textContent = w2Cnt;
+    }
     if (hudChanged("w2Id", w2Id)) {
       if (ab2) {
         w2Btn.classList.remove("empty");
         w2IconEl.hidden = false;
-        if (w2IconEl.getAttribute("src") !== ab2.icon) w2IconEl.src = ab2.icon;
-        w2Btn.title = `${ab2.name} (${ab2.epCost} EP)`;
+        if (w2IconEl.getAttribute("src") !== w2Icon) w2IconEl.src = w2Icon;
+        w2Btn.title = ab2.kind === "shot" ? "Shot · fire an arrow at the chosen or nearest foe" : `${ab2.name} (${effectiveEpCost(ab2.epCost, st)} EP)`;
       } else {
         w2Btn.classList.add("empty");
         w2Btn.classList.remove("ready");
@@ -2424,10 +2446,10 @@ async function play() {
     }
     if (ab2) {
       const ab2Cost = effectiveEpCost(ab2.epCost, st);
-      if (hudChanged("w2CdH", cd2Hidden)) w2CdEl.hidden = cd2Hidden;
+      if (hudChanged("w2CdH", `${w2Id}:${cd2Hidden}`)) w2CdEl.hidden = cd2Hidden;
       if (!cd2Hidden && hudChanged("w2CdT", cd2Text)) w2CdEl.textContent = cd2Text;
-      const w2Dis = !alive || !cd2Hidden || ep < ab2Cost;
-      if (hudChanged("w2Dis", w2Dis)) {
+      const w2Dis = !alive || !cd2Hidden || ep < ab2Cost || (ab2.kind === "shot" && hudArrows <= 0);
+      if (hudChanged("w2Dis", `${w2Id}:${w2Dis}`)) {
         w2Btn.disabled = w2Dis;
         w2Btn.classList.toggle("ready", !w2Dis);
       }
@@ -3319,6 +3341,7 @@ async function play() {
       else if (!statsSheetEl.hidden) closeStatsSheet(true);
       else if (firePopOpen) closeFireUI();
       else if (cookOpen) closeCookingUI();
+      else if (crafting.isOpen()) crafting.close();
       else if (inventory.isOpen()) inventory.close();
     } else if (e.code === "Space" && !inventory.isOpen() && !cookOpen && !firePopOpen && !paused && runOverEl.hidden) {
       e.preventDefault();
@@ -3904,6 +3927,29 @@ async function play() {
     }
   }
 
+  // Camp crafting (arrows for now): works at any camp, lit or cold, and pauses the Bot like cooking.
+  const crafting = createCraftingUI({
+    host: cookPopEl.parentElement ?? viewport,
+    bag,
+    getBagCapacity: () => inventory.getBagCapacity(),
+    onBagChanged: () => {
+      if (inventory.isOpen()) inventory.refresh();
+    },
+    onLayout: () => {
+      syncHudOffset();
+      syncSmartUI();
+    },
+    toast: (text, sec, icon) => showToast(text, sec, icon),
+  });
+  craftBtn.onclick = () => {
+    if (hero.hp <= 0) return;
+    sfx.play("ui_click");
+    closeFireUI();
+    closeCookingUI();
+    if (crafting.isOpen()) crafting.close();
+    else crafting.open();
+  };
+
   cookBtn.onclick = () => {
     if (hero.hp <= 0) return;
     const near = nearestCampfireDist();
@@ -3979,7 +4025,11 @@ async function play() {
       "cloth-head-2", "cloth-shoulders-2", "cloth-chest-2", "cloth-hands-2", "cloth-pants-2", "cloth-boots-2",
       "cloth-head-0", "loot-bear-fur", "loot-cow-milk", "loot-slime-gel", "loot-pork-chop", "loot-boar-tusk", "loot-spider-silk", "loot-shroom-cap", "weapon-bow-0",
       "loot-firewood", "loot-firewood", "loot-firewood", "loot-dry-grass", "loot-dry-grass", "loot-grace-feather",
-      "loot-metal-scraps", "loot-rusty-scraps", "loot-leather-scraps", "loot-wood-scraps"
+      "loot-metal-scraps", "loot-rusty-scraps", "loot-leather-scraps", "loot-wood-scraps",
+      "weapon-bow-1", "loot-metal-scraps", "loot-wood-scraps", "loot-egg", "loot-raw-chicken",
+      ...Array<string>(8).fill("loot-feather"),
+      ...Array<string>(15).fill("ammo-arrow-0"),
+      ...Array<string>(5).fill("ammo-arrow-2")
     );
     setGold(Math.max(getGold(), 120));
     grace = Math.max(grace, 3);
@@ -4281,6 +4331,7 @@ async function play() {
     }
 
     pendingSpecial = null;
+    bowShot = null;
     steerTarget = p.clone();
     steerUntil = time + 1.45;
   });
@@ -4417,6 +4468,12 @@ async function play() {
       itemDrops.push(dropItem("loot-dry-grass", b.x - 10, b.z + 4));
     }
 
+    // Plain Feathers (arrow fletching) turn up now and then in wildlife & bandit loot.
+    if (b.kind !== "bear" && Math.random() < Math.min(0.6, 0.12 * st.dropRateMult)) {
+      const n = 1 + Math.floor(Math.random() * 2);
+      for (let i = 0; i < n; i++) itemDrops.push(dropItem("loot-feather", b.x + 4 - i * 6, b.z - 8));
+    }
+
     // Rare artifact & stackable Grace Feather discovery drops (scaled by Luck's RareFindMult)
     const dropTier =
       b.kind === "bear"
@@ -4529,9 +4586,10 @@ async function play() {
     else sfx.play("hit_blade");
   }
 
-  function strike(a: Actor, b: Actor, damage: number, t: number) {
-    if (t < a.next || a.hp <= 0 || b.hp <= 0) return;
+  function strike(a: Actor, b: Actor, damage: number, t: number, bow?: { mult: number }) {
+    if ((!bow && t < a.next) || a.hp <= 0 || b.hp <= 0) return;
     a.dir = face(b.x - a.x, b.z - a.z);
+    const heroBowBash = a === hero && !bow && isBow(a.equipped.weapon1);
     // Kicks (attack2) are reserved strictly for unarmed combat; armed humans use jab (attack1) as placeholder weapon swing.
     const hasWeapon = Boolean(a.equipped.weapon1 || a.equipped.weapon2);
     const attack: Action = a.kind === "human" && !hasWeapon && Math.random() < 0.5 ? "attack2" : "attack1";
@@ -4547,14 +4605,19 @@ async function play() {
             : attack === "attack2"
               ? 0.96
               : 0.85;
-    a.action = attack;
-    a.start = t;
-    a.next = t + baseCd;
+    if (!bow) {
+      a.action = attack;
+      a.start = t;
+      a.next = t + baseCd;
+    }
     let totalDamage = st ? rollBasicAttackDamage(st) : damage + a.equipStats.power;
+    if (bow) totalDamage = Math.round(totalDamage * bow.mult);
+    // Out of arrows: a bow is only good for a weak melee bash.
+    if (heroBowBash) totalDamage = Math.max(1, Math.round(totalDamage * 0.5));
 
     // Player basic melee attacks cleave multiple nearby mobs in an AoE!
     const targets: Actor[] = [b];
-    if (a === hero && a.equipped.weapon1 !== "weapon-bow-0") {
+    if (a === hero && !bow) {
       for (const en of enemies) {
         if (en === b || en.hp <= 0) continue;
         const dHero = Math.hypot(hero.x - en.x, (hero.z - en.z) * Math.SQRT1_2);
@@ -4577,7 +4640,7 @@ async function play() {
         ep = 0;
         totalDamage = Math.max(1, Math.round(totalDamage * 0.78));
       }
-      const isMelee = a.equipped.weapon1 !== "weapon-bow-0";
+      const isMelee = !bow;
       const isDual = Boolean(a.equipped.weapon1 && a.equipped.weapon2);
       if (isMelee) {
         spawnWeaponSwoosh(hero.x, hero.z, b.x, b.z, isDual, 34);
@@ -4606,8 +4669,9 @@ async function play() {
         }
       }
       if (!empowered) {
-        playWeaponHitSfx(a.equipped.weapon1);
-        if (a.equipped.weapon1 === "weapon-bow-0") {
+        if (bow) sfx.play("hit_blade", 0.55);
+        else playWeaponHitSfx(heroBowBash ? "weapon-club-0" : a.equipped.weapon1);
+        if (bow) {
           spawnBurst(b.x, b.z, new Color4(1, 0.95, 0.65, 1), 8, 8);
         } else if (targets.length > 1) {
           // Subtle metallic cleave glint across AoE targets
@@ -4634,15 +4698,135 @@ async function play() {
     return dx <= (camera.orthoRight ?? 200) + 18 && dz <= (camera.orthoTop ?? 340) + 24;
   }
 
+  /** Ability in a HUD weapon slot: a two-handed bow puts its regular Shot into W2. */
+  function handAbility(hand: "w1" | "w2") {
+    if (hand === "w2" && isBow(hero.equipped.weapon1)) return BOW_SHOT_ABILITY;
+    return getWeaponAbility(hand === "w1" ? hero.equipped.weapon1 : hero.equipped.weapon2);
+  }
+
+  /** AttackSpeed scales the whole bow cycle (1.0 at base speed). */
+  function bowCycleScale(): number {
+    return Math.min(1.6, Math.max(0.5, 1 / Math.max(0.3, getLiveHeroStats().attackSpeed)));
+  }
+
+  function takeBestArrow(): number | null {
+    const id = bestArrowId(bag);
+    if (!id) return null;
+    bag.splice(bag.indexOf(id), 1);
+    if (inventory.isOpen()) inventory.refresh();
+    return ARROW_DMG_MULT[LOOT[id].arrowStar ?? 0];
+  }
+
+  function spawnArrowProjectile(tx: number, tz: number, flight: number) {
+    const hx = hero.x;
+    const hz = hero.z;
+    const dx = tx - hx;
+    const dz = tz - hz;
+    const len = Math.max(1, Math.hypot(dx, dz));
+    const nx = dx / len;
+    const nz = dz / len;
+    const hy = height(hx, hz);
+    spawnAbilityStreak({
+      x0: hx + nx * 8,
+      y0: hy + 17,
+      z0: hz + nz * 8,
+      x1: tx,
+      y1: height(tx, tz) + 16,
+      z1: tz,
+      length: 14,
+      thickness: 2.2,
+      angleZ: Math.atan2(-dz * Math.SQRT1_2, dx),
+      flat: true,
+      dur: flight,
+      colorHex: "#f4e2b8",
+      growLength: 0,
+    });
+  }
+
+  /** Begin stop-to-shoot on `target`. Returns false when out of arrows. */
+  function startBowShot(target: Actor): boolean {
+    if (!isBow(hero.equipped.weapon1) || target.hp <= 0) return false;
+    if (countArrows(bag) <= 0) return false;
+    if (bowShot && bowShot.phase !== "recover") {
+      bowShot.target = target;
+      return true;
+    }
+    const timing = getBowTiming(hero.equipped.weapon1);
+    bowShot = { target, phase: "aim", until: time + timing.aim * bowCycleScale() };
+    hero.dir = face(target.x - hero.x, target.z - hero.z);
+    pose(hero, "idle", time);
+    return true;
+  }
+
+  function tickBowShot() {
+    for (let i = flyingArrows.length - 1; i >= 0; i--) {
+      const fa = flyingArrows[i];
+      if (time < fa.hitAt) continue;
+      flyingArrows.splice(i, 1);
+      if (fa.target.hp > 0 && hero.hp > 0) strike(hero, fa.target, hero.baseDmg, time, { mult: fa.mult });
+    }
+    if (!bowShot) return;
+    const shot = bowShot;
+    const timing = getBowTiming(hero.equipped.weapon1);
+    if (shot.target.hp <= 0 || hero.hp <= 0 || !isBow(hero.equipped.weapon1) || atCamp) {
+      bowShot = null;
+      return;
+    }
+    const d = Math.hypot(hero.x - shot.target.x, (hero.z - shot.target.z) * Math.SQRT1_2);
+    if (shot.phase !== "recover") hero.dir = face(shot.target.x - hero.x, shot.target.z - hero.z);
+    if (time < shot.until) return;
+    const scale = bowCycleScale();
+    if (shot.phase === "aim") {
+      shot.phase = "draw";
+      shot.until = time + timing.draw * scale;
+      return;
+    }
+    if (shot.phase === "draw") {
+      // Target slipped out of range: hold the draw and re-aim; give up if it is far gone.
+      if (d > timing.range + 8) {
+        if (d > timing.range * 1.6) bowShot = null;
+        return;
+      }
+      const mult = takeBestArrow();
+      if (mult === null) {
+        bowShot = null;
+        return;
+      }
+      const flight = Math.min(0.32, Math.max(0.08, d / 420));
+      spawnArrowProjectile(shot.target.x, shot.target.z, flight);
+      flyingArrows.push({ target: shot.target, hitAt: time + flight, mult });
+      sfx.play("bow_shot", 0.8);
+      hero.action = "attack1";
+      hero.start = time;
+      shot.phase = "recover";
+      shot.until = time + timing.recover * scale;
+      return;
+    }
+    bowShot = null;
+    hero.next = time;
+  }
+
   function triggerWeaponSpecial(hand: "w1" | "w2") {
     if (hero.hp <= 0 || paused || !runOverEl.hidden) return;
-    const weaponId = hand === "w1" ? hero.equipped.weapon1 : hero.equipped.weapon2;
-    const ab = getWeaponAbility(weaponId);
+    const ab = handAbility(hand);
     if (!ab) return;
+    if ((ab.kind === "shot" || ab.kind === "volley") && countArrows(bag) <= 0) {
+      showToast("Out of arrows · Craft more at Camp", 1.6, "./equipment/icons/ammo-arrow-0.png");
+      return;
+    }
     const st = getLiveHeroStats();
     const abCost = effectiveEpCost(ab.epCost, st);
     const readyAt = hand === "w1" ? w1ReadyAt : w2ReadyAt;
-    if (time < readyAt || ep < abCost) return;
+    // Same 0.05s tolerance the HUD uses to show the button as ready.
+    if (time < readyAt - 0.05) return;
+    if (ep < abCost) {
+      // A queued cast can arrive after basic attacks drained EP: cancel it instead of stalling silently.
+      if (pendingSpecial) {
+        pendingSpecial = null;
+        showToast(`Need ${abCost} EP`, 1.2, ab.icon);
+      }
+      return;
+    }
 
     const distTo = (a: Actor, b: Actor) => Math.hypot(a.x - b.x, (a.z - b.z) * Math.SQRT1_2);
     const living = enemies.filter(e => e.hp > 0);
@@ -4693,6 +4877,17 @@ async function play() {
     }
 
     pendingSpecial = null;
+    if (ab.kind === "shot") {
+      priorityTarget = mainTarget;
+      startBowShot(mainTarget);
+      updateRunHud();
+      return;
+    }
+    let arrowMult = 1;
+    if (ab.kind === "volley") {
+      arrowMult = takeBestArrow() ?? 1;
+      bowShot = null;
+    }
     ep = Math.max(0, ep - abCost);
     if (hand === "w1") w1ReadyAt = time + ab.cooldown;
     else w2ReadyAt = time + ab.cooldown;
@@ -4704,7 +4899,7 @@ async function play() {
     hero.start = time;
     hero.next = Math.max(hero.next, time + 0.55);
 
-    let dmg = Math.round(rollBasicAttackDamage(st) * ab.damageMult);
+    let dmg = Math.round(rollBasicAttackDamage(st) * ab.damageMult * arrowMult);
     let gsTriggered = false;
     if (goldShotsOn && getGold() >= goldShotCost()) {
       setGold(getGold() - goldShotCost());
@@ -4722,8 +4917,25 @@ async function play() {
       for (const en of hitList) {
         applyDamage(hero, en, dmg, time, true, true);
       }
+    } else if (ab.kind === "volley") {
+      // Piercing Shot hits every living foe along the line through the main target.
+      const ux0 = mainTarget.x - hero.x;
+      const uz0 = (mainTarget.z - hero.z) * Math.SQRT1_2;
+      const ul = Math.max(1, Math.hypot(ux0, uz0));
+      const ux = ux0 / ul;
+      const uz = uz0 / ul;
+      const hitList = living.filter(en => {
+        if (en === mainTarget) return true;
+        const px = en.x - hero.x;
+        const pz = (en.z - hero.z) * Math.SQRT1_2;
+        const along = px * ux + pz * uz;
+        return along > 0 && along <= ab.range + 40 && Math.abs(px * uz - pz * ux) <= 14;
+      });
+      sfx.play(gsTriggered ? "goldshot_hit" : "bow_shot");
+      spawnWeaponSpecialVfx(ab, mainTarget, hitList, gsTriggered);
+      for (const en of hitList) applyDamage(hero, en, dmg, time, true, true);
     } else {
-      sfx.play(gsTriggered ? "goldshot_hit" : ab.kind === "volley" ? "bow_shot" : "special_slam");
+      sfx.play(gsTriggered ? "goldshot_hit" : "special_slam");
       spawnWeaponSpecialVfx(ab, mainTarget, [mainTarget], gsTriggered);
       applyDamage(hero, mainTarget, dmg, time, true, true);
       if (ab.kind === "flurry") applyHasteBuff(3);
@@ -4884,17 +5096,16 @@ async function play() {
     time += dt;
 
     const distTo = (a: Actor, b: Actor) => Math.hypot(a.x - b.x, (a.z - b.z) * Math.SQRT1_2);
-    const heroRange = hero.equipped.weapon1 === "weapon-bow-0" ? 122 : 24;
+    const heroBowArmed = isBow(hero.equipped.weapon1) && countArrows(bag) > 0;
+    const heroRange = heroBowArmed ? getBowTiming(hero.equipped.weapon1).range : 24;
     const engageRange = Math.max(108, heroRange + 15);
 
     if (priorityTarget && priorityTarget.hp <= 0) priorityTarget = null;
     if (pendingSpecial && (pendingSpecial.target.hp <= 0 || hero.hp <= 0)) {
       pendingSpecial = null;
     }
-    if (pendingSpecial) {
-      const pWeapon = pendingSpecial.hand === "w1" ? hero.equipped.weapon1 : hero.equipped.weapon2;
-      if (!getWeaponAbility(pWeapon)) pendingSpecial = null;
-    }
+    if (pendingSpecial && !handAbility(pendingSpecial.hand)) pendingSpecial = null;
+    if (!paused && dt > 0) tickBowShot();
 
     // Sprint whenever any living creature is in aggro/engage range or chasing a queued weapon special; otherwise travel at half-speed Jog.
     // Both Jog and Sprint scale cleanly with the SPD stat and haste.
@@ -4939,6 +5150,7 @@ async function play() {
 
     const invOpen = inventory.isOpen();
     if (!invOpen) tradingWithGoblin = false;
+    if (!paused) crafting.tick(dt);
     if (cookOpen && cookSizzling && !paused) {
       cookPos += dt * cookSpeed;
       if (cookPos >= 1) {
@@ -4952,7 +5164,7 @@ async function play() {
       if (atCamp) {
         hero.hp = Math.min(hero.maxHp, hero.hp + hero.maxHp * 0.25 * dt);
         ep = Math.min(maxEp, ep + maxEp * 0.3 * dt);
-        if (!invOpen && !cookOpen && !firePopOpen && campTarget) {
+        if (!invOpen && !cookOpen && !firePopOpen && !crafting.isOpen() && campTarget) {
           heroRunning = move(hero, campTarget.x, campTarget.z, heroSpeed, dt);
           if (!heroRunning) campTarget = null;
         }
@@ -4973,13 +5185,16 @@ async function play() {
             fireOut ? SPRITE_FIRE_COLD : undefined
           );
         }
-      } else if (cookOpen || firePopOpen || tradingWithGoblin || (invOpen && nearestCampfireDist().dist < 110)) {
+      } else if (cookOpen || firePopOpen || crafting.isOpen() || tradingWithGoblin || (invOpen && nearestCampfireDist().dist < 110)) {
         // Cooking, Fire Lighting, Trading, or managing gear inside a camp pauses the Bot in place; regular Bag on the road stays live!
         heroRunning = false;
+      } else if (bowShot && bowShot.phase !== "recover") {
+        // Stop to shoot: the Bot stands still while aiming and drawing.
+        heroRunning = false;
+        combatTarget = bowShot.target;
       } else if (pendingSpecial) {
         // Auto-chase queued weapon special target until within cast range, then fire immediately.
-        const pWeapon = pendingSpecial.hand === "w1" ? hero.equipped.weapon1 : hero.equipped.weapon2;
-        const pAb = getWeaponAbility(pWeapon);
+        const pAb = handAbility(pendingSpecial.hand);
         if (!pAb) {
           pendingSpecial = null;
         } else {
@@ -5144,8 +5359,9 @@ async function play() {
     draw(goblinTrader, time, dt);
     draw(traderMule, time, dt);
 
+    const craftOpen = crafting.isOpen();
     const campBase =
-      hero.hp > 0 && !invOpen && !firePopOpen && !cookOpen
+      hero.hp > 0 && !invOpen && !firePopOpen && !cookOpen && !craftOpen
         ? campDist < 95 || atCamp
           ? !campLit
             ? "cold"
@@ -5154,10 +5370,11 @@ async function play() {
               : `dev-lit:${canCook ? 1 : 0}`
           : "hide"
         : "hide";
-    const showTradeBtn = hero.hp > 0 && !invOpen && !firePopOpen && !cookOpen && nearTrader;
+    const showTradeBtn = hero.hp > 0 && !invOpen && !firePopOpen && !cookOpen && !craftOpen && nearTrader;
     const campState = `${campBase}|t:${showTradeBtn ? 1 : 0}`;
     if (hudChanged("campUI", campState)) {
       tradeBtn.hidden = !showTradeBtn;
+      craftBtn.hidden = campBase === "hide";
       if (campBase === "cold") {
         campActionsEl.hidden = false;
         campBtn.hidden = true;
@@ -5181,7 +5398,7 @@ async function play() {
         campBtnLbl.textContent = `Rest (${burnLabel})`;
         campBtn.classList.remove("resting");
       } else if (campBase.startsWith("dev-lit")) {
-        campActionsEl.hidden = !(canCook || showTradeBtn);
+        campActionsEl.hidden = false;
         campBtn.hidden = true;
         cookBtn.hidden = !canCook;
         fireBtn.hidden = true;
@@ -5195,6 +5412,7 @@ async function play() {
     }
     if (cookOpen && (!canCook || (campBase === "hide" && campDist > 130))) closeCookingUI();
     if (firePopOpen && campDist > 130) closeFireUI();
+    if (craftOpen && !atCamp && campDist > 130) crafting.close();
 
     let nearestInRange: Actor | null = null;
     let nearestDist = Infinity;
@@ -5279,7 +5497,11 @@ async function play() {
     }
 
     if (hero.hp > 0 && !paused && !atCamp && !steerTarget && nearestInRange) {
-      strike(hero, nearestInRange, hero.baseDmg, time);
+      if (heroBowArmed) {
+        if (!bowShot && time >= hero.next) startBowShot(nearestInRange);
+      } else {
+        strike(hero, nearestInRange, hero.baseDmg, time);
+      }
     }
 
     if (hero.hp > 0 && !paused) {

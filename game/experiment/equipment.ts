@@ -65,6 +65,8 @@ export interface ItemDef {
   icon?: string;
   /** Simple shape colors for prototype 32x32 icon rendering */
   palette: [string, string, string];
+  /** Two-handed weapons (bows) occupy both hands: W1 holds the item, W2 stays locked. */
+  twoHanded?: boolean;
 }
 
 export interface ChestDef {
@@ -154,7 +156,94 @@ export interface LootDef {
   tutorialTitle?: string;
   tutorialBody?: string;
   tutorialHint?: string;
+  /** Arrow ammo star tier (stackable; consumed by bows, best star first). */
+  arrowStar?: 0 | 1 | 2 | 3;
+  /** Crafting material (feathers etc.), sorted with other materials. */
+  isCraftMat?: boolean;
   description: string;
+}
+
+const ARROW_NAMES = ["Wooden Arrow", "Rusty Arrow", "Iron Arrow", "Masterwork Arrow"] as const;
+/** Arrow damage bonus per arrow star (multiplier on bow hits). */
+export const ARROW_DMG_MULT = [1, 1.1, 1.2, 1.35] as const;
+
+function buildArrowLoot(): Record<string, LootDef> {
+  const map: Record<string, LootDef> = {};
+  for (const star of [0, 1, 2, 3] as const) {
+    const id = `ammo-arrow-${star}`;
+    map[id] = {
+      id,
+      name: ARROW_NAMES[star],
+      icon: `./equipment/icons/ammo-arrow-${star}.png`,
+      price: [2, 3, 5, 8][star],
+      sellPrice: [1, 1, 2, 3][star],
+      star,
+      arrowStar: star,
+      description: `Bow ammo · +${Math.round((ARROW_DMG_MULT[star] - 1) * 100)}% bow damage · Craft at Camp`,
+    };
+  }
+  return map;
+}
+
+function buildCookedTiers(
+  prefix: string,
+  names: readonly string[],
+  icons: readonly string[],
+  heal: readonly number[],
+  price: readonly number[],
+  sell: readonly number[]
+): Record<string, LootDef> {
+  const map: Record<string, LootDef> = {};
+  for (const star of [0, 1, 2, 3] as const) {
+    const id = `${prefix}-${star}`;
+    map[id] = {
+      id,
+      name: names[star],
+      icon: icons[star],
+      price: price[star],
+      sellPrice: sell[star],
+      star,
+      isFood: true,
+      healHp: heal[star],
+      restoreEp: star === 3 ? 8 : undefined,
+      description: `+${heal[star]} HP${star === 3 ? " · +8 EP" : ""} (${star}★)`,
+    };
+  }
+  return map;
+}
+
+/** All arrow ids, best star first. */
+export const ARROW_IDS_BEST_FIRST = ["ammo-arrow-3", "ammo-arrow-2", "ammo-arrow-1", "ammo-arrow-0"] as const;
+
+export function isArrow(id: string): boolean {
+  return LOOT[id]?.arrowStar !== undefined;
+}
+
+export function countArrows(bag: readonly string[]): number {
+  let n = 0;
+  for (const id of bag) if (isArrow(id)) n++;
+  return n;
+}
+
+/** Highest-star arrow id in bag, or null when out of arrows. */
+export function bestArrowId(bag: readonly string[]): string | null {
+  for (const id of ARROW_IDS_BEST_FIRST) if (bag.includes(id)) return id;
+  return null;
+}
+
+export function isBow(weaponId?: string): boolean {
+  return Boolean(weaponId && ITEMS[weaponId]?.twoHanded && weaponId.startsWith("weapon-bow"));
+}
+
+/** Stop-to-shoot timings: higher bow stars aim and draw faster (AttackSpeed scales the whole cycle in main.ts). */
+export function getBowTiming(weaponId?: string): { aim: number; draw: number; recover: number; range: number } {
+  const star = (weaponId && ITEMS[weaponId]?.star) || 0;
+  return {
+    aim: 0.25 * (1 - 0.15 * star),
+    draw: 0.45 * (1 - 0.1 * star),
+    recover: 0.2,
+    range: 122,
+  };
 }
 
 export const LOOT: Record<string, LootDef> = {
@@ -446,6 +535,46 @@ export const LOOT: Record<string, LootDef> = {
     restoreEp: 20,
     description: "+20 HP · +20 EP · Sell 10G",
   },
+  "loot-feather": {
+    id: "loot-feather",
+    name: "Feather",
+    icon: "./equipment/icons/loot-feather.png",
+    price: 3,
+    sellPrice: 1,
+    isCraftMat: true,
+    description: "Plain bird feather · Arrow fletching (4 per bundle) · Sell 1G",
+  },
+  ...buildArrowLoot(),
+  "loot-raw-chicken": {
+    id: "loot-raw-chicken",
+    name: "Raw Chicken",
+    icon: "./equipment/icons/loot-raw-chicken.png",
+    price: 10,
+    sellPrice: 4,
+    isFood: true,
+    cookable: true,
+    healHp: 26,
+    cookedTiers: ["loot-chicken-cooked-0", "loot-chicken-cooked-1", "loot-chicken-cooked-2", "loot-chicken-cooked-3"],
+    description: "+26 HP raw · Cook at Camp for 0★–3★ Roast Chicken",
+  },
+  ...buildCookedTiers("loot-chicken-cooked", ["Lukewarm Chicken", "Charred Chicken", "Savory Roast Chicken", "Golden Roast Chicken"],
+    ["./equipment/icons/food-roast-1.png", "./equipment/icons/food-roast-1.png", "./equipment/icons/food-roast-2.png", "./equipment/icons/food-roast-3.png"],
+    [38, 52, 80, 112], [12, 14, 21, 32], [5, 6, 9, 15]),
+  "loot-egg": {
+    id: "loot-egg",
+    name: "Egg",
+    icon: "./equipment/icons/loot-egg.png",
+    price: 6,
+    sellPrice: 2,
+    isFood: true,
+    cookable: true,
+    healHp: 12,
+    cookedTiers: ["loot-scrambled-0", "loot-scrambled-1", "loot-scrambled-2", "loot-scrambled-3"],
+    description: "+12 HP raw · Cook at Camp for 0★–3★ Scrambled Eggs",
+  },
+  ...buildCookedTiers("loot-scrambled", ["Runny Scrambled Eggs", "Scrambled Eggs", "Fluffy Scrambled Eggs", "Golden Scrambled Eggs"],
+    ["./equipment/icons/food-scrambled.png", "./equipment/icons/food-scrambled.png", "./equipment/icons/food-scrambled.png", "./equipment/icons/food-scrambled.png"],
+    [20, 28, 42, 60], [7, 8, 12, 18], [3, 3, 5, 8]),
   "loot-shroom-cap": {
     id: "loot-shroom-cap",
     name: "Glowing Shroom Cap",
@@ -498,12 +627,14 @@ function bagSortTuple(id: string): [number, number, number, string] {
   const loot = LOOT[id];
   if (loot) {
     if (loot.unlockAbility) return [0, 0, 0, loot.name];
+    if (loot.arrowStar !== undefined) return [3, 0, -loot.arrowStar, loot.name];
     if (loot.grantGrace) return [1, 0, 0, loot.name];
     if (loot.isFood && !loot.cookable) return [5, 0, -(loot.healHp ?? 0), loot.name];
     if (loot.isDrink) return [5, 1, -(loot.restoreEp ?? 0), loot.name];
     if (loot.isFood && loot.cookable) return [5, 2, -(loot.healHp ?? 0), loot.name];
     if (loot.isFuel) return [6, 0, 0, loot.name];
     if (loot.isKindling) return [6, 1, 0, loot.name];
+    if (loot.isCraftMat) return [7, -1, 0, loot.name];
     if (loot.powerBoostSec || loot.speedBoostSec || loot.healHp || loot.restoreEp) {
       return [5, 3, -loot.sellPrice, loot.name];
     }
@@ -515,7 +646,7 @@ function bagSortTuple(id: string): [number, number, number, string] {
   const item = ITEMS[id];
   if (item) {
     if (item.category === "weapon") {
-      return [3, -item.star, -item.price, item.name];
+      return [3, -10 - item.star, -item.price, item.name];
     }
     return [4, ARMOR_SLOT_ORDER[item.slot] ?? 9, -item.star, item.name];
   }
@@ -568,13 +699,25 @@ export interface WeaponAbility {
   name: string;
   epCost: number;
   cooldown: number;
-  kind: "strike" | "slam" | "flurry" | "cleave" | "volley";
+  kind: "strike" | "slam" | "flurry" | "cleave" | "volley" | "shot";
   damageMult: number;
   range: number;
   aoeRadius?: number;
   icon: string;
   description: string;
 }
+
+/** Bow regular attack shown in W2 while a two-handed bow is equipped. */
+export const BOW_SHOT_ABILITY: WeaponAbility = {
+  name: "Shot",
+  epCost: 0,
+  cooldown: 0,
+  kind: "shot",
+  damageMult: 1,
+  range: 122,
+  icon: "./equipment/icons/ammo-arrow-0.png",
+  description: "Stop, aim, draw and release an arrow at the chosen or nearest foe",
+};
 
 export function getWeaponAbility(weaponId?: string): WeaponAbility | null {
   if (!weaponId || !ITEMS[weaponId]) return null;
@@ -612,7 +755,7 @@ export function getWeaponAbility(weaponId?: string): WeaponAbility | null {
       damageMult: 2.2,
       range: 155,
       icon: "./hud/ab-volley.png",
-      description: "Long-range piercing arrow",
+      description: "Piercing arrow hits every foe in a line · uses 1 arrow",
     };
   }
   return {
@@ -807,11 +950,60 @@ const WEAPON_ITEMS: Record<string, ItemDef> = {
     grade: "cloth",
     material: "wood",
     star: 0,
+    nextId: "weapon-bow-1",
     stats: { power: 4, ep: 6, speed: 2, luck: 1 },
     price: 12,
     sellPrice: 5,
     icon: "./equipment/icons/weapon-bow.png",
     palette: ["#b88d59", "#855d34", "#4a331d"],
+    twoHanded: true,
+  },
+  "weapon-bow-1": {
+    id: "weapon-bow-1",
+    name: "Recurve Bow",
+    slot: "weapon1",
+    category: "weapon",
+    grade: "cloth",
+    material: "wood",
+    star: 1,
+    nextId: "weapon-bow-2",
+    stats: { power: 8, ep: 8, speed: 3, luck: 1 },
+    price: 24,
+    sellPrice: 10,
+    icon: "./equipment/icons/weapon-bow-1.png",
+    palette: ["#a8743f", "#6e4826", "#3b2614"],
+    twoHanded: true,
+  },
+  "weapon-bow-2": {
+    id: "weapon-bow-2",
+    name: "Hunting Bow",
+    slot: "weapon1",
+    category: "weapon",
+    grade: "leather",
+    material: "wood",
+    star: 2,
+    nextId: "weapon-bow-3",
+    stats: { power: 13, ep: 12, speed: 4, luck: 2 },
+    price: 44,
+    sellPrice: 18,
+    icon: "./equipment/icons/weapon-bow-2.png",
+    palette: ["#8a5a30", "#5a3a1c", "#2f1d0e"],
+    twoHanded: true,
+  },
+  "weapon-bow-3": {
+    id: "weapon-bow-3",
+    name: "Reinforced Longbow",
+    slot: "weapon1",
+    category: "weapon",
+    grade: "leather",
+    material: "wood",
+    star: 3,
+    stats: { power: 19, ep: 16, speed: 5, luck: 3 },
+    price: 78,
+    sellPrice: 32,
+    icon: "./equipment/icons/weapon-bow-3.png",
+    palette: ["#6f4424", "#c49a4c", "#2a180b"],
+    twoHanded: true,
   },
   "weapon-hammer-0": {
     id: "weapon-hammer-0",
@@ -949,6 +1141,7 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
     else if (r < 0.96) { items = [pick(WEAPON_IDS)]; gold = 2; }
     else { items = [r < 0.985 ? clothId(2) : clothId(3)]; gold = 3; }
     if (Math.random() < 0.48) items.push(Math.random() < 0.62 ? "loot-firewood" : "loot-dry-grass");
+    if (Math.random() < 0.25) items.push("loot-feather", "loot-feather");
     const art = pickDiscoverableArtifact(ctx);
     if (art && Math.random() < 0.008 * luckMult) items.push(art);
     if (Math.random() < 0.008 * luckMult) items.push("loot-grace-feather");
@@ -963,6 +1156,8 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
       items.push("loot-firewood");
       if (Math.random() < 0.45) items.push("loot-dry-grass");
     }
+    if (Math.random() < 0.3) items.push("loot-feather", "loot-feather", "loot-feather");
+    if (Math.random() < 0.2) items.push(...Array<string>(5).fill("ammo-arrow-1"));
     const art = pickDiscoverableArtifact(ctx);
     if (art && Math.random() < 0.04 * luckMult) items.push(art);
     if (Math.random() < 0.035 * luckMult) items.push("loot-grace-feather");
@@ -1057,6 +1252,8 @@ export function rollShopStock(tab: ShopCategory, count = 6, ctx?: DiscoveryCtx):
       "loot-pork-cooked-2",
       "loot-wolf-cooked-2",
       "loot-slime-gel",
+      "loot-feather",
+      "ammo-arrow-0",
       "chest-wooden",
       "chest-wooden",
       "chest-red",
