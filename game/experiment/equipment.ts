@@ -39,7 +39,10 @@ export interface ItemStats {
   luck?: number;
 }
 
+export const DEFAULT_BAG_CAPACITY = 200;
+
 export type ShopCategory = "weapon" | "armor" | "misc";
+export type ItemMaterial = "cloth" | "leather" | "metal" | "rusty-metal" | "wood";
 
 export interface ItemDef {
   id: string;
@@ -47,6 +50,8 @@ export interface ItemDef {
   slot: EquipSlot;
   category: ShopCategory;
   grade: "cloth" | "leather" | "metal";
+  /** Physical material + condition used to pick matching scraps when destroyed on death */
+  material: ItemMaterial;
   star: 0 | 1 | 2 | 3;
   nextId?: string;
   stats: ItemStats;
@@ -246,6 +251,39 @@ export const LOOT: Record<string, LootDef> = {
     isKindling: true,
     description: "Tattered burlap patches · Kindling for campfires (Sell 3G)",
   },
+  "loot-metal-scraps": {
+    id: "loot-metal-scraps",
+    name: "Metal Scraps",
+    icon: "./equipment/icons/loot-metal-scraps.png",
+    price: 8,
+    sellPrice: 4,
+    description: "Bent forged iron & steel shards · Raw material (Sell 4G)",
+  },
+  "loot-rusty-scraps": {
+    id: "loot-rusty-scraps",
+    name: "Rusty Metal Scraps",
+    icon: "./equipment/icons/loot-rusty-scraps.png",
+    price: 5,
+    sellPrice: 2,
+    description: "Corroded rusty iron shards · Raw material (Sell 2G)",
+  },
+  "loot-leather-scraps": {
+    id: "loot-leather-scraps",
+    name: "Leather Scraps",
+    icon: "./equipment/icons/loot-leather-scraps.png",
+    price: 7,
+    sellPrice: 3,
+    description: "Torn stitched hide strips · Raw material (Sell 3G)",
+  },
+  "loot-wood-scraps": {
+    id: "loot-wood-scraps",
+    name: "Wood Scraps",
+    icon: "./equipment/icons/loot-wood-scraps.png",
+    price: 5,
+    sellPrice: 2,
+    isKindling: true,
+    description: "Splintered weapon wood · Kindling for campfires (Sell 2G)",
+  },
   "loot-slime-gel": {
     id: "loot-slime-gel",
     name: "Slime Gel",
@@ -254,8 +292,8 @@ export const LOOT: Record<string, LootDef> = {
     sellPrice: 5,
     isDrink: true,
     restoreEp: 25,
-    speedBoostSec: 5,
-    description: "+25 EP · 5s Haste",
+    speedBoostSec: 600,
+    description: "+25 EP · 10m Haste",
   },
   "loot-wolf-meat": {
     id: "loot-wolf-meat",
@@ -395,8 +433,8 @@ export const LOOT: Record<string, LootDef> = {
     icon: "./equipment/icons/loot-boar-tusk.png",
     price: 24,
     sellPrice: 11,
-    powerBoostSec: 10,
-    description: "+5 PWR (10s) · Sell 11G",
+    powerBoostSec: 600,
+    description: "+5 PWR (10m) · Sell 11G",
   },
   "loot-spider-silk": {
     id: "loot-spider-silk",
@@ -414,9 +452,9 @@ export const LOOT: Record<string, LootDef> = {
     icon: "./equipment/icons/loot-shroom-cap.png",
     price: 30,
     sellPrice: 14,
-    powerBoostSec: 10,
-    speedBoostSec: 10,
-    description: "10s Frenzy (+5 PWR & Haste)",
+    powerBoostSec: 600,
+    speedBoostSec: 600,
+    description: "10m Frenzy (+5 PWR & Haste)",
   },
 };
 
@@ -520,7 +558,7 @@ export function countBagSlots(bag: readonly string[]): number {
 }
 
 /** Whether `itemId` can fit into `bag` within `maxSlots` visual slots. */
-export function canAddToBag(bag: readonly string[], itemId: string, maxSlots = 25): boolean {
+export function canAddToBag(bag: readonly string[], itemId: string, maxSlots = DEFAULT_BAG_CAPACITY): boolean {
   if (!ITEMS[itemId] && !isChest(itemId) && !isLoot(itemId)) return false;
   if (isStackableItem(itemId) && bag.includes(itemId)) return true;
   return countBagSlots(bag) < maxSlots;
@@ -687,6 +725,7 @@ function buildClothItems(): Record<string, ItemDef> {
         slot: spec.slot,
         category: "armor",
         grade: "cloth",
+        material: "cloth",
         star,
         nextId: star < 3 ? `cloth-${spec.key}-${star + 1}` : undefined,
         stats: spec.stats[star],
@@ -708,6 +747,7 @@ const WEAPON_ITEMS: Record<string, ItemDef> = {
     slot: "weapon1",
     category: "weapon",
     grade: "cloth",
+    material: "wood",
     star: 0,
     nextId: "weapon-club-1",
     stats: { power: 4 },
@@ -722,6 +762,7 @@ const WEAPON_ITEMS: Record<string, ItemDef> = {
     slot: "weapon1",
     category: "weapon",
     grade: "cloth",
+    material: "wood",
     star: 1,
     stats: { power: 8, hp: 6 },
     price: 20,
@@ -735,6 +776,7 @@ const WEAPON_ITEMS: Record<string, ItemDef> = {
     slot: "weapon1",
     category: "weapon",
     grade: "cloth",
+    material: "rusty-metal",
     star: 0,
     nextId: "weapon-shank-1",
     stats: { power: 3, speed: 2 },
@@ -749,6 +791,7 @@ const WEAPON_ITEMS: Record<string, ItemDef> = {
     slot: "weapon1",
     category: "weapon",
     grade: "leather",
+    material: "metal",
     star: 1,
     stats: { power: 7, speed: 3, luck: 1 },
     price: 22,
@@ -762,6 +805,7 @@ const WEAPON_ITEMS: Record<string, ItemDef> = {
     slot: "weapon1",
     category: "weapon",
     grade: "cloth",
+    material: "wood",
     star: 0,
     stats: { power: 4, ep: 6, speed: 2, luck: 1 },
     price: 12,
@@ -775,6 +819,7 @@ const WEAPON_ITEMS: Record<string, ItemDef> = {
     slot: "weapon1",
     category: "weapon",
     grade: "cloth",
+    material: "wood",
     star: 0,
     stats: { power: 6, hp: 8 },
     price: 14,
@@ -788,6 +833,7 @@ const WEAPON_ITEMS: Record<string, ItemDef> = {
     slot: "weapon1",
     category: "weapon",
     grade: "leather",
+    material: "metal",
     star: 1,
     stats: { power: 9, ep: 6 },
     price: 24,
@@ -801,6 +847,7 @@ const WEAPON_ITEMS: Record<string, ItemDef> = {
     slot: "weapon1",
     category: "weapon",
     grade: "leather",
+    material: "metal",
     star: 0,
     stats: { power: 5, speed: 1 },
     price: 13,
@@ -814,6 +861,7 @@ const WEAPON_ITEMS: Record<string, ItemDef> = {
     slot: "weapon1",
     category: "weapon",
     grade: "leather",
+    material: "metal",
     star: 1,
     stats: { power: 8, speed: 2 },
     price: 23,
@@ -827,6 +875,7 @@ const WEAPON_ITEMS: Record<string, ItemDef> = {
     slot: "weapon1",
     category: "weapon",
     grade: "metal",
+    material: "metal",
     star: 1,
     stats: { power: 10, ep: 8 },
     price: 28,
@@ -930,7 +979,36 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
   return { items, gold };
 }
 
-/** Roll randomized NPC Cloth equipment weighted by individual bandit strength (0 = scrappy thug, 1 = sturdy forest highwayman). */
+const CLOTH_SCRAP_IDS = ["loot-scraps", "loot-scraps-2", "loot-scraps-3"] as const;
+
+/** Pick a fitting raw-material scrap ID matching the destroyed equipment's material & condition. */
+export function rollDestroyedScrapId(itemId: string): string {
+  const mat = ITEMS[itemId]?.material ?? "cloth";
+  if (mat === "metal") return "loot-metal-scraps";
+  if (mat === "rusty-metal") return "loot-rusty-scraps";
+  if (mat === "leather") return "loot-leather-scraps";
+  if (mat === "wood") return "loot-wood-scraps";
+  return pick(CLOTH_SCRAP_IDS);
+}
+
+const BANDIT_WEAPONS_LOW = [
+  "weapon-club-0",
+  "weapon-shank-0",
+  "weapon-bow-0",
+  "weapon-hammer-0",
+  "weapon-axe-0",
+] as const;
+
+const BANDIT_WEAPONS_HIGH = [
+  "weapon-club-1",
+  "weapon-shank-1",
+  "weapon-mace-0",
+  "weapon-axe-0",
+  "weapon-sword-0",
+  "weapon-spear-0",
+] as const;
+
+/** Roll randomized NPC Cloth equipment + weapon weighted by individual bandit strength (0 = scrappy thug, 1 = sturdy forest highwayman). */
 export function rollNpcEquipment(strength = 0.35): EquippedMap {
   const s = Math.max(0, Math.min(1, strength));
   const equipped: EquippedMap = {};
@@ -946,6 +1024,11 @@ export function rollNpcEquipment(strength = 0.35): EquippedMap {
   const pool = [...CLOTH_SPECS].sort(() => Math.random() - 0.5).slice(0, targetPieces);
   for (const spec of pool) {
     equipped[spec.slot] = `cloth-${spec.key}-${rollStar()}`;
+  }
+  // Bandits also carry a weapon matched to their strength tier (rendered in-hand via ActorSheet hand sockets).
+  if (Math.random() < 0.78 + s * 0.22) {
+    const useHigh = s >= 0.45 && Math.random() < (s - 0.25) * 0.9;
+    equipped.weapon1 = useHigh ? pick(BANDIT_WEAPONS_HIGH) : pick(BANDIT_WEAPONS_LOW);
   }
   return equipped;
 }
