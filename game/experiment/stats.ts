@@ -95,7 +95,7 @@ export interface ComputedStats {
   maxBasicAtkDmg: number;
 }
 
-export const SP_PER_LEVEL = 1;
+export const SP_PER_LEVEL = 3;
 
 export const BASE_CORE_STATS: Readonly<CoreStatAllocation> = {
   power: 1,

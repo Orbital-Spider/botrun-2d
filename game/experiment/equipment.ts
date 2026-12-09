@@ -164,8 +164,8 @@ export interface LootDef {
 }
 
 const ARROW_NAMES = ["Wooden Arrow", "Rusty Arrow", "Iron Arrow", "Masterwork Arrow"] as const;
-/** Arrow damage bonus per arrow star (multiplier on bow hits). */
-export const ARROW_DMG_MULT = [1, 1.1, 1.2, 1.35] as const;
+/** Flat damage each arrow adds to a bow hit, by arrow star (better arrows hit harder). */
+export const ARROW_DMG_BONUS = [2, 4, 7, 10] as const;
 
 function buildArrowLoot(): Record<string, LootDef> {
   const map: Record<string, LootDef> = {};
@@ -179,7 +179,7 @@ function buildArrowLoot(): Record<string, LootDef> {
       sellPrice: [1, 1, 2, 3][star],
       star,
       arrowStar: star,
-      description: `Bow ammo · +${Math.round((ARROW_DMG_MULT[star] - 1) * 100)}% bow damage · Craft at Camp`,
+      description: `Bow ammo · +${ARROW_DMG_BONUS[star]} bow damage · Craft at Camp`,
     };
   }
   return map;

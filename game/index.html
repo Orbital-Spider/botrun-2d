@@ -44,7 +44,9 @@ main.inv-open #buff-info-pop{display:none}
   position:absolute;right:6px;top:max(6px,env(safe-area-inset-top));z-index:22;
   display:flex;flex-direction:column;gap:4px;
 }
-main.inv-open #top-left{display:none}
+/* Bag open: distance, FPS and buffs stay in place, drawn above the bag (taps pass through to the bag) */
+main.inv-open #top-left{z-index:21}
+main.inv-open #top-left *{pointer-events:none}
 #mute-top,#pause-btn,#menu-btn{
   width:46px;height:42px;padding:3px 5px;
   background:transparent;border:2px solid #d4b66a;border-radius:4px;

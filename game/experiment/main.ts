@@ -56,7 +56,7 @@ import {
   drawPrototypeIcon,
   getItemIcon,
   getWeaponAbility,
-  ARROW_DMG_MULT,
+  ARROW_DMG_BONUS,
   BOW_SHOT_ABILITY,
   bestArrowId,
   countArrows,
@@ -758,6 +758,8 @@ async function play() {
       uvBuf: new Float32Array(baseUV.length),
       cell: -1,
       spawnRow: options.row,
+      /** Hit by the Bot (e.g. an arrow from outside aggro range): chase the Bot until this time. */
+      provokedUntil: 0,
       offsetX: options.offsetX ?? 0,
       danger: options.danger ?? 0,
       baseHp: options.baseHp ?? 100,
@@ -817,8 +819,17 @@ async function play() {
   let w1ReadyAt = 0;
   let w2ReadyAt = 0;
   // Bow stop-to-shoot: aim → draw → release → recover. The arrow is spent on release; steering cancels for free.
-  let bowShot: { target: ReturnType<typeof makeActor>; phase: "aim" | "draw" | "recover"; until: number } | null = null;
-  const flyingArrows: { target: ReturnType<typeof makeActor>; hitAt: number; mult: number }[] = [];
+  let bowShot: {
+    target: ReturnType<typeof makeActor>;
+    phase: "aim" | "draw" | "recover";
+    until: number;
+    /** Aim + draw progress for the brown shot bar under the Bot. */
+    start: number;
+    total: number;
+    /** Weapon special (Piercing Shot) fired on release instead of a plain arrow. */
+    special?: "w1" | "w2";
+  } | null = null;
+  const flyingArrows: { target: ReturnType<typeof makeActor>; hitAt: number; bonus: number }[] = [];
   let lastCastHand: "w1" | "w2" = "w1";
   let lastCastTotal = 1;
   let rescueUsedStretch = 0;
@@ -3302,9 +3313,10 @@ async function play() {
         const dx = Math.max(24, Math.min(616, hero.x + Math.cos(ang) * rad));
         const dz = Math.max(24, Math.min(maxWorldZ - 24, hero.z - Math.abs(Math.sin(ang)) * rad - 8));
         if (CHESTS[itemId]) {
-          chestDrops.push(dropChest(itemId, dx, dz, time + 3.2));
+          // Items the player drops on purpose are left alone by the Bot for 10 minutes of game time.
+          chestDrops.push(dropChest(itemId, dx, dz, time + 600));
         } else {
-          itemDrops.push(dropItem(itemId, dx, dz, time + 3.2));
+          itemDrops.push(dropItem(itemId, dx, dz, time + 600));
         }
       }
       sfx.play("equip_gear", 0.55);
@@ -4051,7 +4063,12 @@ async function play() {
       "loot-firewood", "loot-firewood", "loot-firewood", "loot-dry-grass", "loot-dry-grass", "loot-grace-feather",
       "loot-metal-scraps", "loot-rusty-scraps", "loot-leather-scraps", "loot-wood-scraps",
       "weapon-bow-1", "loot-metal-scraps", "loot-wood-scraps", "loot-egg", "loot-raw-chicken",
-      ...Array<string>(8).fill("loot-feather"),
+      // Crafting test stock: enough for 100 attempts of each arrow tier (1 Firewood + 4 Feathers + 1 scrap each).
+      ...Array<string>(300).fill("loot-firewood"),
+      ...Array<string>(1200).fill("loot-feather"),
+      ...Array<string>(100).fill("loot-wood-scraps"),
+      ...Array<string>(100).fill("loot-rusty-scraps"),
+      ...Array<string>(100).fill("loot-metal-scraps"),
       ...Array<string>(15).fill("ammo-arrow-0"),
       ...Array<string>(5).fill("ammo-arrow-2")
     );
@@ -4356,6 +4373,8 @@ async function play() {
 
     pendingSpecial = null;
     bowShot = null;
+    pendingBowSpecial.hand = null;
+    bowKite = null;
     steerTarget = p.clone();
     steerUntil = time + 1.45;
   });
@@ -4526,7 +4545,7 @@ async function play() {
       const luckDanger = Math.min(1, b.danger + (st.rareFindMult - 1) * 0.25);
       chestDrops.push(dropChest(rollChestId(luckDanger), b.x, b.z - 12));
     }
-    b.respawnAt = t + (mode === "dev" ? 30 : 45);
+    // Killed mobs stay dead until the next stretch (respawnAllEnemies on a new road run).
     pose(b, "death", t);
   }
 
@@ -4550,6 +4569,8 @@ async function play() {
     }
 
     target.hitFlashUntil = t + (isCrit ? 0.14 : 0.09);
+    // Any hit from the Bot provokes the target, so ranged shots make mobs charge in instead of ignoring the shooter.
+    if (attacker === hero && target !== hero) target.provokedUntil = t + 8;
     target.hp = Math.max(0, target.hp - finalDamage);
 
     // Hit particles + juicy combat numbers + micro camera shake!
@@ -4618,7 +4639,7 @@ async function play() {
     else sfx.play("hit_blade");
   }
 
-  function strike(a: Actor, b: Actor, damage: number, t: number, bow?: { mult: number }) {
+  function strike(a: Actor, b: Actor, damage: number, t: number, bow?: { bonus: number }) {
     if ((!bow && t < a.next) || a.hp <= 0 || b.hp <= 0) return;
     a.dir = face(b.x - a.x, b.z - a.z);
     const heroBowBash = a === hero && !bow && isBow(a.equipped.weapon1);
@@ -4643,7 +4664,7 @@ async function play() {
       a.next = t + baseCd;
     }
     let totalDamage = st ? rollBasicAttackDamage(st) : damage + a.equipStats.power;
-    if (bow) totalDamage = Math.round(totalDamage * bow.mult);
+    if (bow) totalDamage += bow.bonus;
     // Out of arrows: a bow is only good for a weak melee bash.
     if (heroBowBash) totalDamage = Math.max(1, Math.round(totalDamage * 0.5));
 
@@ -4701,7 +4722,7 @@ async function play() {
         }
       }
       if (!empowered) {
-        if (bow) sfx.play("hit_blade", 0.55);
+        if (bow) sfx.playArrowHit();
         else playWeaponHitSfx(heroBowBash ? "weapon-club-0" : a.equipped.weapon1);
         if (bow) {
           spawnBurst(b.x, b.z, new Color4(1, 0.95, 0.65, 1), 8, 8);
@@ -4736,9 +4757,9 @@ async function play() {
     return getWeaponAbility(hand === "w1" ? hero.equipped.weapon1 : hero.equipped.weapon2);
   }
 
-  /** AttackSpeed scales the whole bow cycle (1.0 at base speed). */
+  /** SPD (via AttackSpeed, incl. Haste) sets how fast the Bot aims and draws: each SPD point ≈ 4% quicker. */
   function bowCycleScale(): number {
-    return Math.min(1.6, Math.max(0.5, 1 / Math.max(0.3, getLiveHeroStats().attackSpeed)));
+    return Math.min(1.6, Math.max(0.45, 1.12 / Math.max(0.3, getLiveHeroStats().attackSpeed)));
   }
 
   function takeBestArrow(): number | null {
@@ -4746,7 +4767,7 @@ async function play() {
     if (!id) return null;
     bag.splice(bag.indexOf(id), 1);
     if (inventory.isOpen()) inventory.refresh();
-    return ARROW_DMG_MULT[LOOT[id].arrowStar ?? 0];
+    return ARROW_DMG_BONUS[LOOT[id].arrowStar ?? 0];
   }
 
   function spawnArrowProjectile(tx: number, tz: number, flight: number) {
@@ -4776,18 +4797,78 @@ async function play() {
   }
 
   /** Begin stop-to-shoot on `target`. Returns false when out of arrows. */
-  function startBowShot(target: Actor): boolean {
+  /** Earliest time the next bow shot may start (a rest between shots, scaled by SPD). */
+  let bowReadyAt = 0;
+  /** Committed kiting retreat (Play mode) and which shot it belongs to (one retreat per shot). */
+  let bowKite: { x: number; z: number; until: number } | null = null;
+  let bowShotCount = 0;
+  let bowKiteShot = -1;
+  let bowKiteHold = false;
+  // Nearest hostile (aggroed or provoked) mob within `within` px of the Bot, for bow kiting.
+  function nearestBowThreat(within: number): Actor | null {
+    let threat: Actor | null = null;
+    let threatD = within;
+    for (const en of enemies) {
+      if (en.hp <= 0 || en.friendly) continue;
+      const dd = Math.hypot(hero.x - en.x, (hero.z - en.z) * Math.SQRT1_2);
+      const hostile = dd <= en.aggro || time < en.provokedUntil;
+      if (hostile && dd < threatD) {
+        threatD = dd;
+        threat = en;
+      }
+    }
+    return threat;
+  }
+  const pendingBowSpecial: { hand: "w1" | "w2" | null } = { hand: null };
+
+  function startBowShot(target: Actor, special?: "w1" | "w2"): boolean {
     if (!isBow(hero.equipped.weapon1) || target.hp <= 0) return false;
     if (countArrows(bag) <= 0) return false;
     if (bowShot && bowShot.phase !== "recover") {
       bowShot.target = target;
+      if (special) bowShot.special = special;
       return true;
     }
+    if (bowShot || time < bowReadyAt) {
+      // Still recovering or resting: aim at this target as soon as the bow is ready.
+      priorityTarget = target;
+      if (special) pendingBowSpecial.hand = special;
+      return true;
+    }
+    if (!special && pendingBowSpecial.hand) {
+      special = pendingBowSpecial.hand;
+    }
+    pendingBowSpecial.hand = null;
     const timing = getBowTiming(hero.equipped.weapon1);
-    bowShot = { target, phase: "aim", until: time + timing.aim * bowCycleScale() };
+    const scale = bowCycleScale();
+    bowShot = { target, phase: "aim", until: time + timing.aim * scale, start: time, total: (timing.aim + timing.draw) * scale, special };
     hero.dir = face(target.x - hero.x, target.z - hero.z);
     pose(hero, "idle", time);
     return true;
+  }
+
+  /** Nearest collectable ground drop (items, chests, gold) within `radius`, or null. */
+  function findNearestDrop(radius: number): { x: number; z: number } | null {
+    let best: { x: number; z: number } | null = null;
+    let bestD = radius;
+    for (const arr of [itemDrops, chestDrops, goldDrops] as { mesh: Mesh; guardUntil?: number }[][]) {
+      for (const entry of arr) {
+        if (entry.guardUntil && time < entry.guardUntil) continue;
+        const pos = entry.mesh.position;
+        const dist = Math.hypot(hero.x - pos.x, (hero.z - pos.z) * Math.SQRT1_2);
+        if (dist < bestD) {
+          bestD = dist;
+          best = { x: pos.x, z: pos.z };
+        }
+      }
+    }
+    return best;
+  }
+
+  /** Range a drawn shot needs: Piercing Shot reaches further than a plain arrow. */
+  function bowShotRange(shot: NonNullable<typeof bowShot>): number {
+    const base = getBowTiming(hero.equipped.weapon1).range;
+    return shot.special ? Math.max(base, handAbility(shot.special)?.range ?? base) : base;
   }
 
   function tickBowShot() {
@@ -4795,7 +4876,7 @@ async function play() {
       const fa = flyingArrows[i];
       if (time < fa.hitAt) continue;
       flyingArrows.splice(i, 1);
-      if (fa.target.hp > 0 && hero.hp > 0) strike(hero, fa.target, hero.baseDmg, time, { mult: fa.mult });
+      if (fa.target.hp > 0 && hero.hp > 0) strike(hero, fa.target, hero.baseDmg, time, { bonus: fa.bonus });
     }
     if (!bowShot) return;
     const shot = bowShot;
@@ -4811,22 +4892,39 @@ async function play() {
     if (shot.phase === "aim") {
       shot.phase = "draw";
       shot.until = time + timing.draw * scale;
+      sfx.playBowDraw(timing.draw * scale);
       return;
     }
     if (shot.phase === "draw") {
-      // Target slipped out of range: hold the draw and re-aim; give up if it is far gone.
-      if (d > timing.range + 8) {
-        if (d > timing.range * 1.6) bowShot = null;
+      // Target slipped out of range: hold the draw (the Bot steps closer); give up if it is far gone.
+      const shotRange = bowShotRange(shot);
+      if (d > shotRange + 8) {
+        if (d > shotRange * 1.8) bowShot = null;
         return;
       }
-      const mult = takeBestArrow();
-      if (mult === null) {
+      if (shot.special) {
+        // Every bow attack is drawn: Piercing Shot fires on release (EP, cooldown and arrow are spent now).
+        const hand = shot.special;
+        shot.special = undefined;
+        const before = hand === "w1" ? w1ReadyAt : w2ReadyAt;
+        priorityTarget = shot.target;
+        triggerWeaponSpecial(hand, true);
+        if ((hand === "w1" ? w1ReadyAt : w2ReadyAt) !== before) {
+          bowShotCount++;
+          shot.phase = "recover";
+          shot.until = time + timing.recover * scale;
+          return;
+        }
+      }
+      const bonus = takeBestArrow();
+      if (bonus === null) {
         bowShot = null;
         return;
       }
       const flight = Math.min(0.32, Math.max(0.08, d / 420));
       spawnArrowProjectile(shot.target.x, shot.target.z, flight);
-      flyingArrows.push({ target: shot.target, hitAt: time + flight, mult });
+      flyingArrows.push({ target: shot.target, hitAt: time + flight, bonus });
+      bowShotCount++;
       sfx.play("bow_shot", 0.8);
       hero.action = "attack1";
       hero.start = time;
@@ -4835,10 +4933,35 @@ async function play() {
       return;
     }
     bowShot = null;
-    hero.next = time;
+    // Decent pause between bow shots: 0.75s at base SPD, shorter with more SPD/Haste.
+    bowReadyAt = time + 0.75 * bowCycleScale();
+    hero.next = bowReadyAt;
   }
 
-  function triggerWeaponSpecial(hand: "w1" | "w2") {
+  // Thin brown shot bar under the Bot: same width as the HP bar above the head, thinner, fills over aim + draw.
+  const shotBarBg = MeshBuilder.CreatePlane("Player shot bar", { width: 26, height: 3 }, scene);
+  const shotBarFill = MeshBuilder.CreatePlane("Player shot fill", { width: 24, height: 1.6 }, scene);
+  shotBarBg.material = getHpBarMat("#141611");
+  shotBarFill.material = getHpBarMat("#a86a2e");
+  for (const m of [shotBarBg, shotBarFill]) {
+    m.isPickable = false;
+    m.setEnabled(false);
+  }
+  function updateShotBar() {
+    const show = Boolean(bowShot && bowShot.phase !== "recover" && hero.hp > 0);
+    if (shotBarBg.isEnabled() !== show) {
+      shotBarBg.setEnabled(show);
+      shotBarFill.setEnabled(show);
+    }
+    if (!show || !bowShot) return;
+    const p = Math.max(0, Math.min(1, (time - bowShot.start) / Math.max(0.05, bowShot.total)));
+    const y = height(hero.x, hero.z);
+    shotBarBg.position.set(hero.x, y + 2.2, hero.z - 9);
+    shotBarFill.position.set(hero.x - 12 * (1 - p), y + 2.2, hero.z - 9.1);
+    shotBarFill.scaling.x = Math.max(0.001, p);
+  }
+
+  function triggerWeaponSpecial(hand: "w1" | "w2", fromRelease = false) {
     if (hero.hp <= 0 || paused || !runOverEl.hidden) return;
     const ab = handAbility(hand);
     if (!ab) return;
@@ -4909,17 +5032,15 @@ async function play() {
     }
 
     pendingSpecial = null;
-    if (ab.kind === "shot") {
+    if (ab.kind === "shot" || (ab.kind === "volley" && !fromRelease)) {
+      // Bow attacks are drawn first; Piercing Shot resolves on release in tickBowShot.
       priorityTarget = mainTarget;
-      startBowShot(mainTarget);
+      startBowShot(mainTarget, ab.kind === "volley" ? hand : undefined);
       updateRunHud();
       return;
     }
-    let arrowMult = 1;
-    if (ab.kind === "volley") {
-      arrowMult = takeBestArrow() ?? 1;
-      bowShot = null;
-    }
+    let arrowBonus = 0;
+    if (ab.kind === "volley") arrowBonus = takeBestArrow() ?? 0;
     ep = Math.max(0, ep - abCost);
     if (hand === "w1") w1ReadyAt = time + ab.cooldown;
     else w2ReadyAt = time + ab.cooldown;
@@ -4931,7 +5052,7 @@ async function play() {
     hero.start = time;
     hero.next = Math.max(hero.next, time + 0.55);
 
-    let dmg = Math.round(rollBasicAttackDamage(st) * ab.damageMult * arrowMult);
+    let dmg = Math.round((rollBasicAttackDamage(st) + arrowBonus) * ab.damageMult);
     let gsTriggered = false;
     if (goldShotsOn && getGold() >= goldShotCost()) {
       setGold(getGold() - goldShotCost());
@@ -5192,7 +5313,17 @@ async function play() {
       }
     }
 
+    bowKiteHold = false;
     if (hero.hp > 0 && !paused) {
+      // Play mode: a hostile closing in while the Bot is still only aiming makes it drop the aim and back off first.
+      if (
+        mode !== "dev" && !atCamp && !pendingSpecial && !steerTarget && heroBowArmed &&
+        bowShot && bowShot.phase === "aim" && !bowShot.special && !bowKite && bowKiteShot !== bowShotCount &&
+        nearestBowThreat(80)
+      ) {
+        priorityTarget = bowShot.target;
+        bowShot = null;
+      }
       if (atCamp) {
         hero.hp = Math.min(hero.maxHp, hero.hp + hero.maxHp * 0.25 * dt);
         ep = Math.min(maxEp, ep + maxEp * 0.3 * dt);
@@ -5221,9 +5352,14 @@ async function play() {
         // Cooking, Fire Lighting, Trading, or managing gear inside a camp pauses the Bot in place; regular Bag on the road stays live!
         heroRunning = false;
       } else if (bowShot && bowShot.phase !== "recover") {
-        // Stop to shoot: the Bot stands still while aiming and drawing.
-        heroRunning = false;
+        // Stop to shoot: the Bot stands still while aiming and drawing, stepping in only if the target is out of reach.
         combatTarget = bowShot.target;
+        const reach = bowShotRange(bowShot);
+        heroRunning =
+          distTo(hero, bowShot.target) > reach
+            ? move(hero, bowShot.target.x, bowShot.target.z, heroSpeed * 0.6, dt)
+            : false;
+        if (heroRunning) hero.dir = face(bowShot.target.x - hero.x, bowShot.target.z - hero.z);
       } else if (pendingSpecial) {
         // Auto-chase queued weapon special target until within cast range, then fire immediately.
         const pAb = handAbility(pendingSpecial.hand);
@@ -5266,7 +5402,61 @@ async function play() {
             }
           }
 
-          if (combatTarget) {
+          // Bow kiting (Play mode): whenever a hostile mob is too close and the Bot isn't mid-draw, commit to one
+          // clear retreat to a fixed spot (once per shot, so it always alternates shoot / back off), then draw again.
+          let kiting = false;
+          const heroAtkClip = hero.spec.clips[hero.action];
+          const heroAtkDone = !isAttack(hero.action) || time - hero.start >= heroAtkClip.count / heroAtkClip.fps;
+          const threat =
+            heroBowArmed && !bowShot && !bowKite && bowKiteShot !== bowShotCount ? nearestBowThreat(110) : null;
+          if (threat && !heroAtkDone) {
+            // Let the release animation finish before running (no flailing), and don't start a new draw meanwhile.
+            bowKiteHold = true;
+            kiting = true;
+          } else if (threat) {
+            bowKiteShot = bowShotCount;
+            // Back off along the road (ahead or behind, whichever ends farther from the mob), drifting toward its middle.
+            const runDist = 95;
+            const heroRow = 3648 - hero.z * Math.SQRT1_2;
+            const sideOffset = (hero.x - road(heroRow)) * 0.5;
+            let best: { x: number; z: number } | null = null;
+            let bestD = -1;
+            for (const dir of [-1, 1]) {
+              const row = Math.max(MAP_MIN_ROW + 40, Math.min(3648 - 40, heroRow + dir * runDist));
+              const x = Math.max(40, Math.min(600, road(row) + sideOffset));
+              const z = Math.max(36, Math.min(maxWorldZ - 36, depth(row)));
+              const dd = Math.hypot(x - threat.x, (z - threat.z) * Math.SQRT1_2);
+              if (dd > bestD) {
+                bestD = dd;
+                best = { x, z };
+              }
+            }
+            bowKite = { x: best!.x, z: best!.z, until: time + 1.4 };
+            // Hold the next shot until the retreat is done.
+            bowReadyAt = Math.max(bowReadyAt, bowKite.until);
+          }
+          if (bowKite) {
+            const arrived = !move(hero, bowKite.x, bowKite.z, heroSpeed, dt);
+            if (arrived || time >= bowKite.until || !heroBowArmed) {
+              bowKite = null;
+              bowReadyAt = Math.min(bowReadyAt, time + 0.05);
+            } else {
+              heroRunning = true;
+              kiting = true;
+            }
+          }
+          // Bow kills drop loot far away: prefer walking over to nearby drops instead of opening on a passive animal.
+          const lootRadius = heroBowArmed ? 230 : 54;
+          let bowLoot: { x: number; z: number } | null = null;
+          if (!kiting && heroBowArmed && combatTarget && combatTarget !== priorityTarget) {
+            const hostile = distTo(hero, combatTarget) <= combatTarget.aggro || time < combatTarget.provokedUntil;
+            if (!hostile) bowLoot = findNearestDrop(lootRadius);
+          }
+          if (kiting) {
+            // backing off this frame
+          } else if (bowLoot) {
+            heroRunning = move(hero, bowLoot.x, bowLoot.z, heroSpeed, dt);
+          } else if (combatTarget) {
             const d = distTo(hero, combatTarget);
             if (d > heroRange - 2) {
               heroRunning = move(hero, combatTarget.x, combatTarget.z, heroSpeed, dt);
@@ -5275,7 +5465,7 @@ async function play() {
             let dropX = 0;
             let dropZ = 0;
             let hasDrop = false;
-            let bestDropD = 54;
+            let bestDropD = lootRadius;
             const scanDrops = (arr: { mesh: Mesh; guardUntil?: number }[]) => {
               for (let i = 0; i < arr.length; i++) {
                 const entry = arr[i];
@@ -5476,7 +5666,7 @@ async function play() {
       const mobSprintSpeed = en.baseSpeed + en.equipStats.speed * 2;
       const mobJogSpeed = mobSprintSpeed * 0.6;
       const canAggro = en.hp > 0 && hero.hp > 0 && !paused && !atCamp;
-      const inAggro = canAggro && d <= en.aggro;
+      const inAggro = canAggro && (d <= en.aggro || (time < en.provokedUntil && d <= 320));
       let moving = false;
       if (inAggro) {
         en.sprinting = true;
@@ -5530,7 +5720,13 @@ async function play() {
 
     if (hero.hp > 0 && !paused && !atCamp && !steerTarget && nearestInRange) {
       if (heroBowArmed) {
-        if (!bowShot && time >= hero.next) startBowShot(nearestInRange);
+        const passiveTarget =
+          nearestInRange !== priorityTarget &&
+          distTo(hero, nearestInRange) > nearestInRange.aggro &&
+          time >= nearestInRange.provokedUntil;
+        // Collect nearby loot before opening fire on a passive animal.
+        const lootFirst = mode === "play" && passiveTarget && findNearestDrop(230) !== null;
+        if (!bowShot && !bowKite && !bowKiteHold && time >= bowReadyAt && !lootFirst) startBowShot(nearestInRange);
       } else {
         strike(hero, nearestInRange, hero.baseDmg, time);
       }
@@ -5550,6 +5746,7 @@ async function play() {
       pose(hero, heroRunning ? "move" : "idle", time);
     }
     draw(hero, time, dt);
+    updateShotBar();
 
     // Animate Gold Shots weapon halo & active multi-plane additive starbursts
     if (goldShotsOn && hero.hp > 0) {

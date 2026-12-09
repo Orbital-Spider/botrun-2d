@@ -56,11 +56,12 @@ export const RECIPES: readonly Recipe[] = [
       { key: "tip", x0: 80, x1: 93 },
     ],
     marks: [3, 4, 5],
-    ring: [0.95, 0.85, 0.75],
+    // Tuned easier twice on 2026-12-09 (×1.33, ×1.33): slower rings and wider spacing lengthen every timing window.
+    ring: [1.68, 1.6, 1.5],
     gap: [
-      [0.35, 0.7],
-      [0.28, 0.6],
-      [0.15, 0.45],
+      [0.63, 1.24],
+      [0.57, 1.09],
+      [0.53, 0.97],
     ],
   },
 ];
@@ -79,8 +80,10 @@ interface Mark {
 }
 
 const PERFECT_FROM = 0.8;
+/** 3-2-1 countdown before the first mark appears. */
+const COUNTDOWN = 2.1;
 const GOOD_FROM = 0.45;
-const LATE_GRACE = 0.08;
+const LATE_GRACE = 0.15;
 
 const CSS = `
 #craft-pop{
@@ -93,7 +96,7 @@ const CSS = `
 #craft-result{flex:1;min-width:0;display:inline-flex;align-items:center;gap:4px;font:600 10px/1.15 system-ui;color:#d6c6a5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #craft-result img{width:18px;height:18px;image-rendering:pixelated;object-fit:contain;flex-shrink:0}
 .craft-bench{
-  position:relative;height:86px;border-radius:5px;overflow:hidden;border:1.5px solid #594a38;
+  position:relative;height:104px;border-radius:5px;overflow:hidden;border:1.5px solid #594a38;
   background:#3a2716 url(./craft/workbench.png) center/cover no-repeat;image-rendering:pixelated;
   box-shadow:inset 0 2px 8px #000a;touch-action:manipulation;
 }
@@ -102,22 +105,28 @@ const CSS = `
   image-rendering:pixelated;pointer-events:none;filter:drop-shadow(0 2px 0 #0008);
 }
 .craft-mark{
-  position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;padding:0;
-  background:radial-gradient(circle,#fff6c8 0 22%,rgba(255,226,120,.35) 23% 46%,transparent 47%);
-  border:2px solid #ffe27a;box-shadow:0 0 8px #ffd54a99;cursor:pointer;
+  position:absolute;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;padding:0;
+  background:radial-gradient(circle,#fff6c8 0 20%,rgba(255,226,120,.45) 21% 48%,rgba(0,0,0,.25) 49%,transparent 52%);
+  border:3px solid #ffe27a;box-shadow:0 0 10px #ffd54acc,0 0 0 2px #000a;cursor:pointer;touch-action:manipulation;
 }
 .craft-ring{
-  position:absolute;inset:-2px;border-radius:50%;border:2.5px solid #fff;pointer-events:none;
-  box-shadow:0 0 6px #fff9;
+  position:absolute;inset:-3px;border-radius:50%;border:3.5px solid #fff;pointer-events:none;
+  box-shadow:0 0 6px #fff9,0 0 0 1.5px #000a;
 }
 .craft-pop-txt{
   position:absolute;transform:translate(-50%,-50%);font:900 11px/1 system-ui;letter-spacing:.4px;
   text-shadow:1px 1px 0 #000,-1px 0 0 #000;pointer-events:none;animation:craftTxt .6s ease-out forwards;
 }
 .craft-flash{
-  position:absolute;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;pointer-events:none;
+  position:absolute;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:50%;pointer-events:none;
   animation:craftFlash .32s ease-out forwards;
 }
+.craft-count{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font:900 44px/1 system-ui;color:#ffe27a;
+  text-shadow:2px 2px 0 #000,-2px 0 0 #000,0 -2px 0 #000,0 0 14px #ffd54a;pointer-events:none;
+}
+.craft-count.pop{animation:craftCount .7s ease-out}
+@keyframes craftCount{0%{transform:translate(-50%,-50%) scale(1.6);opacity:0}25%{opacity:1}100%{transform:translate(-50%,-50%) scale(1)}}
 @keyframes craftTxt{0%{opacity:1;margin-top:0}100%{opacity:0;margin-top:-18px}}
 @keyframes craftFlash{0%{opacity:.95;transform:scale(.4)}100%{opacity:0;transform:scale(1.6)}}
 .craft-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:4px}
@@ -131,6 +140,13 @@ const CSS = `
 .craft-chip.tier{cursor:pointer}
 .craft-chip.tier.sel{border-color:#d8ba72;background:rgba(46,34,12,0.78)}
 .craft-chip.tier .craft-star{position:absolute;left:2px;top:2px;font:800 8.5px/1 system-ui;text-shadow:1px 1px 0 #000}
+.craft-batch{display:flex;gap:2px;flex:0 0 auto}
+.craft-batch button{
+  width:32px;height:44px;border-radius:5px;padding:0;background:rgba(0,0,0,0.7);border:1.5px solid #594a38;
+  color:#e9dcc0;font:800 10.5px/1 system-ui;text-shadow:1px 1px 0 #000;
+}
+.craft-batch button.sel{border-color:#d8ba72;background:rgba(46,34,12,0.78);color:#ffe6a8}
+.craft-batch button:disabled{opacity:.35}
 .craft-sep{width:1px;background:#594a38;margin:2px 1px}
 #craft-act{
   flex:1 1 84px;min-width:84px;height:44px;padding:0 8px;border-radius:5px;font:900 12px/1.1 system-ui;letter-spacing:.3px;
@@ -174,13 +190,27 @@ export function createCraftingUI(opts: {
       <div id="craft-result"></div>
       <button class="cook-close" type="button" aria-label="Close crafting">×</button>
     </div>
-    <div class="craft-bench"><img class="craft-long" alt=""></div>
+    <div class="craft-bench"><img class="craft-long" alt=""><span class="craft-count" hidden></span></div>
     <div class="craft-row"></div>`;
   opts.host.appendChild(el);
   const resultEl = el.querySelector<HTMLElement>("#craft-result")!;
   const benchEl = el.querySelector<HTMLElement>(".craft-bench")!;
   const longEl = el.querySelector<HTMLImageElement>(".craft-long")!;
   const rowEl = el.querySelector<HTMLElement>(".craft-row")!;
+  const countEl = el.querySelector<HTMLElement>(".craft-count")!;
+  let lastCount = "";
+  const setCount = (txt: string) => {
+    if (txt === lastCount) return;
+    lastCount = txt;
+    countEl.hidden = !txt;
+    countEl.textContent = txt;
+    countEl.classList.remove("pop");
+    if (txt) {
+      void countEl.offsetWidth;
+      countEl.classList.add("pop");
+      sfx.play("ui_click", txt === "GO!" ? 0.9 : 0.6);
+    }
+  };
   el.querySelector<HTMLButtonElement>(".cook-close")!.onclick = () => close();
 
   const recipe = RECIPES[0];
@@ -197,7 +227,12 @@ export function createCraftingUI(opts: {
       if (idx >= 0) bag.splice(idx, 1);
     }
   };
-  const hasFixed = () => recipe.fixed.every(f => count(f.id) >= f.qty);
+  /** Batch size in recipe units: 1 = 5 arrows, 2 = 10, 4 = 20. Bigger batches cost more and add more marks. */
+  const BATCHES = [1, 2, 4] as const;
+  let batch: number = 1;
+  let roundBatch = 1;
+  const canAfford = (units: number) =>
+    recipe.fixed.every(f => count(f.id) >= f.qty * units) && count(tierId ?? "") >= units;
 
   function pickDefaultTier() {
     if (tierId && count(tierId) > 0) return;
@@ -232,7 +267,7 @@ export function createCraftingUI(opts: {
     const star = currentStar();
     if (!playing) longEl.src = recipe.longSprite(star);
     rowEl.replaceChildren();
-    for (const f of recipe.fixed) rowEl.appendChild(chip(f.id, f.qty));
+    for (const f of recipe.fixed) rowEl.appendChild(chip(f.id, f.qty * batch));
     const sep = document.createElement("span");
     sep.className = "craft-sep";
     rowEl.appendChild(sep);
@@ -252,23 +287,42 @@ export function createCraftingUI(opts: {
       };
       rowEl.appendChild(b);
     }
+    const batchEl = document.createElement("div");
+    batchEl.className = "craft-batch";
+    for (const units of BATCHES) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = `${recipe.yield * units}×`;
+      b.title = `Craft ${recipe.yield * units} at once · ${recipe.marks[star] * units} marks`;
+      if (units === batch) b.classList.add("sel");
+      b.disabled = playing;
+      b.onclick = () => {
+        if (playing) return;
+        batch = units;
+        sfx.play("ui_click", 0.5);
+        render();
+      };
+      batchEl.appendChild(b);
+    }
+    rowEl.appendChild(batchEl);
     const act = document.createElement("button");
     act.id = "craft-act";
     act.type = "button";
     const outIcon = getItemIcon(recipe.outputId(star)) ?? recipe.icon;
-    act.innerHTML = `<img class="camp-ico-md" src="${outIcon}" alt=""><span>${playing ? "TAP THE MARKS!" : `CRAFT ×${recipe.yield}`}</span>`;
-    act.disabled = playing || !hasFixed() || count(tierId ?? "") <= 0;
+    act.innerHTML = `<img class="camp-ico-md" src="${outIcon}" alt=""><span>${playing ? "TAP THE MARKS!" : `CRAFT ×${recipe.yield * batch}`}</span>`;
+    act.disabled = playing || !canAfford(batch);
     act.onclick = () => startRound();
     rowEl.appendChild(act);
     if (!playing && !resultEl.dataset.keep) {
-      resultEl.textContent = act.disabled ? "Need 1 Firewood, 1 scrap, 4 Feathers" : `Scrap sets the star · all Perfect = +1★`;
+      resultEl.textContent = act.disabled ? `Need ${batch} Firewood, ${batch} scrap, ${4 * batch} Feathers` : `Scrap sets the star · all Perfect = +1★`;
     }
   }
 
   function startRound() {
-    if (playing || !tierId || !hasFixed() || count(tierId) <= 0) return;
-    for (const f of recipe.fixed) removeN(f.id, f.qty);
-    removeN(tierId, 1);
+    if (playing || !tierId || !canAfford(batch)) return;
+    roundBatch = batch;
+    for (const f of recipe.fixed) removeN(f.id, f.qty * roundBatch);
+    removeN(tierId, roundBatch);
     opts.onBagChanged();
     tierStar = currentStar();
     playing = true;
@@ -276,22 +330,42 @@ export function createCraftingUI(opts: {
     delete resultEl.dataset.keep;
     resultEl.textContent = "Tap each mark as its ring closes!";
     longEl.src = recipe.longSprite(tierStar);
-    const n = recipe.marks[tierStar];
+    const n = recipe.marks[tierStar] * roundBatch;
     const parts = [...recipe.parts].sort(() => Math.random() - 0.5);
     while (parts.length < n) parts.push(recipe.parts[Math.floor(Math.random() * recipe.parts.length)]);
     const [gMin, gMax] = recipe.gap[tierStar];
-    let at = 0.45;
+    let at = COUNTDOWN + 0.25;
+    const dur = recipe.ring[tierStar];
+    const placed: Mark[] = [];
+    // Marks that are on screen at the same time never overlap: keep them at least one mark-width apart.
+    const MIN_DX = 20; // % of bench width (a 54px mark is ~17%)
+    const pickX = (part: CraftPart, spawnAt: number): number => {
+      const live = placed.filter(o => o.spawnAt + o.dur + LATE_GRACE > spawnAt);
+      const toBench = (p: number) => 4 + (p * 92) / 100;
+      const clear = (x: number) => live.every(o => Math.abs(o.x - x) >= MIN_DX);
+      for (let i = 0; i < 24; i++) {
+        const x = toBench(part.x0 + Math.random() * (part.x1 - part.x0));
+        if (clear(x)) return x;
+      }
+      // Part is crowded: fall back to any clear spot along the item.
+      for (let i = 0; i < 40; i++) {
+        const x = toBench(6 + Math.random() * 87);
+        if (clear(x)) return x;
+      }
+      return toBench(part.x0 + (part.x1 - part.x0) / 2);
+    };
     marks = parts.slice(0, n).map(part => {
       const m: Mark = {
         part,
-        x: 4 + ((part.x0 + Math.random() * (part.x1 - part.x0)) * 92) / 100,
+        x: pickX(part, at),
         y: 34 + Math.random() * 32,
         spawnAt: at,
-        dur: recipe.ring[tierStar],
+        dur,
         el: null,
         ringEl: null,
         result: null,
       };
+      placed.push(m);
       at += gMin + Math.random() * (gMax - gMin);
       return m;
     });
@@ -355,9 +429,10 @@ export function createCraftingUI(opts: {
 
   function finishRound() {
     playing = false;
+    setCount("");
     const misses = marks.filter(m => m.result === "miss").length;
     const allPerfect = marks.every(m => m.result === "perfect");
-    const qty = Math.max(0, recipe.yield - misses);
+    const qty = Math.max(0, recipe.yield * roundBatch - misses);
     const outStar = Math.min(3, tierStar + (allPerfect ? 1 : 0)) as 0 | 1 | 2 | 3;
     const outId = recipe.outputId(outStar);
     marks = [];
@@ -386,6 +461,7 @@ export function createCraftingUI(opts: {
   function tick(dt: number) {
     if (!playing || dt <= 0) return;
     t += dt;
+    setCount(t < COUNTDOWN ? String(3 - Math.floor((t / COUNTDOWN) * 3)) : t < COUNTDOWN + 0.45 ? "GO!" : "");
     for (const m of marks) {
       if (m.result) continue;
       if (!m.el && t >= m.spawnAt) spawnMark(m);
@@ -416,6 +492,7 @@ export function createCraftingUI(opts: {
       finishRound();
     }
     el.hidden = true;
+    setCount("");
     for (const node of Array.from(benchEl.querySelectorAll(".craft-mark,.craft-pop-txt,.craft-flash"))) node.remove();
     opts.onLayout();
   }
