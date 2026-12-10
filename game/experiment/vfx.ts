@@ -1,0 +1,1408 @@
+import { Engine } from "@babylonjs/core/Engines/engine";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
+import { sfx } from "./audio";
+import type { getWeaponAbility } from "./equipment";
+import type { Actor, RunState } from "./state";
+import { V, camera, height, scene } from "./world";
+
+const sharedRingMatCache = new Map<string, StandardMaterial>();
+
+export function getSharedGroundRingMat(hex: string): StandardMaterial {
+  let mat = sharedRingMatCache.get(hex);
+  if (!mat) {
+    const tex = new DynamicTexture("RingTex_" + hex, { width: 32, height: 32 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
+    tex.hasAlpha = true;
+    const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+    ctx.clearRect(0, 0, 32, 32);
+    ctx.strokeStyle = hex;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(16, 16, 13, 0, Math.PI * 2);
+    ctx.stroke();
+    tex.update(true);
+    mat = new StandardMaterial("RingMat_" + hex, scene);
+    mat.diffuseTexture = tex;
+    mat.diffuseTexture.hasAlpha = true;
+    mat.useAlphaFromDiffuseTexture = true;
+    mat.opacityTexture = tex;
+    mat.emissiveColor = Color3.FromHexString(hex);
+    mat.disableLighting = true;
+    mat.disableDepthWrite = true;
+    mat.backFaceCulling = false;
+    sharedRingMatCache.set(hex, mat);
+  }
+  return mat;
+}
+
+export function makeGroundRing(name: string, hex: string, radius: number): Mesh {
+  const disc = MeshBuilder.CreateDisc(name, { radius, tessellation: 24 }, scene);
+  disc.rotation.x = Math.PI / 2;
+  disc.material = getSharedGroundRingMat(hex);
+  disc.isPickable = false;
+  disc.isVisible = false;
+  return disc;
+}
+
+function makeStarburstTexture(name: string): DynamicTexture {
+  const tex = new DynamicTexture(name, { width: 32, height: 32 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
+  tex.hasAlpha = true;
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+  ctx.clearRect(0, 0, 32, 32);
+  ctx.strokeStyle = "#f7b529";
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    ctx.beginPath();
+    ctx.moveTo(16, 16);
+    ctx.lineTo(16 + Math.cos(a) * 15, 16 + Math.sin(a) * 15);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = "#fff06b";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(16, 3);
+  ctx.lineTo(16, 29);
+  ctx.moveTo(3, 16);
+  ctx.lineTo(29, 16);
+  ctx.stroke();
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.arc(16, 16, 5.5, 0, Math.PI * 2);
+  ctx.fill();
+  tex.update(true);
+  return tex;
+}
+
+function makeDivinePillarTexture(name: string, innerCore: boolean): DynamicTexture {
+  const tex = new DynamicTexture(name, { width: 64, height: 256 }, scene, false, Texture.BILINEAR_SAMPLINGMODE);
+  tex.hasAlpha = true;
+  const g = tex.getContext() as unknown as CanvasRenderingContext2D;
+  g.clearRect(0, 0, 64, 256);
+  const rays = innerCore ? 6 : 10;
+  for (let i = 0; i < rays; i++) {
+    const rx = (i / rays) * 64;
+    const rw = innerCore ? 9 : 7;
+    const grad = g.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0.0, "rgba(255,220,90,0)");
+    grad.addColorStop(0.18, innerCore ? "rgba(255,244,185,0.22)" : "rgba(255,205,70,0.16)");
+    grad.addColorStop(0.62, innerCore ? "rgba(255,252,225,0.72)" : "rgba(255,224,105,0.52)");
+    grad.addColorStop(0.9, innerCore ? "rgba(255,255,255,0.98)" : "rgba(255,242,155,0.88)");
+    grad.addColorStop(1.0, "rgba(255,255,255,0)");
+    g.fillStyle = grad;
+    g.fillRect(rx, 0, rw, 256);
+  }
+  const baseGrad = g.createLinearGradient(0, 0, 0, 256);
+  baseGrad.addColorStop(0.0, "rgba(255,215,80,0)");
+  baseGrad.addColorStop(0.35, innerCore ? "rgba(255,245,190,0.24)" : "rgba(255,200,65,0.16)");
+  baseGrad.addColorStop(0.84, innerCore ? "rgba(255,255,240,0.75)" : "rgba(255,232,120,0.5)");
+  baseGrad.addColorStop(1.0, "rgba(255,255,255,0)");
+  g.fillStyle = baseGrad;
+  g.fillRect(0, 0, 64, 256);
+  tex.update(true);
+  return tex;
+}
+
+function makeVolumetricMat(name: string, tex: DynamicTexture, hex: string): StandardMaterial {
+  const mat = new StandardMaterial(name, scene);
+  mat.diffuseTexture = tex;
+  mat.diffuseTexture.hasAlpha = true;
+  mat.useAlphaFromDiffuseTexture = true;
+  mat.opacityTexture = tex;
+  mat.alphaMode = Engine.ALPHA_ADD;
+  mat.disableDepthWrite = true;
+  mat.emissiveColor = Color3.FromHexString(hex);
+  mat.disableLighting = true;
+  mat.backFaceCulling = false;
+  return mat;
+}
+
+export function createVfxSystem(state: RunState) {
+  const viewport = document.querySelector("main")!;
+  const smiteFlashEl = document.querySelector<HTMLElement>("#smite-flash")!;
+  const graceFlashEl = document.querySelector<HTMLElement>("#grace-flash")!;
+  const graceFeatherEl = document.querySelector<HTMLImageElement>("#grace-feather-fall")!;
+
+  const gsAuraRing = makeGroundRing("GoldShotAura", "#ffe36e", 10);
+  const steerRing = makeGroundRing("Steer ring", "#f7d45c", 14);
+  const focusRing = makeGroundRing("Focus ring", "#ff5e4d", 18);
+  const graceRedRing = makeGroundRing("GraceRedRing", "#ff2c2c", 18);
+
+  const glint = new DynamicTexture("Glint", { width: 3, height: 3 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
+  {
+    const g = glint.getContext();
+    g.fillStyle = "rgba(255,255,255,.45)";
+    g.fillRect(1, 0, 1, 3);
+    g.fillRect(0, 1, 3, 1);
+    g.fillStyle = "white";
+    g.fillRect(1, 1, 1, 1);
+    glint.update();
+  }
+
+  const dropTex = new DynamicTexture("Droplet", { width: 4, height: 4 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
+  {
+    const g = dropTex.getContext();
+    g.fillStyle = "white";
+    g.fillRect(1, 0, 2, 4);
+    g.fillRect(0, 1, 4, 2);
+    dropTex.update();
+  }
+
+  // Safe deferred disposal & pooling for one-shot ParticleSystems sharing `glint` / `dropTex`.
+  const pendingParticleDispose: ParticleSystem[] = [];
+  const burstPool: ParticleSystem[] = [];
+  const splatterPool: ParticleSystem[] = [];
+  const PARTICLE_POOL_CAP = 40;
+  const PARTICLE_POOL_MAX_IDLE = 14;
+
+  function startOneShotParticles(ps: ParticleSystem, count: number, returnPool?: ParticleSystem[]) {
+    ps.updateSpeed = 1 / 60;
+    ps.manualEmitCount = count;
+    ps.targetStopDuration = 0.04;
+    ps.onAnimationEnd = () => {
+      if (returnPool && returnPool.length < PARTICLE_POOL_MAX_IDLE) {
+        returnPool.push(ps);
+      } else {
+        pendingParticleDispose.push(ps);
+      }
+    };
+    ps.start();
+  }
+
+  function acquirePooledParticles(name: string, tex: DynamicTexture, pool: ParticleSystem[]): ParticleSystem {
+    const recycled = pool.pop();
+    if (recycled) return recycled;
+    const ps = new ParticleSystem(name, PARTICLE_POOL_CAP, scene);
+    ps.particleTexture = tex;
+    ps.emitter = new V(0, 0, 0);
+    return ps;
+  }
+
+  function flushDisposedParticles() {
+    while (pendingParticleDispose.length) {
+      pendingParticleDispose.pop()!.dispose(false);
+    }
+  }
+
+  const starTex = makeStarburstTexture("GoldShotStar");
+  interface FlashSlot {
+    mesh: Mesh;
+    mat: StandardMaterial;
+    born: number;
+    dur: number;
+    baseSize: number;
+    maxScale: number;
+    rotSpeed: number;
+  }
+  const activeFlashes: FlashSlot[] = [];
+  const flashPool: { mesh: Mesh; mat: StandardMaterial }[] = [];
+
+  function acquireFlash(): { mesh: Mesh; mat: StandardMaterial } {
+    const recycled = flashPool.pop();
+    if (recycled) {
+      recycled.mesh.isVisible = true;
+      return recycled;
+    }
+    const mesh = MeshBuilder.CreatePlane("GoldFlash", { size: 1 }, scene);
+    const mat = new StandardMaterial("GoldFlashMat", scene);
+    mat.diffuseTexture = starTex;
+    mat.diffuseTexture.hasAlpha = true;
+    mat.useAlphaFromDiffuseTexture = true;
+    mat.opacityTexture = starTex;
+    mat.alphaMode = Engine.ALPHA_ADD;
+    mat.disableDepthWrite = true;
+    mat.disableLighting = true;
+    mat.backFaceCulling = false;
+    mesh.material = mat;
+    mesh.isPickable = false;
+    return { mesh, mat };
+  }
+
+  function spawnFlashCard(
+    x: number,
+    y: number,
+    z: number,
+    size: number,
+    dur = 0.24,
+    tint = "#fff4a8",
+    maxScale = 1.15,
+    initRot = 0,
+    rotSpeed = 1.2,
+    flat = false,
+    delay = 0
+  ) {
+    const { mesh, mat } = acquireFlash();
+    mesh.position.set(x, y, z - (flat ? 0 : 2.5));
+    mesh.rotation.x = flat ? Math.PI / 2 : 0;
+    mesh.rotation.z = initRot;
+    mesh.scaling.set(size * 0.55, size * 0.55, 1);
+    mat.emissiveColor = Color3.FromHexString(tint);
+    mat.alpha = delay > 0 ? 0 : 1;
+    mesh.isVisible = delay <= 0;
+    activeFlashes.push({ mesh, mat, born: state.time + delay, dur, baseSize: size, maxScale, rotSpeed });
+  }
+
+  interface CombatText3D {
+    mesh: Mesh;
+    mat: StandardMaterial;
+    tex: DynamicTexture;
+    born: number;
+    dur: number;
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    gravity: number;
+    sizeMult: number;
+    peakScale: number;
+    tilt: number;
+  }
+  const activeCombatTexts: CombatText3D[] = [];
+  const combatTextPool: { mesh: Mesh; mat: StandardMaterial; tex: DynamicTexture }[] = [];
+  const TEXT_TEX_W = 320;
+  const TEXT_TEX_H = 112;
+  const TEXT_BASE_W = 108;
+  const TEXT_BASE_H = TEXT_BASE_W * (TEXT_TEX_H / TEXT_TEX_W);
+
+  function acquireCombatText(): { mesh: Mesh; mat: StandardMaterial; tex: DynamicTexture } {
+    const recycled = combatTextPool.pop();
+    if (recycled) {
+      recycled.mesh.isVisible = true;
+      return recycled;
+    }
+    const tex = new DynamicTexture("DmgText3D", { width: TEXT_TEX_W, height: TEXT_TEX_H }, scene, false, Texture.BILINEAR_SAMPLINGMODE);
+    tex.hasAlpha = true;
+    const mesh = MeshBuilder.CreatePlane("CombatText3D", { width: TEXT_BASE_W, height: TEXT_BASE_H }, scene);
+    mesh.rotation.x = Math.PI / 4;
+    mesh.renderingGroupId = 1;
+    mesh.isPickable = false;
+    const mat = new StandardMaterial("CombatText3DMat", scene);
+    mat.diffuseTexture = tex;
+    mat.diffuseTexture.hasAlpha = true;
+    mat.useAlphaFromDiffuseTexture = true;
+    mat.opacityTexture = tex;
+    mat.emissiveColor = new Color3(1, 1, 1);
+    mat.disableLighting = true;
+    mat.disableDepthWrite = true;
+    mat.backFaceCulling = false;
+    mesh.material = mat;
+    return { mesh, mat, tex };
+  }
+
+  let textArcSide = 1;
+
+  function spawnFloatingText(
+    wx: number,
+    wy: number,
+    wz: number,
+    text: string,
+    kind: "normal" | "gold" | "crit" | "heal" | "hurt" = "normal"
+  ) {
+    if (activeCombatTexts.length >= 14) {
+      const oldest = activeCombatTexts.shift()!;
+      oldest.mesh.isVisible = false;
+      combatTextPool.push({ mesh: oldest.mesh, mat: oldest.mat, tex: oldest.tex });
+    }
+    const { mesh, mat, tex } = acquireCombatText();
+    const g = tex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(0, 0, TEXT_TEX_W, TEXT_TEX_H);
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.lineJoin = "round";
+
+    const fontSize = kind === "crit" ? 68 : kind === "gold" ? 58 : kind === "heal" || kind === "hurt" ? 52 : 50;
+    g.font = `600 ${fontSize}px system-ui, sans-serif`;
+
+    if (kind === "crit") {
+      g.strokeStyle = "rgba(255,90,31,0.42)";
+      g.lineWidth = 15;
+      g.strokeText(text, TEXT_TEX_W / 2, TEXT_TEX_H / 2);
+      g.strokeStyle = "#4a0a00";
+      g.lineWidth = 9;
+      g.fillStyle = "#ffbe3b";
+    } else if (kind === "gold") {
+      g.strokeStyle = "rgba(255,210,63,0.38)";
+      g.lineWidth = 13;
+      g.strokeText(text, TEXT_TEX_W / 2, TEXT_TEX_H / 2);
+      g.strokeStyle = "#4d2800";
+      g.lineWidth = 8;
+      g.fillStyle = "#ffea66";
+    } else if (kind === "heal") {
+      g.strokeStyle = "#08290e";
+      g.lineWidth = 7;
+      g.fillStyle = "#74f788";
+    } else if (kind === "hurt") {
+      g.strokeStyle = "#2b0704";
+      g.lineWidth = 7;
+      g.fillStyle = "#ff7b6b";
+    } else {
+      g.strokeStyle = "#000000";
+      g.lineWidth = 7;
+      g.fillStyle = "#fff8e6";
+    }
+    g.strokeText(text, TEXT_TEX_W / 2, TEXT_TEX_H / 2);
+    g.fillText(text, TEXT_TEX_W / 2, TEXT_TEX_H / 2);
+    tex.update(true);
+
+    const sizeMult = kind === "crit" ? 138 / TEXT_BASE_W : kind === "gold" ? 123 / TEXT_BASE_W : 1;
+    mat.alpha = 1;
+
+    textArcSide = -textArcSide;
+    const side = kind === "heal" ? (Math.random() < 0.5 ? -1 : 1) : textArcSide;
+    const vx = side * (32 + Math.random() * 24) * (kind === "crit" ? 1.25 : 1);
+    const vz = (Math.random() - 0.35) * 24;
+    const vy = (kind === "crit" ? 132 : kind === "gold" ? 114 : 98) + Math.random() * 16;
+    const startX = wx + side * 8;
+    const startY = height(wx, wz) + Math.max(24, wy * 0.62);
+    const startZ = wz - 8;
+    mesh.position.set(startX, startY, startZ);
+    mesh.scaling.set(0.4 * sizeMult, 0.4 * sizeMult, 1);
+
+    activeCombatTexts.push({
+      mesh,
+      mat,
+      tex,
+      born: state.time,
+      dur: kind === "crit" ? 1.05 : 0.9,
+      x: startX,
+      y: startY,
+      z: startZ,
+      vx,
+      vy,
+      vz,
+      gravity: kind === "crit" ? -235 : -215,
+      sizeMult,
+      peakScale: kind === "crit" ? 1.48 : kind === "gold" ? 1.24 : 1.15,
+      tilt: side * (kind === "crit" ? -0.14 : -0.07),
+    });
+  }
+
+  const swooshTex = new DynamicTexture("WeaponSwooshTex", { width: 48, height: 48 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
+  {
+    swooshTex.hasAlpha = true;
+    const g = swooshTex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(0, 0, 48, 48);
+    const steps = 18;
+    for (let i = 0; i < steps; i++) {
+      const k0 = i / steps;
+      const k1 = (i + 1) / steps;
+      const a0 = -1.25 + k0 * 2.15;
+      const a1 = -1.25 + k1 * 2.15;
+      const alpha = Math.pow(k1, 1.8) * 0.95;
+      const width = 1.5 + Math.pow(k1, 1.3) * 6.5;
+      g.strokeStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
+      g.lineWidth = width;
+      g.lineCap = "round";
+      g.beginPath();
+      g.arc(24, 24, 16.5, a0, a1);
+      g.stroke();
+    }
+    swooshTex.update(true);
+  }
+
+  const activeSwooshes: {
+    mesh: Mesh;
+    mat: StandardMaterial;
+    born: number;
+    dur: number;
+    spinSpeed: number;
+    baseScale: number;
+    flipY: number;
+  }[] = [];
+  const swooshPool: { mesh: Mesh; mat: StandardMaterial }[] = [];
+
+  function acquireSwoosh(): { mesh: Mesh; mat: StandardMaterial } {
+    const recycled = swooshPool.pop();
+    if (recycled) {
+      recycled.mesh.isVisible = true;
+      return recycled;
+    }
+    const mesh = MeshBuilder.CreatePlane("WeaponSwoosh", { size: 1 }, scene);
+    mesh.rotation.x = Math.PI / 2.25;
+    const mat = new StandardMaterial("WeaponSwooshMat", scene);
+    mat.diffuseTexture = swooshTex;
+    mat.diffuseTexture.hasAlpha = true;
+    mat.useAlphaFromDiffuseTexture = true;
+    mat.opacityTexture = swooshTex;
+    mat.alphaMode = Engine.ALPHA_ADD;
+    mat.disableDepthWrite = true;
+    mat.emissiveColor = new Color3(1, 1, 1);
+    mat.disableLighting = true;
+    mat.backFaceCulling = false;
+    mesh.material = mat;
+    mesh.isPickable = false;
+    return { mesh, mat };
+  }
+
+  let swooshFlip = 1;
+  function spawnWeaponSwoosh(x: number, z: number, aimX: number, aimZ: number, dual = false, size = 34, tintHex = "#ffffff") {
+    const baseAngle = Math.atan2(-(aimZ - z) * Math.SQRT1_2, aimX - x);
+    const makeOne = (sign: number, offsetAngle: number, scale: number, dur: number, spin = 9.5, delay = 0) => {
+      const { mesh, mat } = acquireSwoosh();
+      const ang = baseAngle + offsetAngle;
+      mesh.position.set(x + Math.cos(ang) * 9, height(x, z) + 15, z - Math.sin(ang) * 9 * Math.SQRT2 - 1.5);
+      mesh.rotation.z = ang - sign * 0.65;
+      const flipY = sign < 0 ? -1 : 1;
+      const s = size * scale * 0.78;
+      mesh.scaling.set(s, flipY * s, 1);
+      mat.emissiveColor = Color3.FromHexString(tintHex);
+      mat.alpha = delay > 0 ? 0 : 0.92;
+      mesh.isVisible = delay <= 0;
+      activeSwooshes.push({ mesh, mat, born: state.time + delay, dur, spinSpeed: sign * spin, baseScale: size * scale, flipY });
+    };
+    swooshFlip = -swooshFlip;
+    makeOne(swooshFlip, 0, 1.0, 0.16);
+    if (dual) {
+      makeOne(-swooshFlip, swooshFlip * 0.25, 0.88, 0.19);
+    }
+  }
+
+  const abilityRingTex = new DynamicTexture("AbilityRingTex", { width: 64, height: 64 }, scene, false, Texture.BILINEAR_SAMPLINGMODE);
+  {
+    abilityRingTex.hasAlpha = true;
+    const g = abilityRingTex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(0, 0, 64, 64);
+    const grad = g.createRadialGradient(32, 32, 16, 32, 32, 31);
+    grad.addColorStop(0, "rgba(255,255,255,0)");
+    grad.addColorStop(0.55, "rgba(255,255,255,0.28)");
+    grad.addColorStop(0.78, "rgba(255,255,255,0.96)");
+    grad.addColorStop(0.89, "rgba(255,255,255,0.68)");
+    grad.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    abilityRingTex.update(true);
+  }
+
+  const abilityStreakTex = new DynamicTexture("AbilityStreakTex", { width: 64, height: 24 }, scene, false, Texture.BILINEAR_SAMPLINGMODE);
+  {
+    abilityStreakTex.hasAlpha = true;
+    const g = abilityStreakTex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(0, 0, 64, 24);
+    const halo = g.createLinearGradient(0, 12, 64, 12);
+    halo.addColorStop(0, "rgba(255,255,255,0)");
+    halo.addColorStop(0.35, "rgba(255,255,255,0.55)");
+    halo.addColorStop(0.76, "rgba(255,255,255,0.95)");
+    halo.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = halo;
+    g.beginPath();
+    g.moveTo(2, 12);
+    g.quadraticCurveTo(38, 2, 63, 12);
+    g.quadraticCurveTo(38, 22, 2, 12);
+    g.closePath();
+    g.fill();
+    g.fillStyle = "rgba(255,255,255,0.98)";
+    g.beginPath();
+    g.moveTo(12, 12);
+    g.quadraticCurveTo(42, 7.5, 60, 12);
+    g.quadraticCurveTo(42, 16.5, 12, 12);
+    g.closePath();
+    g.fill();
+    abilityStreakTex.update(true);
+  }
+
+  interface AbilityRingSlot {
+    mesh: Mesh;
+    mat: StandardMaterial;
+    born: number;
+    dur: number;
+    startSize: number;
+    endSize: number;
+    spinSpeed: number;
+    peakAlpha: number;
+  }
+  const activeAbilityRings: AbilityRingSlot[] = [];
+  const abilityRingPool: { mesh: Mesh; mat: StandardMaterial }[] = [];
+
+  function acquireAbilityRing(): { mesh: Mesh; mat: StandardMaterial } {
+    const recycled = abilityRingPool.pop();
+    if (recycled) return recycled;
+    const mesh = MeshBuilder.CreatePlane("AbilityRing", { size: 1 }, scene);
+    mesh.rotation.x = Math.PI / 2;
+    const mat = new StandardMaterial("AbilityRingMat", scene);
+    mat.diffuseTexture = abilityRingTex;
+    mat.diffuseTexture.hasAlpha = true;
+    mat.useAlphaFromDiffuseTexture = true;
+    mat.opacityTexture = abilityRingTex;
+    mat.alphaMode = Engine.ALPHA_ADD;
+    mat.disableDepthWrite = true;
+    mat.disableLighting = true;
+    mat.backFaceCulling = false;
+    mesh.material = mat;
+    mesh.isPickable = false;
+    return { mesh, mat };
+  }
+
+  function spawnAbilityRing(
+    x: number,
+    z: number,
+    startSize: number,
+    endSize: number,
+    dur: number,
+    colorHex: string,
+    spinSpeed = 0,
+    delay = 0,
+    peakAlpha = 0.95,
+    yLift = 1.4
+  ) {
+    const { mesh, mat } = acquireAbilityRing();
+    mesh.position.set(x, height(x, z) + yLift, z);
+    mesh.rotation.y = Math.random() * Math.PI * 2;
+    mesh.scaling.set(startSize, startSize, 1);
+    mat.emissiveColor = Color3.FromHexString(colorHex);
+    mat.alpha = delay > 0 ? 0 : peakAlpha;
+    mesh.isVisible = delay <= 0;
+    activeAbilityRings.push({
+      mesh,
+      mat,
+      born: state.time + delay,
+      dur,
+      startSize,
+      endSize,
+      spinSpeed,
+      peakAlpha,
+    });
+  }
+
+  interface AbilityStreakSlot {
+    mesh: Mesh;
+    mat: StandardMaterial;
+    born: number;
+    dur: number;
+    x0: number;
+    y0: number;
+    z0: number;
+    dx: number;
+    dy: number;
+    dz: number;
+    length: number;
+    thickness: number;
+    growLength: number;
+    peakAlpha: number;
+  }
+  const activeStreaks: AbilityStreakSlot[] = [];
+  const streakPool: { mesh: Mesh; mat: StandardMaterial }[] = [];
+
+  function acquireStreak(): { mesh: Mesh; mat: StandardMaterial } {
+    const recycled = streakPool.pop();
+    if (recycled) return recycled;
+    const mesh = MeshBuilder.CreatePlane("AbilityStreak", { size: 1 }, scene);
+    const mat = new StandardMaterial("AbilityStreakMat", scene);
+    mat.diffuseTexture = abilityStreakTex;
+    mat.diffuseTexture.hasAlpha = true;
+    mat.useAlphaFromDiffuseTexture = true;
+    mat.opacityTexture = abilityStreakTex;
+    mat.alphaMode = Engine.ALPHA_ADD;
+    mat.disableDepthWrite = true;
+    mat.disableLighting = true;
+    mat.backFaceCulling = false;
+    mesh.material = mat;
+    mesh.isPickable = false;
+    return { mesh, mat };
+  }
+
+  function spawnAbilityStreak(opts: {
+    x0: number;
+    y0: number;
+    z0: number;
+    x1?: number;
+    y1?: number;
+    z1?: number;
+    length: number;
+    thickness: number;
+    angleZ: number;
+    flat?: boolean;
+    dur: number;
+    colorHex: string;
+    delay?: number;
+    growLength?: number;
+    peakAlpha?: number;
+  }) {
+    const { mesh, mat } = acquireStreak();
+    const delay = opts.delay ?? 0;
+    const peakAlpha = opts.peakAlpha ?? 1;
+    mesh.position.set(opts.x0, opts.y0, opts.z0);
+    mesh.rotation.x = opts.flat ? Math.PI / 2 : 0;
+    mesh.rotation.y = 0;
+    mesh.rotation.z = opts.angleZ;
+    mesh.scaling.set(opts.length, opts.thickness, 1);
+    mat.emissiveColor = Color3.FromHexString(opts.colorHex);
+    mat.alpha = delay > 0 ? 0 : peakAlpha;
+    mesh.isVisible = delay <= 0;
+    activeStreaks.push({
+      mesh,
+      mat,
+      born: state.time + delay,
+      dur: opts.dur,
+      x0: opts.x0,
+      y0: opts.y0,
+      z0: opts.z0,
+      dx: (opts.x1 ?? opts.x0) - opts.x0,
+      dy: (opts.y1 ?? opts.y0) - opts.y0,
+      dz: (opts.z1 ?? opts.z0) - opts.z0,
+      length: opts.length,
+      thickness: opts.thickness,
+      growLength: opts.growLength ?? 0.35,
+      peakAlpha,
+    });
+  }
+
+  function spawnWhirlwindArc(x: number, z: number, radius: number, initAngle: number, spin: number, tintHex: string, dur = 0.3, delay = 0) {
+    const { mesh, mat } = acquireSwoosh();
+    mesh.position.set(x, height(x, z) + 14, z - 1.5);
+    mesh.rotation.z = initAngle;
+    const s = radius * 1.55;
+    mesh.scaling.set(s, s, 1);
+    mat.emissiveColor = Color3.FromHexString(tintHex);
+    mat.alpha = delay > 0 ? 0 : 0.96;
+    mesh.isVisible = delay <= 0;
+    activeSwooshes.push({ mesh, mat, born: state.time + delay, dur, spinSpeed: spin, baseScale: s, flipY: 1 });
+  }
+
+  function spawnBurst(x: number, z: number, color: Color4, count = 18, radius = 16, secondary?: Color4) {
+    const ps = acquirePooledParticles("Burst", glint, burstPool);
+    (ps.emitter as InstanceType<typeof V>).set(x, height(x, z) + 16, z - 2);
+    ps.minEmitBox.set(-radius * 0.35, -3, -2);
+    ps.maxEmitBox.set(radius * 0.35, 8, 2);
+    ps.direction1.set(-radius * 1.5, 12, -radius);
+    ps.direction2.set(radius * 1.5, 36, radius);
+    ps.minEmitPower = 0.85;
+    ps.maxEmitPower = 1.8;
+    ps.gravity.set(0, -32, 0);
+    ps.minSize = 1.8;
+    ps.maxSize = 4.2;
+    ps.minLifeTime = 0.2;
+    ps.maxLifeTime = 0.44;
+    ps.color1.copyFrom(color);
+    if (secondary) ps.color2.copyFrom(secondary);
+    else ps.color2.set(1, 1, 0.92, 1);
+    ps.colorDead.set(color.r, color.g, color.b, 0);
+    ps.blendMode = ParticleSystem.BLENDMODE_ADD;
+    startOneShotParticles(ps, Math.min(PARTICLE_POOL_CAP, count), burstPool);
+  }
+
+  function spawnSplatter(x: number, z: number, kind: "blood" | "slime", count = 24, power = 1) {
+    const ps = acquirePooledParticles("Splatter", dropTex, splatterPool);
+    (ps.emitter as InstanceType<typeof V>).set(x, height(x, z) + 14, z - 1.5);
+    ps.minEmitBox.set(-5, -2, -2);
+    ps.maxEmitBox.set(5, 8, 2);
+    ps.direction1.set(-26 * power, 18 * power, -18 * power);
+    ps.direction2.set(26 * power, 48 * power, 18 * power);
+    ps.minEmitPower = 0.7;
+    ps.maxEmitPower = 1.55;
+    ps.gravity.set(0, -110, 0);
+    ps.minSize = 2.0;
+    ps.maxSize = 4.2;
+    ps.minLifeTime = 0.28;
+    ps.maxLifeTime = 0.56;
+    if (kind === "slime") {
+      ps.color1.set(0.58, 0.84, 0.25, 0.95);
+      ps.color2.set(0.78, 0.95, 0.42, 0.95);
+      ps.colorDead.set(0.35, 0.55, 0.14, 0);
+    } else {
+      ps.color1.set(0.78, 0.08, 0.08, 0.96);
+      ps.color2.set(0.48, 0.03, 0.04, 0.96);
+      ps.colorDead.set(0.32, 0.02, 0.02, 0);
+    }
+    ps.blendMode = ParticleSystem.BLENDMODE_STANDARD;
+    startOneShotParticles(ps, Math.min(PARTICLE_POOL_CAP, count), splatterPool);
+  }
+
+  function spawnGoldShotChargeVfx(x: number, z: number) {
+    const y = height(x, z);
+    spawnFlashCard(x, y + 23, z, 18, 0.24, "#ffffff", 1.15, 0, 2.2);
+    spawnFlashCard(x, y + 23, z + 0.1, 24, 0.3, "#fff06b", 1.25, Math.PI / 4, -1.8);
+    spawnFlashCard(x, y + 23, z + 0.2, 30, 0.36, "#f7b529", 1.3, Math.PI / 8, 1.1);
+    spawnFlashCard(x, y + 1.2, z, 24, 0.32, "#ffd954", 1.35, 0, 1.5, true);
+    const ps = acquirePooledParticles("GSCharge", glint, burstPool);
+    (ps.emitter as InstanceType<typeof V>).set(x, y + 6, z - 2);
+    ps.minEmitBox.set(-8, 0, -2);
+    ps.maxEmitBox.set(8, 6, 2);
+    ps.direction1.set(-9, 36, -5);
+    ps.direction2.set(9, 64, 5);
+    ps.minEmitPower = 0.65;
+    ps.maxEmitPower = 1.25;
+    ps.gravity.set(0, 0, 0);
+    ps.minSize = 1.8;
+    ps.maxSize = 4.2;
+    ps.minLifeTime = 0.22;
+    ps.maxLifeTime = 0.48;
+    ps.color1.set(1, 0.88, 0.22, 1);
+    ps.color2.set(1, 1, 0.96, 1);
+    ps.colorDead.set(1, 0.72, 0.08, 0);
+    ps.blendMode = ParticleSystem.BLENDMODE_ADD;
+    startOneShotParticles(ps, 34, burstPool);
+  }
+
+  function spawnGoldShotImpactVfx(x: number, z: number) {
+    const y = height(x, z);
+    spawnFlashCard(x, y + 20, z, 18, 0.18, "#ffffff", 1.15, 0, 3.0);
+    spawnFlashCard(x, y + 20, z + 0.1, 25, 0.25, "#fff275", 1.22, Math.PI / 4, -2.4);
+    spawnFlashCard(x, y + 20, z + 0.2, 31, 0.32, "#f7b529", 1.28, Math.PI / 8, 1.5);
+    spawnFlashCard(x, y + 1.2, z, 24, 0.26, "#ffe46b", 1.45, 0, -1.8, true);
+    spawnBurst(x, z, new Color4(1, 0.85, 0.16, 1), 32, 16, new Color4(1, 1, 1, 1));
+    state.shakeMag = Math.max(state.shakeMag, 2.2);
+  }
+
+  function spawnWeaponSpecialVfx(
+    ab: NonNullable<ReturnType<typeof getWeaponAbility>>,
+    target: Actor,
+    hitList: Actor[],
+    gsTriggered: boolean
+  ) {
+    const hx = state.hero.x;
+    const hz = state.hero.z;
+    const hy = height(hx, hz);
+    const tx = target.x;
+    const tz = target.z;
+    const ty = height(tx, tz);
+
+    if (ab.kind === "slam") {
+      const rad = ab.aoeRadius ?? 48;
+      spawnWeaponSwoosh(hx, hz, tx, tz, false, 52, "#ffbe55");
+      spawnAbilityRing(hx, hz, 16, rad * 2.25, 0.34, "#ff9d2e", 2.4, 0, 0.98, 1.3);
+      spawnAbilityRing(hx, hz, 10, rad * 1.75, 0.28, "#fff2a6", -3.2, 0.045, 0.92, 1.7);
+      spawnFlashCard(hx, hy + 1.5, hz, 44, 0.32, "#ffaa33", 1.55, 0, 1.6, true);
+      spawnFlashCard((hx + tx) * 0.5, hy + 16, (hz + tz) * 0.5, 34, 0.24, "#fff4b8", 1.25, Math.PI / 8, -2.6);
+      spawnBurst(hx, hz, new Color4(1, 0.72, 0.2, 1), 30, rad * 0.65, new Color4(1, 0.96, 0.65, 1));
+      spawnBurst(hx, hz, new Color4(0.58, 0.36, 0.16, 0.95), 18, rad * 0.5, new Color4(0.95, 0.45, 0.12, 0.95));
+      for (const en of hitList) {
+        if (gsTriggered) spawnGoldShotImpactVfx(en.x, en.z);
+        else {
+          spawnFlashCard(en.x, height(en.x, en.z) + 18, en.z, 26, 0.22, "#ffd166", 1.2, Math.random(), 2.2);
+          spawnBurst(en.x, en.z, new Color4(1, 0.68, 0.22, 1), 14, 14, new Color4(1, 0.95, 0.7, 1));
+        }
+      }
+      state.shakeMag = Math.max(state.shakeMag, gsTriggered ? 4.5 : 3.7);
+      return;
+    }
+
+    if (ab.kind === "flurry") {
+      const slashSpecs = [
+        { ang: -0.72, delay: 0, col: "#8ef6ff", ox: -3, oy: 18 },
+        { ang: 0.74, delay: 0.055, col: "#ffffff", ox: 3, oy: 20 },
+        { ang: 0.06, delay: 0.11, col: "#5ce8ff", ox: 0, oy: 16 },
+      ];
+      for (const s of slashSpecs) {
+        spawnAbilityStreak({
+          x0: tx + s.ox,
+          y0: ty + s.oy,
+          z0: tz - 3,
+          length: 44,
+          thickness: 9.5,
+          angleZ: s.ang,
+          dur: 0.18,
+          colorHex: s.col,
+          delay: s.delay,
+          growLength: 0.45,
+        });
+        spawnFlashCard(tx + s.ox, ty + s.oy, tz, 24, 0.16, s.col, 1.18, s.ang, 3.6, false, s.delay);
+      }
+      spawnWeaponSwoosh(hx, hz, tx, tz, true, 38, "#aef8ff");
+      spawnAbilityRing(hx, hz, 14, 48, 0.34, "#66f7c8", 8.5, 0, 0.9, 1.5);
+      spawnBurst(hx, hz, new Color4(0.45, 0.98, 0.85, 1), 16, 15, new Color4(0.85, 1, 1, 1));
+      if (gsTriggered) spawnGoldShotImpactVfx(tx, tz);
+      else spawnBurst(tx, tz, new Color4(0.55, 0.95, 1, 1), 22, 16, new Color4(1, 1, 1, 1));
+      state.shakeMag = Math.max(state.shakeMag, gsTriggered ? 3.5 : 2.3);
+      return;
+    }
+
+    if (ab.kind === "cleave") {
+      const rad = ab.aoeRadius ?? 46;
+      const startAng = Math.atan2(-(tz - hz) * Math.SQRT1_2, tx - hx);
+      spawnWhirlwindArc(hx, hz, rad, startAng, 19.5, "#ffe484", 0.3, 0);
+      spawnWhirlwindArc(hx, hz, rad * 0.94, startAng + Math.PI, 19.5, "#ffffff", 0.3, 0);
+      spawnWhirlwindArc(hx, hz, rad * 0.82, startAng + Math.PI * 0.5, 22, "#ffca4b", 0.24, 0.055);
+      spawnAbilityRing(hx, hz, 18, rad * 2.15, 0.32, "#ffd966", 11, 0, 0.95, 1.4);
+      spawnAbilityRing(hx, hz, 14, rad * 1.85, 0.26, "#ffffff", -9, 0.04, 0.78, 1.8);
+      spawnBurst(hx, hz, new Color4(1, 0.9, 0.45, 1), 26, rad * 0.62, new Color4(1, 1, 0.92, 1));
+      for (const en of hitList) {
+        const ey = height(en.x, en.z);
+        spawnAbilityStreak({
+          x0: en.x,
+          y0: ey + 17,
+          z0: en.z - 2.5,
+          length: 36,
+          thickness: 8.5,
+          angleZ: (Math.random() - 0.5) * 1.2,
+          dur: 0.18,
+          colorHex: "#fff2a6",
+          growLength: 0.35,
+        });
+        if (gsTriggered) spawnGoldShotImpactVfx(en.x, en.z);
+        else spawnBurst(en.x, en.z, new Color4(1, 0.84, 0.35, 1), 14, 13, new Color4(1, 1, 1, 1));
+      }
+      state.shakeMag = Math.max(state.shakeMag, gsTriggered ? 3.8 : 2.9);
+      return;
+    }
+
+    if (ab.kind === "volley") {
+      const dx = tx - hx;
+      const dz = tz - hz;
+      const len = Math.max(1, Math.hypot(dx, dz));
+      const nx = dx / len;
+      const nz = dz / len;
+      const screenAng = Math.atan2(-dz * Math.SQRT1_2, dx);
+      spawnFlashCard(hx + nx * 10, hy + 17, hz + nz * 10, 22, 0.16, "#8ef4ff", 1.25, screenAng, 2.5);
+      spawnAbilityStreak({
+        x0: hx + nx * 8,
+        y0: hy + 16,
+        z0: hz + nz * 8,
+        x1: tx + nx * 38,
+        y1: ty + 16,
+        z1: tz + nz * 38,
+        length: 54,
+        thickness: 12,
+        angleZ: screenAng,
+        flat: true,
+        dur: 0.17,
+        colorHex: gsTriggered ? "#ffe259" : "#62e6ff",
+        growLength: 0.2,
+      });
+      spawnAbilityStreak({
+        x0: hx + nx * 10,
+        y0: hy + 17,
+        z0: hz + nz * 10,
+        x1: tx + nx * 42,
+        y1: ty + 17,
+        z1: tz + nz * 42,
+        length: 44,
+        thickness: 5.5,
+        angleZ: screenAng,
+        flat: true,
+        dur: 0.16,
+        colorHex: "#ffffff",
+        growLength: 0.15,
+      });
+      spawnFlashCard(tx, ty + 18, tz, 34, 0.24, "#ffffff", 1.35, screenAng, 3.2, false, 0.05);
+      spawnFlashCard(tx + nx * 10, ty + 18, tz + nz * 10, 42, 0.28, gsTriggered ? "#ffd54a" : "#5ce6ff", 1.4, screenAng + 0.4, -2.4, false, 0.05);
+      spawnAbilityRing(tx, tz, 10, 44, 0.28, gsTriggered ? "#ffd95e" : "#6ceaff", 4, 0.05, 0.92, 1.5);
+      if (gsTriggered) spawnGoldShotImpactVfx(tx, tz);
+      else spawnBurst(tx + nx * 12, tz + nz * 12, new Color4(0.48, 0.92, 1, 1), 24, 18, new Color4(1, 1, 1, 1));
+      state.shakeMag = Math.max(state.shakeMag, gsTriggered ? 3.5 : 2.4);
+      return;
+    }
+
+    spawnWeaponSwoosh(hx, hz, tx, tz, false, 44, "#ffe27a");
+    spawnAbilityStreak({
+      x0: tx,
+      y0: ty + 28,
+      z0: tz - 3,
+      length: 56,
+      thickness: 14,
+      angleZ: Math.PI / 2,
+      dur: 0.24,
+      colorHex: "#ffd54a",
+      growLength: 0.3,
+    });
+    spawnAbilityStreak({
+      x0: tx,
+      y0: ty + 28,
+      z0: tz - 3.2,
+      length: 48,
+      thickness: 6,
+      angleZ: Math.PI / 2,
+      dur: 0.2,
+      colorHex: "#ffffff",
+      growLength: 0.25,
+    });
+    spawnAbilityRing(tx, tz, 12, 46, 0.3, "#ffcf40", 3, 0, 0.95, 1.4);
+    spawnFlashCard(tx, ty + 20, tz, 36, 0.25, "#fff4b0", 1.35, 0, 2.4);
+    if (gsTriggered) spawnGoldShotImpactVfx(tx, tz);
+    else spawnBurst(tx, tz, new Color4(1, 0.82, 0.3, 1), 22, 16, new Color4(1, 1, 1, 1));
+    state.shakeMag = Math.max(state.shakeMag, gsTriggered ? 3.6 : 2.6);
+  }
+
+  const lvlOuterTex = makeDivinePillarTexture("LvlOuterPillarTex", false);
+  const lvlCoreTex = makeDivinePillarTexture("LvlCorePillarTex", true);
+  const sharedLvlOuterMat = makeVolumetricMat("LvlOuterPillarMat", lvlOuterTex, "#ffcf4a");
+  const sharedLvlCoreMat = makeVolumetricMat("LvlCorePillarMat", lvlCoreTex, "#fffbe0");
+  const sharedLvlFlareMat = makeVolumetricMat("LvlFlareConeMat", lvlOuterTex, "#ffe47a");
+
+  interface LvlPillarAnim {
+    born: number;
+    dur: number;
+    impacted: boolean;
+    ox: number;
+    oz: number;
+    outerCyl: Mesh;
+    coreCyl: Mesh;
+    flareCone: Mesh;
+    ring1: Mesh;
+    ring2: Mesh;
+  }
+  const activeLvlPillars: LvlPillarAnim[] = [];
+  const scheduledLvlCasts: { at: number; index: number; total: number; ox: number; oz: number }[] = [];
+  let graceAnim: { born: number; dur: number; landed: boolean; wx: number; wz: number } | null = null;
+
+  function disposeLvlPillar(p: LvlPillarAnim) {
+    p.outerCyl.dispose(false, false);
+    p.coreCyl.dispose(false, false);
+    p.flareCone.dispose(false, false);
+    p.ring1.dispose(false, false);
+    p.ring2.dispose(false, false);
+  }
+
+  function clearLevelUpVfx() {
+    scheduledLvlCasts.length = 0;
+    while (activeLvlPillars.length) disposeLvlPillar(activeLvlPillars.pop()!);
+  }
+
+  function clearGraceReviveVfx() {
+    graceAnim = null;
+    graceRedRing.isVisible = false;
+    graceFeatherEl.hidden = true;
+  }
+
+  function spawnOneLevelUpPillar(ox: number, oz: number, castIndex: number) {
+    const outerCyl = MeshBuilder.CreateCylinder(
+      "LevelUpOuterCyl",
+      { height: 640, diameterTop: 7.5, diameterBottom: 14, tessellation: 20, cap: Mesh.NO_CAP },
+      scene
+    );
+    outerCyl.material = sharedLvlOuterMat;
+    outerCyl.isPickable = false;
+
+    const coreCyl = MeshBuilder.CreateCylinder(
+      "LevelUpCoreCyl",
+      { height: 640, diameterTop: 2.8, diameterBottom: 6, tessellation: 16, cap: Mesh.NO_CAP },
+      scene
+    );
+    coreCyl.material = sharedLvlCoreMat;
+    coreCyl.isPickable = false;
+
+    const flareCone = MeshBuilder.CreateCylinder(
+      "LevelUpFlareCone",
+      { height: 14, diameterTop: 21, diameterBottom: 6, tessellation: 20, cap: Mesh.NO_CAP },
+      scene
+    );
+    flareCone.material = sharedLvlFlareMat;
+    flareCone.isPickable = false;
+    flareCone.isVisible = false;
+
+    const ring1 = makeGroundRing("LevelUpRing1", "#ffe87a", 6.5);
+    const ring2 = makeGroundRing("LevelUpRing2", "#ffffff", 4.8);
+
+    activeLvlPillars.push({
+      born: state.time,
+      dur: 1.25,
+      impacted: false,
+      ox,
+      oz,
+      outerCyl,
+      coreCyl,
+      flareCone,
+      ring1,
+      ring2,
+    });
+
+    sfx.play("level_thunder", 0.92 + Math.min(0.08, castIndex * 0.02));
+    if (castIndex === 0) {
+      sfx.play("level_holy");
+      sfx.play("level_choir");
+      smiteFlashEl.style.transition = "none";
+      smiteFlashEl.style.opacity = "0.22";
+      void smiteFlashEl.offsetHeight;
+      smiteFlashEl.style.transition = "opacity 0.7s ease-out";
+      smiteFlashEl.style.opacity = "0";
+      spawnFloatingText(state.hero.x, 54, state.hero.z, `LEVEL ${state.level}!`, "crit");
+    }
+    state.shakeMag = Math.max(state.shakeMag, 1.8);
+  }
+
+  function triggerLevelUpVfx(reachedLevel: number) {
+    const count = Math.max(1, Math.min(12, reachedLevel));
+    for (let i = 0; i < count; i++) {
+      const ang = (i / Math.max(1, count - 1)) * Math.PI * 2 + Math.random() * 0.4;
+      const dist = i === 0 ? 0 : 4 + (i % 3) * 2.5;
+      scheduledLvlCasts.push({
+        at: state.time + i * 0.22,
+        index: i,
+        total: count,
+        ox: Math.cos(ang) * dist,
+        oz: Math.sin(ang) * dist,
+      });
+    }
+  }
+
+  function triggerGraceReviveVfx() {
+    graceAnim = { born: state.time, dur: 1.45, landed: false, wx: state.hero.x, wz: state.hero.z };
+    graceRedRing.isVisible = true;
+    graceFeatherEl.hidden = false;
+    state.shakeMag = Math.max(state.shakeMag, 4.0);
+    graceFlashEl.style.transition = "none";
+    graceFlashEl.style.opacity = "0.86";
+    void graceFlashEl.offsetHeight;
+    graceFlashEl.style.transition = "opacity 0.9s ease-out";
+    graceFlashEl.style.opacity = "0";
+    const y = height(state.hero.x, state.hero.z);
+    spawnFlashCard(state.hero.x, y + 22, state.hero.z, 26, 0.42, "#ff3636", 1.5, 0, 2.2);
+    spawnFlashCard(state.hero.x, y + 22, state.hero.z + 0.1, 34, 0.52, "#ff7878", 1.6, Math.PI / 4, -1.7);
+    spawnFlashCard(state.hero.x, y + 1.2, state.hero.z, 32, 0.55, "#e61919", 1.75, 0, 1.4, true);
+    spawnBurst(state.hero.x, state.hero.z, new Color4(1, 0.16, 0.16, 1), 40, 24, new Color4(1, 0.52, 0.42, 1));
+    spawnFloatingText(state.hero.x, 48, state.hero.z, "GRACE!", "hurt");
+  }
+
+  function triggerSmiteScreenFlash() {
+    smiteFlashEl.style.transition = "none";
+    smiteFlashEl.style.opacity = "0.92";
+    void smiteFlashEl.offsetHeight;
+    smiteFlashEl.style.transition = "opacity 0.55s ease-out";
+    smiteFlashEl.style.opacity = "0";
+  }
+
+  function prewarmVfx(): () => void {
+    const warmText = acquireCombatText();
+    warmText.mesh.position.set(state.hero.x, 30, state.hero.z);
+    warmText.mat.alpha = 0.01;
+    const warmFlash = acquireFlash();
+    warmFlash.mesh.position.set(state.hero.x, 20, state.hero.z);
+    warmFlash.mat.alpha = 0.01;
+    const warmSwoosh = acquireSwoosh();
+    warmSwoosh.mesh.position.set(state.hero.x, 20, state.hero.z);
+    warmSwoosh.mat.alpha = 0.01;
+    return () => {
+      warmText.mesh.isVisible = false;
+      combatTextPool.push(warmText);
+      warmFlash.mesh.isVisible = false;
+      flashPool.push(warmFlash);
+      warmSwoosh.mesh.isVisible = false;
+      swooshPool.push(warmSwoosh);
+    };
+  }
+
+  function tickVfx(dt: number) {
+    const { hero, time } = state;
+
+    if (state.goldShotsOn && hero.hp > 0) {
+      gsAuraRing.isVisible = true;
+      gsAuraRing.position.set(hero.x, height(hero.x, hero.z) + 0.6, hero.z);
+      const pulse = 0.92 + Math.sin(time * 12) * 0.14;
+      gsAuraRing.scaling.set(pulse, pulse, pulse);
+    } else {
+      gsAuraRing.isVisible = false;
+    }
+
+    for (let i = activeFlashes.length - 1; i >= 0; i--) {
+      const fl = activeFlashes[i];
+      if (time < fl.born) {
+        fl.mesh.isVisible = false;
+        continue;
+      }
+      fl.mesh.isVisible = true;
+      const age = (time - fl.born) / fl.dur;
+      if (age >= 1) {
+        fl.mesh.isVisible = false;
+        flashPool.push({ mesh: fl.mesh, mat: fl.mat });
+        activeFlashes.splice(i, 1);
+      } else {
+        const s = fl.baseSize * (0.55 + age * fl.maxScale);
+        fl.mesh.scaling.set(s, s, 1);
+        fl.mesh.rotation.z += fl.rotSpeed * dt;
+        fl.mat.alpha = Math.max(0, 1 - age * age);
+      }
+    }
+
+    for (let i = activeSwooshes.length - 1; i >= 0; i--) {
+      const sw = activeSwooshes[i];
+      if (time < sw.born) {
+        sw.mesh.isVisible = false;
+        continue;
+      }
+      sw.mesh.isVisible = true;
+      const age = (time - sw.born) / sw.dur;
+      if (age >= 1) {
+        sw.mesh.isVisible = false;
+        swooshPool.push({ mesh: sw.mesh, mat: sw.mat });
+        activeSwooshes.splice(i, 1);
+      } else {
+        const s = sw.baseScale * (0.78 + age * 0.42);
+        sw.mesh.scaling.x = s;
+        sw.mesh.scaling.y = sw.flipY * s;
+        sw.mesh.rotation.z += sw.spinSpeed * dt;
+        sw.mat.alpha = Math.max(0, (1 - age) * (1 - age) * 0.92);
+      }
+    }
+
+    for (let i = activeAbilityRings.length - 1; i >= 0; i--) {
+      const rg = activeAbilityRings[i];
+      if (time < rg.born) {
+        rg.mesh.isVisible = false;
+        continue;
+      }
+      rg.mesh.isVisible = true;
+      const age = (time - rg.born) / rg.dur;
+      if (age >= 1) {
+        rg.mesh.isVisible = false;
+        abilityRingPool.push({ mesh: rg.mesh, mat: rg.mat });
+        activeAbilityRings.splice(i, 1);
+      } else {
+        const easeOut = 1 - (1 - age) * (1 - age);
+        const s = rg.startSize + (rg.endSize - rg.startSize) * easeOut;
+        rg.mesh.scaling.set(s, s, 1);
+        rg.mesh.rotation.y += rg.spinSpeed * dt;
+        rg.mat.alpha = Math.max(0, (1 - age * age) * rg.peakAlpha);
+      }
+    }
+
+    for (let i = activeStreaks.length - 1; i >= 0; i--) {
+      const st = activeStreaks[i];
+      if (time < st.born) {
+        st.mesh.isVisible = false;
+        continue;
+      }
+      st.mesh.isVisible = true;
+      const age = (time - st.born) / st.dur;
+      if (age >= 1) {
+        st.mesh.isVisible = false;
+        streakPool.push({ mesh: st.mesh, mat: st.mat });
+        activeStreaks.splice(i, 1);
+      } else {
+        const moveK = 1 - Math.pow(1 - age, 1.5);
+        st.mesh.position.set(st.x0 + st.dx * moveK, st.y0 + st.dy * moveK, st.z0 + st.dz * moveK);
+        const lenScale = 1 + age * st.growLength;
+        const thickScale = Math.max(0.25, 1.15 - age * 0.85);
+        st.mesh.scaling.set(st.length * lenScale, st.thickness * thickScale, 1);
+        st.mat.alpha = Math.max(0, (1 - age * age) * st.peakAlpha);
+      }
+    }
+
+    for (let i = activeCombatTexts.length - 1; i >= 0; i--) {
+      const ct = activeCombatTexts[i];
+      const age = (time - ct.born) / ct.dur;
+      if (age >= 1) {
+        ct.mesh.isVisible = false;
+        combatTextPool.push({ mesh: ct.mesh, mat: ct.mat, tex: ct.tex });
+        activeCombatTexts.splice(i, 1);
+      } else {
+        ct.vy += ct.gravity * dt;
+        ct.x += ct.vx * dt;
+        ct.y += ct.vy * dt;
+        ct.z += ct.vz * dt;
+        ct.mesh.position.set(ct.x, ct.y, ct.z);
+        let s = 1;
+        if (age < 0.16) {
+          const k = age / 0.16;
+          s = 0.4 + k * (ct.peakScale - 0.4);
+        } else if (age < 0.34) {
+          const k = (age - 0.16) / 0.18;
+          s = ct.peakScale - k * (ct.peakScale - 1.0);
+        } else {
+          s = 1.0 - Math.max(0, (age - 0.72) / 0.28) * 0.16;
+        }
+        const scaled = s * ct.sizeMult;
+        ct.mesh.scaling.set(scaled, scaled, 1);
+        ct.mesh.rotation.z = ct.tilt * Math.max(0, 1 - age * 1.4);
+        ct.mat.alpha = age > 0.7 ? Math.max(0, 1 - (age - 0.7) / 0.3) : Math.min(1, age * 10);
+      }
+    }
+
+    for (let i = scheduledLvlCasts.length - 1; i >= 0; i--) {
+      if (time >= scheduledLvlCasts[i].at) {
+        const sc = scheduledLvlCasts[i];
+        scheduledLvlCasts.splice(i, 1);
+        spawnOneLevelUpPillar(sc.ox, sc.oz, sc.index);
+      }
+    }
+
+    for (let i = activeLvlPillars.length - 1; i >= 0; i--) {
+      const p = activeLvlPillars[i];
+      const age = (time - p.born) / p.dur;
+      const px = hero.x + p.ox;
+      const pz = hero.z + p.oz;
+      const hy = height(px, pz);
+      if (age >= 1) {
+        disposeLvlPillar(p);
+        activeLvlPillars.splice(i, 1);
+      } else {
+        const impactT = 0.18;
+        if (age < impactT) {
+          const dropK = age / impactT;
+          const baseLift = (1 - dropK) * 135;
+          p.outerCyl.position.set(px, hy + 320 + baseLift, pz);
+          p.coreCyl.position.set(px, hy + 320 + baseLift, pz);
+          p.outerCyl.scaling.set(0.32 + dropK * 0.48, 1, 0.32 + dropK * 0.48);
+          p.coreCyl.scaling.set(0.28 + dropK * 0.52, 1, 0.28 + dropK * 0.52);
+          p.outerCyl.rotation.y += 1.6 * dt;
+          p.coreCyl.rotation.y -= 2.4 * dt;
+          p.outerCyl.visibility = Math.min(0.55, dropK * 0.74);
+          p.coreCyl.visibility = Math.min(0.64, dropK * 0.85);
+        } else {
+          if (!p.impacted) {
+            p.impacted = true;
+            state.shakeMag = Math.max(state.shakeMag, 2.2);
+            const rise = new ParticleSystem("LvlRiseSparks", 24, scene);
+            rise.particleTexture = glint;
+            rise.emitter = new V(px, hy + 3, pz);
+            rise.minEmitBox = new V(-6, 0, -5);
+            rise.maxEmitBox = new V(6, 10, 5);
+            rise.direction1 = new V(-5, 48, -5);
+            rise.direction2 = new V(5, 92, 5);
+            rise.minEmitPower = 0.85;
+            rise.maxEmitPower = 1.45;
+            rise.gravity = V.Zero();
+            rise.minSize = 1.4;
+            rise.maxSize = 3.2;
+            rise.minLifeTime = 0.38;
+            rise.maxLifeTime = 0.85;
+            rise.color1 = new Color4(1, 0.92, 0.38, 0.72);
+            rise.color2 = new Color4(1, 1, 0.96, 0.72);
+            rise.colorDead = new Color4(1, 0.78, 0.15, 0);
+            rise.blendMode = ParticleSystem.BLENDMODE_ADD;
+            startOneShotParticles(rise, 24);
+            spawnBurst(px, pz, new Color4(1, 0.88, 0.32, 0.67), 16, 11, new Color4(1, 1, 1, 0.67));
+            spawnFlashCard(px, hy + 1.2, pz, 14, 0.55, "#ffd54a", 2.1, 0, 1.4, true);
+          }
+          const expK = (age - impactT) / (1 - impactT);
+          const easeOut = 1 - Math.pow(1 - expK, 2);
+          const fade = Math.max(0, 1 - expK * expK);
+
+          p.flareCone.isVisible = true;
+          p.outerCyl.position.set(px, hy + 320, pz);
+          p.coreCyl.position.set(px, hy + 320, pz);
+          p.flareCone.position.set(px, hy + 7, pz);
+
+          const outerR = 0.8 + easeOut * 1.35;
+          const coreR = 0.8 + easeOut * 0.8;
+          const flareR = 0.55 + easeOut * 2.0;
+          p.outerCyl.scaling.set(outerR, 1, outerR);
+          p.coreCyl.scaling.set(coreR, 1, coreR);
+          p.flareCone.scaling.set(flareR, 1.0 + easeOut * 0.45, flareR);
+          p.outerCyl.rotation.y += 1.5 * dt;
+          p.coreCyl.rotation.y -= 2.3 * dt;
+          p.flareCone.rotation.y += 2.0 * dt;
+          p.outerCyl.visibility = fade * 0.55;
+          p.coreCyl.visibility = Math.max(0, 1 - expK * 1.35) * 0.64;
+          p.flareCone.visibility = fade * 0.59;
+
+          p.ring1.isVisible = true;
+          p.ring1.position.set(px, hy + 1.0, pz);
+          const ringS = 0.6 + easeOut * 2.6;
+          p.ring1.scaling.set(ringS, ringS, ringS);
+          p.ring1.visibility = fade * 0.67;
+
+          p.ring2.isVisible = true;
+          p.ring2.position.set(px, hy + 1.3, pz);
+          const ring2S = 0.4 + Math.max(0, easeOut - 0.12) * 2.2;
+          p.ring2.scaling.set(ring2S, ring2S, ring2S);
+          p.ring2.visibility = Math.max(0, 1 - expK * 1.15) * 0.67;
+        }
+      }
+    }
+
+    if (graceAnim) {
+      const age = (time - graceAnim.born) / graceAnim.dur;
+      const hy = height(hero.x, hero.z);
+      if (age >= 1) {
+        clearGraceReviveVfx();
+      } else {
+        graceRedRing.isVisible = true;
+        graceRedRing.position.set(hero.x, hy + 1.0, hero.z);
+        const rScale = 0.65 + age * 2.3;
+        graceRedRing.scaling.set(rScale, rScale, rScale);
+        graceRedRing.visibility = Math.max(0, 1 - age);
+
+        const rect = viewport.getBoundingClientRect();
+        const dx = hero.x - state.lastCamX;
+        const dy = (hero.z - state.lastCamZ) * Math.SQRT1_2 + 28 * Math.SQRT1_2;
+        const u = 0.5 + dx / (2 * camera.orthoRight!);
+        const v = 0.5 - dy / (2 * camera.orthoTop!);
+        const fallK = Math.min(1, age / 0.82);
+        const easeFall = 1 - Math.pow(1 - fallK, 2);
+        const swayX = Math.sin(age * 11) * 19 * (1 - easeFall * 0.65);
+        const rotDeg = Math.cos(age * 11) * 26 * (1 - easeFall * 0.55);
+        const startOffsetY = -118 * (1 - easeFall);
+        graceFeatherEl.hidden = false;
+        graceFeatherEl.style.left = `${Math.round(u * rect.width + swayX)}px`;
+        graceFeatherEl.style.top = `${Math.round(v * rect.height + startOffsetY)}px`;
+        graceFeatherEl.style.transform = `translate(-50%,-50%) rotate(${rotDeg.toFixed(1)}deg) scale(${(1.15 - easeFall * 0.18).toFixed(2)})`;
+        graceFeatherEl.style.opacity = age > 0.82 ? `${Math.max(0, 1 - (age - 0.82) / 0.18)}` : `${Math.min(1, age * 5)}`;
+
+        if (fallK >= 1 && !graceAnim.landed) {
+          graceAnim.landed = true;
+          spawnBurst(hero.x, hero.z, new Color4(1, 0.2, 0.2, 1), 28, 18, new Color4(1, 0.65, 0.55, 1));
+        }
+      }
+    }
+
+    const moveRingPos = state.atCamp ? state.campTarget : state.steerTarget;
+    if (moveRingPos && state.mode === "play" && hero.hp > 0) {
+      steerRing.isVisible = true;
+      steerRing.position.set(moveRingPos.x, height(moveRingPos.x, moveRingPos.z) + 0.5, moveRingPos.z);
+      const pulse = 0.85 + Math.sin(time * 10) * 0.12;
+      steerRing.scaling.set(pulse, pulse, pulse);
+    } else {
+      steerRing.isVisible = false;
+    }
+
+    if (state.priorityTarget && state.priorityTarget.hp > 0) {
+      focusRing.isVisible = true;
+      focusRing.position.set(state.priorityTarget.x, height(state.priorityTarget.x, state.priorityTarget.z) + 0.5, state.priorityTarget.z);
+      const pulse = 0.92 + Math.sin(time * 8) * 0.1;
+      focusRing.scaling.set(pulse, pulse, pulse);
+    } else {
+      focusRing.isVisible = false;
+    }
+  }
+
+  function getBrightestFlash(): { x: number; z: number; radius: number; strength: number } | null {
+    const { hero, time } = state;
+    let brightFlash: { x: number; z: number; radius: number; strength: number } | null = null;
+    const considerFlash = (x: number, z: number, radius: number, strength: number) => {
+      if (strength > 0.04 && (!brightFlash || strength > brightFlash.strength)) {
+        brightFlash = { x, z, radius, strength: Math.min(1, strength) };
+      }
+    };
+    for (const p of activeLvlPillars) {
+      considerFlash(hero.x + p.ox, hero.z + p.oz, 220, p.outerCyl.visibility * 1.9);
+    }
+    if (graceAnim) {
+      const gAge = (time - graceAnim.born) / graceAnim.dur;
+      considerFlash(hero.x, hero.z, 200, Math.max(0, 1 - gAge * 0.9));
+    }
+    for (const fl of activeFlashes) {
+      if (fl.mesh.isVisible) considerFlash(fl.mesh.position.x, fl.mesh.position.z, 110 + fl.baseSize * 2.2, fl.mat.alpha * 0.95);
+    }
+    for (const rg of activeAbilityRings) {
+      if (rg.mesh.isVisible) considerFlash(rg.mesh.position.x, rg.mesh.position.z, 100 + rg.mesh.scaling.x * 1.2, rg.mat.alpha * 0.72);
+    }
+    for (const st of activeStreaks) {
+      if (st.mesh.isVisible) considerFlash(st.mesh.position.x, st.mesh.position.z, 115, st.mat.alpha * 0.75);
+    }
+    return brightFlash;
+  }
+
+  return {
+    glint,
+    dropTex,
+    startOneShotParticles,
+    flushDisposedParticles,
+    spawnFlashCard,
+    spawnFloatingText,
+    spawnWeaponSwoosh,
+    spawnWhirlwindArc,
+    spawnAbilityRing,
+    spawnAbilityStreak,
+    spawnWeaponSpecialVfx,
+    spawnBurst,
+    spawnSplatter,
+    spawnGoldShotChargeVfx,
+    spawnGoldShotImpactVfx,
+    triggerLevelUpVfx,
+    clearLevelUpVfx,
+    triggerGraceReviveVfx,
+    clearGraceReviveVfx,
+    triggerSmiteScreenFlash,
+    prewarmVfx,
+    tickVfx,
+    getBrightestFlash,
+  };
+}
+
+export type VfxSystem = ReturnType<typeof createVfxSystem>;

@@ -37,13 +37,9 @@ export type SfxName =
   | "goblin_quip_4"
   | "goblin_quip_5";
 
-export const GOBLIN_QUIPS: readonly { sfx: SfxName; text: string }[] = [
-  { sfx: "goblin_quip_1", text: "\"Psst! Looking to trade, traveler?\"" },
-  { sfx: "goblin_quip_2", text: "\"Got fine wares... don't ask where I found 'em.\"" },
-  { sfx: "goblin_quip_3", text: "\"Coin for gear, gear for coin. Fair deal, mostly.\"" },
-  { sfx: "goblin_quip_4", text: "\"Fresh off the road! Care to take a peek?\"" },
-  { sfx: "goblin_quip_5", text: "\"Quiet out here... just you, me, and good bargains.\"" },
-];
+import { GOBLIN_QUIPS } from "./data/strings";
+
+export { GOBLIN_QUIPS };
 
 const SFX_FILES: Record<SfxName, { url: string; volume: number; jitter?: number; bassBoost?: number; lowpassHz?: number }> = {
   goldshot_charge: { url: "./audio/goldshot-charge.wav", volume: 0.46, jitter: 0.03, bassBoost: 4.5 },
@@ -108,6 +104,10 @@ class AudioEngine {
   // Active campfire cooking sizzle loop
   private sizzleSrc: AudioBufferSourceNode | null = null;
   private sizzleGain: GainNode | null = null;
+
+  // Cached pre-synthesized stereo thunder buffers (built once per AudioContext to avoid mid-frame storm hitches)
+  private thunderBuffers: AudioBuffer[] | null = null;
+  private thunderCrackBuf: AudioBuffer | null = null;
 
   // Occasional music state (Web Audio API so mobile browsers never hold an OS media session or block autoplay)
   private musicSource: AudioBufferSourceNode | null = null;
@@ -243,6 +243,8 @@ class AudioEngine {
     this.unlocked = false;
     this.buffers.clear();
     this.loading.clear();
+    this.thunderBuffers = null;
+    this.thunderCrackBuf = null;
   }
 
   unlock() {
@@ -795,11 +797,13 @@ class AudioEngine {
     return this.muted;
   }
 
-  private loadBuffer(url: string): Promise<AudioBuffer | null> {
-    const cached = this.buffers.get(url);
-    if (cached) return Promise.resolve(cached);
-    const inflight = this.loading.get(url);
-    if (inflight) return inflight;
+  private loadBuffer(url: string, cache = true): Promise<AudioBuffer | null> {
+    if (cache) {
+      const cached = this.buffers.get(url);
+      if (cached) return Promise.resolve(cached);
+      const inflight = this.loading.get(url);
+      if (inflight) return inflight;
+    }
     const ctx = this.ensureContext();
     if (!ctx) return Promise.resolve(null);
 
@@ -807,18 +811,18 @@ class AudioEngine {
       .then(res => (res.ok ? res.arrayBuffer() : null))
       .then(arr => (arr && this.ctx === ctx ? ctx.decodeAudioData(arr) : null))
       .then(buf => {
+        if (cache) this.loading.delete(url);
         if (buf && this.ctx === ctx) {
-          this.buffers.set(url, buf);
+          if (cache) this.buffers.set(url, buf);
           return buf;
         }
-        this.loading.delete(url);
         return null;
       })
       .catch(() => {
-        this.loading.delete(url);
+        if (cache) this.loading.delete(url);
         return null;
       });
-    this.loading.set(url, p);
+    if (cache) this.loading.set(url, p);
     return p;
   }
 
@@ -831,8 +835,15 @@ class AudioEngine {
     const spec = SFX_FILES[name];
     const cached = this.buffers.get(spec.url);
     if (!cached) {
+      const requestedAt = performance.now();
       void this.loadBuffer(spec.url).then(buf => {
-        if (buf && !this.muted && !this.backgrounded && !document.hidden) {
+        if (
+          buf &&
+          performance.now() - requestedAt <= 140 &&
+          !this.muted &&
+          !this.backgrounded &&
+          !document.hidden
+        ) {
           this.fireBuffer(buf, spec.volume * volumeScale, spec.jitter ?? 0, spec.bassBoost ?? 0, spec.lowpassHz);
         }
       });
@@ -871,7 +882,73 @@ class AudioEngine {
     src.start();
   }
 
-  /** Cozy stereo rolling thunderclap scaled by storm strike proximity/power (0.3..1.0), audible on both phone & desktop speakers. */
+  private ensureThunderBuffers(ctx: AudioContext): { rumbles: AudioBuffer[]; crack: AudioBuffer } {
+    if (this.thunderBuffers && this.thunderCrackBuf) {
+      return { rumbles: this.thunderBuffers, crack: this.thunderCrackBuf };
+    }
+    const sr = ctx.sampleRate;
+    // Synthesize 2 distinct stereo canyon-thunder variations once using 256-point envelope tables (zero per-sample Math.exp/pow)
+    const variants: readonly { dur: number; echoes: readonly [number, number, number] }[] = [
+      { dur: 4.5, echoes: [0.25, 0.52, 0.75] },
+      { dur: 5.3, echoes: [0.31, 0.58, 0.79] },
+    ];
+    const ENV_STEPS = 256;
+    this.thunderBuffers = variants.map(({ dur, echoes }) => {
+      const len = Math.floor(sr * dur);
+      const buf = ctx.createBuffer(2, len, sr);
+      for (let ch = 0; ch < 2; ch++) {
+        const chShift = ch === 0 ? 0 : 0.036;
+        const envLut = new Float32Array(ENV_STEPS + 1);
+        for (let s = 0; s <= ENV_STEPS; s++) {
+          const k = s / ENV_STEPS;
+          const attack = Math.min(1, k / 0.05);
+          const mainEnv = attack * Math.pow(1 - k, 1.65);
+          const swell1 = Math.exp(-Math.pow((k - (echoes[0] + chShift)) / 0.1, 2)) * 0.62;
+          const swell2 = Math.exp(-Math.pow((k - (echoes[1] - chShift * 0.7)) / 0.14, 2)) * 0.4;
+          const swell3 = Math.exp(-Math.pow((k - (echoes[2] + chShift * 0.5)) / 0.15, 2)) * 0.22;
+          const env = Math.min(1.25, mainEnv + swell1 * (1 - k * 0.45) + swell2 * (1 - k * 0.3) + swell3);
+          const tailFade = k > 0.88 ? (1 - k) / 0.12 : 1;
+          envLut[s] = env * tailFade * 2.3;
+        }
+        const out = buf.getChannelData(ch);
+        let b0 = 0, b1 = 0, b2 = 0;
+        const invLen = ENV_STEPS / len;
+        for (let i = 0; i < len; i++) {
+          const w = Math.random() * 2 - 1;
+          b0 = 0.994 * b0 + w * 0.06;
+          b1 = 0.965 * b1 + w * 0.14;
+          b2 = 0.84 * b2 + w * 0.22;
+          const rumble = b0 * 1.35 + b1 * 0.95 + b2 * 0.45;
+          const pos = i * invLen;
+          const idx = pos | 0;
+          const frac = pos - idx;
+          const gainEnv = envLut[idx] + (envLut[idx + 1] - envLut[idx]) * frac;
+          const v = rumble * gainEnv;
+          out[i] = v < -1 ? -1 : v > 1 ? 1 : v;
+        }
+      }
+      return buf;
+    });
+
+    const cDur = 0.42;
+    const cLen = Math.floor(sr * cDur);
+    const cBuf = ctx.createBuffer(2, cLen, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = cBuf.getChannelData(ch);
+      let lpVal = 0;
+      for (let i = 0; i < cLen; i++) {
+        const k = i / cLen;
+        const oneMinus = 1 - k;
+        lpVal = lpVal * 0.55 + (Math.random() * 2 - 1) * 0.45;
+        const env = Math.sin(Math.min(1, k / 0.06) * (Math.PI / 2)) * (oneMinus * oneMinus);
+        d[i] = lpVal * env * 1.5;
+      }
+    }
+    this.thunderCrackBuf = cBuf;
+    return { rumbles: this.thunderBuffers, crack: this.thunderCrackBuf };
+  }
+
+  /** Cozy stereo rolling thunderclap scaled by storm strike proximity/power (0.3..1.0), zero per-strike synthesis hitch. */
   playThunder(power = 0.7) {
     if (this.muted || this.backgrounded || document.hidden) return;
     const ctx = this.ensureContext();
@@ -881,7 +958,7 @@ class AudioEngine {
     const p = Math.max(0.28, Math.min(1, power));
     const now = ctx.currentTime;
 
-    // Layer 1: Pitched-down natural thunder sample (if decoded) for unmistakable organic thunder crack & rumble on small speakers
+    // Layer 1: Pitched-down natural thunder sample (if decoded) for organic thunder crack & rumble on small speakers
     const thunderBuf = this.buffers.get(SFX_FILES.level_thunder.url);
     if (thunderBuf) {
       const sampleSrc = ctx.createBufferSource();
@@ -903,42 +980,16 @@ class AudioEngine {
       void this.loadBuffer(SFX_FILES.level_thunder.url);
     }
 
-    // Layer 2: Synthesized stereo rolling canyon thunder rumble & staggered valley echoes (audible mid-low body + deep sub)
-    const dur = 3.8 + p * 2.0;
-    const sr = ctx.sampleRate;
-    const len = Math.floor(sr * dur);
-    const buf = ctx.createBuffer(2, len, sr);
-    const echo1 = 0.22 + Math.random() * 0.14;
-    const echo2 = 0.48 + Math.random() * 0.15;
-    const echo3 = 0.72 + Math.random() * 0.10;
-
-    for (let ch = 0; ch < 2; ch++) {
-      const out = buf.getChannelData(ch);
-      const chShift = ch === 0 ? 0 : 0.028 + Math.random() * 0.024;
-      let b0 = 0, b1 = 0, b2 = 0;
-      for (let i = 0; i < len; i++) {
-        const k = i / len;
-        const w = Math.random() * 2 - 1;
-        b0 = 0.994 * b0 + w * 0.06;
-        b1 = 0.965 * b1 + w * 0.14;
-        b2 = 0.840 * b2 + w * 0.22;
-        const rumble = b0 * 1.35 + b1 * 0.95 + b2 * 0.45;
-
-        const attack = Math.min(1, k / (0.035 + (1 - p) * 0.04));
-        const mainEnv = attack * Math.pow(1 - k, 1.65);
-        const swell1 = Math.exp(-Math.pow((k - (echo1 + chShift)) / 0.10, 2)) * 0.62;
-        const swell2 = Math.exp(-Math.pow((k - (echo2 - chShift * 0.7)) / 0.14, 2)) * 0.40;
-        const swell3 = Math.exp(-Math.pow((k - (echo3 + chShift * 0.5)) / 0.15, 2)) * 0.22;
-        const env = Math.min(1.25, mainEnv + swell1 * (1 - k * 0.45) + swell2 * (1 - k * 0.3) + swell3);
-        const tailFade = k > 0.88 ? (1 - k) / 0.12 : 1;
-        out[i] = Math.max(-1, Math.min(1, rumble * env * tailFade * 2.3));
-      }
-    }
+    // Layer 2: Cached stereo rolling canyon thunder rumble pitched & filtered dynamically per strike
+    const { rumbles, crack } = this.ensureThunderBuffers(ctx);
+    const rumbleBuf = rumbles[Math.floor(Math.random() * rumbles.length)];
+    const rate = 0.84 + p * 0.26 + (Math.random() - 0.5) * 0.08;
+    const dur = rumbleBuf.duration / rate;
 
     const src = ctx.createBufferSource();
-    src.buffer = buf;
+    src.buffer = rumbleBuf;
+    src.playbackRate.value = rate;
 
-    // Sweep from audible mid-low rumble (420–680 Hz) down to deep rolling bass (145 Hz) so phone & laptop speakers hear it clearly
     const lp = ctx.createBiquadFilter();
     lp.type = "lowpass";
     lp.frequency.setValueAtTime(420 + p * 280, now);
@@ -961,22 +1012,11 @@ class AudioEngine {
     gain.connect(this.master);
     src.start(now);
 
-    // Crisp sky-crack snap ahead of the main rumble (stronger on nearby strikes, soft muffled clap on distant ones)
+    // Layer 3: Cached crisp sky-crack snap ahead of main rumble
     const cDur = 0.42;
-    const cLen = Math.floor(sr * cDur);
-    const cBuf = ctx.createBuffer(2, cLen, sr);
-    for (let ch = 0; ch < 2; ch++) {
-      const d = cBuf.getChannelData(ch);
-      let lpVal = 0;
-      for (let i = 0; i < cLen; i++) {
-        const k = i / cLen;
-        lpVal = lpVal * 0.55 + (Math.random() * 2 - 1) * 0.45;
-        const env = Math.sin(Math.min(1, k / 0.06) * (Math.PI / 2)) * Math.pow(1 - k, 2.0);
-        d[i] = lpVal * env * 1.5;
-      }
-    }
     const cSrc = ctx.createBufferSource();
-    cSrc.buffer = cBuf;
+    cSrc.buffer = crack;
+    cSrc.playbackRate.value = 0.92 + Math.random() * 0.18;
     const bp = ctx.createBiquadFilter();
     bp.type = "bandpass";
     bp.frequency.setValueAtTime(920 + p * 520, now);
@@ -1192,7 +1232,8 @@ class AudioEngine {
     this.musicLoading = true;
     const token = ++this.musicToken;
 
-    void this.loadBuffer(url).then(buf => {
+    // Decode long music cues transiently (cache=false) so at most 1 active music PCM AudioBuffer lives in RAM across MMO zones.
+    void this.loadBuffer(url, false).then(buf => {
       if (token !== this.musicToken) return;
       this.musicLoading = false;
       if (!buf || !this.ctx || this.ctx !== ctx || !this.master || this.muted || this.backgrounded || document.hidden) {

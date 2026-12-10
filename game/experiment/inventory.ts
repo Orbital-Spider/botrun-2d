@@ -1,5 +1,5 @@
 import { sfx } from "./audio";
-import { getResolutionInfo } from "./world";
+import type { Bag } from "./bag";
 import type { ComputedStats, CoreStatKey } from "./stats";
 import {
   ActorSheet,
@@ -13,9 +13,7 @@ import {
   LOOT,
   RIGHT_SLOTS,
   ShopCategory,
-  canAddToBag,
   combineThree,
-  countBagSlots,
   drawPrototypeIcon,
   findCombinableGroups,
   getItemPrice,
@@ -24,10 +22,8 @@ import {
   isArrow,
   isChest,
   isLoot,
-  isStackableItem,
   openChest,
   rollShopStock,
-  sortBag,
   sumEquipmentStats,
 } from "./equipment";
 
@@ -492,13 +488,14 @@ export interface InventoryController {
 export function createInventoryUI(options: {
   mount: HTMLElement;
   equipped: EquippedMap;
-  bag: string[];
+  bag: Bag;
   bagCapacity?: number;
   sheet: ActorSheet;
   onChange: () => void;
   onGoldChange?: (delta: number) => void;
   onConsume?: (lootId: string) => string | { consumed: boolean; message: string };
   onDropItem?: (itemId: string, count: number) => void;
+  onOverflowDrop?: (itemId: string, count: number) => void;
   onBlockedAction?: (msg: string) => void;
   getDiscoveryCtx?: () => DiscoveryCtx;
   getHeroStats?: () => ComputedStats;
@@ -512,6 +509,7 @@ export function createInventoryUI(options: {
     onGoldChange,
     onConsume,
     onDropItem,
+    onOverflowDrop,
     onBlockedAction,
     getDiscoveryCtx,
     getHeroStats,
@@ -524,7 +522,11 @@ export function createInventoryUI(options: {
     document.head.appendChild(style);
   }
 
-  let bagCapacity = Math.max(25, Math.floor(options.bagCapacity ?? DEFAULT_BAG_CAPACITY));
+  if (options.bagCapacity !== undefined) {
+    bag.setCapacity(options.bagCapacity);
+  } else {
+    bag.setCapacity(bag.getCapacity() || DEFAULT_BAG_CAPACITY);
+  }
 
   const root = document.createElement("section");
   root.id = "inv-overlay";
@@ -582,7 +584,7 @@ export function createInventoryUI(options: {
       </div>
     </div>
     <span data-gold hidden>0</span>
-    <span data-count hidden>0/${bagCapacity}</span>
+    <span data-count hidden>0/${bag.getCapacity()}</span>
     <div class="inv-card-backdrop" data-item-card-wrap hidden>
       <div class="inv-card" data-item-card role="dialog" aria-label="Item details"></div>
     </div>
@@ -631,8 +633,8 @@ export function createInventoryUI(options: {
   let suppressCloseUntil = 0;
   root.classList.add("no-trade");
   const stock: Record<ShopCategory, (string | null)[]> = {
-    weapon: rollShopStock("weapon", 6),
-    armor: rollShopStock("armor", 6),
+    weapon: rollShopStock("weapon", 6, getDiscoveryCtx?.()),
+    armor: rollShopStock("armor", 6, getDiscoveryCtx?.()),
     misc: rollShopStock("misc", 6, getDiscoveryCtx?.()),
   };
 
@@ -1151,7 +1153,7 @@ export function createInventoryUI(options: {
         }
         priceBar.innerHTML = `<img class="inv-coin" data-coin src="${COIN_FRAMES[0]}" alt="G"><span>${price}</span>`;
         attachHoldOrTap(card, id, () => {
-          if (!canAddToBag(bag, id, bagCapacity)) {
+          if (!bag.canAdd(id, 1)) {
             shopNote = "Bag is full. Sell or combine items first.";
             shopNoteEl.textContent = shopNote;
             return;
@@ -1163,7 +1165,7 @@ export function createInventoryUI(options: {
           }
           applyGoldDelta(-price);
           sfx.play("coin_pickup");
-          bag.push(id);
+          bag.add(id, 1);
           offers[idx] = null;
           const label = item ? `${item.name} (${item.star}★)` : chest ? chest.name : loot.name;
           shopNote = `Bought ${label} for ${price}G.`;
@@ -1179,29 +1181,6 @@ export function createInventoryUI(options: {
     shopGrid.replaceChildren(...cards);
   }
 
-  /** Group flat `bag` array into visual slots: non-equipment stacks by id, gear stays 1-per-slot. */
-  function getBagEntries(): Array<{ id: string; indices: number[]; count: number }> {
-    const entries: Array<{ id: string; indices: number[]; count: number }> = [];
-    const stackMap = new Map<string, { id: string; indices: number[]; count: number }>();
-    for (let i = 0; i < bag.length; i++) {
-      const id = bag[i];
-      if (!id) continue;
-      if (isStackableItem(id)) {
-        let entry = stackMap.get(id);
-        if (!entry) {
-          entry = { id, indices: [], count: 0 };
-          stackMap.set(id, entry);
-          entries.push(entry);
-        }
-        entry.indices.push(i);
-        entry.count++;
-      } else {
-        entries.push({ id, indices: [i], count: 1 });
-      }
-    }
-    return entries;
-  }
-
   function matchesBagTab(id: string, tab: BagTab): boolean {
     if (tab === "all") return true;
     const item = ITEMS[id];
@@ -1210,8 +1189,13 @@ export function createInventoryUI(options: {
     return !item;
   }
 
-  /** Attach horizontal-drag-to-sell/drop onto any filled bag slot while preserving native vertical touch scroll and instant tap behavior. */
-  function attachDragToSell(btn: HTMLButtonElement, bagIndices: number[], itemId: string, onTap: () => void) {
+  let activeDragUid: number | null = null;
+
+  /**
+   * Attach horizontal-drag-to-sell/drop bound to immutable `slotUid` (immune to live auto-loot / arrow-fire re-sorts)
+   * while preserving native vertical touch scroll and instant tap behavior.
+   */
+  function attachDragToSell(btn: HTMLButtonElement, slotUid: number, itemId: string, onTap: () => void) {
     btn.addEventListener("pointerdown", e => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
       const pointerId = e.pointerId;
@@ -1222,12 +1206,16 @@ export function createInventoryUI(options: {
       let scrolling = false;
       let held = false;
       let ghost: HTMLDivElement | null = null;
-      const count = bagIndices.length;
+      let ghostQtyEl: HTMLSpanElement | null = null;
       const sellVal = getSellPrice(itemId);
-      const totalSellVal = sellVal * count;
+      const liveQty = () => {
+        const s = bag.findByUid(slotUid);
+        return s && s.id === itemId ? s.qty : 0;
+      };
       const holdTimer = window.setTimeout(() => {
         if (dragging || scrolling) return;
         if (Math.abs(gridEl.scrollTop - startScrollTop) > 3) return;
+        if (liveQty() <= 0) return;
         held = true;
         suppressCloseUntil = performance.now() + 300;
         openItemCard(itemId);
@@ -1246,6 +1234,16 @@ export function createInventoryUI(options: {
 
       const positionGhost = (ev: PointerEvent) => {
         if (!ghost) return;
+        const qtyNow = liveQty();
+        if (qtyNow <= 0) {
+          cleanup();
+          return;
+        }
+        const totalSellVal = sellVal * qtyNow;
+        if (ghostQtyEl) {
+          ghostQtyEl.textContent = qtyNow > 1 ? `×${qtyNow}` : "";
+          ghostQtyEl.hidden = qtyNow <= 1;
+        }
         const lift = ev.pointerType === "touch" ? 14 : 0;
         ghost.style.left = `${ev.clientX}px`;
         ghost.style.top = `${ev.clientY - lift}px`;
@@ -1259,11 +1257,16 @@ export function createInventoryUI(options: {
             ghostTag.textContent = `+${totalSellVal}G`;
             ghostTag.hidden = false;
           } else if (outside) {
-            ghostTag.textContent = count > 1 ? `DROP ×${count}` : "DROP";
+            ghostTag.textContent = qtyNow > 1 ? `DROP ×${qtyNow}` : "DROP";
             ghostTag.hidden = false;
           } else {
             ghostTag.hidden = true;
           }
+        }
+        if (canTrade) {
+          sellLeft.textContent =
+            qtyNow > 1 ? `DROP TO SELL ×${qtyNow} (+${totalSellVal}G)` : `DROP TO SELL (+${totalSellVal}G)`;
+          sellRight.textContent = "";
         }
       };
 
@@ -1274,15 +1277,17 @@ export function createInventoryUI(options: {
         const dist = Math.hypot(dx, dy);
         if (!dragging && dist > 8) {
           window.clearTimeout(holdTimer);
-          // On touch screens, vertical-dominant swipes scroll the bag grid smoothly;
-          // horizontal drag grabs the item (then drag anywhere, including up to Sell Area or out to drop).
           if (ev.pointerType === "touch" && Math.abs(dy) > Math.abs(dx) * 1.15) {
             scrolling = true;
             return;
           }
+          const qtyNow = liveQty();
+          if (qtyNow <= 0) return;
           dragging = true;
+          activeDragUid = slotUid;
+          // Capture on persistent overlay root so mid-drag bag refreshes never detach the capture target!
           try {
-            btn.setPointerCapture(pointerId);
+            root.setPointerCapture(pointerId);
           } catch {
             // Ignore capture failures on synthetic events
           }
@@ -1302,19 +1307,12 @@ export function createInventoryUI(options: {
             star.textContent = `${starVal}★`;
             ghost.appendChild(star);
           }
-          if (count > 1) {
-            const qty = document.createElement("span");
-            qty.className = "inv-qty";
-            qty.textContent = `×${count}`;
-            ghost.appendChild(qty);
-          }
-          // Mount inside #inv-overlay so the sprite stays visible even in fullscreen mode.
+          ghostQtyEl = document.createElement("span");
+          ghostQtyEl.className = "inv-qty";
+          ghostQtyEl.textContent = qtyNow > 1 ? `×${qtyNow}` : "";
+          ghostQtyEl.hidden = qtyNow <= 1;
+          ghost.appendChild(ghostQtyEl);
           root.appendChild(ghost);
-          if (canTrade) {
-            sellLeft.textContent =
-              count > 1 ? `DROP TO SELL ×${count} (+${totalSellVal}G)` : `DROP TO SELL (+${totalSellVal}G)`;
-            sellRight.textContent = "";
-          }
         }
         if (dragging) {
           ev.preventDefault();
@@ -1328,14 +1326,17 @@ export function createInventoryUI(options: {
         window.removeEventListener("pointerup", onUp);
         window.removeEventListener("pointercancel", onCancel);
         try {
-          if (btn.hasPointerCapture(pointerId)) btn.releasePointerCapture(pointerId);
+          if (root.hasPointerCapture(pointerId)) root.releasePointerCapture(pointerId);
         } catch {
           // Ignore release failures
         }
+        if (activeDragUid === slotUid) activeDragUid = null;
         btn.classList.remove("dragging");
+        gridEl.querySelector<HTMLElement>(`[data-slot-uid="${slotUid}"]`)?.classList.remove("dragging");
         ghost?.remove();
         ghost = null;
         ghostTag = null;
+        ghostQtyEl = null;
         sellBar.classList.remove("hot");
         sellLeft.textContent = "SELL AREA";
         sellRight.textContent = "DRAG DOWN FOR SHOP";
@@ -1350,25 +1351,28 @@ export function createInventoryUI(options: {
         const droppedOutside = wasDragging && !droppedOnSell && isOutsideInv(ev.clientX, ev.clientY);
         cleanup();
         if (wasDragging || wasHeld) suppressCloseUntil = performance.now() + 260;
+        const live = bag.findByUid(slotUid);
+        if (!live || live.id !== itemId || live.qty <= 0) return;
         if (droppedOnSell) {
+          const taken = bag.removeByUid(slotUid);
+          if (taken <= 0) return;
+          const earned = sellVal * taken;
           const soldName = ITEMS[itemId]
             ? `${ITEMS[itemId].name} (${ITEMS[itemId].star}★)`
             : CHESTS[itemId]?.name ?? LOOT[itemId]?.name ?? itemId;
-          const descIndices = [...bagIndices].sort((a, b) => b - a);
-          for (const idx of descIndices) bag.splice(idx, 1);
-          applyGoldDelta(totalSellVal);
+          applyGoldDelta(earned);
           sfx.play("coin_pickup");
-          note = `Sold ${soldName}${count > 1 ? ` ×${count}` : ""} for +${totalSellVal}G`;
+          note = `Sold ${soldName}${taken > 1 ? ` ×${taken}` : ""} for +${earned}G`;
           onChange();
           refresh();
         } else if (droppedOutside) {
+          const taken = bag.removeByUid(slotUid);
+          if (taken <= 0) return;
           const dropName = ITEMS[itemId]
             ? `${ITEMS[itemId].name} (${ITEMS[itemId].star}★)`
             : CHESTS[itemId]?.name ?? LOOT[itemId]?.name ?? itemId;
-          const descIndices = [...bagIndices].sort((a, b) => b - a);
-          for (const idx of descIndices) bag.splice(idx, 1);
-          onDropItem?.(itemId, count);
-          note = `Dropped ${dropName}${count > 1 ? ` ×${count}` : ""}`;
+          onDropItem?.(itemId, taken);
+          note = `Dropped ${dropName}${taken > 1 ? ` ×${taken}` : ""}`;
           onChange();
           refresh();
         } else if (!wasDragging && !wasScrolling && !wasHeld) {
@@ -1387,7 +1391,7 @@ export function createInventoryUI(options: {
     });
   }
 
-  let pendingCombineVfx: { itemId: string; equippedSlot?: EquipSlot } | null = null;
+  let pendingCombineVfx: { itemId: string; equippedSlot?: EquipSlot; createdUid?: number } | null = null;
 
   function appendCombineSparks(btn: HTMLElement) {
     for (const cls of ["s1", "s2", "s3"]) {
@@ -1431,7 +1435,7 @@ export function createInventoryUI(options: {
     if (!res) return false;
     const nextItem = ITEMS[res.created];
     sfx.playCombine(nextItem?.star ?? 1);
-    pendingCombineVfx = { itemId: res.created, equippedSlot: res.equippedSlot };
+    pendingCombineVfx = { itemId: res.created, equippedSlot: res.equippedSlot, createdUid: res.createdUid };
     note = res.autoEquipped
       ? `Combined & equipped ${nextItem.name} (${nextItem.star}★) · ${formatStats(res.created)}`
       : `Combined into ${nextItem.name} (${nextItem.star}★) · ${formatStats(res.created)}`;
@@ -1464,13 +1468,18 @@ export function createInventoryUI(options: {
       btn.appendChild(star);
       attachHoldOrTap(btn, id, () => {
         if (matched && triggerCombine(id)) return;
-        if (!canAddToBag(bag, id, bagCapacity)) {
+        if (!canEquip) {
+          onBlockedAction?.("Equip gear at Camp.");
+          return;
+        }
+        if (!bag.canAdd(id, 1)) {
           note = "Bag is full.";
+          onBlockedAction?.("Bag is full!");
           refresh();
           return;
         }
         delete equipped[slot];
-        bag.push(id);
+        bag.add(id, 1);
         sfx.play("equip_gear");
         note = `Unequipped ${item.name} (${item.star}★)`;
         onChange();
@@ -1587,16 +1596,16 @@ export function createInventoryUI(options: {
   }
 
   function refresh() {
-    sortBag(bag);
+    const bagCap = bag.getCapacity();
     sheet.drawSouthIdle(previewCtx, preview.width, preview.height);
     renderStatsPanel(true);
     goldEl.textContent = String(gold);
-    const allEntries = getBagEntries();
-    countEl.textContent = `${allEntries.length}/${bagCapacity}`;
+    const allEntries = bag.slots;
+    countEl.textContent = `${allEntries.length}/${bagCap}`;
 
     const combinable = findCombinableGroups(bag, equipped);
-    const matchBagSet = new Set(combinable.flatMap(g => g.bagIndices));
-    const matchEquipSet = new Set(combinable.map(g => g.equippedSlot).filter((s): s is EquipSlot => Boolean(s)));
+    const matchBagUidSet = new Set(combinable.flatMap(g => g.bagUids));
+    const matchEquipSet = new Set(combinable.flatMap(g => g.equippedSlots));
 
     // Sync active bag tab state + green combine dots when matches exist in a tab.
     for (const tabBtn of bagTabs) {
@@ -1630,7 +1639,7 @@ export function createInventoryUI(options: {
       : shopOpen
         ? Math.max(visibleBagRows, filledRows)
         : filledRows;
-    const totalCells = Math.min(bagCapacity, Math.max(5, targetRows * 5));
+    const totalCells = Math.min(bagCap, Math.max(5, targetRows * 5));
     const cells: HTMLButtonElement[] = [];
     for (let i = 0; i < totalCells; i++) {
       const btn = document.createElement("button");
@@ -1638,39 +1647,42 @@ export function createInventoryUI(options: {
       btn.className = "inv-slot";
       const entry = entries[i];
       const id = entry?.id;
+      if (entry) {
+        btn.dataset.slotUid = String(entry.uid);
+        if (activeDragUid === entry.uid) btn.classList.add("dragging");
+      }
       if (entry && id && isChest(id)) {
         const chest = CHESTS[id];
         btn.classList.add("filled", "chest-slot");
         if (id.includes("red")) btn.classList.add("chest-red");
         else if (id.includes("prismatic")) btn.classList.add("chest-prism");
-        btn.title = `${chest.name}${entry.count > 1 ? ` ×${entry.count}` : ""} (tap to open${canTrade ? `, drag to sell for ${chest.sellPrice}G each` : ", drag out to drop"})`;
+        btn.title = `${chest.name}${entry.qty > 1 ? ` ×${entry.qty}` : ""} (tap to open${canTrade ? `, drag to sell for ${chest.sellPrice}G each` : ", drag out to drop"})`;
         btn.appendChild(renderIcon(id));
         for (const cls of ["s1", "s2", "s3"]) {
           const sp = document.createElement("span");
           sp.className = `chest-spark ${cls}`;
           btn.appendChild(sp);
         }
-        if (entry.count > 1) {
+        if (entry.qty > 1) {
           const qty = document.createElement("span");
           qty.className = "inv-qty";
-          qty.textContent = `×${entry.count}`;
+          qty.textContent = `×${entry.qty}`;
           btn.appendChild(qty);
         }
-        attachDragToSell(btn, entry.indices, id, () => {
-          bag.splice(entry.indices[0], 1);
+        attachDragToSell(btn, entry.uid, id, () => {
+          if (bag.removeByUid(entry.uid, 1) <= 0) return;
           sfx.play("chest_open");
           const reward = openChest(id, getDiscoveryCtx?.());
           const gained: string[] = [];
+          let spilledCount = 0;
           for (const itemId of reward.items) {
-            if (canAddToBag(bag, itemId, bagCapacity)) {
-              bag.push(itemId);
-              const it = ITEMS[itemId];
-              const lt = LOOT[itemId];
-              const ch = CHESTS[itemId];
-              if (it) gained.push(`${it.name} (${it.star}★)`);
-              else if (lt) gained.push(lt.name);
-              else if (ch) gained.push(ch.name);
-            }
+            const { spilled } = bag.addOrSpill(itemId, 1, onOverflowDrop ?? onDropItem);
+            spilledCount += spilled;
+            const it = ITEMS[itemId];
+            const lt = LOOT[itemId];
+            const ch = CHESTS[itemId];
+            const name = it ? `${it.name} (${it.star}★)` : lt ? lt.name : ch ? ch.name : itemId;
+            gained.push(spilled > 0 ? `${name} (ground)` : name);
           }
           if (reward.gold > 0) {
             applyGoldDelta(reward.gold);
@@ -1679,6 +1691,9 @@ export function createInventoryUI(options: {
           note = gained.length
             ? `Opened ${chest.name}: ${gained.join(", ")}`
             : `Opened ${chest.name}: empty!`;
+          if (spilledCount > 0) {
+            onBlockedAction?.(`Bag full · Spilled ${spilledCount} chest reward${spilledCount > 1 ? "s" : ""} on ground`);
+          }
           onChange();
           refresh();
         });
@@ -1730,7 +1745,7 @@ export function createInventoryUI(options: {
           tag.textContent = loot.isFuel ? "WOOD" : "FIRE";
           btn.appendChild(tag);
         }
-        btn.title = `${loot.name}${entry.count > 1 ? ` ×${entry.count}` : ""} — ${loot.description} (${canConsume ? (isRelic ? "tap to unlock, " : "tap to use 1, ") : ""}hold for info${canTrade ? `, drag to sell for ${loot.sellPrice}G each` : ", drag out to drop"})`;
+        btn.title = `${loot.name}${entry.qty > 1 ? ` ×${entry.qty}` : ""} — ${loot.description} (${canConsume ? (isRelic ? "tap to unlock, " : "tap to use 1, ") : ""}hold for info${canTrade ? `, drag to sell for ${loot.sellPrice}G each` : ", drag out to drop"})`;
         btn.appendChild(renderIcon(id));
         if (loot.star !== undefined) {
           const star = document.createElement("span");
@@ -1739,31 +1754,31 @@ export function createInventoryUI(options: {
           star.textContent = `${loot.star}★`;
           btn.appendChild(star);
         }
-        if (entry.count > 1) {
+        if (entry.qty > 1) {
           const qty = document.createElement("span");
           qty.className = "inv-qty";
-          qty.textContent = `×${entry.count}`;
+          qty.textContent = `×${entry.qty}`;
           btn.appendChild(qty);
         }
-        attachDragToSell(btn, entry.indices, id, () => {
+        attachDragToSell(btn, entry.uid, id, () => {
           if (!canConsume) {
             note = canTrade
-              ? `${loot.name}: drag to Sell Area for ${loot.sellPrice}G${entry.count > 1 ? ` each` : ""}.`
-              : `${loot.name}: sell to Goblin Trader (+${loot.sellPrice}G${entry.count > 1 ? ` each` : ""}).`;
+              ? `${loot.name}: drag to Sell Area for ${loot.sellPrice}G${entry.qty > 1 ? ` each` : ""}.`
+              : `${loot.name}: sell to Goblin Trader (+${loot.sellPrice}G${entry.qty > 1 ? ` each` : ""}).`;
             refresh();
             return;
           }
+          if (!bag.findByUid(entry.uid)) return;
           const res = onConsume ? onConsume(id) : `Used ${loot.name} (${loot.description})`;
           const consumed = typeof res === "string" ? true : res.consumed;
           note = typeof res === "string" ? res : res.message;
-          if (consumed) bag.splice(entry.indices[0], 1);
+          if (consumed) bag.removeByUid(entry.uid, 1);
           onChange();
           refresh();
         });
       } else if (entry && id && ITEMS[id]) {
-        const bagIdx = entry.indices[0];
         const item = ITEMS[id];
-        const isMatched = matchBagSet.has(bagIdx);
+        const isMatched = matchBagUidSet.has(entry.uid);
         btn.classList.add("filled", `eq-q${item.star}`);
         btn.dataset.bagItem = id;
         if (isMatched) {
@@ -1779,7 +1794,7 @@ export function createInventoryUI(options: {
         star.style.color = STAR_COLOR[item.star];
         star.textContent = `${item.star}★`;
         btn.appendChild(star);
-        attachDragToSell(btn, entry.indices, id, () => {
+        attachDragToSell(btn, entry.uid, id, () => {
           if (isMatched && triggerCombine(id)) return;
           if (!canEquip) {
             sfx.play("ui_click", 0.55);
@@ -1787,6 +1802,8 @@ export function createInventoryUI(options: {
             onBlockedAction?.("Equip gear at Camp.");
             return;
           }
+          const live = bag.findByUid(entry.uid);
+          if (!live || live.id !== id) return;
           let targetSlot: EquipSlot = item.slot;
           const mainIsTwoHanded = Boolean(equipped.weapon1 && ITEMS[equipped.weapon1]?.twoHanded);
           // Fill W2 offhand automatically when equipping a second weapon while W1 is occupied (never next to a two-handed bow).
@@ -1795,12 +1812,17 @@ export function createInventoryUI(options: {
           }
           const prev = equipped[targetSlot];
           equipped[targetSlot] = id;
-          if (prev) bag[bagIdx] = prev;
-          else bag.splice(bagIdx, 1);
-          // Two-handed bows take both hands: the off-hand weapon returns to the bag.
+          if (prev) bag.replaceByUid(entry.uid, prev);
+          else bag.removeByUid(entry.uid, 1);
+          // Two-handed bows take both hands: return off-hand weapon to bag, or spill onto ground if bag is 200/200 full.
           if (item.twoHanded && equipped.weapon2) {
-            bag.push(equipped.weapon2);
+            const offhandId = equipped.weapon2;
             delete equipped.weapon2;
+            const { spilled } = bag.addOrSpill(offhandId, 1, onOverflowDrop ?? onDropItem);
+            if (spilled > 0) {
+              const offName = ITEMS[offhandId]?.name ?? offhandId;
+              onBlockedAction?.(`Bag full · Spilled ${offName} on ground`);
+            }
           }
           sfx.play("equip_gear");
           note = `Equipped ${item.name} (${item.star}★) · ${formatStats(id)}`;
@@ -1818,7 +1840,9 @@ export function createInventoryUI(options: {
       const star = ITEMS[target.itemId]?.star ?? 1;
       const slotEl = target.equippedSlot
         ? root.querySelector<HTMLElement>(`[data-eq-slot="${target.equippedSlot}"]`)
-        : gridEl.querySelector<HTMLElement>(`[data-bag-item="${target.itemId}"]`);
+        : (target.createdUid
+            ? gridEl.querySelector<HTMLElement>(`[data-slot-uid="${target.createdUid}"]`)
+            : null) ?? gridEl.querySelector<HTMLElement>(`[data-bag-item="${target.itemId}"]`);
       if (slotEl) spawnCombineVfx(slotEl, star);
     }
     if (shopOpen) renderShop();
@@ -1836,7 +1860,7 @@ export function createInventoryUI(options: {
     root.hidden = !open;
     mount.classList.toggle("inv-open", open);
     const hudBagCount = document.querySelector<HTMLElement>("#bag-count");
-    if (hudBagCount) hudBagCount.textContent = open ? "CLOSE ×" : `${countBagSlots(bag)} / ${bagCapacity}`;
+    if (hudBagCount) hudBagCount.textContent = open ? "CLOSE ×" : `${bag.length} / ${bag.getCapacity()}`;
     if (open) refresh();
   };
 
@@ -1876,9 +1900,7 @@ export function createInventoryUI(options: {
       return !root.hidden;
     },
     addItem(itemId: string) {
-      if (!canAddToBag(bag, itemId, bagCapacity)) return false;
-      bag.push(itemId);
-      sortBag(bag);
+      if (bag.add(itemId, 1) <= 0) return false;
       note = isChest(itemId)
         ? `Picked up ${CHESTS[itemId].name}`
         : isLoot(itemId)
@@ -1888,21 +1910,20 @@ export function createInventoryUI(options: {
       return true;
     },
     getBagCapacity() {
-      return bagCapacity;
+      return bag.getCapacity();
     },
     setBagCapacity(cap: number) {
-      bagCapacity = Math.max(25, Math.floor(cap));
+      const next = bag.setCapacity(cap);
       const hudBagCount = document.querySelector<HTMLElement>("#bag-count");
-      if (hudBagCount && root.hidden) hudBagCount.textContent = `${countBagSlots(bag)} / ${bagCapacity}`;
+      if (hudBagCount && root.hidden) hudBagCount.textContent = `${bag.length} / ${next}`;
       if (!root.hidden) refresh();
     },
     expandBag(delta: number) {
-      const next = Math.max(25, bagCapacity + Math.floor(delta));
-      bagCapacity = next;
+      const next = bag.setCapacity(bag.getCapacity() + Math.floor(delta));
       const hudBagCount = document.querySelector<HTMLElement>("#bag-count");
-      if (hudBagCount && root.hidden) hudBagCount.textContent = `${countBagSlots(bag)} / ${bagCapacity}`;
+      if (hudBagCount && root.hidden) hudBagCount.textContent = `${bag.length} / ${next}`;
       if (!root.hidden) refresh();
-      return bagCapacity;
+      return next;
     },
     setGold(amount: number) {
       gold = amount;
@@ -1931,9 +1952,10 @@ export function createInventoryUI(options: {
       if (!root.hidden) refresh();
     },
     restockShop() {
-      stock.weapon = rollShopStock("weapon", 6);
-      stock.armor = rollShopStock("armor", 6);
-      stock.misc = rollShopStock("misc", 6, getDiscoveryCtx?.());
+      const ctx = getDiscoveryCtx?.();
+      stock.weapon = rollShopStock("weapon", 6, ctx);
+      stock.armor = rollShopStock("armor", 6, ctx);
+      stock.misc = rollShopStock("misc", 6, ctx);
       if (shopOpen) renderShop();
     },
     refresh,

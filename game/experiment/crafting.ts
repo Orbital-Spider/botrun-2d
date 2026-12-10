@@ -1,4 +1,5 @@
-import { LOOT, canAddToBag, getItemIcon } from "./equipment";
+import { LOOT, getItemIcon } from "./equipment";
+import type { Bag } from "./bag";
 import { sfx } from "./audio";
 
 /** One timed tap target region on the long workbench sprite (percent of sprite width). */
@@ -170,8 +171,8 @@ export interface CraftingUI {
 
 export function createCraftingUI(opts: {
   host: HTMLElement;
-  bag: string[];
-  getBagCapacity: () => number;
+  bag: Bag;
+  onOverflowDrop?: (itemId: string, count: number) => void;
   onBagChanged: () => void;
   onLayout: () => void;
   toast: (text: string, sec?: number, icon?: string) => void;
@@ -220,12 +221,9 @@ export function createCraftingUI(opts: {
   let marks: Mark[] = [];
   let tierStar: 0 | 1 | 2 = 0;
 
-  const count = (id: string) => bag.reduce((n, b) => n + (b === id ? 1 : 0), 0);
+  const count = (id: string) => bag.count(id);
   const removeN = (id: string, n: number) => {
-    for (let i = 0; i < n; i++) {
-      const idx = bag.indexOf(id);
-      if (idx >= 0) bag.splice(idx, 1);
-    }
+    bag.removeById(id, n);
   };
   /** Batch size in recipe units: 1 = 5 arrows, 2 = 10, 4 = 20. Bigger batches cost more and add more marks. */
   const BATCHES = [1, 2, 4] as const;
@@ -440,17 +438,12 @@ export function createCraftingUI(opts: {
       resultEl.innerHTML = `<span style="color:#ff8672">Ruined! Every arrow snapped.</span>`;
       sfx.playCookOutcome("burn");
     } else {
-      let added = 0;
-      for (let i = 0; i < qty; i++) {
-        if (!canAddToBag(bag, outId, opts.getBagCapacity())) break;
-        bag.push(outId);
-        added++;
-      }
+      const { added, spilled } = bag.addOrSpill(outId, qty, opts.onOverflowDrop);
       const def = LOOT[outId];
-      resultEl.innerHTML = `<img src="${def.icon}" alt=""><span style="color:${STAR_COLORS[outStar]}">${added}× ${def.name} ${outStar}★</span>${
+      resultEl.innerHTML = `<img src="${def.icon}" alt=""><span style="color:${STAR_COLORS[outStar]}">${qty}× ${def.name} ${outStar}★</span>${
         allPerfect ? ` <span style="color:#ffe26b">PERFECT!</span>` : ""
-      }`;
-      if (added < qty) opts.toast("Bag is full!", 1.6);
+      }${spilled > 0 ? ` <span style="color:#ffb894">(${added} bag, ${spilled} ground)</span>` : ""}`;
+      if (spilled > 0) opts.toast(`Bag full · Spilled ${spilled}× ${def.name} on ground`, 2.0, def.icon);
       sfx.playCombine(Math.max(1, outStar));
     }
     resultEl.dataset.keep = "1";

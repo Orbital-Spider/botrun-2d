@@ -299,6 +299,8 @@ output .loot-chip small{
 }
 #btn-w2 .w2-cnt{position:absolute;right:6px;top:5px;font:800 10px/1 system-ui;color:#fff6de;text-shadow:1px 1px 0 #000,-1px 0 0 #000;pointer-events:none}
 #btn-w2 .w2-cnt[hidden]{display:none}
+#btn-w2 .w2-star{position:absolute;left:7px;bottom:5px;font:800 9.5px/1 system-ui;text-shadow:1px 1px 0 #000,-1px 0 0 #000,0 -1px 0 #000;pointer-events:none}
+#btn-w2 .w2-star[hidden]{display:none}
 #btn-food .food-empty-lbl,#btn-drink .food-empty-lbl{font:800 8px/1 system-ui;color:#7a705c;letter-spacing:.3px;pointer-events:none}
 #btn-food .food-empty-lbl[hidden],#btn-drink .food-empty-lbl[hidden]{display:none}
 
@@ -1033,6 +1035,7 @@ output .loot-chip small{
         <button id="btn-w2" class="act-btn big empty" type="button" title="Off-hand Weapon Special">
           <img data-w2-icon src="" alt="W2 Special" hidden>
           <span class="act-cd" data-w2-cd hidden></span>
+          <span class="food-star w2-star" data-w2-star hidden></span>
           <span class="food-cnt w2-cnt" data-w2-cnt hidden></span>
         </button>
       </div>
