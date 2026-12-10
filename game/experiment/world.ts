@@ -233,20 +233,39 @@ if(!isEditorMode){
   }
 }
 export const height=(_x:number,_z:number)=>0;
+async function canvasToGpuTexture(name:string,surface:HTMLCanvasElement,hasAlpha:boolean):Promise<Texture>{
+  const blob=await new Promise<Blob|null>(r=>surface.toBlob(r,"image/png"));
+  if(blob){
+    const url=URL.createObjectURL(blob);
+    const t=new Texture(url,scene,true,true,Texture.NEAREST_SAMPLINGMODE);
+    t.name=name;t.hasAlpha=hasAlpha;t.anisotropicFilteringLevel=1;
+    t.wrapU=Texture.CLAMP_ADDRESSMODE;t.wrapV=Texture.CLAMP_ADDRESSMODE;
+    textures.set(name,t);
+    return t;
+  }
+  const dt=new DynamicTexture(name,surface,scene,false,Texture.NEAREST_SAMPLINGMODE);
+  dt.hasAlpha=hasAlpha;dt.anisotropicFilteringLevel=1;
+  dt.wrapU=Texture.CLAMP_ADDRESSMODE;dt.wrapV=Texture.CLAMP_ADDRESSMODE;
+  dt.update();
+  return dt;
+}
 export async function setupWorld(onProgress?:(pct:number,label:string)=>void){
   onProgress?.(0.08,"Loading meadow ground…");
   const sheet=new Image();sheet.src="meadow/woodland/21940b27-4343-4eb1-b799-9497cd5b72a1.png";await sheet.decode();
+  const surface=document.createElement("canvas");surface.width=640;surface.height=CHUNK_HEIGHT;
+  const sCtx=surface.getContext("2d")!;
   for(let c=0;c<terrains.length;c++){
     onProgress?.(0.12+(c/terrains.length)*0.22,`Painting map region ${c+1}/${terrains.length}…`);
     await new Promise(r=>requestAnimationFrame(r));
-    const surface=document.createElement("canvas");surface.width=640;surface.height=CHUNK_HEIGHT;
+    sCtx.clearRect(0,0,640,CHUNK_HEIGHT);
     const rowOffset=-c*CHUNK_HEIGHT;
     const shade=c===0?0:c===1?0.55:1.0;
-    paint(surface.getContext("2d")!,sheet,rowOffset,shade);
+    paint(sCtx,sheet,rowOffset,shade);
     const ground=new StandardMaterial("Painted terrain "+c,scene);
-    const tex=new DynamicTexture("Road "+c,surface,scene,false,Texture.NEAREST_SAMPLINGMODE);
-    tex.update();ground.diffuseTexture=tex;ground.specularColor=Color3.Black();attachWorldFog(ground);terrains[c].material=ground;
+    const tex=await canvasToGpuTexture("Road "+c,surface,false);
+    ground.diffuseTexture=tex;ground.specularColor=Color3.Black();attachWorldFog(ground);terrains[c].material=ground;
   }
+  surface.width=0;surface.height=0;
   onProgress?.(0.38,"Packing scenery atlas…");
   await new Promise(r=>requestAnimationFrame(r));
   return scenery();
@@ -592,7 +611,7 @@ async function scenery(){
     let positions=new Float32Array(cap*12);
     let normals=new Float32Array(cap*12);
     let uvs=new Float32Array(cap*8);
-    let indices=new Uint16Array(cap*6);
+    let indices:Uint16Array|Uint32Array=cap*4>65535?new Uint32Array(cap*6):new Uint16Array(cap*6);
     const fillStatic=(fromQuad:number,toQuad:number)=>{
       for(let q=fromQuad;q<toQuad;q++){
         const ni=q*12;
@@ -626,7 +645,7 @@ async function scenery(){
       const np=new Float32Array(cap*12);np.set(positions);positions=np;
       const nn=new Float32Array(cap*12);nn.set(normals);normals=nn;
       const nu=new Float32Array(cap*8);nu.set(uvs);uvs=nu;
-      const ni=new Uint16Array(cap*6);ni.set(indices);indices=ni;
+      const ni=cap*4>65535?new Uint32Array(cap*6):new Uint16Array(cap*6);ni.set(indices);indices=ni;
       fillStatic(oldCap,cap);
       grew=true;
     };
@@ -709,17 +728,23 @@ async function scenery(){
         }
       }
       cells.sort((a,b)=>b.size-a.size||a.key.localeCompare(b.key)||a.frame-b.frame);
-      const ATLAS_W=1024,PAD=2;
-      const placedCells:{cell:typeof cells[number],px:number,py:number}[]=[];
-      let ax=PAD,ay=PAD,rowH=0;
-      for(const cell of cells){
-        if(ax+cell.size+PAD>ATLAS_W){ax=PAD;ay+=rowH+PAD;rowH=0;}
-        placedCells.push({cell,px:ax,py:ay});
-        ax+=cell.size+PAD;
-        if(cell.size>rowH)rowH=cell.size;
-      }
-      const neededH=ay+rowH+PAD;
-      const ATLAS_H=1<<Math.ceil(Math.log2(Math.max(64,neededH)));
+      const PAD=2;
+      const packAtlas=(atlasW:number)=>{
+        const placed:{cell:typeof cells[number],px:number,py:number}[]=[];
+        let ax=PAD,ay=PAD,rowH=0;
+        for(const cell of cells){
+          if(ax+cell.size+PAD>atlasW){ax=PAD;ay+=rowH+PAD;rowH=0;}
+          placed.push({cell,px:ax,py:ay});
+          ax+=cell.size+PAD;
+          if(cell.size>rowH)rowH=cell.size;
+        }
+        const neededH=ay+rowH+PAD;
+        const atlasH=1<<Math.ceil(Math.log2(Math.max(64,neededH)));
+        return {placed,atlasW,atlasH};
+      };
+      let packed=packAtlas(1024);
+      if(packed.atlasH>1024)packed=packAtlas(2048);
+      const {placed:placedCells,atlasW:ATLAS_W,atlasH:ATLAS_H}=packed;
       const atlasCanvas=document.createElement("canvas");
       atlasCanvas.width=ATLAS_W;
       atlasCanvas.height=ATLAS_H;
@@ -738,12 +763,8 @@ async function scenery(){
           vBot:1-(py+cell.size)/ATLAS_H,
         };
       }
-      const atlasTex=new DynamicTexture("SceneryAtlas",atlasCanvas,scene,false,Texture.NEAREST_SAMPLINGMODE);
-      atlasTex.hasAlpha=true;
-      atlasTex.anisotropicFilteringLevel=1;
-      atlasTex.wrapU=Texture.CLAMP_ADDRESSMODE;
-      atlasTex.wrapV=Texture.CLAMP_ADDRESSMODE;
-      atlasTex.update();
+      const atlasTex=await canvasToGpuTexture("SceneryAtlas",atlasCanvas,true);
+      atlasCanvas.width=0;atlasCanvas.height=0;
 
       const makeAtlasMat=(name:string,unlit:boolean)=>{
         const m=new StandardMaterial(name,scene);

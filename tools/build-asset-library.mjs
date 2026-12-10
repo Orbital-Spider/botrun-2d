@@ -180,8 +180,9 @@ for (const a of assets) if (seen.get(a.category + a.name) > 1) {
 }
 assets.sort((a, b) => byCat(a, b) || a.name.localeCompare(b.name, "en", { numeric: true }) || a.file.localeCompare(b.file));
 
-// --- PixelLab style, taken live from BOTRUN_DESIGN.md --------------------------------------
-const design = readText(path.join(root, "BOTRUN_DESIGN.md"));
+// --- PixelLab style, taken live from docs/ART_AND_PIXELLAB.md ------------------------------
+const artDocPath = path.join(root, "docs", "ART_AND_PIXELLAB.md");
+const design = readText(fs.existsSync(artDocPath) ? artDocPath : path.join(root, "BOTRUN_DESIGN.md")).replace(/\r\n/g, "\n");
 const pixellab = ((design.match(/### PixelLab\n([\s\S]*?)(?=\n\*\*Confirmed equipment|\n##)/) || [])[1] || "").trim();
 const lookFeel = ((design.match(/## Look and feel\n([\s\S]*?)(?=\n###|\n## )/) || [])[1] || "")
   .split("\n").filter(l => /^\- \*\*(Target|Humans|References)/.test(l)).join("\n");

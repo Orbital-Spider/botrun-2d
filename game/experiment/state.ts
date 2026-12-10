@@ -1,0 +1,428 @@
+import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { Bag } from "./bag";
+import type { Action, MobKind, MobSheetSpec } from "./data/creatures";
+import {
+  type ActorSheet,
+  BOW_SHOT_ABILITY,
+  DEFAULT_BAG_CAPACITY,
+  type DiscoveryCtx,
+  type EquippedMap,
+  type HudArtifactKey,
+  type ItemStats,
+  getWeaponAbility,
+  isBow,
+  sumEquipmentStats,
+} from "./equipment";
+import {
+  type ComputedStats,
+  type CoreStatAllocation,
+  type CoreStatKey,
+  computeHeroStats,
+  createEmptyAllocation,
+} from "./stats";
+import { type FireSpot, depth } from "./world";
+
+export const STARTER_BAG = [
+  "loot-wolf-meat",
+  "chest-wooden",
+  "weapon-shank-0",
+  "loot-firewood",
+  "loot-dry-grass",
+] as const;
+
+export const DIRECTIONS = [
+  "east",
+  "south-east",
+  "south",
+  "south-west",
+  "west",
+  "north-west",
+  "north",
+  "north-east",
+] as const;
+
+export const face = (x: number, z: number): string =>
+  DIRECTIONS[(Math.round(Math.atan2(-z * Math.SQRT1_2, x) / (Math.PI / 4)) + 8) % 8];
+
+export const isAttack = (a: Action): boolean => a === "attack1" || a === "attack2";
+
+export const distTo = (a: { x: number; z: number }, b: { x: number; z: number }): number =>
+  Math.hypot(a.x - b.x, (a.z - b.z) * Math.SQRT1_2);
+
+export interface Actor {
+  name: string;
+  kind: MobKind;
+  spec: MobSheetSpec;
+  mat: StandardMaterial;
+  sheet: ActorSheet | null;
+  equipped: EquippedMap;
+  equipStats: Required<ItemStats>;
+  mesh: Mesh;
+  bar: Mesh;
+  fill: Mesh;
+  baseUV: Float32Array | number[];
+  uvBuf: Float32Array;
+  cell: number;
+  spawnRow: number;
+  /** Hit by the Bot (e.g. an arrow from outside aggro range): chase the Bot until this time. */
+  provokedUntil: number;
+  offsetX: number;
+  danger: number;
+  baseHp: number;
+  baseDmg: number;
+  baseSpeed: number;
+  aggro: number;
+  xpReward: number;
+  x: number;
+  z: number;
+  hp: number;
+  maxHp: number;
+  dir: string;
+  action: Action;
+  start: number;
+  next: number;
+  respawnAt: number;
+  hitFlashUntil: number;
+  sprinting: boolean;
+  animPhase: number;
+  animScale: number;
+  wanderX: number;
+  wanderZ: number;
+  wanderNext: number;
+  wandering: boolean;
+  friendly: boolean;
+  /** Row-band spatial bucket index (maintained by spawner). */
+  zBucket?: number;
+}
+
+export type BuffId = "haste" | "pwr" | "invuln";
+
+export interface BuffDef {
+  id: BuffId;
+  title: string;
+  icon: string;
+  desc: string;
+  gold?: boolean;
+  powerBonus?: number;
+}
+
+export const BUFF_DEFS: Record<BuffId, BuffDef> = {
+  haste: {
+    id: "haste",
+    title: "Haste",
+    icon: "./hud/buff-haste.png",
+    desc: "+22 Move Speed & +32% Attack Speed.",
+  },
+  pwr: {
+    id: "pwr",
+    title: "Power Boost",
+    icon: "./hud/ab-cleave.png",
+    desc: "+5 PWR (higher damage & crit chance).",
+    gold: true,
+    powerBonus: 5,
+  },
+  invuln: {
+    id: "invuln",
+    title: "Grace Shield",
+    icon: "./hud/grace-feather.png",
+    desc: "Briefly immune to all damage after revival.",
+    gold: true,
+  },
+};
+
+export interface ActiveBuff {
+  id: BuffId;
+  until: number;
+  maxDur: number;
+}
+
+export interface BowShotState {
+  target: Actor;
+  phase: "aim" | "draw" | "recover";
+  until: number;
+  /** Aim + draw progress for the brown shot bar under the Bot. */
+  start: number;
+  total: number;
+  /** Weapon special (Piercing Shot) fired on release instead of a plain arrow. */
+  special?: "w1" | "w2";
+}
+
+export interface FlyingArrow {
+  target: Actor;
+  hitAt: number;
+  bonus: number;
+}
+
+export interface RunState {
+  mode: "play" | "dev";
+  paused: boolean;
+  unlockAutoPaused: boolean;
+  time: number;
+  stretch: number;
+  distanceMeters: number;
+  lastRow: number;
+  level: number;
+  xp: number;
+  gold: number;
+  unspentSP: number;
+  spPulseUntil: number;
+  allocatedStats: CoreStatAllocation;
+  grace: number;
+  kills: number;
+  ep: number;
+  maxEp: number;
+  heroStats: ComputedStats | null;
+  lastBuffSig: string;
+  unlockedAbilities: Record<HudArtifactKey, boolean>;
+  seenTutorials: Set<string>;
+  goldShotsOn: boolean;
+  potionReadyAt: number;
+  w1ReadyAt: number;
+  w2ReadyAt: number;
+  lastCastHand: "w1" | "w2";
+  lastCastTotal: number;
+  rescueUsedStretch: number;
+  buffs: Map<BuffId, ActiveBuff>;
+  atCamp: boolean;
+  activeCampFire: FireSpot | null;
+  campTarget: { x: number; z: number } | null;
+  devTarget: { x: number; z: number } | null;
+  steerTarget: { x: number; z: number } | null;
+  steerUntil: number;
+  priorityTarget: Actor | null;
+  pendingSpecial: { hand: "w1" | "w2"; target: Actor } | null;
+  pendingBowSpecial: { hand: "w1" | "w2" | null };
+  bowShot: BowShotState | null;
+  bowKite: { x: number; z: number; until: number } | null;
+  bowReadyAt: number;
+  bowShotCount: number;
+  bowKiteShot: number;
+  bowKiteHold: boolean;
+  flyingArrows: FlyingArrow[];
+  tradingWithGoblin: boolean;
+  lastCombat: number;
+  shakeMag: number;
+  lastCamX: number;
+  lastCamZ: number;
+  bag: Bag;
+  hero: Actor;
+  enemies: Actor[];
+  goblinTrader: Actor;
+  traderMule: Actor;
+}
+
+export function createRunState(hero: Actor, goblinTrader: Actor, traderMule: Actor): RunState {
+  return {
+    mode: "play",
+    paused: false,
+    unlockAutoPaused: false,
+    time: 0,
+    stretch: 1,
+    distanceMeters: 0,
+    lastRow: 3380,
+    level: 1,
+    xp: 0,
+    gold: 25,
+    unspentSP: 0,
+    spPulseUntil: 0,
+    allocatedStats: createEmptyAllocation(),
+    grace: 0,
+    kills: 0,
+    ep: 50,
+    maxEp: 50,
+    heroStats: null,
+    lastBuffSig: "",
+    unlockedAbilities: {
+      goldShots: false,
+      goldenPotion: false,
+      rescueStrike: false,
+    },
+    seenTutorials: new Set<string>(),
+    goldShotsOn: false,
+    potionReadyAt: 0,
+    w1ReadyAt: 0,
+    w2ReadyAt: 0,
+    lastCastHand: "w1",
+    lastCastTotal: 1,
+    rescueUsedStretch: 0,
+    buffs: new Map<BuffId, ActiveBuff>(),
+    atCamp: false,
+    activeCampFire: null,
+    campTarget: null,
+    devTarget: null,
+    steerTarget: null,
+    steerUntil: 0,
+    priorityTarget: null,
+    pendingSpecial: null,
+    pendingBowSpecial: { hand: null },
+    bowShot: null,
+    bowKite: null,
+    bowReadyAt: 0,
+    bowShotCount: 0,
+    bowKiteShot: -1,
+    bowKiteHold: false,
+    flyingArrows: [],
+    tradingWithGoblin: false,
+    lastCombat: -99,
+    shakeMag: 0,
+    lastCamX: 320,
+    lastCamZ: depth(3380),
+    bag: new Bag(STARTER_BAG, DEFAULT_BAG_CAPACITY),
+    hero,
+    enemies: [],
+    goblinTrader,
+    traderMule,
+  };
+}
+
+export function applyBuff(state: RunState, id: BuffId, durSec: number): void {
+  const prev = state.buffs.get(id);
+  const nextUntil = state.time + durSec;
+  if (!prev || nextUntil > prev.until) {
+    state.buffs.set(id, { id, until: nextUntil, maxDur: durSec });
+  }
+}
+
+export function getActiveBuff(state: RunState, id: BuffId): ActiveBuff | null {
+  const b = state.buffs.get(id);
+  if (!b) return null;
+  if (state.time >= b.until) {
+    state.buffs.delete(id);
+    return null;
+  }
+  return b;
+}
+
+export function hasBuff(state: RunState, id: BuffId): boolean {
+  return getActiveBuff(state, id) !== null;
+}
+
+export function clearAllBuffs(state: RunState): void {
+  state.buffs.clear();
+}
+
+export function formatBuffDurLabel(sec: number): string {
+  return sec >= 60 ? `${Math.round(sec / 60)}m` : `${sec}s`;
+}
+
+export function formatBuffCountdown(remSec: number): string {
+  if (remSec >= 60) return `${Math.ceil(remSec / 60)}m`;
+  return `${Math.max(1, Math.ceil(remSec))}s`;
+}
+
+export function formatExactBuffTime(remSec: number): string {
+  const s = Math.max(1, Math.ceil(remSec));
+  if (s >= 60) {
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return rem > 0 ? `${m}m ${rem}s` : `${m}m`;
+  }
+  return `${s}s`;
+}
+
+export const goldShotCost = (state: RunState): number => 1 + state.level;
+export const goldenPotionCost = (state: RunState): number => Math.max(5, Math.round(state.gold * 0.15));
+
+/** Ability in a HUD weapon slot: a two-handed bow puts its regular Shot into W2. */
+export function handAbility(state: RunState, hand: "w1" | "w2") {
+  if (hand === "w2" && isBow(state.hero.equipped.weapon1)) return BOW_SHOT_ABILITY;
+  return getWeaponAbility(hand === "w1" ? state.hero.equipped.weapon1 : state.hero.equipped.weapon2);
+}
+
+function getActivePowerBonus(state: RunState): number {
+  let bonus = 0;
+  for (const [id] of state.buffs) {
+    if (hasBuff(state, id)) bonus += BUFF_DEFS[id].powerBonus ?? 0;
+  }
+  return bonus;
+}
+
+export function refreshHeroStats(state: RunState): ComputedStats {
+  const powerBonus = getActivePowerBonus(state);
+  const hasteActive = hasBuff(state, "haste");
+  const stats = computeHeroStats({
+    level: state.level,
+    exp: state.xp,
+    unspentSP: state.unspentSP,
+    allocated: state.allocatedStats,
+    equipStats: state.hero.equipStats,
+    hasWeapon: Boolean(state.hero.equipped.weapon1 || state.hero.equipped.weapon2),
+    isDualWield: Boolean(state.hero.equipped.weapon1 && state.hero.equipped.weapon2),
+    powerBuff: powerBonus,
+    hasteActive,
+  });
+  state.heroStats = stats;
+  state.lastBuffSig = `${powerBonus}:${hasteActive ? 1 : 0}`;
+  return stats;
+}
+
+export function getLiveHeroStats(state: RunState): ComputedStats {
+  const sig = `${getActivePowerBonus(state)}:${hasBuff(state, "haste") ? 1 : 0}`;
+  if (!state.heroStats || sig !== state.lastBuffSig) {
+    return refreshHeroStats(state);
+  }
+  return state.heroStats;
+}
+
+export function recalcHeroCaps(state: RunState, keepRatio = false): void {
+  const eq = sumEquipmentStats(state.hero.equipped);
+  state.hero.equipStats = eq;
+  const prevMaxHp = state.hero.maxHp;
+  const prevMaxEp = state.maxEp;
+  const st = refreshHeroStats(state);
+  state.hero.maxHp = st.maxHp;
+  state.maxEp = st.maxEp;
+  if (keepRatio) {
+    if (state.hero.hp > 0) {
+      state.hero.hp = Math.max(1, Math.min(state.hero.maxHp, state.hero.hp + Math.max(0, state.hero.maxHp - prevMaxHp)));
+    }
+    state.ep = Math.max(0, Math.min(state.maxEp, state.ep + Math.max(0, state.maxEp - prevMaxEp)));
+  } else {
+    state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp);
+    state.ep = Math.min(state.maxEp, state.ep);
+  }
+}
+
+export function getDiscoveryCtx(state: RunState, groundIds?: string[]): DiscoveryCtx {
+  return {
+    unlocked: state.unlockedAbilities,
+    bag: state.bag,
+    groundIds,
+    kills: state.kills,
+    grace: state.grace,
+    luckMult: getLiveHeroStats(state).rareFindMult,
+  };
+}
+
+export function spendStatPoint(state: RunState, stat: CoreStatKey): boolean {
+  if (state.unspentSP <= 0) return false;
+  state.unspentSP--;
+  state.allocatedStats[stat] = (state.allocatedStats[stat] ?? 0) + 1;
+  recalcHeroCaps(state, true);
+  return true;
+}
+
+export function resetActorRuntimeState(state: RunState, e: Actor): void {
+  e.provokedUntil = 0;
+  e.wandering = false;
+  e.sprinting = false;
+  e.hitFlashUntil = 0;
+  e.animPhase = 0;
+  e.wanderNext = state.time + 1 + Math.random() * 4;
+}
+
+export function resetHeroCombatTransientState(state: RunState): void {
+  state.flyingArrows.length = 0;
+  state.bowShot = null;
+  state.bowKite = null;
+  state.bowReadyAt = 0;
+  state.bowShotCount = 0;
+  state.bowKiteShot = -1;
+  state.bowKiteHold = false;
+  state.pendingBowSpecial.hand = null;
+  state.pendingSpecial = null;
+  state.priorityTarget = null;
+  state.steerTarget = null;
+  state.devTarget = null;
+}

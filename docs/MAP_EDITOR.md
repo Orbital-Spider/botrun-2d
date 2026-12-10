@@ -1,0 +1,31 @@
+# Botrun 2D — Map & Shadow Editor (`?editor`)
+
+Read this file only when working on `game/experiment/editor.ts`, `game/vite.config.mjs` editor endpoints, `placements.json`, or `shadows.json`. Keep under 32 KB / 500 lines.
+
+## Scope & access
+
+- **URL:** Open the running desktop Vite server with `?editor` (`http://127.0.0.1:4173/?editor` via `npm run phone`, or `http://127.0.0.1:5173/?editor` via `npm run dev`).
+- **Build exclusion:** `game/experiment/editor.ts` is lazy-loaded in dev only and excluded from production/GitHub Pages builds.
+- **Chunk scope:** `?editor` loads only the base southern meadow chunk (`640×3648`, rows `3648..0`) inside the live Babylon scene so lighting, shadows, depth and night look final.
+
+## Palette & editing tools
+
+- **Palette:** Lists every placeable finalized PixelLab object grouped by category and family with thumbnails.
+- **Select:** Click to pick, click again to cycle objects behind, `Shift`-click to multi-select, box-drag, drag to move, arrow keys to nudge.
+- **Place & Variant:** Single-object placement, variant cycling, `Rotate` (8-dir fences and barricades), `Duplicate`, and `Delete`.
+- **Paint brush:** Configurable radius, density and spacing; mixes selected sprites, avoids identical neighbors, and supports a keep-off-road toggle.
+- **Erase:** Filtered by current palette selection, category, or everything.
+- **Scale:** Dragging selection knobs scales anchored at the opposite side (`Alt` anchors at center). Corner knobs preserve aspect ratio unless `Shift` is held; side knobs stretch 1-axis. Multi-selection scales inter-object spacing too. **Snap scale** (`0.25` steps, on by default) keeps pixels clean; panel includes numeric scale input and `Reset scale`.
+- **Viewport & history:** Undo/redo, Day/Night toggle, grid and road overlay, pan and zoom.
+
+## Placement format, campfires & shadow tuning
+
+- **Placement tuple (`game/experiment/placements.json`):** `[id, x, row]` plus optional `scaleX, scaleY` (omitted = `1`). Sprites scale around their foot so they stay grounded with matching shadows.
+- **Live campfires:** Follow moves, scaling and undo live in the editor. Sparks, flame and smoke anchor to the emission-mask flame center offset by position and scale; light range, intensity and particle sizes scale proportionally.
+- **Shadow caster tuning (`game/experiment/shadows.json`):** Tunes per-sprite **shadow depth** (rows set back into footprint) and **shadow height** factor with live preview across every instance of that sprite (see [ARCHITECTURE.md](../ARCHITECTURE.md) for default caster percentages).
+
+## Save flow, conflict guard & live-map safety
+
+- **Local save (`/__editor/save` in `game/vite.config.mjs`):** Accepts local requests only, backs up the previous file to `.botrun-editor/placement-backups/`, writes `game/experiment/placements.json`, and reloads PC and phone previews.
+- **SHA-256 conflict guard:** Compares the on-disk parsed placement list hash against the editor's loaded hash and prompts before overwriting external changes.
+- **Automated test safety (DO NOT BREAK):** Automated or agent tests must use `?editor&testSave` (writes to `.botrun-editor/editor-test/placements.json`) and must **never** write, restore or clean up live `game/experiment/placements.json`.

@@ -695,6 +695,13 @@ export function createWeatherSystem(
     const wantMistStrength = fogScale <= 0 ? 0 : Math.max(dayMistCap, nightMistCap) * Math.min(1.15, fogScale);
     const zSpan = (viewHalfH + 160) / slope;
     const xSpan = viewHalfW + 150;
+    const camTeleported =
+      Math.abs(camX - lastCamX) > xSpan * 1.8 || Math.abs(camZ - lastCamZ) > zSpan * 1.8;
+    if (camTeleported) {
+      mistInitialized = false;
+      dropsInitialized = false;
+      splashes.length = 0;
+    }
     if (!mistInitialized) {
       mistInitialized = true;
       for (const b of mistBanks) {
