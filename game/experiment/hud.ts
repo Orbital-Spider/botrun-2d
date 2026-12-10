@@ -822,8 +822,15 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     closeStatsSheet(true);
   };
 
-  // Food & Drink quick action slots
-  function updateFoodHudSlot() {
+  // Food & Drink quick action slots (visible while running, usable at Camp only)
+  function canEatOrDrinkAtCamp(): boolean {
+    if (state.atCamp) return true;
+    if (!campRef) return false;
+    const near = campRef.nearestCampfireDist();
+    return Boolean(near.spot && near.dist < 110);
+  }
+
+  function updateFoodHudSlot(atCamp = canEatOrDrinkAtCamp()) {
     const best = state.bag.snapshot().bestFood;
     if (!best) {
       foodBtn.classList.add("empty");
@@ -837,7 +844,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
     const def = LOOT[best.id];
     foodBtn.classList.remove("empty");
-    foodBtn.disabled = state.hero.hp <= 0;
+    foodBtn.disabled = state.hero.hp <= 0 || !atCamp;
     foodEmptyEl.hidden = true;
     foodIconEl.hidden = false;
     if (foodIconEl.getAttribute("src") !== def.icon) foodIconEl.src = def.icon;
@@ -850,10 +857,12 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
     foodCntEl.hidden = false;
     foodCntEl.textContent = `×${best.qty}`;
-    foodBtn.title = `Eat ${def.name} (${def.description})`;
+    foodBtn.title = atCamp
+      ? `Eat ${def.name} (${def.description})`
+      : `Eat at Camp — ${def.name} (${def.description})`;
   }
 
-  function updateDrinkHudSlot() {
+  function updateDrinkHudSlot(atCamp = canEatOrDrinkAtCamp()) {
     const best = state.bag.snapshot().bestDrink;
     if (!best) {
       drinkBtn.classList.add("empty");
@@ -866,17 +875,24 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
     const def = LOOT[best.id];
     drinkBtn.classList.remove("empty");
-    drinkBtn.disabled = state.hero.hp <= 0;
+    drinkBtn.disabled = state.hero.hp <= 0 || !atCamp;
     drinkEmptyEl.hidden = true;
     drinkIconEl.hidden = false;
     if (drinkIconEl.getAttribute("src") !== def.icon) drinkIconEl.src = def.icon;
     drinkCntEl.hidden = false;
     drinkCntEl.textContent = `×${best.qty}`;
-    drinkBtn.title = `Drink ${def.name} (${def.description})`;
+    drinkBtn.title = atCamp
+      ? `Drink ${def.name} (${def.description})`
+      : `Drink at Camp — ${def.name} (${def.description})`;
   }
 
   foodBtn.onclick = () => {
     if (state.hero.hp <= 0 || state.paused) return;
+    if (!canEatOrDrinkAtCamp()) {
+      sfx.play("ui_click", 0.55);
+      showToast(STRINGS.camp.eatAtCamp, 1.8);
+      return;
+    }
     const best = state.bag.snapshot().bestFood;
     if (!best) return;
     if (state.bag.removeByUid(best.uid, 1) <= 0) return;
@@ -896,6 +912,11 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
 
   drinkBtn.onclick = () => {
     if (state.hero.hp <= 0 || state.paused) return;
+    if (!canEatOrDrinkAtCamp()) {
+      sfx.play("ui_click", 0.55);
+      showToast(STRINGS.camp.eatAtCamp, 1.8);
+      return;
+    }
     const best = state.bag.snapshot().bestDrink;
     if (!best) return;
     if (state.bag.removeByUid(best.uid, 1) <= 0) return;
@@ -1170,9 +1191,10 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       }
     }
 
-    if (hudChanged("bagSlots", `${bagSnap.version}:${alive}`)) {
-      updateFoodHudSlot();
-      updateDrinkHudSlot();
+    const atCampFood = canEatOrDrinkAtCamp();
+    if (hudChanged("bagSlots", `${bagSnap.version}:${alive}:${atCampFood}`)) {
+      updateFoodHudSlot(atCampFood);
+      updateDrinkHudSlot(atCampFood);
     }
 
     renderStatusChips();
@@ -1211,6 +1233,11 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       const msg = `Gained +${loot.grantGrace} Grace (Total: ${state.grace})`;
       showToast(msg, 2.0, loot.icon);
       return { consumed: true, message: msg };
+    }
+    if ((loot.isFood || loot.isDrink) && !canEatOrDrinkAtCamp()) {
+      sfx.play("ui_click", 0.55);
+      showToast(STRINGS.camp.eatAtCamp, 1.8, loot.icon);
+      return { consumed: false, message: STRINGS.camp.eatAtCamp };
     }
     const msgs: string[] = [];
     if (loot.healHp && state.hero.hp > 0) {

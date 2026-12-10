@@ -4,7 +4,7 @@ Read [BOTRUN_DESIGN.md](BOTRUN_DESIGN.md) first before planning or changing game
 
 Keep responses concise. Show code only when asked.
 
-Always use PixelLab's API or MCP for PixelLab work. If the MCP connector is unavailable, try the MCP endpoint directly through Node with the project's saved token. Use manual browser interaction only after all applicable API and MCP routes have failed and the user has explicitly approved manual interaction for that task.
+Always use PixelLab's API or MCP for PixelLab work, and read [docs/PIXELLAB_PROMPTING.md](docs/PIXELLAB_PROMPTING.md) (plus [docs/ART_AND_PIXELLAB.md](docs/ART_AND_PIXELLAB.md)) before writing any PixelLab prompt. If the MCP connector is unavailable, try the MCP endpoint directly through Node with the project's saved token. Use manual browser interaction only after all applicable API and MCP routes have failed and the user has explicitly approved manual interaction for that task.
 
 Whenever a discussion adds or changes information about Botrun, update [BOTRUN_DESIGN.md](BOTRUN_DESIGN.md) (or the owning `docs/*.md` file) in the same turn. Record confirmed decisions as current design; tag unconfirmed items `[Open]`, `[Proposal]`, `[Experiment]`, or `[Deferred]`; replace superseded wording instead of stacking contradictions.
 

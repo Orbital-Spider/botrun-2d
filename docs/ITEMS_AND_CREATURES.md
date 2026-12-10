@@ -5,8 +5,10 @@ Read this file when adding or tuning mobs, NPCs, drop tables, scraps, chests, go
 ## Creatures, NPCs & Drop Table
 
 - **Drop pacing:** Wildlife and chest drop rates are restrained (`50%` reduced from early alpha). Any mob can drop a chest at low odds, and plain `Feather` also drops occasionally from weak/mid random loot pools and chests.
-- **Gold drop law:** **Only Human Bandits, Brown Bears, and Walking Toadstools drop Gold** (ground coin piles with warm-white glint particles). Ordinary wildlife drops usable/tradeable loot instead (`[Open]` exact currency values and sinks).
-- **Fixed species stats:** Creature stats never inflate with Bot level or stretch number; species use fixed characteristic stat ranges with natural individual variation, and `St.2+` difficulty scales through density and extra Bears/patrols.
+- **Gold & pack drop scaling:** Solo baseline wildlife drops usable/tradeable loot while **Human Bandits, Brown Bears, and Walking Toadstools** always drop Gold. Under the next-up `EPB` horde overhaul, **Lucky Treasure Mobs** also drop bonus Gold/Chests, and `Count > 1` packs scale down per-minion item/intact-gear drop odds ($1 / \text{Count}^{0.75}$) while consolidating pack value into larger Gold drops so `200`-slot bags don't spam-overflow (`[Open]` exact values/sinks).
+- **`EPB` & shared 4-stat creature scaling *(see [docs/WORLD_AND_PVE.md](WORLD_AND_PVE.md))*:** Live build still uses baseline species ranges below; next-up `EPB` overhaul puts all NPCs/wildlife on the player's `stats.ts` 4-stat engine (`Level` + `+3 SP` across `PWR/SPD/ENR/LCK`), dresses humanoids via virtual Shop gold (allowing armed NPCs to cast `~0.6s`-telegraphed weapon specials at higher EP costs with a `≤2–3` horde cast cap), and upgrades wildlife via `0★–3★` **Mutations**.
+- **`0★–3★` corpse chests & animal material packs:** Defeated armed enemies drop `1` **`0★–3★` Chest** (`0★ Wooden` → `1★ Iron/Reinforced` → `2★ Red & Gold` → `3★ Prismatic`, tiered by worn gear value); defeated wildlife drops a **`0★–3★` Material Pack / Box** holding **that exact creature's materials/food** (e.g., Chicken pack always yields `Feathers` / `Egg` / `Raw Chicken`).
+  - **Pickup & Inventory opening:** Left alone, the Bot randomly grabs `50%` of containers; active players collect `100%` via `Swipe` / `Tap` (`MENU` switch `[Experiment]`). Both stack cleanly in the **Bag** and **open inside Inventory**.
 
 | Creature / NPC | Zone & Spawn Role | Behavior & Combat Profile | Characteristic Drops |
 | :--- | :--- | :--- | :--- |
@@ -25,20 +27,23 @@ Read this file when adding or tuning mobs, NPCs, drop tables, scraps, chests, go
 
 ## Bandit Gear Destruction & Material Scraps
 
-At base Luck, **`70%` of a defeated Bandit's worn equipment breaks** (`30%` intact base, scaling with `LCK` up to a `55%` intact cap). Destroyed pieces drop raw scraps matched to the item's material and condition (never rusty unless the source item was rusty):
+At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact base → `55%` cap with `LCK`) and packs into their corpse chest as material-matched scraps. Composite wooden-hafted gear (e.g., axes, hammers, spears) also yields `Wood Scraps` when destroyed:
 
-| Source Material / Condition | Resulting Scrap Item | Crafting & Camp Uses |
+| Material / Source | Resulting Item | Crafting & Camp Uses |
 | :--- | :--- | :--- |
-| **Cloth** | `Battle Scraps` (`Linen Rag Scraps`, `Bound Cloth Scraps`, `Burlap Rag Scraps`) | Campfire kindling (`5` kindling of any type lights a cold fire) |
-| **Wood** | `Wood Scraps` *(splintered wood)* | `0★` arrow tip; campfire kindling |
-| **Rusty Metal** *(e.g., `Rusty Shank`)* | `Rusty Metal Scraps` | `1★` arrow tip |
-| **Clean Iron / Metal** | `Metal Scraps` | `2★` arrow tip (`3★` on all-Perfect workbench craft) |
+| **Cloth** | `Battle Scraps` (`Linen Rag`, `Bound Cloth`, `Burlap Rag`) | Campfire kindling (`5` kindling lights a cold fire) |
+| **Wood** *(wooden weapons, axe/hammer hafts, humanoids, wood mobs, future woodcutting `[Deferred]`)* | `Wood Scraps` | `0★` Wooden Arrow tip; campfire kindling |
+| **Stone** *(common trash drop from low-tier mobs/animals, rock mobs, stone hammers)* | `Stone` *(replaces rusty tip)* | `1★` Stone-Tipped Arrow tip |
+| **Rusty Metal** *(e.g., `Rusty Shank`)* | `Rusty Metal Scraps` | Trade / scrap recycle |
+| **Clean Iron / Metal** | `Metal Scraps` | `2★` Metal-Tipped Arrow tip |
+| **Bronze** *(low-chance random drop for now; Bronze gear `[Deferred]`)* | `Bronze` / `Bronze Scraps` | `3★` Bronze-Tipped Arrow tip |
 | **Leather** | `Leather Scraps` | Future leather crafting / repairs |
 
 ## Chests, Relics & Consumables
 
-- **Unopened Chests:** Stack in bag by tier (spinning 8-dir sprite, subtle sparkle particles & pulsing slot aura) until tapped while running or at camp. Yield `1` item, several, or rarely nothing (`[Open]` exact odds and pickup behavior):
-  - **Wooden** *(common; tiny lucky chance at rare items/relics)* → **Red and Gold** *(mid)* → **Prismatic** *(rare; reliable HUD Artifact & `Grace` source)*.
+- **Unopened Chests & Material Packs (`0★–3★`):** Stack in Bag by container type and star tier until tapped inside **Inventory** while running or at camp:
+  - **Armed-Enemy Chests (`0★–3★`):** **`0★` Wooden** → **`1★` Iron / Reinforced** *(new tier)* → **`2★` Red and Gold** → **`3★` Prismatic** *(top; reliable HUD Artifact & `Grace` source)*.
+  - **Wildlife Material Packs (`0★–3★`):** Package/box containers queuing the killed animals' actual crafting/food drops (e.g., Chicken `Feathers`/`Eggs`, Wolf `Wolf Meat`, Bear `Bear Fur`).
 - **HUD Artifacts & Grace Feathers:** `Gold Shots Relic` (`Gold Shots`), `Golden Flask` (`Golden Potion`), and `Divine Rescue Seal` (`Divine Rescue`) plus stackable `Grace Feather` (`+1 Grace` when tapped in bag; duplicates of unlocked artifacts sell to the Trader) drop reliably from Brown Bears, Human Bandits, and Prismatic chests, with a tiny lucky chance from any mob (even `Lv. 1` pigs), Wooden/Red chests, and Trader `MISC` stock.
 - **Food, Drinks & Buffs:**
   - *Raw → Campfire-cooked (`0★ Lukewarm` / `1★ Charred` / `2★ Savory` / `3★ Golden Feast`, or Burned):* `Wolf Meat`, `Pork Chops`, `Raw Chicken`, and `Egg` → `Scrambled Eggs` (`Egg` is also edible raw for small HP).
@@ -60,12 +65,29 @@ At base Luck, **`70%` of a defeated Bandit's worn equipment breaks** (`30%` inta
 | **Feet** (`boots`) | `Cloth Straps` | `Cloth Shoes` | `Thick Cloth Shoes` | `Thick Padded Cloth Shoes` |
 
 - **Weapons & Arrows (`game/experiment/data/items.ts` & `data/loot.ts`):**
-  - *1H Melee (`9`, dual-wieldable across `W1`/`W2`):* Clubs/blunt (`Wooden Club`, `Reinforced Club`, `Stone Hammer`, `Spiked Mace`) → `Crushing Blow` (`60 EP`, `6s` CD, AoE slam); blades/shanks (`Rusty Shank`, `Iron Dagger`) → `Flurry Stab` (`42 EP`, `4s` CD, burst + `3s` Haste); heavy blades/polearms (`Iron Hatchet`, `Shortsword`, `Iron Trident`) → `Whirlwind Cleave` (`54 EP`, `5s` CD, AoE sweep). *(`Power Strike` `kind: "strike"` VFX is built and reserved.)*
+  - *1H Melee (dual-wieldable across `W1`/`W2`; full **`0★ → 3★` combine chains** for every weapon queued next — live build stops at `0★/1★` on most melee):*
+    - Clubs/blunt (`Wooden Club`, `Reinforced Club`, `Stone Hammer`, `Spiked Mace`) → `Crushing Blow` (`60 EP`, `6s` CD, AoE slam); blades/shanks (`Rusty Shank`, `Iron Dagger`) → `Flurry Stab` (`42 EP`, `4s` CD, burst + `3s` Haste); heavy blades/polearms (`Iron Hatchet`, `Shortsword`, `Iron Trident`) → `Whirlwind Cleave` (`54 EP`, `5s` CD, AoE sweep). *(`Power Strike` VFX is built and reserved.)*
   - *2H Bows (`4`, `twoHanded`):* `0★ Short Bow` → `1★ Recurve Bow` → `2★ Hunting Bow` → `3★ Reinforced Longbow` (3-of-a-kind combine; final `1★–3★` naming `[Open]`). Grants `W1` `Piercing Shot` (`48 EP`, `4.5s` CD, `155px`) + `W2` `Shot` (`0 EP`, `122px`).
-  - *Arrows (`4`, `0★–3★`):* `Wooden Arrow (+2)`, `Rusty Arrow (+4)`, `Iron Arrow (+7)`, `Masterwork Arrow (+10)` — stackable ammo sorting after weapons in `Weapons` tab (never 3-of-a-kind combines).
+  - *Arrows (`0★–3★` + same-star **Masterwork** — live build still names `1★` Rusty / `3★` Masterwork, updating next):* `0★` **Wood-Tipped Arrow** (`+2`), `1★` **Stone-Tipped Arrow** (`+4`), `2★` **Metal-Tipped Arrow** (`+7`), `3★` **Bronze-Tipped Arrow** (`+10`). Workbench **all-Perfect** crafts a **Masterwork** version at the *same* star (colored name + bonus damage); stackable in `Weapons` tab, highest-damage loaded first, never combines.
 
 ## Camp Workbench Recipes (`game/experiment/crafting.ts`)
 
-| Output (Yield) | Ingredients (per `1×` batch; supports `1× / 2× / 4×`) | Base Star & Marks (`× batch`, non-overlapping) | Quality Rules |
+| Output (Yield) | Ingredients (per `1×` batch; supports `1× / 2× / 4×`) | Tip Material → Fixed Star (`Marks × batch`) | Quality Rules |
 | :--- | :--- | :--- | :--- |
-| **Arrow Bundle** (`5` arrows) | `1× Firewood` *(shaft; future variants planned)* + `1× Scrap` *(tip)* + `4× Feathers` | `Wood Scraps → 0★` (`3`); `Rusty Metal Scraps → 1★` (`4`); `Metal Scraps → 2★` (`5`) | `0 Miss` = `5 × batch` arrows; `-1` arrow per `Miss`; **all Perfect** adds `+1★` (max `3★`) |
+| **Arrow Bundle** (`5` base arrows) | `1× Firewood` *(shaft)* + `1× Tip Material` + `4× Feathers` | `Wood Scraps → 0★` (`3`); `Stone → 1★` (`4`); `Metal Scraps → 2★` (`5`); `Bronze → 3★` (`6`) | `-1` arrow per `Miss`; doing well (`0 Miss`) adds **bonus arrows**; **all Perfect** crafts same-star **Masterwork** arrows (colored name + extra damage, star unchanged) |
+
+## Future Offhands, Weapon Families & Elemental Arsenal `[Proposal]`
+
+Owner brainstorm notes queued for post-`EPB`/road expansion (stamping via existing `ActorSheet` hand sockets and Slice 1's `600`-projectile pool):
+
+- **Shields (`W2` Offhand):** Grant `PWR`, primary `BlockChance`, and a `W2` defensive active — `Wood Shield` (low `PWR`/Block, `3s` HP shield), `Kite Shield` (mid `PWR`/Block, `3s` HP shield + CC resist), `Tower Shield` (mid `PWR`, high Block, `3s` immunity bubble — needs long CD/EP gate).
+- **1H & 2H Melee Identities:**
+  - *1H Swords:* `Machete` (Bandit), `Shortsword` (Fighter), `Cutlass` (Pirate), `Scimitar` (lifesteal special), `Dao` (teleport-behind backstab crit + anti-heal).
+  - *2H Hammers & 2H Swords (`weapon1`+`weapon2` occupied, `W1` big skill + `W2` empty/locked):* `2H Hammers` bring stun/knockback AoEs (`Heavy Smash`, `Thunderclap`, `Power Charge`); `2H Swords` (`Longsword`, `Katana`, `Claymore`, `Zweihander`) stack **Bleed** (`% HP & EP` drain) on crits with `Cleave`, `Earthsplit`, `Whirlwind`, and `3+`-target blink slash (+Bleed/anti-heal).
+- **Expanded Bows & 1H Crossbows:** Innate bow pierce with subtype specials (`Bow` → 3-arrow `Multishot`; `Longbow` → guaranteed-crit `Snipe`; `Giant Bow` → attack-speed burst); `1H Hand Xbow` and `Xbow Repeater` (`5`-shot mag + reload CD, dual-wieldable or Sword+Xbow).
+- **1H Elemental Staffs *(converts main-hand basic attack to ranged bolt; chance-based `3s` procs)*:**
+  - *Fire (`1.5s` cast, **Burn** `% DoT`):* `Blast Staff` (single-target `Fire Blast`), `Hot Staff` (toggle fire attacks), `Flame Staff` (`2×` Burn, cone `Flamethrower`).
+  - *Ice (`1.0s` cast, **Frost** speed slow → Freeze):* `Cold Staff` (toggle frost), `Nova Staff` (AoE freeze `Nova`), `Shatter Staff` (`Ice Shot` deals `3×` dmg vs frozen targets or builds Frost → Freeze).
+  - *Lightning (`0.5s` cast, **Shock** `% dmg dealt/taken` + sky-lightning attraction in Storms):* `Lightning Staff` (`1–3+` chain bounce at `0.5 × Accuracy`), `Quick Staff` (`3s` atk/cast haste), `Surge Staff` (`3s` reduced EP cost + 3-target bouncing basics).
+  - *Holy (`2.0s` cast):* `Smite Staff` (`1.5×` vs Undead), `Mend Staff` (`3s` HoT), `Heal Staff` (`1–3` target split heal — best suited to enemy support priests or future companions, gated by high EP cost so camp food stays core).
+- **Black-Powder & Magitech Devices `[Proposal]`:** `1H Flintlock Pistol` (haste), `1H Hand Cannon` (explosive AoE), `2H Flintlock Rifle`, `2H Two-Cannon` (shotgun cone), plus EP-fueled **Magitech** devices (`Energy Repeater` 30-shot overheat + vent skill; `Auto Cannon` rotary cannon; `Energy Accelerator` continuous EP beam + `1.5×` Overload — in PixelLab prompts, describe physical medieval materials like *wood, brass, bronze, iron + glowing rune/crystal core* rather than raw `"magitech"`).

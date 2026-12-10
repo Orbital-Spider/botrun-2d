@@ -1,6 +1,6 @@
 # Botrun 2D — Art, Scenery & PixelLab Guide
 
-Read this file before generating or importing PixelLab assets, packing sprite sheets, editing icons/UI art, or changing scenery/camp dressing. Keep every line under 500 chars and the file under 32 KB / 500 lines.
+Read this file before generating or importing PixelLab assets, packing sprite sheets, editing icons/UI art, or changing scenery/camp dressing — and read [PIXELLAB_PROMPTING.md](PIXELLAB_PROMPTING.md) before writing any PixelLab prompt (including physical material wording for magical/Magitech items). Keep every line under 500 chars and the file under 32 KB / 500 lines.
 
 > **Build coupling:** `tools/build-asset-library.mjs` parses `## Look and feel` (`Target`, `References`, `Humans` bullets) and `### PixelLab` (up to `**Confirmed equipment`) to build the `/library/` Style tab. Keep those markers intact.
 
