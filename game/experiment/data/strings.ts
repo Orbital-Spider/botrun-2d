@@ -37,6 +37,7 @@ export const STRINGS = {
     fireWentOut: "Campfire went out!",
     leftCamp: "Left camp · Continuing run!",
     equipAtCamp: "Equip gear at Camp.",
+    eatAtCamp: "Eat & drink at Camp.",
     cookPrompt: "Tap Cook, then pull off on gold for 3★!",
     noRawMeat: "No raw meat in bag (hunt Pigs, Wolves, or Chickens).",
     litFire: (wood: number, kindling: number, burn: string) =>

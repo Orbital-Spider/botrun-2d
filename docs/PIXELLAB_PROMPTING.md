@@ -1,0 +1,55 @@
+# Botrun 2D — PixelLab Prompting & Asset Recipe Guide
+
+Read this file **before writing any PixelLab prompt** or calling PixelLab MCP/API generation tools. For visual references, animation budgets, and map scenery layout rules, also see [ART_AND_PIXELLAB.md](ART_AND_PIXELLAB.md). Keep under `32 KB` / `500 lines` (`< 500 chars/line`).
+
+## 1. Core Prompt Formula
+
+PixelLab `create_object` stores no outline, shading, or detail flags on the server, so **style comes entirely from prompt words**. Build every graphical prompt in this order:
+
+1. **Dimensions prefix *(for objects/icons)*:** e.g., `32x32px`, `64x64px`, `256x256px`.
+2. **Concrete subject & physical materials:** What it physically is (`stitched leather boots`, `splintered oak club`, `dark wood and warm brass repeating hand-cannon`).
+3. **Warm main color:** Describe the dominant hue explicitly as **warm** (e.g., grass = `a dark-ish warm green`, stone = `warm grey`, iron = `warm dark steel`).
+4. **Mandatory Botrun style tail:**
+   - *Environment / outdoor scenery:* `Semi-realism. Summer time. Slightly desaturated colors. Warm lighting.` *( adjust season only for Snow/Desert biomes)*
+   - *Items, icons, weapons, gear, UI:* `Semi-realism. Slightly desaturated colors. Warm lighting.` *(omit `Summer time`)*
+5. **View / grounding modifiers where needed:** `no ground under tree`, `no outline, low detail` (fallen logs), `low top-down view`, `no face` (humanoids/NPCs).
+
+---
+
+## 2. Physical Medieval Materials Over RPG / Tech Buzzwords
+
+- **Never rely on abstract game or sci-fi buzzwords** like `"magitech"`, `"magic tech"`, `"cyber"`, `"tier 3"`, `"epic"`, or `"legendary"`. Words like `"tech"` or `"gun"` alone push PixelLab toward modern plastic tactical rifles and neon sci-fi.
+- **Translate magical or Magitech devices into medieval workshop materials + a visible magic core:**
+  - *Bad:* `32x32px magitech uzi energy gun.`
+  - *Good (`Energy Repeater`):* `32x32px compact dark wood and warm brass repeating hand-cannon with iron bands and a glowing cyan rune crystal core. Semi-realism. Slightly desaturated colors. Warm lighting.`
+  - *Good (`Auto Cannon`):* `32x32px heavy hammered bronze multi-barrel rotary hand-cannon bound in dark iron with a warm amber glowing rune core. Semi-realism. Slightly desaturated colors. Warm lighting.`
+  - *Good (`Energy Accelerator`):* `32x32px ornate dark wood and warm bronze arcane staff-rifle focusing a glowing cyan crystal prism at the muzzle. Semi-realism. Slightly desaturated colors. Warm lighting.`
+
+---
+
+## 3. Star Progression (`0★–3★`) Visual Language
+
+Every upgradeable armor piece or weapon should read its star tier on both its `32×32` inventory icon and its worn/socketed sprite:
+
+| Tier | Coverage & Craftsmanship | Prompt Cues |
+| :--- | :--- | :--- |
+| **`0★`** | Rough, improvised, partial cover | `frayed`, `simple wraps`, `rough splintered wood`, `crude twine binding` |
+| **`1★`** | Full basic cover, clean construction | `clean stitched cloth/leather`, `iron-tipped`, `solid wooden haft` |
+| **`2★`** | Thick reinforced full cover | `thick layered`, `reinforced straps`, `forged iron bands` |
+| **`3★`** | Thick padded / master-fitted full cover | `thick quilted/padded`, `fitted bronze or steel trim`, `fine craftsmanship` *(stays true to base material)* |
+
+- **Quota-saving recolors:** When PixelLab credits are tight, generate the `2★` clean base sprite first and derive `0★/1★/3★` icon or workbench variants via palette recolor + trim tweaks where silhouettes allow (proven on `0★–3★` arrows).
+
+---
+
+## 4. Per-Asset Tool & Canvas Checklist
+
+- **Inventory & HUD Icons (`32×32`):** `create_map_object` / `1 direction`, `32×32`, transparent background, rendered `1:1` in UI slots (zero fractional scaling).
+- **Workbench Craft Sprites (`game/public/craft/`):** One wide horizontal `1-direction` item sprite oriented left-to-right (e.g., fletching left → shaft center → tip right) so `54px` timing rings land cleanly on distinct parts.
+- **Weapons & Shields *(Hand-Socket Sprites — NEVER `character_equipment`)*:** Standalone `32×32` (or `48×48` for oversized 2H blades/mauls/staffs) sprites stamped onto per-frame hand sockets in `ActorSheet.compose()`.
+- **Worn Human/Skeleton Armor (`character_equipment`):** Must target base body `e4c8a309-ec5d-464e-a370-4436361e1f7d` (`64px` figure on `96×96` cell, `8 directions`, `low top-down`, `lineless`, `low detail`, `flat shaded`). Slot name mapping: game `chest/gloves/pants/boots` → PixelLab `top/hands/bottoms/shoes`.
+- **Creatures & NPCs (`create_character`):** `low top-down`, `48–80px` canvas; `8 directions` for humanoids, big beasts, and Goblin Trader; `4 directions` for small critters (e.g., `48×48` Chicken). Always add `no face` on humanoids.
+- **Environment Props & Directional Objects:**
+  - *1-dir props (`top-down`, transparent):* coins `16`, logs/twigs/bushes `32`, grass `48`, rocks `64`, trees `168` or `256` (`no ground under tree`).
+  - *8-dir props (`low top-down`):* fences (`136×136`), barricades, spinning loot chests & material packs.
+  - *5-frame ambient breeze loops:* `Only the outer leaf or blade tips stir slightly in a soft breeze. Roots fixed. Locked camera. Preserve shape, colors and size.`

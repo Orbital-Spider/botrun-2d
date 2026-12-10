@@ -286,6 +286,11 @@ output .loot-chip small{
 }
 #btn-drink{border-color:#4d86a8}
 #btn-food:active:not(:disabled),#btn-drink:active:not(:disabled){transform:scale(.92)}
+#btn-food:disabled,#btn-drink:disabled{cursor:default}
+#btn-food:disabled:not(.empty),#btn-drink:disabled:not(.empty){border-color:#4a4235}
+#btn-food:disabled:not(.empty) img,#btn-drink:disabled:not(.empty) img,
+#btn-food:disabled:not(.empty) .food-star,#btn-drink:disabled:not(.empty) .food-star,
+#btn-food:disabled:not(.empty) .food-cnt,#btn-drink:disabled:not(.empty) .food-cnt{opacity:.38;filter:grayscale(.35)}
 #btn-food.empty,#btn-drink.empty{background:rgba(0,0,0,0.7);border-color:#46392a;cursor:default}
 #btn-food img,#btn-drink img{width:82%;height:82%;image-rendering:pixelated;object-fit:contain;pointer-events:none;display:block}
 #btn-food img[hidden],#btn-drink img[hidden]{display:none}
