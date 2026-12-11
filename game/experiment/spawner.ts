@@ -918,6 +918,9 @@ export function createActorFactory(
     bufTime[idx] = t;
   }
 
+  let hordeModeLatched = false;
+  let hordeModeHoldUntil = 0;
+
   function commitActorFrame(state: RunState): void {
     const n = bufCount;
 
@@ -953,11 +956,13 @@ export function createActorFactory(
 
     let mandatoryCasters = 0;
     let enemyCasterCount = 0;
+    let anyStressMobVisible = false;
 
     for (let i = 0; i < n; i++) {
       const a = bufActors[i];
       const isHero = a === hero;
       const isTrader = a === state.goblinTrader || a === state.traderMule;
+      if (a.isStressMob && a.hp > 0) anyStressMobVisible = true;
 
       if (!isHero && !a.friendly && a.hp > 0) {
         visibleMobs++;
@@ -966,19 +971,23 @@ export function createActorFactory(
         if (a.hp > 0) visibleHumans++;
         if (hasAnyEquipment(a.equipped)) {
           dressedHumans++;
-          const score =
-            (a === priorityTarget ? 1000 : 0) +
-            (a.isLeader ? 500 : 0) +
-            a.danger -
-            a.uid * 1e-6;
-          if (score > leader1Score) {
-            leader2 = leader1;
-            leader2Score = leader1Score;
-            leader1 = a;
-            leader1Score = score;
-          } else if (score > leader2Score) {
-            leader2 = a;
-            leader2Score = score;
+          // Reserve unique 8 MB Leader slots 4..5 strictly for actual Leaders or the hero's priorityTarget
+          // so dying fodder grunts never trigger 2592x768 gl.texImage2D re-uploads in 60-mob hordes.
+          if (a === priorityTarget || a.isLeader) {
+            const score =
+              (a === priorityTarget ? 1000 : 0) +
+              (a.isLeader ? 500 : 0) +
+              a.danger -
+              a.uid * 1e-6;
+            if (score > leader1Score) {
+              leader2 = leader1;
+              leader2Score = leader1Score;
+              leader1 = a;
+              leader1Score = score;
+            } else if (score > leader2Score) {
+              leader2 = a;
+              leader2Score = score;
+            }
           }
         }
       }
@@ -995,7 +1004,14 @@ export function createActorFactory(
       }
     }
 
-    const hordeMode = dressedHumans > npcSheetPool.maxSlots;
+    // Hysteresis latch: prevents 6 <-> 7 dressed-human oscillation in 60-mob packs from thrashing 8 MB `2592x768` sheet uploads!
+    if (dressedHumans > npcSheetPool.maxSlots || visibleMobs >= 16 || anyStressMobVisible) {
+      hordeModeLatched = true;
+      hordeModeHoldUntil = state.time + 3.5;
+    } else if (hordeModeLatched && dressedHumans <= 3 && visibleMobs <= 8 && state.time >= hordeModeHoldUntil) {
+      hordeModeLatched = false;
+    }
+    const hordeMode = hordeModeLatched;
     const enemyShadowBudget = Math.max(0, MAX_ACTOR_SUN_SHADOWS - mandatoryCasters);
     if (enemyCasterCount <= enemyShadowBudget) {
       for (let j = 0; j < enemyCasterCount; j++) {
@@ -1589,14 +1605,34 @@ export function createSpawnerSystem(
 
       const tierHint = isLeader ? 0.96 : 0.1 + ((i * 0.381966 + Math.random() * 0.18) % 0.88);
       const st = rollCreatureStats(kind, tierHint);
-      const equipped: EquippedMap = kind === "human" ? rollNpcEquipment(isLeader ? 0.96 : tierHint) : {};
-      if (kind === "human" && isLeader) {
-        const wId = STRESS_LEADER_WEAPONS[Math.floor(Math.random() * STRESS_LEADER_WEAPONS.length)];
-        equipped.weapon1 = wId;
-        if (ITEMS[wId]?.twoHanded) delete equipped.weapon2;
-        if (!equipped.chest) equipped.chest = "cloth-chest-3";
-        if (!equipped.head) equipped.head = "cloth-head-3";
-        if (!equipped.shoulders) equipped.shoulders = "cloth-shoulders-2";
+      let equipped: EquippedMap = {};
+      if (kind === "human") {
+        if (isLeader) {
+          // Deterministic 2-archetype leader kits so stress refills hit cached slots 4..5 with 0 `8 MB` texture uploads.
+          const useWarlordKit = (activeLeaders + leadersSpawned) % 2 === 1;
+          equipped = useWarlordKit
+            ? {
+                head: "cloth-head-3",
+                shoulders: "cloth-shoulders-3",
+                chest: "cloth-chest-3",
+                gloves: "cloth-hands-3",
+                pants: "cloth-pants-3",
+                boots: "cloth-boots-3",
+                weapon1: STRESS_LEADER_WEAPONS[0],
+              }
+            : {
+                head: "cloth-head-2",
+                shoulders: "cloth-shoulders-2",
+                chest: "cloth-chest-3",
+                gloves: "cloth-hands-2",
+                pants: "cloth-pants-2",
+                boots: "cloth-boots-2",
+                weapon1: STRESS_LEADER_WEAPONS[1],
+                weapon2: "weapon-sword-2",
+              };
+        } else {
+          equipped = rollNpcEquipment(tierHint);
+        }
       }
 
       // Distribute across 110..560 px north & flanks around `hero` using golden-angle arc so mobs surround cleanly.

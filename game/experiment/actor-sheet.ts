@@ -370,6 +370,21 @@ export class ActorSheetPool {
   private readonly slots: PoolSlot[] = [];
   private readonly byOwner = new Map<PooledSheetTarget, PoolSlot>();
   private clock = 1;
+  private nextComposeAllowedMs = 0;
+
+  /** Stagger runtime `2592x768` (`~8 MB`) NPC sheet Canvas2D + `gl.texImage2D` uploads (>= 180 ms apart) to prevent older mobile GPU stalls. */
+  private tryComposeSlot(slot: PoolSlot, equipped: EquippedMap, wantSig: string): boolean {
+    if (slot.sheet.composedSignature === wantSig) {
+      slot.targetSig = wantSig;
+      return true;
+    }
+    const nowMs = performance.now();
+    if (nowMs < this.nextComposeAllowedMs) return false;
+    this.nextComposeAllowedMs = nowMs + 180;
+    slot.targetSig = wantSig;
+    void slot.sheet.compose(equipped);
+    return true;
+  }
 
   constructor(baseUrl: string, _fallbackTex?: Texture, maxSlots = 6) {
     this.baseUrl = baseUrl;
@@ -405,13 +420,10 @@ export class ActorSheetPool {
         existing.lastTouch = ++this.clock;
         existing.isSquadTemplate = false;
         if (existing.targetSig !== wantSig) {
-          existing.targetSig = wantSig;
           existing.templateBucket = hashSquadBucket(actor.equipped, squadCount);
-          if (existing.sheet.composedSignature !== wantSig) {
-            void existing.sheet.compose(actor.equipped);
-          }
+          this.tryComposeSlot(existing, actor.equipped, wantSig);
         } else if (existing.sheet.composedSignature !== wantSig) {
-          void existing.sheet.compose(actor.equipped);
+          this.tryComposeSlot(existing, actor.equipped, wantSig);
         }
         return existing;
       }
@@ -458,13 +470,10 @@ export class ActorSheetPool {
     this.byOwner.set(actor, chosen);
 
     if (chosen.targetSig !== wantSig) {
-      chosen.targetSig = wantSig;
       chosen.templateBucket = hashSquadBucket(actor.equipped, squadCount);
-      if (chosen.sheet.composedSignature !== wantSig) {
-        void chosen.sheet.compose(actor.equipped);
-      }
+      this.tryComposeSlot(chosen, actor.equipped, wantSig);
     } else if (chosen.sheet.composedSignature !== wantSig) {
-      void chosen.sheet.compose(actor.equipped);
+      this.tryComposeSlot(chosen, actor.equipped, wantSig);
     }
     return chosen;
   }
@@ -526,22 +535,15 @@ export class ActorSheetPool {
       slot.owner = null;
     }
     slot.lastTouch = ++this.clock;
-    if (!slot.targetSig || (!slot.isSquadTemplate && slot.templateBucket !== bucket)) {
-      slot.isSquadTemplate = true;
-      slot.templateBucket = bucket;
-      slot.targetSig = wantSig;
-      if (slot.sheet.composedSignature !== wantSig) {
-        void slot.sheet.compose(actor.equipped);
+    if (!slot.targetSig || !slot.isSquadTemplate || slot.templateBucket !== bucket) {
+      if (this.tryComposeSlot(slot, actor.equipped, wantSig)) {
+        slot.isSquadTemplate = true;
+        slot.templateBucket = bucket;
       }
-    } else {
-      slot.isSquadTemplate = true;
-      if (slot.templateBucket < 0) slot.templateBucket = bucket;
-      if (slot.sheet.composedSignature !== slot.targetSig) {
-        // Already composing from the first squad member; wait cleanly without restarting composition.
-        return -1;
-      }
+    } else if (slot.sheet.composedSignature !== slot.targetSig) {
+      return slot.sheet.composedSignature ? slot.idx : -1;
     }
-    return slot.sheet.composedSignature === slot.targetSig ? slot.idx : -1;
+    return slot.sheet.composedSignature ? slot.idx : -1;
   }
 
   /** Pre-compose a pooled `ActorSheet` for `actor` (e.g. during startup `composeAllHumanSheets`). */

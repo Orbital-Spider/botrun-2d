@@ -27,7 +27,7 @@ Read this file when adding or tuning mobs, NPCs, drop tables, scraps, chests, go
 
 ## Bandit Gear Destruction & Material Scraps
 
-At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact base → `55%` cap with `LCK`) and packs into their corpse chest as material-matched scraps. Composite wooden-hafted gear (e.g., axes, hammers, spears) also yields `Wood Scraps` when destroyed:
+At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact base → `55%` cap with `LCK`) and packs into their corpse chest as material-matched scraps. Composite wooden-hafted gear (e.g., axes, hammers, spears) also yields `Wood Scraps` when destroyed *(all scrap icons + `Bronze`, arrows, and crafting table sprites are queued for cozy semi-realistic Botrun-style regeneration via the `3`-candidate gate in Slice 4.5)*:
 
 | Material / Source | Resulting Item | Crafting & Camp Uses |
 | :--- | :--- | :--- |
@@ -46,9 +46,14 @@ At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact 
   - **Wildlife Loot Bags (`0★–3★`, `LOOT` tag):** **`0★` Forager Loot Bag** → **`1★` Hunter Loot Bag** → **`2★` Prime Loot Bag** → **`3★` Alpha Loot Bag**, queuing each killed creature's guaranteed signature materials/food (+ Bear/Toadstool Gold).
 - **HUD Artifacts, Grace Feathers & Chaos Gems:** `Gold Shots Relic` (`Gold Shots`), `Golden Flask` (`Golden Potion`), and `Divine Rescue Seal` (`Divine Rescue`) plus stackable `Grace Feather` (`+1 Grace` when tapped in bag; duplicate unlocked artifacts sell to Trader) drop reliably from Brown Bears, Human Bandits, and Prismatic chests (tiny lucky chance from any mob, Wooden/Red chests, and Trader `MISC`).
   - **`Chaos Gem` (`+1` to `+3` Equipment Enchanting):** Enchants any armor piece or weapon up to **`+3`**. Higher tiers carry an **increasing chance to fail, consuming the `Chaos Gem` and losing previous enchants on that item** (resets to `+0`). Each enchant tier (`+1`, `+2`, `+3`) adds escalating **particles, animated shader, and glow** to that item's sprite layer / 3D weapon card (`[Open]` drop sources, UI, failure odds & stat bonuses).
-- **Food, Drinks & Buffs:**
-  - *Raw → Campfire-cooked (`0★ Lukewarm` / `1★ Charred` / `2★ Savory` / `3★ Golden Feast`, or Burned):* `Wolf Meat`, `Pork Chops`, `Raw Chicken`, and `Egg` → `Scrambled Eggs` (`Egg` is also edible raw for small HP).
-  - *EP Drink:* `Fresh Milk`.
+- **Food (`3.0s` Channeled Eat → `3.0s` `Food Regen` + `3★` `Well Fed`), Drinks & `10m` Buffs:**
+  - **Eating channel & `3.0s` `Food Regen` buff (replaces instant flat HP):** Eating any food at Camp channels for **`3.0s` uninterrupted** (compact bow-style progress bar over/under Bot; canceled before consumption by damage, movement, or opening actions) and applies a **`3.0s` `Food Regen` (`food_regen`) buff** (`+HP/s` and/or `+EP/s` varying by food family & star tier `[Open]` exact tuning):
+    - *`Pork Chops` (`Raw` → `0★–3★`):* Heavy HP-focused regen (`~90–95%` HP/s, small EP/s on `2★–3★`).
+    - *`Wolf Meat` (`Raw` → `0★–3★`):* Balanced hunter steak (strong HP/s + steady EP/s stamina recovery).
+    - *`Raw Chicken` → Roast Chicken (`0★–3★`):* Light agile roast (moderate HP/s + brisk EP/s recovery).
+    - *`Egg` → `Scrambled Eggs` (`Raw` → `0★–3★`):* EP-rich meal (modest HP/s + high EP/s focus for skill-heavy builds).
+  - **`Well Fed` buff (`3★` Golden Feast foods only):** Completing any **`3★` cooked food** also grants a separate **`Well Fed` (`well_fed`) buff** (**`+10% Max HP`** + sustained bonus passive `HPregen`/`EPregen`, distinct from and stacking with the `3.0s` `Food Regen` burst; `[Open]` exact duration, e.g. `10m`).
+  - *EP Drink:* `Fresh Milk` (Camp-only EP recovery).
   - *`10m` (`600s`, refresh on reuse) Consumable Buffs:* `Slime Gel` (Haste), `Boar Tusk` (`+5 PWR`), `Glowing Shroom Cap` (Frenzy).
 
 ## Equipment Grades, Weapons & Cloth Progression (`0★–3★`)

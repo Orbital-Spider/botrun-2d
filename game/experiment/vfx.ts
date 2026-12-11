@@ -193,12 +193,27 @@ export function createVfxSystem(state: RunState) {
     dropTex.update();
   }
 
-  // Safe deferred disposal & pooling for one-shot ParticleSystems sharing `glint` / `dropTex`.
+  // Fixed-size pre-allocated resident ParticleSystem pools: ZERO runtime `new ParticleSystem` VBO allocations
+  // and ZERO mid-frame `ps.dispose(false)` (`gl.deleteBuffer`) stalls across all mob counts (1..150+) on older phones.
   const pendingParticleDispose: ParticleSystem[] = [];
   const burstPool: ParticleSystem[] = [];
   const splatterPool: ParticleSystem[] = [];
-  const PARTICLE_POOL_CAP = 40;
-  const PARTICLE_POOL_MAX_IDLE = 26;
+  const PARTICLE_POOL_CAP = 36;
+  const PARTICLE_POOL_SIZE = 24;
+  const PRIORITY_RESERVE = 4;
+  for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
+    const bp = new ParticleSystem(`BurstPool_${i}`, PARTICLE_POOL_CAP, scene);
+    bp.particleTexture = glint;
+    bp.emitter = new V(0, 0, 0);
+    bp.disposeOnStop = false;
+    burstPool.push(bp);
+
+    const sp = new ParticleSystem(`SplatterPool_${i}`, PARTICLE_POOL_CAP, scene);
+    sp.particleTexture = dropTex;
+    sp.emitter = new V(0, 0, 0);
+    sp.disposeOnStop = false;
+    splatterPool.push(sp);
+  }
   let activeOneShotParticles = 0;
   let crowdVisibleMobs = 0;
 
@@ -211,21 +226,14 @@ export function createVfxSystem(state: RunState) {
   }
 
   function getCrowdParticleScale(): number {
-    if (crowdVisibleMobs <= 18) return 1.0;
-    if (crowdVisibleMobs <= 60) return 0.6;
-    return 0.32;
+    if (crowdVisibleMobs <= 12) return 1.0;
+    if (crowdVisibleMobs <= 32) return 0.62;
+    if (crowdVisibleMobs <= 70) return 0.4;
+    return 0.28;
   }
 
-  function shouldSkipFodderParticles(rawCount: number, priority: boolean): boolean {
-    if (crowdVisibleMobs < 60) return false;
-    if (activeOneShotParticles < PARTICLE_POOL_MAX_IDLE) return false;
-    if (!priority && rawCount < 16) return true;
-    // Hard safety valve during 150-mob AoE frames so overflow ParticleSystems never spike allocation/GC
-    if (!priority && activeOneShotParticles >= PARTICLE_POOL_MAX_IDLE + 12) return true;
-    return false;
-  }
-
-  function startOneShotParticles(ps: ParticleSystem, count: number, returnPool?: ParticleSystem[]) {
+  function startOneShotParticles(ps: ParticleSystem, count: number, returnPool: ParticleSystem[]) {
+    ps.reset();
     ps.updateSpeed = 1 / 60;
     ps.manualEmitCount = count;
     ps.targetStopDuration = 0.04;
@@ -235,22 +243,23 @@ export function createVfxSystem(state: RunState) {
       if (ended) return;
       ended = true;
       if (activeOneShotParticles > 0) activeOneShotParticles--;
-      if (returnPool && returnPool.length < PARTICLE_POOL_MAX_IDLE) {
-        returnPool.push(ps);
-      } else {
-        pendingParticleDispose.push(ps);
-      }
+      returnPool.push(ps);
     };
     ps.start();
   }
 
-  function acquirePooledParticles(name: string, tex: DynamicTexture, pool: ParticleSystem[]): ParticleSystem {
-    const recycled = pool.pop();
-    if (recycled) return recycled;
-    const ps = new ParticleSystem(name, PARTICLE_POOL_CAP, scene);
-    ps.particleTexture = tex;
-    ps.emitter = new V(0, 0, 0);
-    return ps;
+  function maxConcurrentFodderParticles(): number {
+    if (crowdVisibleMobs <= 14) return 28;
+    if (crowdVisibleMobs <= 35) return 16;
+    if (crowdVisibleMobs <= 75) return 10;
+    return 8;
+  }
+
+  function acquirePooledParticles(pool: ParticleSystem[], priority = false): ParticleSystem | null {
+    if (!priority && activeOneShotParticles >= maxConcurrentFodderParticles()) return null;
+    const minNeeded = priority ? 1 : PRIORITY_RESERVE + 1;
+    if (pool.length < minNeeded) return null;
+    return pool.pop() ?? null;
   }
 
   function flushDisposedParticles() {
@@ -372,7 +381,7 @@ export function createVfxSystem(state: RunState) {
 
   function canUploadDynamicText(): boolean {
     syncTextUploadFrameBudget();
-    return crowdVisibleMobs <= 30 || textUploadsThisFrame < MAX_TEXT_UPLOADS_PER_FRAME_HORDE;
+    return textUploadsThisFrame < (crowdVisibleMobs > 10 ? 2 : MAX_TEXT_UPLOADS_PER_FRAME_HORDE);
   }
 
   const RE_NEG_DMG = /^-(\d+)$/;
@@ -1014,9 +1023,10 @@ export function createVfxSystem(state: RunState) {
   }
 
   function spawnBurst(x: number, z: number, color: Color4, count = 18, radius = 16, secondary?: Color4, priority = false) {
-    if (shouldSkipFodderParticles(count, priority)) return;
+    if (!priority && crowdVisibleMobs >= 24 && count < 10 && burstPool.length < 14) return;
+    const ps = acquirePooledParticles(burstPool, priority);
+    if (!ps) return;
     const scaledCount = Math.min(PARTICLE_POOL_CAP, Math.max(2, Math.round(count * getCrowdParticleScale())));
-    const ps = acquirePooledParticles("Burst", glint, burstPool);
     (ps.emitter as InstanceType<typeof V>).set(x, height(x, z) + 16, z - 2);
     ps.minEmitBox.set(-radius * 0.35, -3, -2);
     ps.maxEmitBox.set(radius * 0.35, 8, 2);
@@ -1038,9 +1048,10 @@ export function createVfxSystem(state: RunState) {
   }
 
   function spawnSplatter(x: number, z: number, kind: "blood" | "slime", count = 24, power = 1, priority = false) {
-    if (shouldSkipFodderParticles(count, priority)) return;
+    if (!priority && crowdVisibleMobs >= 24 && count < 10 && splatterPool.length < 14) return;
+    const ps = acquirePooledParticles(splatterPool, priority);
+    if (!ps) return;
     const scaledCount = Math.min(PARTICLE_POOL_CAP, Math.max(2, Math.round(count * getCrowdParticleScale())));
-    const ps = acquirePooledParticles("Splatter", dropTex, splatterPool);
     (ps.emitter as InstanceType<typeof V>).set(x, height(x, z) + 14, z - 1.5);
     ps.minEmitBox.set(-5, -2, -2);
     ps.maxEmitBox.set(5, 8, 2);
@@ -1072,7 +1083,8 @@ export function createVfxSystem(state: RunState) {
     spawnFlashCard(x, y + 23, z + 0.1, 24, 0.3, "#fff06b", 1.25, Math.PI / 4, -1.8);
     spawnFlashCard(x, y + 23, z + 0.2, 30, 0.36, "#f7b529", 1.3, Math.PI / 8, 1.1);
     spawnFlashCard(x, y + 1.2, z, 24, 0.32, "#ffd954", 1.35, 0, 1.5, true);
-    const ps = acquirePooledParticles("GSCharge", glint, burstPool);
+    const ps = acquirePooledParticles(burstPool, true);
+    if (!ps) return;
     (ps.emitter as InstanceType<typeof V>).set(x, y + 6, z - 2);
     ps.minEmitBox.set(-8, 0, -2);
     ps.maxEmitBox.set(8, 6, 2);
@@ -1765,24 +1777,26 @@ export function createVfxSystem(state: RunState) {
             p.impacted = true;
             state.shakeMag = Math.max(state.shakeMag, 2.2);
             if (p.castIndex === 0 || p.castIndex % 2 === 0) {
-              const rise = acquirePooledParticles("LvlRiseSparks", glint, burstPool);
-              (rise.emitter as InstanceType<typeof V>).set(px, hy + 3, pz);
-              rise.minEmitBox.set(-6, 0, -5);
-              rise.maxEmitBox.set(6, 10, 5);
-              rise.direction1.set(-5, 48, -5);
-              rise.direction2.set(5, 92, 5);
-              rise.minEmitPower = 0.85;
-              rise.maxEmitPower = 1.45;
-              rise.gravity.set(0, 0, 0);
-              rise.minSize = 1.4;
-              rise.maxSize = 3.2;
-              rise.minLifeTime = 0.35;
-              rise.maxLifeTime = 0.72;
-              rise.color1.set(1, 0.92, 0.38, 0.72);
-              rise.color2.set(1, 1, 0.96, 0.72);
-              rise.colorDead.set(1, 0.78, 0.15, 0);
-              rise.blendMode = ParticleSystem.BLENDMODE_ADD;
-              startOneShotParticles(rise, 16, burstPool);
+              const rise = acquirePooledParticles(burstPool, true);
+              if (rise) {
+                (rise.emitter as InstanceType<typeof V>).set(px, hy + 3, pz);
+                rise.minEmitBox.set(-6, 0, -5);
+                rise.maxEmitBox.set(6, 10, 5);
+                rise.direction1.set(-5, 48, -5);
+                rise.direction2.set(5, 92, 5);
+                rise.minEmitPower = 0.85;
+                rise.maxEmitPower = 1.45;
+                rise.gravity.set(0, 0, 0);
+                rise.minSize = 1.4;
+                rise.maxSize = 3.2;
+                rise.minLifeTime = 0.35;
+                rise.maxLifeTime = 0.72;
+                rise.color1.set(1, 0.92, 0.38, 0.72);
+                rise.color2.set(1, 1, 0.96, 0.72);
+                rise.colorDead.set(1, 0.78, 0.15, 0);
+                rise.blendMode = ParticleSystem.BLENDMODE_ADD;
+                startOneShotParticles(rise, 16, burstPool);
+              }
               spawnFlashCard(px, hy + 1.2, pz, 14, 0.48, "#ffd54a", 2.0, 0, 1.4, true);
             }
             if (p.castIndex === 0) {
