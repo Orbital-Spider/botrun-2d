@@ -1,12 +1,15 @@
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { sfx } from "./audio";
 import { type CampSystem, FOOD_STAR_COLORS } from "./camp";
-import { STRINGS } from "./data/strings";
-import { LOOT, type LootDef, isBow } from "./equipment";
+import { STRINGS, tm } from "./data/strings";
+import { ARROW_DMG_BONUS, ITEMS, LOOT, type LootDef, type WeaponAbility, getBowTiming, isBow } from "./equipment";
 import { TRADER_INTERACT_DIST } from "./spawner";
 import {
   BUFF_DEFS,
   type BuffId,
+  FLASK_COST_TIERS,
+  FLASK_POTENCY_TIERS,
+  type LootPickupMode,
   type RunState,
   applyBuff,
   distTo,
@@ -17,6 +20,7 @@ import {
   getLiveHeroStats,
   goldShotCost,
   goldenPotionCost,
+  goldenPotionRestore,
   handAbility,
   recalcHeroCaps,
   spendStatPoint,
@@ -52,6 +56,7 @@ export interface HudInventoryAdapter {
   setGold: (gold: number) => void;
   setCanEquip: (can: boolean) => void;
   setCanTrade: (can: boolean) => void;
+  clearMarkedForSale?: () => void;
   setVitals: (v: { hp: number; maxHp: number; ep: number; maxEp: number; xp: number; xpNeed: number }) => void;
 }
 
@@ -65,6 +70,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   const menuPop = document.querySelector<HTMLElement>("#menu-pop")!;
   const modeBtn = document.querySelector<HTMLButtonElement>("#mode")!;
   const devGearBtn = document.querySelector<HTMLButtonElement>("#dev-gear")!;
+  const lootPickupBtn = document.querySelector<HTMLButtonElement>("#loot-pickup-mode")!;
   const fogBtn = document.querySelector<HTMLButtonElement>("#fog")!;
   const muteBtn = document.querySelector<HTMLButtonElement>("#mute")!;
   const muteTopBtn = document.querySelector<HTMLButtonElement>("#mute-top")!;
@@ -74,6 +80,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
 
   const campActionsEl = document.querySelector<HTMLElement>("#camp-actions")!;
   const campBtn = document.querySelector<HTMLButtonElement>("#camp-btn")!;
+  const equipBtn = document.querySelector<HTMLButtonElement>("#equip-btn")!;
   const cookBtn = document.querySelector<HTMLButtonElement>("#cook-btn")!;
   const craftBtn = document.querySelector<HTMLButtonElement>("#craft-btn")!;
   const fireBtn = document.querySelector<HTMLButtonElement>("#fire-btn")!;
@@ -81,6 +88,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   const firePopEl = document.querySelector<HTMLElement>("#fire-pop")!;
   const cookPopEl = document.querySelector<HTMLElement>("#cook-pop")!;
 
+  const foodDrinkRowEl = document.querySelector<HTMLElement>("#food-drink-row")!;
   const foodBtn = document.querySelector<HTMLButtonElement>("#btn-food")!;
   const foodIconEl = foodBtn.querySelector<HTMLImageElement>("[data-food-icon]")!;
   const foodEmptyEl = foodBtn.querySelector<HTMLElement>("[data-food-empty]")!;
@@ -93,6 +101,9 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
 
   const statusBarEl = document.querySelector<HTMLElement>("#status-bar")!;
   const buffInfoPop = document.querySelector<HTMLElement>("#buff-info-pop")!;
+  const hudInfoPop = document.querySelector<HTMLElement>("#hud-info-pop")!;
+  const goldPillEl = document.querySelector<HTMLElement>("#gold")!;
+  const gracePillEl = document.querySelector<HTMLElement>(".grace-pill")!;
   const runDistEl = document.querySelector<HTMLElement>("#run-dist")!;
 
   const goldShotBtn = document.querySelector<HTMLButtonElement>("#btn-goldshot")!;
@@ -122,9 +133,12 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   const unlockHintEl = document.querySelector<HTMLElement>("#unlock-hint")!;
   const unlockOkBtn = document.querySelector<HTMLButtonElement>("#unlock-ok")!;
 
-  const castFill = document.querySelector<HTMLElement>("#cast-bar i")!;
-  const castText = document.querySelector<HTMLElement>("#cast-bar span")!;
-  const castNameEl = document.querySelector<HTMLElement>("#cast-name")!;
+  const w1BarEl = document.querySelector<HTMLElement>("#w1-bar")!;
+  const w1BarFillEl = document.querySelector<HTMLElement>("#w1-bar i")!;
+  const w1BarNameEl = document.querySelector<HTMLElement>("#w1-bar span")!;
+  const w2BarEl = document.querySelector<HTMLElement>("#w2-bar")!;
+  const w2BarFillEl = document.querySelector<HTMLElement>("#w2-bar i")!;
+  const w2BarNameEl = document.querySelector<HTMLElement>("#w2-bar span")!;
   const graceCountEl = document.querySelector<HTMLElement>("#grace-count")!;
   const lvlBoxBtn = document.querySelector<HTMLButtonElement>("#lvl-box")!;
   const lvlNumEl = document.querySelector<HTMLElement>("#lvl-num")!;
@@ -182,9 +196,173 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   const toastIcoEl = output.querySelector<HTMLImageElement>(".toast-ico")!;
   const toastStripEl = output.querySelector<HTMLElement>(".loot-strip")!;
   const toastTxtEl = output.querySelector<HTMLElement>(".toast-txt")!;
+  const gatherLayerEl = document.querySelector<HTMLElement>("#gather-layer")!;
+  const GATHER_POP_CIRC = 125.66;
+  const GATHER_POP_POOL_SIZE = 4;
+
+  interface GatherPopEntry {
+    chunkId: number;
+    localNodeIdx: number;
+    screenX: number;
+    screenY: number;
+    iconUrl: string;
+    opacity: number;
+    active: boolean;
+    channeling: boolean;
+    progress: number;
+    colorHex: string;
+    title: string;
+  }
+
+  let gatherTapCallback: ((chunkId: number, localNodeIdx: number) => void) | null = null;
+
+  const gatherPopPool = Array.from({ length: GATHER_POP_POOL_SIZE }, () => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "gather-pop";
+    btn.hidden = true;
+    btn.innerHTML = `
+      <svg viewBox="0 0 44 44" aria-hidden="true">
+        <circle class="gp-track" cx="22" cy="22" r="20"></circle>
+        <circle class="gp-fill" cx="22" cy="22" r="20"></circle>
+      </svg>
+      <img src="" alt="" draggable="false">
+    `;
+    const fillEl = btn.querySelector<SVGCircleElement>(".gp-fill")!;
+    const imgEl = btn.querySelector<HTMLImageElement>("img")!;
+    imgEl.draggable = false;
+
+    const suppressNativeDragSelect = (e: Event) => {
+      e.preventDefault();
+    };
+    btn.addEventListener("dragstart", suppressNativeDragSelect);
+    btn.addEventListener("selectstart", suppressNativeDragSelect);
+    btn.addEventListener("contextmenu", suppressNativeDragSelect);
+    btn.addEventListener("mousedown", suppressNativeDragSelect);
+
+    btn.addEventListener("pointerdown", e => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const cid = Number(btn.dataset.chunkId);
+      const lidx = Number(btn.dataset.localIdx);
+      if (!Number.isFinite(cid) || !Number.isFinite(lidx)) return;
+      gatherTapCallback?.(cid, lidx);
+    });
+
+    gatherLayerEl.appendChild(btn);
+    return {
+      btn,
+      fillEl,
+      imgEl,
+      chunkId: -1,
+      localIdx: -1,
+      tx: -9999,
+      ty: -9999,
+      op: "",
+      col: "",
+      title: "",
+      icon: "",
+      active: false,
+      channeling: false,
+      dash: "",
+    };
+  });
+
+  function bindGatherPopTap(onTap: (chunkId: number, localNodeIdx: number) => void) {
+    gatherTapCallback = onTap;
+  }
+
+  function syncGatherPops(entries: readonly GatherPopEntry[]) {
+    for (let i = 0; i < gatherPopPool.length; i++) {
+      const slot = gatherPopPool[i];
+      const entry = entries[i];
+      if (!entry) {
+        if (!slot.btn.hidden) {
+          slot.btn.hidden = true;
+          if (slot.active || slot.channeling) {
+            slot.btn.classList.remove("active", "channeling");
+            slot.active = false;
+            slot.channeling = false;
+          }
+          slot.tx = -9999;
+          slot.ty = -9999;
+        }
+        continue;
+      }
+      if (slot.btn.hidden) slot.btn.hidden = false;
+      if (slot.chunkId !== entry.chunkId) {
+        slot.chunkId = entry.chunkId;
+        slot.btn.dataset.chunkId = String(entry.chunkId);
+      }
+      if (slot.localIdx !== entry.localNodeIdx) {
+        slot.localIdx = entry.localNodeIdx;
+        slot.btn.dataset.localIdx = String(entry.localNodeIdx);
+      }
+      const rx = Math.round(entry.screenX);
+      const ry = Math.round(entry.screenY);
+      if (slot.tx !== rx || slot.ty !== ry || slot.active !== entry.active) {
+        slot.tx = rx;
+        slot.ty = ry;
+        const scale = entry.active ? " scale(1.14)" : "";
+        slot.btn.style.transform = `translate3d(${rx}px,${ry}px,0) translate(-50%,-50%)${scale}`;
+      }
+      // Quantize opacity to 0.04 steps so distance fade doesn't dirty DOM styles on sub-pixel movement
+      const qOp = (Math.round(entry.opacity * 25) / 25).toFixed(2);
+      if (slot.op !== qOp) {
+        slot.op = qOp;
+        slot.btn.style.opacity = qOp;
+      }
+      if (slot.title !== entry.title) {
+        slot.title = entry.title;
+        slot.btn.title = entry.title;
+      }
+      if (slot.col !== entry.colorHex) {
+        slot.col = entry.colorHex;
+        slot.btn.style.setProperty("--gp-col", entry.colorHex);
+      }
+      if (slot.active !== entry.active) {
+        slot.active = entry.active;
+        slot.btn.classList.toggle("active", entry.active);
+      }
+      if (slot.channeling !== entry.channeling) {
+        slot.channeling = entry.channeling;
+        slot.btn.classList.toggle("channeling", entry.channeling);
+      }
+      if (slot.icon !== entry.iconUrl) {
+        slot.icon = entry.iconUrl;
+        slot.imgEl.src = entry.iconUrl;
+      }
+      if (entry.channeling) {
+        const p = Math.max(0, Math.min(1, entry.progress));
+        const nextDash = (GATHER_POP_CIRC * (1 - p)).toFixed(1);
+        if (slot.dash !== nextDash) {
+          slot.dash = nextDash;
+          slot.fillEl.style.strokeDashoffset = nextDash;
+        }
+      }
+    }
+  }
 
   let invRef: HudInventoryAdapter | null = null;
   let campRef: CampSystem | null = null;
+
+  const LOOT_PICKUP_ORDER: readonly LootPickupMode[] = ["both", "swipe", "tap"];
+  const LOOT_PICKUP_LABEL: Record<LootPickupMode, string> = {
+    both: "Both",
+    swipe: "Swipe",
+    tap: "Tap",
+  };
+  lootPickupBtn.textContent = `Loot: ${LOOT_PICKUP_LABEL[state.lootPickupMode]}`;
+  lootPickupBtn.onclick = () => {
+    const idx = LOOT_PICKUP_ORDER.indexOf(state.lootPickupMode);
+    const next = LOOT_PICKUP_ORDER[(idx + 1) % LOOT_PICKUP_ORDER.length];
+    state.lootPickupMode = next;
+    const lbl = LOOT_PICKUP_LABEL[next];
+    lootPickupBtn.textContent = `Loot: ${lbl}`;
+    sfx.play("ui_click");
+    showToast(`Loot Pickup ${tm.sep} ${tm.sp(lbl)}`, 1.5);
+  };
 
   let fogModeIdx = 2;
   fogBtn.onclick = () => {
@@ -245,77 +423,68 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     const hudBottom = (hudLowerEl && hudLowerEl.offsetHeight > 0 ? hudLowerEl.offsetHeight : 160) + 8;
 
     if (!campActionsEl.hidden) {
-      const visibleBtns = [campBtn, cookBtn, craftBtn, fireBtn, tradeBtn].filter(b => !b.hidden);
+      const visibleBtns = [campBtn, equipBtn, cookBtn, craftBtn, fireBtn, tradeBtn].filter(b => !b.hidden);
+      campActionsEl.classList.remove("compact", "tight");
       if (visibleBtns.length >= 2) {
-        if (campActionsEl.classList.contains("compact")) {
-          campActionsEl.classList.remove("compact");
+        // Step down to .compact whenever buttons wrap past 1 row (> 62px), and to .tight if .compact still exceeds 2 rows (> 96px).
+        if (campActionsEl.offsetHeight > 62) {
+          campActionsEl.classList.add("compact");
+          if (campActionsEl.offsetHeight > 96) {
+            campActionsEl.classList.add("tight");
+          }
         }
-        const wrapped = campActionsEl.offsetHeight > 66 || campActionsEl.scrollWidth > vpRect.width - 14;
-        if (wrapped) campActionsEl.classList.add("compact");
-      } else if (campActionsEl.classList.contains("compact")) {
-        campActionsEl.classList.remove("compact");
       }
     }
 
     if (output.hidden) return;
     const outW = output.offsetWidth || 120;
-    const outH = output.offsetHeight || 42;
+    const outH = output.offsetHeight || 38;
     const invOpen = viewport.classList.contains("inv-open");
 
+    // Keep system & loot-sprite messages anchored dynamically in the lower band right above #hud-lower
+    // (never jumping up to the top of the viewport when Inventory or multiple loot chips open).
     if (invOpen) {
       const leftStack = viewport.querySelector<HTMLElement>(".inv-left-stack");
       const shopDrawer = viewport.querySelector<HTMLElement>(".shop-drawer:not([hidden])");
       const stackRect = leftStack?.getBoundingClientRect();
+      output.style.bottom = `${Math.round(hudBottom + 6)}px`;
       if (stackRect && stackRect.height > 0) {
-        const freeAbove = stackRect.top - vpRect.top;
         const freeRight = vpRect.right - stackRect.right;
         const shopCoversRight = Boolean(shopDrawer && shopDrawer.getBoundingClientRect().height > 20);
-        if (freeAbove >= outH + 14) {
-          const centerX = Math.max(
-            outW / 2 + 8,
-            Math.min(vpRect.width - outW / 2 - 8, stackRect.left - vpRect.left + stackRect.width / 2)
-          );
-          output.style.left = `${Math.round(centerX)}px`;
-          output.style.bottom = `${Math.round(vpRect.bottom - stackRect.top + 8)}px`;
+        if (!shopCoversRight && freeRight >= outW + 8) {
+          const rightCenter = stackRect.right - vpRect.left + freeRight / 2;
+          const clampedX = Math.max(outW / 2 + 6, Math.min(vpRect.width - outW / 2 - 6, rightCenter));
+          output.style.left = `${Math.round(clampedX)}px`;
           return;
         }
-        if (!shopCoversRight && freeRight >= outW + 12) {
-          const rightCenter = stackRect.right - vpRect.left + freeRight / 2;
-          output.style.left = `${Math.round(Math.min(vpRect.width - outW / 2 - 6, rightCenter))}px`;
-          output.style.bottom = `${Math.round(hudBottom + 16)}px`;
+        if (!shopCoversRight && freeRight > 24) {
+          // Multi-sprite loot strip wider than the right meadow margin: anchor right edge inward at the same HUD height.
+          const rightAlignedX = Math.max(outW / 2 + 8, vpRect.width - outW / 2 - 8);
+          output.style.left = `${Math.round(rightAlignedX)}px`;
           return;
         }
       }
-      output.style.left = `${Math.round(Math.max(outW / 2 + 8, (vpRect.width - 54) / 2))}px`;
-      output.style.bottom = `${Math.round(Math.max(hudBottom + 12, vpRect.height - outH - 12))}px`;
+      output.style.left = "50%";
       return;
     }
 
-    let highestBottom = hudBottom;
+    // Outside Inventory: sit right above #hud-lower by default, and whenever popup buttons (#camp-actions, #sp-choice-ui)
+    // or compact bottom popups (#fire-pop, #cook-pop, #craft-pop, #chop-pop) are visible, lift cleanly above them.
+    const maxButtonLiftTop = Math.min(hudBottom + 235, vpRect.height - outH - 52);
+    let desiredBottom = hudBottom + 4;
     const craftPopEl = document.getElementById("craft-pop");
-    for (const panel of [campActionsEl, firePopEl, cookPopEl, craftPopEl, spChoiceEl, statsSheetEl]) {
-      if (!panel) continue;
-      if (!panel.hidden && panel.offsetHeight > 0) {
-        const pr = panel.getBoundingClientRect();
-        const topFromBottom = vpRect.bottom - pr.top;
-        if (topFromBottom > highestBottom) highestBottom = topFromBottom;
-      }
-    }
-    let desiredBottom = highestBottom + 10;
-
-    if (camera.orthoTop && camera.orthoTop > 0) {
-      const dy = (state.hero.z - state.lastCamZ) * Math.SQRT1_2 + 24 * Math.SQRT1_2;
-      const heroScreenY = (0.5 - dy / (2 * camera.orthoTop)) * vpRect.height;
-      const outBotY = vpRect.height - desiredBottom;
-      const outTopY = outBotY - outH;
-      if (outTopY < heroScreenY + 24 && outBotY > heroScreenY - 38) {
-        const lifted = Math.round(vpRect.height - (heroScreenY - 46));
-        desiredBottom = Math.min(Math.round(vpRect.height - outH - 58), Math.max(desiredBottom, lifted));
+    const chopPopEl = document.getElementById("chop-pop");
+    for (const panel of [campActionsEl, spChoiceEl, firePopEl, cookPopEl, craftPopEl, chopPopEl]) {
+      if (!panel || panel.hidden || panel.offsetHeight <= 0) continue;
+      const pr = panel.getBoundingClientRect();
+      const topFromBottom = vpRect.bottom - pr.top;
+      if (topFromBottom <= maxButtonLiftTop && topFromBottom + 6 > desiredBottom) {
+        desiredBottom = topFromBottom + 6;
       }
     }
 
     output.style.left = "50%";
-    output.style.bottom = `${Math.round(Math.max(hudBottom + 6, Math.min(vpRect.height - outH - 52, desiredBottom)))}px`;
+    output.style.bottom = `${Math.round(Math.max(hudBottom + 4, Math.min(maxButtonLiftTop + 6, desiredBottom)))}px`;
   }
 
   let toastUntil = 0;
@@ -329,7 +498,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     lootStripItems = [];
     toastStripEl.hidden = true;
     toastStripEl.replaceChildren();
-    toastTxtEl.textContent = text;
+    if (text.includes('<span class="tm-')) toastTxtEl.innerHTML = text;
+    else toastTxtEl.textContent = text;
     toastTxtEl.hidden = !hasText;
     if (iconUrl) {
       toastIcoEl.src = iconUrl;
@@ -344,20 +514,21 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     syncSmartUI();
   }
 
-  function showLootToast(iconUrl: string, duration = 1.4) {
+  function showLootToast(iconUrl: string, duration = 1.4, qty = 1) {
+    const addCount = Math.max(1, Math.floor(qty));
     if (!iconUrl) return;
     const extending =
       !output.hidden && output.classList.contains("icon-only") && lootStripItems.length > 0 && state.time < toastUntil;
     if (extending) {
       const existing = lootStripItems.find(it => it.icon === iconUrl);
       if (existing) {
-        existing.count++;
+        existing.count += addCount;
       } else {
-        lootStripItems.push({ icon: iconUrl, count: 1 });
+        lootStripItems.push({ icon: iconUrl, count: addCount });
         if (lootStripItems.length > 5) lootStripItems.shift();
       }
     } else {
-      lootStripItems = [{ icon: iconUrl, count: 1 }];
+      lootStripItems = [{ icon: iconUrl, count: addCount }];
     }
     toastIcoEl.hidden = true;
     toastIcoEl.removeAttribute("src");
@@ -370,6 +541,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       const img = document.createElement("img");
       img.src = item.icon;
       img.alt = "";
+      img.draggable = false;
       chip.appendChild(img);
       if (item.count > 1) {
         const qty = document.createElement("small");
@@ -489,27 +661,99 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     el.classList.add("hud-unlock-pop");
   }
 
+  // Structured MMO/RPG Tooltip Renderer (shared by upper-left active Buffs & lower-HUD Skills/Features)
+  type TipChipCls = "dmg" | "hp" | "ep" | "gold" | "grace" | "spd" | "cd" | "rng";
+  interface RpgTooltipSpec {
+    accent: string;
+    icon: string;
+    title: string;
+    subtitle: string;
+    badgeText: string;
+    badgeCls?: "on" | "gold" | "lock" | "ep";
+    chips: { text: string; cls?: TipChipCls }[];
+    bodyHtml: string;
+    footText?: string;
+  }
+
+  function renderRpgTipHtml(spec: RpgTooltipSpec): string {
+    const chipsHtml = spec.chips.length
+      ? `<div class="rt-metrics">${spec.chips
+          .map(c => `<span class="rt-chip${c.cls ? ` ${c.cls}` : ""}">${tm.esc(c.text)}</span>`)
+          .join("")}</div>`
+      : "";
+    const footHtml = spec.footText ? `<div class="rt-foot">${tm.esc(spec.footText)}</div>` : "";
+    return (
+      `<div class="rt-head">` +
+      `<div class="rt-ico"><img src="${tm.esc(spec.icon)}" alt=""></div>` +
+      `<div class="rt-title-col"><b class="rt-title">${tm.esc(spec.title)}</b><span class="rt-sub">${tm.esc(spec.subtitle)}</span></div>` +
+      `<span class="rt-badge${spec.badgeCls ? ` ${spec.badgeCls}` : ""}">${tm.esc(spec.badgeText)}</span>` +
+      `</div>` +
+      chipsHtml +
+      `<div class="rt-body">${spec.bodyHtml}</div>` +
+      footHtml
+    );
+  }
+
   // Status chips & long-press info panel
   let lastStatusSig = "";
   let activeBuffInfoKey: string | null = null;
   let lastBuffPopSig = "";
   let suppressBuffPopDismissUntil = 0;
 
-  function getBuffInfo(key: string): { title: string; icon: string; timeText: string; desc: string } | null {
+  type HudTipKey =
+    | "goldshot"
+    | "food"
+    | "drink"
+    | "potion"
+    | "w1"
+    | "w2"
+    | "rescue"
+    | "grace"
+    | "gold"
+    | "level";
+  let activeHudTipKey: HudTipKey | null = null;
+  let activeHudTipAnchorX: number | null = null;
+  let lastHudTipSig = "";
+  let suppressHudTipDismissUntil = 0;
+  let suppressHudClickUntil = 0;
+
+  function getBuffTooltipSpec(key: string): RpgTooltipSpec | null {
+    const st = getLiveHeroStats(state);
     if (key === "gs" && state.goldShotsOn) {
+      const cost = goldShotCost(state);
       return {
-        title: "Gold Shots",
+        accent: "#f0c446",
         icon: "./hud/gold-shot.png",
-        timeText: "ACTIVE",
-        desc: `2× attack damage (${goldShotCost(state)}G per hit).`,
+        title: "Gold Shots",
+        subtitle: "ACTIVE TOGGLE · SOULSHOT",
+        badgeText: "ACTIVE",
+        badgeCls: "on",
+        chips: [
+          { text: "2× All DMG", cls: "dmg" },
+          { text: `${cost}G / Hit`, cls: "gold" },
+        ],
+        bodyHtml: `Doubles all melee, arrow, and weapon-skill damage (<b class="tm-gold">-${cost}G</b> per hit).`,
+        footText: "Auto-disables if Gold runs out",
       };
     }
     if (key === "camp" && state.atCamp) {
+      const fireLit = Boolean(state.activeCampFire && state.activeCampFire.burnRemaining > 0);
+      const mult = fireLit ? 1.45 : 1.25;
       return {
-        title: "Camp Rest",
+        accent: fireLit ? "#72df82" : "#96a892",
         icon: "./hud/buff-regen.png",
-        timeText: "CAMP",
-        desc: "Rapid HP recovery (+25% Max HP/s) by the fire.",
+        title: "Camp Rest",
+        subtitle: fireLit ? "WARM CAMPFIRE · SAFE ZONE" : "UNLIT CAMP · SAFE ZONE",
+        badgeText: fireLit ? "WARM FIRE" : "RESTING",
+        badgeCls: fireLit ? "on" : undefined,
+        chips: [
+          { text: `${(st.hpRegen * mult).toFixed(1)} HP/s (${mult}×)`, cls: "hp" },
+          { text: `${(st.epRegen * mult).toFixed(1)} EP/s (${mult}×)`, cls: "ep" },
+        ],
+        bodyHtml: fireLit
+          ? `Modest warmth boost (<b class="tm-hp">+45%</b> natural regen) & cooking unlocked. Eat <b>Food & Drink</b> for major recovery.`
+          : `Resting safely (<b class="tm-hp">+25%</b> natural regen). Light the fire to cook or eat <b>Food & Drink</b> to heal.`,
+        footText: "Equip gear, Craft, or tap Continue ▶ to resume",
       };
     }
     if (key in BUFF_DEFS) {
@@ -517,14 +761,342 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       const b = getActiveBuff(state, id);
       if (!b) return null;
       const def = BUFF_DEFS[id];
+      const timeText = formatExactBuffTime(b.until - state.time);
+      if (id === "haste") {
+        return {
+          accent: "#5cb8ff",
+          icon: def.icon,
+          title: def.title,
+          subtitle: "ENHANCEMENT BUFF",
+          badgeText: timeText,
+          badgeCls: "ep",
+          chips: [
+            { text: "+22 Move SPD", cls: "spd" },
+            { text: "+32% Atk SPD", cls: "spd" },
+          ],
+          bodyHtml: `Accelerates running, melee swings, and bow draw cadence.`,
+        };
+      }
+      if (id === "pwr") {
+        return {
+          accent: "#ff7868",
+          icon: def.icon,
+          title: def.title,
+          subtitle: "COMBAT BUFF",
+          badgeText: timeText,
+          badgeCls: "gold",
+          chips: [
+            { text: "+5 PWR", cls: "dmg" },
+            { text: "+Damage & Crit", cls: "dmg" },
+          ],
+          bodyHtml: `Surges <b class="tm-pwr">+5 Power</b>, boosting outgoing damage and critical strike chance.`,
+        };
+      }
       return {
-        title: def.title,
+        accent: "#ff8c8c",
         icon: def.icon,
-        timeText: formatExactBuffTime(b.until - state.time),
-        desc: def.desc,
+        title: def.title,
+        subtitle: "DIVINE PROTECTION",
+        badgeText: timeText,
+        badgeCls: "gold",
+        chips: [{ text: "100% Damage Immunity", cls: "grace" }],
+        bodyHtml: `Protected from all incoming hits following resurrection.`,
       };
     }
     return null;
+  }
+
+  function buildWeaponHandTooltip(hand: "w1" | "w2"): RpgTooltipSpec {
+    const st = getLiveHeroStats(state);
+    const ab = handAbility(state, hand);
+    const eq = state.hero.equipped;
+    const rawWepId = hand === "w1" ? eq.weapon1 : ab?.kind === "shot" ? eq.weapon1 : eq.weapon2;
+    const wep = rawWepId ? ITEMS[rawWepId] : null;
+    const gsMult = state.goldShotsOn ? 2 : 1;
+
+    if (!ab) {
+      const twoHandInW1 = hand === "w2" && Boolean(eq.weapon1 && ITEMS[eq.weapon1]?.twoHanded);
+      const twoHandAoe = twoHandInW1 && Boolean(eq.weapon1 && ITEMS[eq.weapon1]?.basicAttackAoe);
+      return {
+        accent: twoHandAoe ? "#d8ac56" : "#7d705c",
+        icon: hand === "w1" ? "./hud/ab-strike.png" : twoHandInW1 && eq.weapon1 ? (ITEMS[eq.weapon1]?.icon ?? "./hud/ab-cleave.png") : "./hud/ab-flurry.png",
+        title: hand === "w1" ? "Main-Hand Skill (W1)" : twoHandInW1 ? "Two-Handed Grip (W2)" : "Off-Hand Skill (W2)",
+        subtitle: hand === "w1" ? "UNARMED · NO WEAPON" : twoHandInW1 ? "OCCUPIED BY 2H WEAPON" : "EMPTY OFF-HAND",
+        badgeText: twoHandInW1 ? "2H GRIP" : "EMPTY",
+        badgeCls: twoHandAoe ? "gold" : undefined,
+        chips:
+          hand === "w1"
+            ? [
+                { text: `Fists ${st.minBasicAtkDmg * gsMult}–${st.maxBasicAtkDmg * gsMult} DMG`, cls: "dmg" },
+                { text: "Single-Target", cls: "rng" },
+              ]
+            : twoHandAoe
+              ? [{ text: "2H Basic Attacks: AoE Cleave", cls: "dmg" }]
+              : [{ text: "Dual-Wield: +5% Crit", cls: "dmg" }],
+        bodyHtml:
+          hand === "w1"
+            ? `Fighting bare-handed (single-target). Equip a <b>1H Weapon</b>, <b>2H Polearm</b>, or <b>2H Bow</b> at Camp to unlock a weapon skill.`
+            : twoHandAoe
+              ? `Both hands grip your <b>2H Weapon</b>, upgrading all regular melee attacks into <b class="tm-pwr">AoE Cleave</b> swings.`
+              : `Equip a second <b>1H Weapon</b> at Camp for a 2nd active skill and <b class="tm-pwr">+5% Crit Chance</b>.`,
+        footText: "Open Bag or tap Equip at Camp",
+      };
+    }
+
+    if (ab.kind === "shot") {
+      const snap = state.bag.snapshot();
+      const arrowId = snap.bestArrowId ?? "ammo-arrow-0";
+      const arrowDef = LOOT[arrowId];
+      const arrowBonus = arrowDef?.arrowBonusDmg ?? ARROW_DMG_BONUS[arrowDef?.arrowStar ?? 0] ?? 2;
+      const minD = (st.minBasicAtkDmg + arrowBonus) * gsMult;
+      const maxD = (st.maxBasicAtkDmg + arrowBonus) * gsMult;
+      const bt = getBowTiming(eq.weapon1);
+      return {
+        accent: "#d8ac56",
+        icon: arrowDef?.icon ?? ab.icon,
+        title: "Bow Shot",
+        subtitle: `2H RANGED · ${wep ? `${wep.name} ${wep.star}★` : "BOW"}`,
+        badgeText: snap.arrowCount > 0 ? `×${snap.arrowCount} ARROWS` : "NO ARROWS",
+        badgeCls: snap.arrowCount > 0 ? "on" : "lock",
+        chips: [
+          { text: `${minD}–${maxD} DMG`, cls: "dmg" },
+          { text: `+${arrowBonus} Arrow (${arrowDef?.star ?? 0}★${arrowDef?.isMasterwork ? " MW" : ""})`, cls: "gold" },
+          { text: `Single (${bt.range}px)`, cls: "rng" },
+          { text: "0 EP", cls: "ep" },
+        ],
+        bodyHtml: `Fires your best arrow (<b class="tm-sp">${tm.esc(arrowDef?.name ?? "Arrow")}</b>). Auto-shoots in combat, or tap to fire at a target.`,
+        footText: "Craft 0★–3★ & Masterwork arrows at Camp",
+      };
+    }
+
+    const snap = state.bag.snapshot();
+    const arrowId = snap.bestArrowId ?? "ammo-arrow-0";
+    const arrowDef = LOOT[arrowId];
+    const arrowBonus = ab.kind === "volley" ? (arrowDef?.arrowBonusDmg ?? ARROW_DMG_BONUS[arrowDef?.arrowStar ?? 0] ?? 2) : 0;
+    const minSkill = Math.round((st.minBasicAtkDmg + arrowBonus) * ab.damageMult) * gsMult;
+    const maxSkill = Math.round((st.maxBasicAtkDmg + arrowBonus) * ab.damageMult) * gsMult;
+    const epCost = effectiveEpCost(ab.epCost, st);
+    const cd = Math.max(0, (hand === "w1" ? state.w1ReadyAt : state.w2ReadyAt) - state.time);
+    const needArrow = ab.kind === "volley" && snap.arrowCount <= 0;
+    const ready = cd <= 0.05 && state.ep >= epCost && !needArrow;
+    const areaLabel =
+      ab.kind === "volley"
+        ? `${ab.range}px Pierce Line`
+        : ab.aoeRadius
+          ? `AoE ${ab.aoeRadius}px`
+          : `Single (${ab.range}px)`;
+    const accent =
+      ab.kind === "slam"
+        ? "#ff7a59"
+        : ab.kind === "flurry"
+          ? "#5fc2ff"
+          : ab.kind === "volley"
+            ? "#f0c850"
+            : "#ff984a";
+
+    const chips: { text: string; cls?: TipChipCls }[] = [
+      { text: `${minSkill}–${maxSkill} DMG (${ab.damageMult}×)`, cls: "dmg" },
+      { text: `${epCost} EP`, cls: "ep" },
+      { text: `${ab.cooldown}s CD`, cls: "cd" },
+      { text: areaLabel, cls: "rng" },
+    ];
+    if (ab.kind === "flurry") chips.push({ text: "+3s Haste", cls: "spd" });
+    if (hand === "w1" && wep?.basicAttackAoe) chips.push({ text: "2H · AoE Basic Atk", cls: "dmg" });
+
+    let bodyHtml = tm.esc(ab.description);
+    if (ab.kind === "slam") {
+      bodyHtml = `Heavy overhead smash dealing <b class="tm-pwr">${ab.damageMult}× damage</b> to all enemies within <b>${ab.aoeRadius}px</b>.`;
+    } else if (ab.kind === "flurry") {
+      bodyHtml = `Rapid precision strike for <b class="tm-pwr">${ab.damageMult}× damage</b>, granting <b class="tm-spd">3s Haste</b> (+Move & Atk Speed).`;
+    } else if (ab.kind === "cleave") {
+      bodyHtml = `Sweeping blade arc hitting all foes within <b>${ab.aoeRadius}px</b> for <b class="tm-pwr">${ab.damageMult}× damage</b>.`;
+    } else if (ab.kind === "volley") {
+      bodyHtml = `High-velocity shot dealing <b class="tm-pwr">${ab.damageMult}× damage</b> and <b>piercing every enemy</b> along a ${ab.range}px line.`;
+    }
+
+    return {
+      accent,
+      icon: ab.icon,
+      title: ab.name,
+      subtitle: `${hand === "w1" ? "MAIN SKILL" : "OFF-HAND SKILL"}${wep ? ` · ${wep.name} ${wep.star}★` : ""}`,
+      badgeText: cd > 0.05 ? `${cd.toFixed(1)}s CD` : needArrow ? "NO ARROWS" : ready ? "READY" : `NEED ${epCost} EP`,
+      badgeCls: ready ? "on" : cd > 0.05 ? undefined : "ep",
+      chips,
+      bodyHtml,
+      footText: `${hand === "w1" ? "Spacebar or tap to cast · " : "Tap to cast · "}EP scales with PWR (×${st.epCostMult.toFixed(2)})`,
+    };
+  }
+
+  function getHudTooltipSpec(key: HudTipKey): RpgTooltipSpec {
+    const st = getLiveHeroStats(state);
+    if (key === "goldshot") {
+      const unlocked = state.unlockedAbilities.goldShots;
+      const cost = goldShotCost(state);
+      return {
+        accent: "#f0c446",
+        icon: "./hud/gold-shot.png",
+        title: "Gold Shots",
+        subtitle: "COMBAT TOGGLE · SOULSHOT",
+        badgeText: !unlocked ? "LOCKED" : state.goldShotsOn ? "ACTIVE" : "OFF",
+        badgeCls: !unlocked ? "lock" : state.goldShotsOn ? "on" : undefined,
+        chips: [
+          { text: "2× All Attack DMG", cls: "dmg" },
+          { text: `${cost}G / Hit`, cls: "gold" },
+          { text: "Melee & Bow", cls: "rng" },
+        ],
+        bodyHtml: `Empowers every basic hit, arrow, and weapon skill for <b class="tm-pwr">2× damage</b>, spending <b class="tm-gold">${cost}G</b> per hit.`,
+        footText: unlocked
+          ? "Tap to toggle · Cost +1G every 5 Levels (auto-off at 0G)"
+          : "Locked · Find & use Gold Shots Relic in Bag",
+      };
+    }
+    if (key === "potion") {
+      const unlocked = state.unlockedAbilities.goldenPotion;
+      const restore = goldenPotionRestore(state);
+      const cost = goldenPotionCost(state);
+      const cd = Math.max(0, state.potionReadyAt - state.time);
+      return {
+        accent: "#58c8f5",
+        icon: "./hud/golden-potion.png",
+        title: "Golden Potion",
+        subtitle: `EMERGENCY FLASK · TIER ${state.flaskPotencyLvl + 1}/${FLASK_POTENCY_TIERS.length}`,
+        badgeText: !unlocked
+          ? "LOCKED"
+          : cd > 0.05
+            ? `${cd.toFixed(1)}s CD`
+            : state.gold >= cost
+              ? "READY"
+              : `NEED ${cost}G`,
+        badgeCls: !unlocked ? "lock" : cd <= 0.05 && state.gold >= cost ? "gold" : undefined,
+        chips: [
+          { text: `+${restore.hp} HP`, cls: "hp" },
+          { text: `+${restore.ep} EP`, cls: "ep" },
+          { text: `${cost}G / Sip`, cls: "gold" },
+          { text: "3.0s CD", cls: "cd" },
+        ],
+        bodyHtml: `Instant mid-run elixir restoring <b class="tm-hp">+${restore.hp} HP</b> and <b class="tm-ep">+${restore.ep} EP</b> anywhere, even in combat.`,
+        footText: unlocked
+          ? `Sip Cost Tier ${state.flaskCostLvl + 1}/${FLASK_COST_TIERS.length} · Upgrade at Goblin Trader`
+          : "Locked · Find & use Golden Flask in Bag",
+      };
+    }
+    if (key === "w1") return buildWeaponHandTooltip("w1");
+    if (key === "w2") return buildWeaponHandTooltip("w2");
+    if (key === "rescue") {
+      const unlocked = state.unlockedAbilities.rescueStrike;
+      return {
+        accent: "#ff6e6e",
+        icon: "./hud/rescue-strike.png",
+        title: "Divine Rescue",
+        subtitle: "DIVINE MIRACLE · ULTIMATE",
+        badgeText: !unlocked ? "LOCKED" : state.grace >= 1 ? "READY" : "0 GRACE",
+        badgeCls: !unlocked ? "lock" : state.grace >= 1 ? "gold" : "lock",
+        chips: [
+          { text: "Instant Screen Wipe", cls: "dmg" },
+          { text: "1 Grace Cost", cls: "grace" },
+          { text: "No Cooldown", cls: "cd" },
+        ],
+        bodyHtml: `Calls down holy lightning to <b class="tm-pwr">smite all on-screen enemies</b> instantly while preserving all loot drops.`,
+        footText: unlocked
+          ? `Unlimited casts · Available Grace: ${state.grace}`
+          : "Locked · Find & use Divine Rescue Seal in Bag",
+      };
+    }
+    if (key === "food") {
+      const best = state.bag.snapshot().bestFood;
+      const def = best ? LOOT[best.id] : null;
+      return {
+        accent: "#6ad87a",
+        icon: def?.icon ?? "./equipment/icons/food-roast-3.png",
+        title: def ? def.name : "Camp Food Slot",
+        subtitle: def && def.star !== undefined ? `CAMP RATION · ${def.star}★ COOKED` : "CAMP RATION · AUTO-SLOT",
+        badgeText: best ? `×${best.qty} IN BAG` : "EMPTY",
+        badgeCls: best ? "on" : undefined,
+        chips: def
+          ? [
+              ...(def.healHp ? [{ text: `+${def.healHp} HP`, cls: "hp" as const }] : []),
+              ...(def.restoreEp ? [{ text: `+${def.restoreEp} EP`, cls: "ep" as const }] : []),
+              { text: "Camp Only", cls: "rng" as const },
+            ]
+          : [{ text: "Primary HP Recovery", cls: "hp" }, { text: "Camp Only", cls: "rng" }],
+        bodyHtml: def
+          ? `Auto-loads your highest-healing food (<b class="tm-hp">+${def.healHp ?? 0} HP</b>). Primary way to recover HP at Camp.`
+          : `Auto-loads your strongest food. Hunt wildlife and <b>Cook</b> at a lit campfire for 0★–3★ meals.`,
+        footText: "Tap at Camp to eat 1 portion",
+      };
+    }
+    if (key === "drink") {
+      const best = state.bag.snapshot().bestDrink;
+      const def = best ? LOOT[best.id] : null;
+      return {
+        accent: "#5cb8f2",
+        icon: def?.icon ?? "./equipment/icons/loot-cow-milk.png",
+        title: def ? def.name : "Camp Drink Slot",
+        subtitle: "CAMP DRINK · AUTO-SLOT",
+        badgeText: best ? `×${best.qty} IN BAG` : "EMPTY",
+        badgeCls: best ? "ep" : undefined,
+        chips: def
+          ? [
+              ...(def.restoreEp ? [{ text: `+${def.restoreEp} EP`, cls: "ep" as const }] : []),
+              ...(def.speedBoostSec ? [{ text: `${formatBuffDurLabel(def.speedBoostSec)} Haste`, cls: "spd" as const }] : []),
+              { text: "Camp Only", cls: "rng" as const },
+            ]
+          : [{ text: "Primary EP Recovery", cls: "ep" }, { text: "Camp Only", cls: "rng" }],
+        bodyHtml: def
+          ? `Auto-loads your highest-EP drink (<b class="tm-ep">+${def.restoreEp ?? 0} EP</b>) to refill weapon-skill energy at Camp.`
+          : `Auto-loads drinks like <b>Fresh Milk</b> or <b>Slime Gel</b> to restore EP at Camp.`,
+        footText: "Tap at Camp to drink 1 portion",
+      };
+    }
+    if (key === "grace") {
+      return {
+        accent: "#ff7a7a",
+        icon: "./hud/grace-feather.png",
+        title: "Divine Grace",
+        subtitle: "EXTRA LIVES & MIRACLE FUEL",
+        badgeText: `${state.grace} HELD`,
+        badgeCls: state.grace > 0 ? "gold" : "lock",
+        chips: [
+          { text: "1 Grace = 1 Extra Life", cls: "grace" },
+          { text: "2.5s Revive Shield", cls: "cd" },
+        ],
+        bodyHtml: `At <b>0 HP</b>, automatically spends <b class="tm-grace">1 Grace</b> to resurrect your Bot. At <b>0 Grace</b>, death is permanent.`,
+        footText: "Consume Grace Feathers in Bag · Also fuels Divine Rescue",
+      };
+    }
+    if (key === "gold") {
+      return {
+        accent: "#f2c84b",
+        icon: "./meadow/woodland/63689b88-f979-4d3b-8a6b-cead68ff858c.png",
+        title: "Gold Pouch",
+        subtitle: "RUN CURRENCY",
+        badgeText: `${state.gold}G`,
+        badgeCls: "gold",
+        chips: [
+          { text: `Shots: ${goldShotCost(state)}G/hit`, cls: "gold" },
+          { text: `Flask: ${goldenPotionCost(state)}G/sip`, cls: "gold" },
+        ],
+        bodyHtml: `Used to buy gear & Flask upgrades from the <b>Goblin Trader</b>, and to fuel <b>Gold Shots</b> & <b>Golden Potion</b>.`,
+        footText: "Tag unwanted loot with Mark Sell in Bag for instant Trader sale",
+      };
+    }
+    const xpNeed = getNextLevelExp(state.level);
+    return {
+      accent: "#e2be5a",
+      icon: "./hud/stat-power.png",
+      title: `Bot Level ${state.level}`,
+      subtitle: `EXPERIENCE ${Math.floor(state.xp)} / ${xpNeed}`,
+      badgeText: state.unspentSP > 0 ? `${state.unspentSP} SP READY` : "STATS",
+      badgeCls: state.unspentSP > 0 ? "gold" : undefined,
+      chips: [
+        { text: `PWR ${st.power}`, cls: "dmg" },
+        { text: `SPD ${st.speed}`, cls: "spd" },
+        { text: `ENR ${st.energy}`, cls: "hp" },
+        { text: `LCK ${st.luck}`, cls: "gold" },
+      ],
+      bodyHtml: `Each level awards <b class="tm-sp">+3 Stat Points</b> and raises base <b>Accuracy</b> (${Math.round(st.accuracy * 100)}%).`,
+      footText: state.unspentSP > 0 ? "Tap badge to allocate Stat Points" : "Tap badge to open full Stats Sheet",
+    };
   }
 
   function closeBuffInfoPop() {
@@ -533,32 +1105,167 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     buffInfoPop.hidden = true;
   }
 
+  function closeHudInfoPop() {
+    activeHudTipKey = null;
+    activeHudTipAnchorX = null;
+    lastHudTipSig = "";
+    hudInfoPop.hidden = true;
+  }
+
   function renderBuffInfoPop() {
     if (!activeBuffInfoKey) return;
     if (viewport.classList.contains("inv-open")) {
       closeBuffInfoPop();
       return;
     }
-    const info = getBuffInfo(activeBuffInfoKey);
-    if (!info) {
+    const spec = getBuffTooltipSpec(activeBuffInfoKey);
+    if (!spec) {
       closeBuffInfoPop();
       return;
     }
-    const sig = `${activeBuffInfoKey}:${info.timeText}:${info.desc}`;
-    if (sig === lastBuffPopSig && !buffInfoPop.hidden) return;
-    lastBuffPopSig = sig;
-    buffInfoPop.innerHTML = `<div class="buff-pop-head"><img src="${info.icon}" alt=""><b>${info.title}</b><span class="buff-pop-time">${info.timeText}</span></div><div class="buff-pop-desc">${info.desc}</div>`;
+    const html = renderRpgTipHtml(spec);
+    if (html === lastBuffPopSig && !buffInfoPop.hidden) return;
+    lastBuffPopSig = html;
+    buffInfoPop.style.setProperty("--rt-accent", spec.accent);
+    buffInfoPop.innerHTML = html;
     buffInfoPop.hidden = false;
   }
 
+  function positionHudInfoPop() {
+    if (hudInfoPop.hidden) return;
+    const vpRect = viewport.getBoundingClientRect();
+    const hudBottom = hudLowerEl ? Math.max(140, Math.round(hudLowerEl.offsetHeight + 8)) : 176;
+    hudInfoPop.style.bottom = `${hudBottom}px`;
+    const popW = hudInfoPop.offsetWidth || 256;
+    const desiredX = activeHudTipAnchorX ?? vpRect.width / 2;
+    const clampedX = Math.max(popW / 2 + 7, Math.min(vpRect.width - popW / 2 - 7, desiredX));
+    hudInfoPop.style.left = `${Math.round(clampedX)}px`;
+  }
+
+  function renderHudInfoPop() {
+    if (!activeHudTipKey) return;
+    if (viewport.classList.contains("inv-open")) {
+      closeHudInfoPop();
+      return;
+    }
+    const spec = getHudTooltipSpec(activeHudTipKey);
+    const html = renderRpgTipHtml(spec);
+    if (html !== lastHudTipSig || hudInfoPop.hidden) {
+      lastHudTipSig = html;
+      hudInfoPop.style.setProperty("--rt-accent", spec.accent);
+      hudInfoPop.innerHTML = html;
+      hudInfoPop.hidden = false;
+      positionHudInfoPop();
+    }
+  }
+
   function openBuffInfoPop(key: string) {
-    if (!getBuffInfo(key)) return;
+    if (!getBuffTooltipSpec(key)) return;
+    closeHudInfoPop();
     activeBuffInfoKey = key;
     lastBuffPopSig = "";
     suppressBuffPopDismissUntil = performance.now() + 260;
     renderBuffInfoPop();
     sfx.play("ui_click", 0.65);
   }
+
+  function openHudInfoPop(key: HudTipKey, anchorEl: HTMLElement) {
+    closeBuffInfoPop();
+    const vpRect = viewport.getBoundingClientRect();
+    const r = anchorEl.getBoundingClientRect();
+    activeHudTipKey = key;
+    activeHudTipAnchorX = r.left - vpRect.left + r.width / 2;
+    lastHudTipSig = "";
+    suppressHudTipDismissUntil = performance.now() + 320;
+    suppressHudClickUntil = performance.now() + 650;
+    renderHudInfoPop();
+    sfx.play("ui_click", 0.65);
+  }
+
+  const HUD_TIP_TARGETS: readonly { key: HudTipKey; el: HTMLElement }[] = [
+    { key: "goldshot", el: goldShotBtn },
+    { key: "food", el: foodBtn },
+    { key: "drink", el: drinkBtn },
+    { key: "potion", el: potionBtn },
+    { key: "w1", el: w1Btn },
+    { key: "w2", el: w2Btn },
+    { key: "rescue", el: rescueBtn },
+    { key: "grace", el: gracePillEl },
+    { key: "gold", el: goldPillEl },
+    { key: "level", el: lvlBoxBtn },
+  ];
+
+  function hitTestHudTipTarget(clientX: number, clientY: number): { key: HudTipKey; el: HTMLElement } | null {
+    if (viewport.classList.contains("inv-open") || !runOverEl.hidden || !unlockPopWrap.hidden) return null;
+    for (const entry of HUD_TIP_TARGETS) {
+      if (entry.el.hidden || entry.el.offsetParent === null) continue;
+      const r = entry.el.getBoundingClientRect();
+      if (clientX >= r.left - 2 && clientX <= r.right + 2 && clientY >= r.top - 2 && clientY <= r.bottom + 2) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
+  // Capture-phase long-press detector so even disabled/locked/on-cooldown HUD buttons open tooltips without falling through to canvas
+  viewport.addEventListener(
+    "pointerdown",
+    e => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (!hudInfoPop.hidden && hudInfoPop.contains(e.target as Node)) return;
+      const hit = hitTestHudTipTarget(e.clientX, e.clientY);
+      if (!hit) return;
+
+      // Prevent disabled HUD buttons from passing taps through onto the 3D ground behind the HUD
+      if ((hit.el as HTMLButtonElement).disabled) {
+        e.stopPropagation();
+      }
+
+      const pointerId = e.pointerId;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      let fired = false;
+      const timer = window.setTimeout(() => {
+        fired = true;
+        openHudInfoPop(hit.key, hit.el);
+      }, 250);
+
+      const cleanup = () => {
+        window.clearTimeout(timer);
+        window.removeEventListener("pointermove", onMove, true);
+        window.removeEventListener("pointerup", onEnd, true);
+        window.removeEventListener("pointercancel", onEnd, true);
+      };
+      const onMove = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
+        if (!fired && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 12) cleanup();
+      };
+      const onEnd = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
+        if (fired) {
+          suppressHudClickUntil = performance.now() + 360;
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+        cleanup();
+      };
+      window.addEventListener("pointermove", onMove, true);
+      window.addEventListener("pointerup", onEnd, true);
+      window.addEventListener("pointercancel", onEnd, true);
+    },
+    true
+  );
+
+  viewport.addEventListener(
+    "click",
+    e => {
+      if (performance.now() < suppressHudClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    },
+    true
+  );
 
   statusBarEl.addEventListener("pointerdown", e => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -571,7 +1278,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     const startY = e.clientY;
     const timer = window.setTimeout(() => {
       openBuffInfoPop(key);
-    }, 260);
+    }, 250);
     const cleanup = () => {
       window.clearTimeout(timer);
       window.removeEventListener("pointermove", onMove);
@@ -595,9 +1302,17 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     e.stopPropagation();
     closeBuffInfoPop();
   });
+  hudInfoPop.addEventListener("pointerdown", e => {
+    e.stopPropagation();
+    closeHudInfoPop();
+  });
   window.addEventListener("pointerdown", () => {
-    if (activeBuffInfoKey && performance.now() >= suppressBuffPopDismissUntil) {
+    const now = performance.now();
+    if (activeBuffInfoKey && now >= suppressBuffPopDismissUntil) {
       closeBuffInfoPop();
+    }
+    if (activeHudTipKey && now >= suppressHudTipDismissUntil) {
+      closeHudInfoPop();
     }
   });
 
@@ -639,25 +1354,16 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   function spawnStatChoiceBurst(btn: HTMLElement, stat: CoreStatKey) {
     const meta = STAT_VFX_COLOR[stat];
     const rect = btn.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
+    const cx = Math.round(rect.left + rect.width / 2);
+    const cy = Math.round(rect.top + rect.height / 2);
+    const frag = document.createDocumentFragment();
 
     const ring = document.createElement("div");
     ring.className = "sp-burst-ring";
     ring.style.left = `${cx}px`;
     ring.style.top = `${cy}px`;
     ring.style.setProperty("--c", meta.hex);
-    document.body.appendChild(ring);
-    window.setTimeout(() => ring.remove(), 480);
-
-    const ring2 = document.createElement("div");
-    ring2.className = "sp-burst-ring";
-    ring2.style.left = `${cx}px`;
-    ring2.style.top = `${cy}px`;
-    ring2.style.animationDelay = "70ms";
-    ring2.style.setProperty("--c", "#fff0a6");
-    document.body.appendChild(ring2);
-    window.setTimeout(() => ring2.remove(), 560);
+    frag.appendChild(ring);
 
     const pop = document.createElement("div");
     pop.className = "sp-burst-pop";
@@ -665,16 +1371,16 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     pop.style.left = `${cx}px`;
     pop.style.top = `${cy - 10}px`;
     pop.style.setProperty("--c", meta.hex);
-    document.body.appendChild(pop);
-    window.setTimeout(() => pop.remove(), 760);
+    frag.appendChild(pop);
 
-    const count = 22;
+    const count = 10;
+    const spawned: HTMLElement[] = [ring, pop];
     for (let i = 0; i < count; i++) {
       const dot = document.createElement("div");
       dot.className = "sp-burst-dot";
       const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
-      const dist = 36 + Math.random() * 52;
-      const sz = i % 3 === 0 ? 7 : i % 2 === 0 ? 5 : 4;
+      const dist = 34 + Math.random() * 44;
+      const sz = i % 2 === 0 ? 6 : 4;
       dot.style.width = `${sz}px`;
       dot.style.height = `${sz}px`;
       dot.style.left = `${cx}px`;
@@ -682,9 +1388,13 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       dot.style.setProperty("--c", i % 3 === 0 ? "#fff9d6" : meta.hex);
       dot.style.setProperty("--dx", `${Math.round(Math.cos(ang) * dist)}px`);
       dot.style.setProperty("--dy", `${Math.round(Math.sin(ang) * dist)}px`);
-      document.body.appendChild(dot);
-      window.setTimeout(() => dot.remove(), 580);
+      frag.appendChild(dot);
+      spawned.push(dot);
     }
+    document.body.appendChild(frag);
+    window.setTimeout(() => {
+      for (let i = 0; i < spawned.length; i++) spawned[i].remove();
+    }, 660);
   }
 
   function syncSpChoiceValues(fromLevelUp = false) {
@@ -822,7 +1532,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     closeStatsSheet(true);
   };
 
-  // Food & Drink quick action slots (visible while running, usable at Camp only)
+  // Food & Drink quick action slots (hidden outside Camp; visible & usable at Camp only)
   function canEatOrDrinkAtCamp(): boolean {
     if (state.atCamp) return true;
     if (!campRef) return false;
@@ -831,6 +1541,9 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   }
 
   function updateFoodHudSlot(atCamp = canEatOrDrinkAtCamp()) {
+    foodDrinkRowEl.hidden = !atCamp;
+    foodBtn.hidden = !atCamp;
+    if (!atCamp) return;
     const best = state.bag.snapshot().bestFood;
     if (!best) {
       foodBtn.classList.add("empty");
@@ -844,7 +1557,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
     const def = LOOT[best.id];
     foodBtn.classList.remove("empty");
-    foodBtn.disabled = state.hero.hp <= 0 || !atCamp;
+    foodBtn.disabled = state.hero.hp <= 0;
     foodEmptyEl.hidden = true;
     foodIconEl.hidden = false;
     if (foodIconEl.getAttribute("src") !== def.icon) foodIconEl.src = def.icon;
@@ -857,12 +1570,13 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
     foodCntEl.hidden = false;
     foodCntEl.textContent = `×${best.qty}`;
-    foodBtn.title = atCamp
-      ? `Eat ${def.name} (${def.description})`
-      : `Eat at Camp — ${def.name} (${def.description})`;
+    foodBtn.title = `Eat ${def.name} (${def.description})`;
   }
 
   function updateDrinkHudSlot(atCamp = canEatOrDrinkAtCamp()) {
+    foodDrinkRowEl.hidden = !atCamp;
+    drinkBtn.hidden = !atCamp;
+    if (!atCamp) return;
     const best = state.bag.snapshot().bestDrink;
     if (!best) {
       drinkBtn.classList.add("empty");
@@ -875,15 +1589,13 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
     const def = LOOT[best.id];
     drinkBtn.classList.remove("empty");
-    drinkBtn.disabled = state.hero.hp <= 0 || !atCamp;
+    drinkBtn.disabled = state.hero.hp <= 0;
     drinkEmptyEl.hidden = true;
     drinkIconEl.hidden = false;
     if (drinkIconEl.getAttribute("src") !== def.icon) drinkIconEl.src = def.icon;
     drinkCntEl.hidden = false;
     drinkCntEl.textContent = `×${best.qty}`;
-    drinkBtn.title = atCamp
-      ? `Drink ${def.name} (${def.description})`
-      : `Drink at Camp — ${def.name} (${def.description})`;
+    drinkBtn.title = `Drink ${def.name} (${def.description})`;
   }
 
   foodBtn.onclick = () => {
@@ -898,13 +1610,19 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     if (state.bag.removeByUid(best.uid, 1) <= 0) return;
     const def = LOOT[best.id];
     const prevHp = state.hero.hp;
+    const prevEp = state.ep;
     if (def.healHp) state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + def.healHp);
     if (def.restoreEp) state.ep = Math.min(state.maxEp, state.ep + def.restoreEp);
     const healed = Math.round(state.hero.hp - prevHp);
+    const epGained = Math.round(state.ep - prevEp);
     sfx.play("golden_potion", 0.85);
     vfx.spawnBurst(state.hero.x, state.hero.z, new Color4(0.45, 1, 0.55, 1), 18, 14, new Color4(1, 0.94, 0.65, 1));
     vfx.spawnFloatingText(state.hero.x, 42, state.hero.z, `+${healed} HP`, "heal");
-    showToast(`Ate ${def.name}${def.star ? ` (${def.star}★)` : ""} · ${def.description}`, 1.8, def.icon);
+    showToast(
+      `${tm.hp(`+${healed} HP`)}${epGained > 0 ? ` ${tm.ep(`+${epGained} EP`)}` : ""}`,
+      1.5,
+      def.icon
+    );
     updateBagLabel();
     updateRunHud();
     invRef?.refresh();
@@ -928,7 +1646,10 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     sfx.play("golden_potion", 0.85);
     vfx.spawnBurst(state.hero.x, state.hero.z, new Color4(0.32, 0.82, 1, 1), 18, 14, new Color4(0.85, 0.98, 1, 1));
     vfx.spawnFloatingText(state.hero.x, 42, state.hero.z, `+${gainedEp} EP`, "gold");
-    showToast(`Drank ${def.name} · ${def.description}`, 1.8, def.icon);
+    const drinkParts: string[] = [];
+    if (def.restoreEp) drinkParts.push(tm.ep(`+${gainedEp} EP`));
+    if (def.speedBoostSec) drinkParts.push(tm.spd(`${formatBuffDurLabel(def.speedBoostSec)} Haste`));
+    showToast(drinkParts.join(` ${tm.sep} `) || tm.esc(def.name), 1.5, def.icon);
     updateBagLabel();
     updateRunHud();
     invRef?.refresh();
@@ -1032,6 +1753,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
 
     const potUnl = state.unlockedAbilities.goldenPotion;
     const potCost = goldenPotionCost(state);
+    const potRestore = goldenPotionRestore(state);
     const potCd = Math.max(0, state.potionReadyAt - time);
     const potCdHidden = potCd <= 0.05;
     const potCdText = potCdHidden ? "" : `${Math.ceil(potCd)}`;
@@ -1039,16 +1761,17 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       potionBtn.classList.toggle("empty", !potUnl);
       potIconEl.hidden = !potUnl;
       potCostEl.hidden = !potUnl;
-      potionBtn.title = potUnl
-        ? "Golden Potion: restore HP & EP for gold"
-        : "Empty Slot — Find & use the Golden Flask in your Bag to unlock";
       if (!potUnl) {
+        potionBtn.title = "Empty Slot — Find & use the Golden Flask in your Bag to unlock";
         potCdEl.hidden = true;
         potionBtn.disabled = true;
       }
     }
     if (potUnl) {
       if (hudChanged("potCost", potCost)) potCostEl.textContent = `${potCost}G`;
+      if (hudChanged("potTip", `${potRestore.hp}:${potRestore.ep}:${potCost}`)) {
+        potionBtn.title = `Golden Potion: +${potRestore.hp} HP · +${potRestore.ep} EP (${potCost}G)`;
+      }
       if (hudChanged("potCdH", `${potUnl}:${potCdHidden}`)) potCdEl.hidden = potCdHidden;
       if (!potCdHidden && hudChanged("potCdT", potCdText)) potCdEl.textContent = potCdText;
       const potDis = !alive || !potCdHidden || curGold < potCost || (hero.hp >= hero.maxHp && state.ep >= state.maxEp);
@@ -1127,7 +1850,10 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
         w2IconEl.hidden = true;
         w2CdEl.hidden = true;
         w2Btn.disabled = true;
-        w2Btn.title = "Equip a second weapon to dual-wield a 2nd special";
+        const main2H = hero.equipped.weapon1 && ITEMS[hero.equipped.weapon1]?.twoHanded;
+        w2Btn.title = main2H
+          ? "Two-handed weapon equipped (regular melee attacks cleave in AoE)"
+          : "Equip a second 1H weapon to dual-wield a 2nd special";
       }
     }
     if (ab2) {
@@ -1141,50 +1867,74 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       }
     }
 
-    const activeHand = state.lastCastHand === "w2" && ab2 ? "w2" : ab1 ? "w1" : ab2 ? "w2" : null;
-    const activeAb = activeHand === "w1" ? ab1 : activeHand === "w2" ? ab2 : null;
-    const activeCd = activeHand === "w1" ? cd1 : activeHand === "w2" ? cd2 : 0;
-    if (activeAb) {
-      if (hudChanged("castN", activeAb.name)) castNameEl.textContent = activeAb.name;
-      if (activeCd > 0.05) {
-        const pct = Math.round(Math.max(0, Math.min(100, (activeCd / Math.max(0.1, state.lastCastTotal)) * 100)));
-        const txt = `${activeCd.toFixed(1)} s`;
-        if (hudChanged("castW", pct)) castFill.style.width = `${pct}%`;
-        if (hudChanged("castT", txt)) castText.textContent = txt;
-      } else {
-        const activeCost = effectiveEpCost(activeAb.epCost, st);
-        const ready = state.ep >= activeCost;
-        const pct = ready ? 100 : Math.round(Math.min(100, (state.ep / Math.max(1, activeCost)) * 100));
-        const txt = ready ? `${activeCost} EP · READY` : `NEED ${activeCost} EP`;
-        if (hudChanged("castW", pct)) castFill.style.width = `${pct}%`;
-        if (hudChanged("castT", txt)) castText.textContent = txt;
+    const syncAbilityBar = (
+      hand: "w1" | "w2",
+      barEl: HTMLElement,
+      fillEl: HTMLElement,
+      nameEl: HTMLElement,
+      ab: WeaponAbility | null,
+      cd: number
+    ) => {
+      if (!ab) {
+        if (hudChanged(`${hand}BarMode`, "empty")) {
+          barEl.className = "ab-bar empty";
+        }
+        if (hudChanged(`${hand}BarW`, 0)) fillEl.style.width = "0%";
+        if (hudChanged(`${hand}BarN`, "")) nameEl.textContent = "";
+        return;
       }
-    } else {
-      if (hudChanged("castN", "NO WEAPON SKILL")) castNameEl.textContent = "NO WEAPON SKILL";
-      if (hudChanged("castW", 0)) castFill.style.width = "0%";
-      if (hudChanged("castT", "—")) castText.textContent = "—";
-    }
+      if (hudChanged(`${hand}BarN`, ab.name)) nameEl.textContent = ab.name;
+      const shot = state.bowShot;
+      const isCasting = Boolean(
+        shot &&
+          shot.phase !== "recover" &&
+          alive &&
+          ((hand === "w1" && shot.special === "w1") ||
+            (hand === "w2" && (shot.special === "w2" || (!shot.special && ab.kind === "shot"))))
+      );
+      let mode: "casting" | "cd" | "ready" | "low-ep";
+      let pct: number;
+      if (isCasting && shot) {
+        mode = "casting";
+        pct = Math.round(Math.max(0, Math.min(100, ((time - shot.start) / Math.max(0.05, shot.total)) * 100)));
+      } else if (cd > 0.05) {
+        mode = "cd";
+        pct = Math.round(Math.max(0, Math.min(100, (cd / Math.max(0.1, ab.cooldown)) * 100)));
+      } else {
+        const cost = effectiveEpCost(ab.epCost, st);
+        const needArrow = (ab.kind === "shot" || ab.kind === "volley") && hudArrows <= 0;
+        const ready = alive && !needArrow && state.ep >= cost;
+        mode = ready ? "ready" : "low-ep";
+        pct = needArrow
+          ? 0
+          : ready
+            ? 100
+            : Math.round(Math.max(0, Math.min(100, (state.ep / Math.max(1, cost)) * 100)));
+      }
+      if (hudChanged(`${hand}BarMode`, mode)) {
+        barEl.className = `ab-bar ${mode}`;
+      }
+      if (hudChanged(`${hand}BarW`, pct)) fillEl.style.width = `${pct}%`;
+    };
+
+    syncAbilityBar("w1", w1BarEl, w1BarFillEl, w1BarNameEl, ab1, cd1);
+    syncAbilityBar("w2", w2BarEl, w2BarFillEl, w2BarNameEl, ab2, cd2);
 
     const resUnl = state.unlockedAbilities.rescueStrike;
-    const rescueUsed = state.rescueUsedStretch === state.stretch;
     if (hudChanged("resUnl", resUnl)) {
       rescueBtn.classList.toggle("empty", !resUnl);
       rescueIconEl.hidden = !resUnl;
+      rescueCdEl.hidden = true;
       rescueBtn.title = resUnl
-        ? "Rescue Strike: spend 1 Grace to wipe enemies on screen"
+        ? "Divine Rescue: spend 1 Grace to smite all enemies on screen (no limit)"
         : "Empty Slot — Find & use the Divine Rescue Seal in your Bag to unlock";
       if (!resUnl) {
-        rescueCdEl.hidden = true;
         rescueBtn.classList.remove("ready");
         rescueBtn.disabled = true;
       }
     }
     if (resUnl) {
-      if (hudChanged("resUsed", `${resUnl}:${rescueUsed}`)) {
-        rescueCdEl.hidden = !rescueUsed;
-        if (rescueUsed) rescueCdEl.textContent = "USED";
-      }
-      const rescueDis = !alive || state.grace < 1 || rescueUsed;
+      const rescueDis = !alive || state.grace < 1;
       if (hudChanged("resDis", `${resUnl}:${rescueDis}`)) {
         rescueBtn.disabled = rescueDis;
         rescueBtn.classList.toggle("ready", !rescueDis);
@@ -1198,6 +1948,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
 
     renderStatusChips();
+    renderHudInfoPop();
   }
 
   function handleInventoryConsume(lootId: string): string | { consumed: boolean; message: string } {
@@ -1207,9 +1958,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       const key = loot.unlockAbility;
       if (state.unlockedAbilities[key]) {
         sfx.play("ui_click", 0.55);
-        const dupMsg = `${loot.name} already unlocked — sell duplicate to Goblin Trader (+${loot.sellPrice}G)`;
-        showToast(dupMsg, 2.2, loot.icon);
-        return { consumed: false, message: dupMsg };
+        showToast(`Unlocked ${tm.sep} Sell ${tm.gold(`+${loot.sellPrice}G`)}`, 1.8, loot.icon);
+        return { consumed: false, message: `Already unlocked (Sell +${loot.sellPrice}G)` };
       }
       state.unlockedAbilities[key] = true;
       sfx.play("combine_upgrade");
@@ -1217,9 +1967,9 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       const targetBtn = key === "goldShots" ? goldShotBtn : key === "goldenPotion" ? potionBtn : rescueBtn;
       pulseHudUnlock(targetBtn);
       openUnlockPopup(loot);
-      const msg = `Unlocked ${loot.tutorialTitle ?? loot.name}!`;
-      showToast(msg, 2.2, loot.icon);
-      return { consumed: true, message: msg };
+      const label = loot.tutorialTitle ?? loot.name;
+      showToast(`Unlocked ${tm.sp(label)}`, 1.8, loot.icon);
+      return { consumed: true, message: `Unlocked ${label}` };
     }
     if (loot.grantGrace) {
       state.grace += loot.grantGrace;
@@ -1230,39 +1980,46 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
         state.seenTutorials.add("grace");
         openUnlockPopup(loot);
       }
-      const msg = `Gained +${loot.grantGrace} Grace (Total: ${state.grace})`;
-      showToast(msg, 2.0, loot.icon);
-      return { consumed: true, message: msg };
+      showToast(`${tm.grace(`+${loot.grantGrace} Grace`)} ${tm.sep} ${state.grace} Total`, 1.7, loot.icon);
+      return { consumed: true, message: `+${loot.grantGrace} Grace (${state.grace})` };
     }
     if ((loot.isFood || loot.isDrink) && !canEatOrDrinkAtCamp()) {
       sfx.play("ui_click", 0.55);
-      showToast(STRINGS.camp.eatAtCamp, 1.8, loot.icon);
+      showToast(STRINGS.camp.eatAtCamp, 1.5, loot.icon);
       return { consumed: false, message: STRINGS.camp.eatAtCamp };
     }
-    const msgs: string[] = [];
+    const plainMsgs: string[] = [];
+    const richMsgs: string[] = [];
     if (loot.healHp && state.hero.hp > 0) {
       const before = state.hero.hp;
       state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + loot.healHp);
-      msgs.push(`+${Math.round(state.hero.hp - before)} HP`);
+      const gained = Math.round(state.hero.hp - before);
+      plainMsgs.push(`+${gained} HP`);
+      richMsgs.push(tm.hp(`+${gained} HP`));
     }
     if (loot.restoreEp) {
       const before = state.ep;
       state.ep = Math.min(state.maxEp, state.ep + loot.restoreEp);
-      msgs.push(`+${Math.round(state.ep - before)} EP`);
+      const gained = Math.round(state.ep - before);
+      plainMsgs.push(`+${gained} EP`);
+      richMsgs.push(tm.ep(`+${gained} EP`));
     }
     if (loot.speedBoostSec) {
       applyBuff(state, "haste", loot.speedBoostSec);
-      msgs.push(`${formatBuffDurLabel(loot.speedBoostSec)} Haste`);
+      const lbl = `${formatBuffDurLabel(loot.speedBoostSec)} Haste`;
+      plainMsgs.push(lbl);
+      richMsgs.push(tm.spd(lbl));
     }
     if (loot.powerBoostSec) {
       applyBuff(state, "pwr", loot.powerBoostSec);
-      msgs.push(`+5 PWR (${formatBuffDurLabel(loot.powerBoostSec)})`);
+      const lbl = `+5 PWR (${formatBuffDurLabel(loot.powerBoostSec)})`;
+      plainMsgs.push(lbl);
+      richMsgs.push(tm.pwr(lbl));
     }
     sfx.play("golden_potion", 0.85);
     updateRunHud();
-    const text = `Used ${loot.name}: ${msgs.join(" · ") || loot.description}`;
-    showToast(text, 2.2, loot.icon);
-    return text;
+    showToast(richMsgs.join(` ${tm.sep} `) || tm.esc(loot.name), 1.7, loot.icon);
+    return plainMsgs.join(" · ") || loot.description;
   }
 
   function showPermadeathModal() {
@@ -1293,7 +2050,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     const near = campRef.nearestCampfireDist();
     const inCamp = Boolean(state.atCamp || (near.spot && near.dist < 110));
     const nearTrader = distTo(state.hero, state.goblinTrader) < TRADER_INTERACT_DIST;
-    if (!wasOpen && state.mode === "play" && inCamp && !state.atCamp && near.spot && near.spot.burnRemaining > 0) {
+    if (!wasOpen && state.mode === "play" && inCamp && !state.atCamp && near.spot) {
       campRef.enterCampRest(true, near.spot);
     }
     invRef.setCanEquip(state.mode === "dev" || inCamp);
@@ -1325,13 +2082,18 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     hero.equipped.gloves = "cloth-hands-3";
     hero.equipped.pants = "cloth-pants-3";
     hero.equipped.boots = "cloth-boots-3";
-    hero.equipped.weapon1 = "weapon-sword-0";
+    hero.equipped.weapon1 = "weapon-sword-1";
     hero.equipped.weapon2 = "weapon-shank-1";
+    invRef?.clearMarkedForSale?.();
     bag.reset([
       "cloth-head-0", "cloth-shoulders-0", "cloth-chest-0", "cloth-hands-0", "cloth-pants-0", "cloth-boots-0",
       "cloth-head-1", "cloth-shoulders-1", "cloth-chest-1", "cloth-hands-1", "cloth-pants-1", "cloth-boots-1",
       "cloth-head-2", "cloth-shoulders-2", "cloth-chest-2", "cloth-hands-2", "cloth-pants-2", "cloth-boots-2",
-      "cloth-head-0", "loot-bear-fur", "loot-cow-milk", "loot-slime-gel", "loot-pork-chop",
+      "cloth-head-0",
+      "weapon-club-0", "weapon-club-0", "weapon-club-0", "weapon-club-0", "weapon-club-0", "weapon-club-0",
+      "weapon-axe-0", "weapon-axe-0", "weapon-axe-0",
+      "weapon-spear-0", "weapon-spear-0", "weapon-spear-0",
+      "loot-bear-fur", "loot-cow-milk", "loot-slime-gel", "loot-pork-chop",
       "loot-boar-tusk", "loot-spider-silk", "loot-shroom-cap", "weapon-bow-0", "weapon-bow-1",
       "loot-leather-scraps", "loot-egg", "loot-raw-chicken",
       { id: "loot-dry-grass", qty: 2 },
@@ -1339,10 +2101,20 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       { id: "loot-firewood", qty: 303 },
       { id: "loot-feather", qty: 1200 },
       { id: "loot-wood-scraps", qty: 102 },
-      { id: "loot-rusty-scraps", qty: 101 },
+      { id: "loot-stone", qty: 102 },
       { id: "loot-metal-scraps", qty: 102 },
+      { id: "loot-bronze", qty: 40 },
+      { id: "loot-rusty-scraps", qty: 20 },
       { id: "ammo-arrow-0", qty: 15 },
       { id: "ammo-arrow-2", qty: 5 },
+      "chest-wooden",
+      "chest-iron",
+      "chest-red",
+      "chest-prismatic",
+      "pack-0",
+      "pack-1",
+      "pack-2",
+      "pack-3",
     ]);
     setGold(Math.max(state.gold, 120));
     state.grace = Math.max(state.grace, 3);
@@ -1360,7 +2132,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     menuPop.hidden = true;
     sfx.play("equip_gear");
     void hero.sheet!.compose(hero.equipped);
-    showToast("Loaded 3★ Cloth + Dual Weapons + All Relics + 120G");
+    showToast(`Dev Kit ${tm.sep} ${tm.gold("120G")} ${tm.grace("3 Grace")}`, 1.7);
   }
 
   modeBtn.onclick = () => setMode(state.mode === "play" ? "dev" : "play");
@@ -1406,6 +2178,14 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   }
 
   function handleEscapeKey(): boolean {
+    if (!hudInfoPop.hidden) {
+      closeHudInfoPop();
+      return true;
+    }
+    if (!buffInfoPop.hidden) {
+      closeBuffInfoPop();
+      return true;
+    }
     if (!unlockPopWrap.hidden) {
       closeUnlockPopup();
       return true;
@@ -1463,6 +2243,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     updateFpsReadout,
     handleEscapeKey,
     handleCanvasTapDismiss,
+    bindGatherPopTap,
+    syncGatherPops,
   };
 }
 

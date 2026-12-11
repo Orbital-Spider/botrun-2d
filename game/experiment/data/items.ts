@@ -2,6 +2,7 @@ import type { Bag } from "../bag";
 import {
   CHESTS,
   type DiscoveryCtx,
+  type HudArtifactKey,
   LOOT,
   isChest,
   isLoot,
@@ -69,8 +70,10 @@ export interface ItemDef {
   sheet?: string;
   icon?: string;
   palette: [string, string, string];
-  /** Two-handed weapons (bows) occupy both hands: W1 holds the item, W2 stays locked. */
+  /** Two-handed weapons (2H polearms/melee & 2H bows) occupy both hands: W1 holds the item, W2 stays locked. */
   twoHanded?: boolean;
+  /** Whether regular basic attacks cleave nearby enemies in an AoE (true on 2H melee weapons; false on unarmed, 1H & 2H bows). */
+  basicAttackAoe?: boolean;
 }
 
 export interface WeaponAbility {
@@ -177,27 +180,235 @@ function buildClothItems(): Record<string, ItemDef> {
   return map;
 }
 
-const WEAPON_ITEMS: Record<string, ItemDef> = {
-  "weapon-club-0": {
-    id: "weapon-club-0", name: "Wooden Club", slot: "weapon1", category: "weapon", grade: "cloth", material: "wood",
-    star: 0, nextId: "weapon-club-1", stats: { power: 4 }, price: 9, sellPrice: 3,
-    icon: "./equipment/icons/weapon-club.png", palette: ["#b38756", "#805a34", "#4a321b"],
+interface MeleeLineSpec {
+  key: "club" | "shank" | "hammer" | "mace" | "axe" | "sword" | "spear";
+  names: readonly [string, string, string, string];
+  grades: readonly ["cloth" | "leather" | "metal", "cloth" | "leather" | "metal", "cloth" | "leather" | "metal", "cloth" | "leather" | "metal"];
+  materials: readonly [ItemMaterial, ItemMaterial, ItemMaterial, ItemMaterial];
+  icons: readonly [string, string, string, string];
+  stats: readonly [ItemStats, ItemStats, ItemStats, ItemStats];
+  prices: readonly [number, number, number, number];
+  sells: readonly [number, number, number, number];
+  palettes: readonly [[string, string, string], [string, string, string], [string, string, string], [string, string, string]];
+  twoHanded?: boolean;
+  basicAttackAoe?: boolean;
+}
+
+const MELEE_LINE_SPECS: readonly MeleeLineSpec[] = [
+  {
+    key: "club",
+    names: ["Wooden Club", "Reinforced Club", "Ironbound Club", "Heavy Ironbound Club"],
+    grades: ["cloth", "cloth", "leather", "leather"],
+    materials: ["wood", "wood", "wood", "metal"],
+    icons: [
+      "./equipment/icons/weapon-club.png",
+      "./equipment/icons/weapon-club-1.png",
+      "./equipment/icons/weapon-club-1.png",
+      "./equipment/icons/weapon-club-1.png",
+    ],
+    stats: [
+      { power: 4 },
+      { power: 8, hp: 6 },
+      { power: 13, hp: 14 },
+      { power: 19, hp: 24, energy: 1 },
+    ],
+    prices: [9, 20, 38, 68],
+    sells: [3, 8, 15, 28],
+    palettes: [
+      ["#b38756", "#805a34", "#4a321b"],
+      ["#c29460", "#7c5838", "#4d4640"],
+      ["#b88850", "#6e5034", "#3d3835"],
+      ["#d4a85c", "#7a5634", "#2f2b29"],
+    ],
   },
-  "weapon-club-1": {
-    id: "weapon-club-1", name: "Reinforced Club", slot: "weapon1", category: "weapon", grade: "cloth", material: "wood",
-    star: 1, stats: { power: 8, hp: 6 }, price: 20, sellPrice: 8,
-    icon: "./equipment/icons/weapon-club-1.png", palette: ["#c29460", "#7c5838", "#4d4640"],
+  {
+    key: "shank",
+    names: ["Rusty Shank", "Iron Dagger", "Steel Dirk", "Fine Stiletto"],
+    grades: ["cloth", "leather", "leather", "metal"],
+    materials: ["rusty-metal", "metal", "metal", "metal"],
+    icons: [
+      "./equipment/icons/weapon-shank.png",
+      "./equipment/icons/weapon-dagger.png",
+      "./equipment/icons/weapon-dagger.png",
+      "./equipment/icons/weapon-dagger.png",
+    ],
+    stats: [
+      { power: 3, speed: 2 },
+      { power: 7, speed: 3, luck: 1 },
+      { power: 12, speed: 4, luck: 2 },
+      { power: 18, speed: 6, luck: 3 },
+    ],
+    prices: [10, 22, 42, 74],
+    sells: [4, 9, 17, 30],
+    palettes: [
+      ["#b8b5ab", "#7e786e", "#463c33"],
+      ["#cfd4d8", "#8b9299", "#4f3a27"],
+      ["#dde3e8", "#929ba3", "#44301f"],
+      ["#eef4fa", "#c8a24e", "#382415"],
+    ],
   },
-  "weapon-shank-0": {
-    id: "weapon-shank-0", name: "Rusty Shank", slot: "weapon1", category: "weapon", grade: "cloth", material: "rusty-metal",
-    star: 0, nextId: "weapon-shank-1", stats: { power: 3, speed: 2 }, price: 10, sellPrice: 4,
-    icon: "./equipment/icons/weapon-shank.png", palette: ["#b8b5ab", "#7e786e", "#463c33"],
+  {
+    key: "hammer",
+    names: ["Stone Hammer", "Iron Hammer", "Heavy War Hammer", "Forged War Hammer"],
+    grades: ["cloth", "leather", "leather", "metal"],
+    materials: ["wood", "metal", "metal", "metal"],
+    icons: [
+      "./equipment/icons/weapon-hammer.png",
+      "./equipment/icons/weapon-hammer.png",
+      "./equipment/icons/weapon-hammer.png",
+      "./equipment/icons/weapon-hammer.png",
+    ],
+    stats: [
+      { power: 6, hp: 8 },
+      { power: 10, hp: 14 },
+      { power: 15, hp: 22, energy: 1 },
+      { power: 22, hp: 34, energy: 2 },
+    ],
+    prices: [14, 26, 48, 84],
+    sells: [6, 11, 20, 35],
+    palettes: [
+      ["#b4b2a9", "#7c7a72", "#5a422b"],
+      ["#c5c9cf", "#80868e", "#523b25"],
+      ["#d4dae0", "#8c949e", "#47311d"],
+      ["#e6ecf2", "#c69e4b", "#3a2514"],
+    ],
   },
-  "weapon-shank-1": {
-    id: "weapon-shank-1", name: "Iron Dagger", slot: "weapon1", category: "weapon", grade: "leather", material: "metal",
-    star: 1, stats: { power: 7, speed: 3, luck: 1 }, price: 22, sellPrice: 9,
-    icon: "./equipment/icons/weapon-dagger.png", palette: ["#cfd4d8", "#8b9299", "#4f3a27"],
+  {
+    key: "mace",
+    names: ["Spiked Mace", "Flanged Mace", "Heavy Flanged Mace", "Tempered War Mace"],
+    grades: ["cloth", "leather", "leather", "metal"],
+    materials: ["metal", "metal", "metal", "metal"],
+    icons: [
+      "./equipment/icons/weapon-mace.png",
+      "./equipment/icons/weapon-mace.png",
+      "./equipment/icons/weapon-mace.png",
+      "./equipment/icons/weapon-mace.png",
+    ],
+    stats: [
+      { power: 6, ep: 4 },
+      { power: 10, ep: 8 },
+      { power: 15, ep: 14, energy: 1 },
+      { power: 22, ep: 20, energy: 2 },
+    ],
+    prices: [14, 26, 48, 84],
+    sells: [6, 11, 20, 35],
+    palettes: [
+      ["#aeb2b8", "#6f737a", "#523a24"],
+      ["#c2c7ce", "#7c828a", "#4a331f"],
+      ["#d5dbe2", "#8b929c", "#3f2a18"],
+      ["#e8eef5", "#c8a04a", "#332010"],
+    ],
   },
+  {
+    key: "axe",
+    names: ["Iron Hatchet", "Broad Hatchet", "Battle Axe", "Tempered Battle Axe"],
+    grades: ["cloth", "leather", "leather", "metal"],
+    materials: ["metal", "metal", "metal", "metal"],
+    icons: [
+      "./equipment/icons/weapon-axe.png",
+      "./equipment/icons/weapon-axe.png",
+      "./equipment/icons/weapon-axe.png",
+      "./equipment/icons/weapon-axe.png",
+    ],
+    stats: [
+      { power: 5, speed: 1 },
+      { power: 9, speed: 2 },
+      { power: 14, speed: 3, hp: 8 },
+      { power: 21, speed: 4, hp: 16 },
+    ],
+    prices: [13, 25, 46, 80],
+    sells: [5, 10, 19, 33],
+    palettes: [
+      ["#bfc3c7", "#7e848a", "#5b3e24"],
+      ["#cfd4d9", "#899098", "#50361f"],
+      ["#dde2e8", "#949ca6", "#442c18"],
+      ["#eef3f8", "#c69c48", "#362111"],
+    ],
+  },
+  {
+    key: "sword",
+    names: ["Shortsword", "Fine Shortsword", "Steel Broadsword", "Tempered Knight Sword"],
+    grades: ["cloth", "leather", "leather", "metal"],
+    materials: ["metal", "metal", "metal", "metal"],
+    icons: [
+      "./equipment/icons/weapon-sword.png",
+      "./equipment/icons/weapon-sword.png",
+      "./equipment/icons/weapon-sword.png",
+      "./equipment/icons/weapon-sword.png",
+    ],
+    stats: [
+      { power: 5, speed: 2 },
+      { power: 9, speed: 3 },
+      { power: 14, speed: 4, luck: 1 },
+      { power: 21, speed: 5, luck: 2 },
+    ],
+    prices: [14, 26, 48, 84],
+    sells: [6, 11, 20, 35],
+    palettes: [
+      ["#d0d4d8", "#8f959c", "#6c4b27"],
+      ["#dce1e6", "#989fa8", "#5d3f20"],
+      ["#e6ebf0", "#a2aab4", "#4d3319"],
+      ["#f3f7fc", "#cfa64e", "#3c2611"],
+    ],
+  },
+  {
+    key: "spear",
+    names: ["Iron Trident", "Barbed Trident", "Steel War Trident", "Champion Trident"],
+    twoHanded: true,
+    basicAttackAoe: true,
+    grades: ["cloth", "leather", "metal", "metal"],
+    materials: ["metal", "metal", "metal", "metal"],
+    icons: [
+      "./equipment/icons/weapon-trident.png",
+      "./equipment/icons/weapon-trident.png",
+      "./equipment/icons/weapon-trident.png",
+      "./equipment/icons/weapon-trident.png",
+    ],
+    stats: [
+      { power: 6, ep: 6 },
+      { power: 11, ep: 10 },
+      { power: 16, ep: 16, speed: 1 },
+      { power: 23, ep: 24, speed: 2 },
+    ],
+    prices: [16, 28, 52, 88],
+    sells: [6, 11, 21, 36],
+    palettes: [
+      ["#cdd2d8", "#828a94", "#4b3826"],
+      ["#d9dfe6", "#8d96a1", "#433120"],
+      ["#e5ebf2", "#98a2ae", "#39291a"],
+      ["#f2f7fc", "#cca24c", "#2e1f13"],
+    ],
+  },
+];
+
+function buildMeleeWeapons(): Record<string, ItemDef> {
+  const map: Record<string, ItemDef> = {};
+  for (const line of MELEE_LINE_SPECS) {
+    for (const star of [0, 1, 2, 3] as const) {
+      const id = `weapon-${line.key}-${star}`;
+      map[id] = {
+        id,
+        name: line.names[star],
+        slot: "weapon1",
+        category: "weapon",
+        grade: line.grades[star],
+        material: line.materials[star],
+        star,
+        nextId: star < 3 ? `weapon-${line.key}-${star + 1}` : undefined,
+        stats: line.stats[star],
+        price: line.prices[star],
+        sellPrice: line.sells[star],
+        icon: line.icons[star],
+        palette: line.palettes[star],
+        ...(line.twoHanded ? { twoHanded: true } : {}),
+        ...(line.basicAttackAoe ? { basicAttackAoe: true } : {}),
+      };
+    }
+  }
+  return map;
+}
+
+const BOW_ITEMS: Record<string, ItemDef> = {
   "weapon-bow-0": {
     id: "weapon-bow-0", name: "Short Bow", slot: "weapon1", category: "weapon", grade: "cloth", material: "wood",
     star: 0, nextId: "weapon-bow-1", stats: { power: 4, ep: 6, speed: 2, luck: 1 }, price: 12, sellPrice: 5,
@@ -218,31 +429,11 @@ const WEAPON_ITEMS: Record<string, ItemDef> = {
     star: 3, stats: { power: 19, ep: 16, speed: 5, luck: 3 }, price: 78, sellPrice: 32,
     icon: "./equipment/icons/weapon-bow-3.png", palette: ["#6f4424", "#c49a4c", "#2a180b"], twoHanded: true,
   },
-  "weapon-hammer-0": {
-    id: "weapon-hammer-0", name: "Stone Hammer", slot: "weapon1", category: "weapon", grade: "cloth", material: "wood",
-    star: 0, stats: { power: 6, hp: 8 }, price: 14, sellPrice: 6,
-    icon: "./equipment/icons/weapon-hammer.png", palette: ["#b4b2a9", "#7c7a72", "#5a422b"],
-  },
-  "weapon-mace-0": {
-    id: "weapon-mace-0", name: "Spiked Mace", slot: "weapon1", category: "weapon", grade: "leather", material: "metal",
-    star: 1, stats: { power: 9, ep: 6 }, price: 24, sellPrice: 10,
-    icon: "./equipment/icons/weapon-mace.png", palette: ["#aeb2b8", "#6f737a", "#523a24"],
-  },
-  "weapon-axe-0": {
-    id: "weapon-axe-0", name: "Iron Hatchet", slot: "weapon1", category: "weapon", grade: "leather", material: "metal",
-    star: 0, stats: { power: 5, speed: 1 }, price: 13, sellPrice: 5,
-    icon: "./equipment/icons/weapon-axe.png", palette: ["#bfc3c7", "#7e848a", "#5b3e24"],
-  },
-  "weapon-sword-0": {
-    id: "weapon-sword-0", name: "Shortsword", slot: "weapon1", category: "weapon", grade: "leather", material: "metal",
-    star: 1, stats: { power: 8, speed: 2 }, price: 23, sellPrice: 9,
-    icon: "./equipment/icons/weapon-sword.png", palette: ["#d0d4d8", "#8f959c", "#6c4b27"],
-  },
-  "weapon-spear-0": {
-    id: "weapon-spear-0", name: "Iron Trident", slot: "weapon1", category: "weapon", grade: "metal", material: "metal",
-    star: 1, stats: { power: 10, ep: 8 }, price: 28, sellPrice: 11,
-    icon: "./equipment/icons/weapon-trident.png", palette: ["#cdd2d8", "#828a94", "#4b3826"],
-  },
+};
+
+const WEAPON_ITEMS: Record<string, ItemDef> = {
+  ...buildMeleeWeapons(),
+  ...BOW_ITEMS,
 };
 
 export const ITEMS: Record<string, ItemDef> = {
@@ -250,8 +441,18 @@ export const ITEMS: Record<string, ItemDef> = {
   ...WEAPON_ITEMS,
 };
 
+export function isTwoHanded(weaponId?: string): boolean {
+  return Boolean(weaponId && ITEMS[weaponId]?.twoHanded);
+}
+
 export function isBow(weaponId?: string): boolean {
   return Boolean(weaponId && ITEMS[weaponId]?.twoHanded && weaponId.startsWith("weapon-bow"));
+}
+
+/** True only for two-handed melee weapons (e.g. Trident/Pitchfork); unarmed, 1H weapons, and 2H bows have single-target basic attacks. */
+export function hasBasicAttackAoe(weaponId?: string): boolean {
+  const item = weaponId ? ITEMS[weaponId] : undefined;
+  return Boolean(item?.twoHanded && item.basicAttackAoe && !isBow(weaponId));
 }
 
 export function getBowTiming(weaponId?: string): { aim: number; draw: number; recover: number; range: number } {
@@ -290,14 +491,23 @@ const ARMOR_SLOT_ORDER: Partial<Record<EquipSlot, number>> = {
   head: 0, shoulders: 1, chest: 2, gloves: 3, pants: 4, boots: 5, back: 6, wings: 7,
 };
 const CHEST_SORT_RANK: Record<string, number> = {
-  "chest-prismatic": 0, "chest-red": 1, "chest-wooden": 2,
+  "chest-prismatic": 0,
+  "chest-red": 1,
+  "chest-iron": 2,
+  "chest-wooden": 3,
+  "pack-3": 4,
+  "pack-2": 5,
+  "pack-1": 6,
+  "pack-0": 7,
 };
 
 function bagSortTuple(id: string): [number, number, number, string] {
   const loot = LOOT[id];
   if (loot) {
     if (loot.unlockAbility) return [0, 0, 0, loot.name];
-    if (loot.arrowStar !== undefined) return [3, 0, -loot.arrowStar, loot.name];
+    if (loot.arrowStar !== undefined) {
+      return [3, 0, -(loot.arrowBonusDmg ?? 0) * 10 - loot.arrowStar, loot.name];
+    }
     if (loot.grantGrace) return [1, 0, 0, loot.name];
     if (loot.isFood && !loot.cookable) return [5, 0, -(loot.healHp ?? 0), loot.name];
     if (loot.isDrink) return [5, 1, -(loot.restoreEp ?? 0), loot.name];
@@ -334,7 +544,10 @@ export function bagSortCompare(a: string, b: string): number {
 const CLOTH_KEYS = ["head", "shoulders", "chest", "hands", "pants", "boots"] as const;
 const pick = <T>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)];
 const clothId = (star: 0 | 1 | 2 | 3) => `cloth-${pick(CLOTH_KEYS)}-${star}`;
-const WEAPON_IDS = Object.keys(WEAPON_ITEMS);
+const WEAPON_IDS_BY_STAR: readonly (readonly string[])[] = ([0, 1, 2, 3] as const).map(star =>
+  Object.values(WEAPON_ITEMS).filter(w => w.star === star).map(w => w.id)
+);
+const weaponId = (star: 0 | 1 | 2 | 3) => pick(WEAPON_IDS_BY_STAR[star]);
 
 export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[]; gold: number } {
   const chest = CHESTS[chestId];
@@ -348,35 +561,76 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
     if (r < 0.1) { items = []; gold = 0; }
     else if (r < 0.65) { items = [clothId(0)]; gold = 1; }
     else if (r < 0.85) { items = [clothId(1)]; gold = 2; }
-    else if (r < 0.96) { items = [pick(WEAPON_IDS)]; gold = 2; }
+    else if (r < 0.96) { items = [weaponId(Math.random() < 0.76 ? 0 : Math.random() < 0.9 ? 1 : 2)]; gold = 2; }
     else { items = [r < 0.985 ? clothId(2) : clothId(3)]; gold = 3; }
     if (Math.random() < 0.48) items.push(Math.random() < 0.62 ? "loot-firewood" : "loot-dry-grass");
+    if (Math.random() < 0.35) items.push("loot-stone");
     if (Math.random() < 0.25) items.push("loot-feather", "loot-feather");
     const art = pickDiscoverableArtifact(ctx);
     if (art && Math.random() < 0.008 * luckMult) items.push(art);
     if (Math.random() < 0.008 * luckMult) items.push("loot-grace-feather");
     return { items, gold };
   }
+  if (chest.tier === "iron") {
+    if (r < 0.45) { items = [clothId(Math.random() < 0.45 ? 0 : 1)]; gold = 2; }
+    else if (r < 0.78) { items = [weaponId(Math.random() < 0.55 ? 0 : 1)]; gold = 3; }
+    else if (r < 0.93) { items = [clothId(1), Math.random() < 0.5 ? clothId(1) : weaponId(1)]; gold = 3; }
+    else { items = [Math.random() < 0.65 ? clothId(2) : weaponId(2)]; gold = 4; }
+    if (Math.random() < 0.52) items.push(Math.random() < 0.65 ? "loot-firewood" : "loot-dry-grass");
+    if (Math.random() < 0.38) items.push(Math.random() < 0.55 ? "loot-stone" : "loot-metal-scraps");
+    if (Math.random() < 0.28) items.push("loot-feather", "loot-feather");
+    const art = pickDiscoverableArtifact(ctx);
+    if (art && Math.random() < 0.02 * luckMult) items.push(art);
+    if (Math.random() < 0.018 * luckMult) items.push("loot-grace-feather");
+    return { items, gold };
+  }
+  if (chest.tier === "pack-0") {
+    const featherQty = 10 + Math.floor(Math.random() * 11);
+    items = [...Array<string>(featherQty).fill("loot-feather"), pick(["loot-raw-chicken", "loot-egg", "loot-pork-chop"])];
+    if (Math.random() < 0.4) items.push("loot-dry-grass");
+    return { items, gold: 0 };
+  }
+  if (chest.tier === "pack-1") {
+    items = [pick(["loot-wolf-meat", "loot-cow-milk", "loot-slime-gel", "loot-spider-silk"])];
+    if (Math.random() < 0.5) items.push("loot-feather", "loot-feather");
+    if (Math.random() < 0.35) items.push("loot-stone");
+    return { items, gold: 0 };
+  }
+  if (chest.tier === "pack-2") {
+    items = [pick(["loot-boar-tusk", "loot-shroom-cap"]), "loot-wolf-meat"];
+    if (Math.random() < 0.45) items.push("loot-firewood");
+    return { items, gold: 4 };
+  }
+  if (chest.tier === "pack-3") {
+    items = ["loot-bear-fur", pick(["loot-shroom-cap", "loot-boar-tusk"])];
+    if (Math.random() < 0.35) items.push("loot-bronze");
+    const art = pickDiscoverableArtifact(ctx);
+    if (art && Math.random() < 0.14 * luckMult) items.push(art);
+    if (Math.random() < 0.12 * luckMult) items.push("loot-grace-feather");
+    return { items, gold: 16 };
+  }
   if (chest.tier === "red") {
     if (r < 0.4) { items = [clothId(1)]; gold = 3; }
     else if (r < 0.72) { items = [clothId(2)]; gold = 4; }
-    else if (r < 0.88) { items = [clothId(1), pick(WEAPON_IDS)]; gold = 4; }
+    else if (r < 0.88) { items = [clothId(1), weaponId(Math.random() < 0.62 ? 1 : Math.random() < 0.85 ? 2 : 3)]; gold = 4; }
     else { items = [clothId(3)]; gold = 5; }
     if (Math.random() < 0.55) {
       items.push("loot-firewood");
       if (Math.random() < 0.45) items.push("loot-dry-grass");
     }
     if (Math.random() < 0.3) items.push("loot-feather", "loot-feather", "loot-feather");
+    if (Math.random() < 0.22) items.push("loot-bronze");
     if (Math.random() < 0.2) items.push(...Array<string>(5).fill("ammo-arrow-1"));
     const art = pickDiscoverableArtifact(ctx);
     if (art && Math.random() < 0.04 * luckMult) items.push(art);
     if (Math.random() < 0.035 * luckMult) items.push("loot-grace-feather");
     return { items, gold };
   }
-  if (r < 0.38) { items = [clothId(2), clothId(2)]; gold = 6; }
-  else if (r < 0.78) { items = [clothId(3)]; gold = 8; }
-  else { items = [clothId(3), clothId(2)]; gold = 10; }
+  if (r < 0.38) { items = [clothId(2), Math.random() < 0.4 ? weaponId(2) : clothId(2)]; gold = 6; }
+  else if (r < 0.78) { items = [Math.random() < 0.35 ? weaponId(3) : clothId(3)]; gold = 8; }
+  else { items = [clothId(3), Math.random() < 0.5 ? weaponId(2) : clothId(2)]; gold = 10; }
   if (Math.random() < 0.6) items.push("loot-firewood", "loot-firewood");
+  if (Math.random() < 0.48) items.push("loot-bronze");
   const art = pickDiscoverableArtifact(ctx);
   if (art && Math.random() < 0.28 * luckMult) items.push(art);
   if (Math.random() < 0.22 * luckMult) items.push("loot-grace-feather");
@@ -384,6 +638,15 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
 }
 
 const CLOTH_SCRAP_IDS = ["loot-scraps", "loot-scraps-2", "loot-scraps-3"] as const;
+
+export function hasWoodenHaft(itemId: string): boolean {
+  return (
+    itemId.startsWith("weapon-axe-") ||
+    itemId.startsWith("weapon-hammer-") ||
+    itemId.startsWith("weapon-spear-") ||
+    itemId.startsWith("weapon-mace-")
+  );
+}
 
 export function rollDestroyedScrapId(itemId: string): string {
   const mat = ITEMS[itemId]?.material ?? "cloth";
@@ -394,8 +657,14 @@ export function rollDestroyedScrapId(itemId: string): string {
   return pick(CLOTH_SCRAP_IDS);
 }
 
-const BANDIT_WEAPONS_LOW = ["weapon-club-0", "weapon-shank-0", "weapon-bow-0", "weapon-hammer-0", "weapon-axe-0"] as const;
-const BANDIT_WEAPONS_HIGH = ["weapon-club-1", "weapon-shank-1", "weapon-mace-0", "weapon-axe-0", "weapon-sword-0", "weapon-spear-0"] as const;
+const BANDIT_WEAPONS_LOW = [
+  "weapon-club-0", "weapon-shank-0", "weapon-bow-0", "weapon-hammer-0",
+  "weapon-mace-0", "weapon-axe-0", "weapon-sword-0", "weapon-spear-0",
+] as const;
+const BANDIT_WEAPONS_HIGH = [
+  "weapon-club-1", "weapon-shank-1", "weapon-hammer-1", "weapon-mace-1",
+  "weapon-axe-1", "weapon-sword-1", "weapon-spear-1",
+] as const;
 
 export function rollNpcEquipment(strength = 0.35): EquippedMap {
   const s = Math.max(0, Math.min(1, strength));
@@ -430,7 +699,7 @@ export function rollShopStock(tab: ShopCategory, count = 6, ctx?: DiscoveryCtx):
     const pool = [
       "loot-firewood", "loot-firewood", "loot-dry-grass", "loot-cow-milk",
       "loot-pork-cooked-2", "loot-wolf-cooked-2", "loot-slime-gel", "loot-feather",
-      "ammo-arrow-0", "chest-wooden", "chest-wooden", "chest-red", "chest-prismatic",
+      "ammo-arrow-0", "chest-wooden", "chest-wooden", "chest-iron", "chest-red", "chest-prismatic",
     ];
     const items = Array.from({ length: count }, () => pick(pool));
     const luckMult = Math.max(1, ctx?.luckMult ?? 1);
@@ -518,21 +787,42 @@ export function findCombinableGroups(bag: Bag, equipped: EquippedMap = {}): Comb
   }
   const groups: CombinableGroup[] = [];
   for (const [itemId, entry] of byId) {
-    const total = entry.equippedSlots.length + entry.bagUids.length;
-    if (total < 3) continue;
-    const eqTake = Math.min(2, entry.equippedSlots.length);
-    const bagTake = 3 - eqTake;
-    if (entry.bagUids.length >= bagTake) {
-      groups.push({ itemId, equippedSlots: entry.equippedSlots.slice(0, eqTake), bagUids: entry.bagUids.slice(0, bagTake) });
+    let eqIdx = 0;
+    let bagIdx = 0;
+    while (entry.equippedSlots.length - eqIdx + (entry.bagUids.length - bagIdx) >= 3) {
+      const eqTake = Math.min(2, entry.equippedSlots.length - eqIdx);
+      const bagTake = 3 - eqTake;
+      if (entry.bagUids.length - bagIdx < bagTake) break;
+      groups.push({
+        itemId,
+        equippedSlots: entry.equippedSlots.slice(eqIdx, eqIdx + eqTake),
+        bagUids: entry.bagUids.slice(bagIdx, bagIdx + bagTake),
+      });
+      eqIdx += eqTake;
+      bagIdx += bagTake;
     }
   }
   return groups;
 }
 
+/** Guardrail #4 & Auto-Sell safety: never mark or auto-sell unopened Chests/Packs, Grace, or un-unlocked HUD Relics. */
+export function isProtectedFromAutoSell(
+  id: string,
+  unlocked?: Partial<Record<HudArtifactKey, boolean>>
+): boolean {
+  if (isChest(id)) return true;
+  const loot = LOOT[id];
+  if (!loot) return false;
+  if (loot.grantGrace) return true;
+  if (loot.unlockAbility && !unlocked?.[loot.unlockAbility]) return true;
+  return false;
+}
+
 export function combineThree(
   bag: Bag,
   itemId: string,
-  equipped: EquippedMap = {}
+  equipped: EquippedMap = {},
+  preferredBagUid?: number
 ): { created: string; autoEquipped: boolean; equippedSlot?: EquipSlot; createdUid?: number } | null {
   const next = ITEMS[itemId]?.nextId;
   if (!next) return null;
@@ -543,8 +833,13 @@ export function combineThree(
   }
   const needFromBag = 3 - equippedSlots.length;
   const bagMatches: number[] = [];
+  if (preferredBagUid !== undefined && needFromBag > 0) {
+    const pref = bag.findByUid(preferredBagUid);
+    if (pref && pref.id === itemId) bagMatches.push(preferredBagUid);
+  }
   for (let i = 0; i < bag.slots.length && bagMatches.length < needFromBag; i++) {
-    if (bag.slots[i].id === itemId) bagMatches.push(bag.slots[i].uid);
+    const s = bag.slots[i];
+    if (s.id === itemId && !bagMatches.includes(s.uid)) bagMatches.push(s.uid);
   }
   if (bagMatches.length < needFromBag) return null;
 
@@ -720,8 +1015,18 @@ export function drawPrototypeIcon(ctx: CanvasRenderingContext2D, item: ItemDef) 
 
   ctx.fillStyle = dark;
   for (let i = 0; i < 20; i++) ctx.fillRect(6 + i, 24 - i, 4, 4);
+  if (star >= 1) {
+    ctx.fillRect(10, 17, 7, 3);
+  }
   ctx.fillStyle = mid;
   for (let i = 0; i < 18; i++) ctx.fillRect(7 + i, 24 - i, 2, 2);
   ctx.fillStyle = light;
-  for (let i = 6; i < 18; i++) ctx.fillRect(7 + i, 23 - i, 2, 2);
+  for (let i = 6; i < 18 + Math.min(2, star); i++) ctx.fillRect(7 + i, 23 - i, 2, 2);
+  if (star >= 2) {
+    ctx.fillRect(11, 18, 5, 1);
+  }
+  if (star >= 3) {
+    ctx.fillStyle = "#ffe078";
+    ctx.fillRect(7, 24, 2, 2);
+  }
 }

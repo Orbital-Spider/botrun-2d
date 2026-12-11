@@ -1,8 +1,10 @@
+import { Color4 } from "@babylonjs/core/Maths/math.color";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { sfx } from "./audio";
-import { SPRITE_FIRE_COLD, createCampSystem } from "./camp";
+import type { ContainerParcel } from "./bag";
+import { createCampSystem } from "./camp";
 import { createCombatSystem } from "./combat";
-import { STRINGS } from "./data/strings";
+import { STRINGS, tm } from "./data/strings";
 import {
   CHESTS,
   DEFAULT_BAG_CAPACITY,
@@ -11,6 +13,7 @@ import {
   LOOT,
   getBowTiming,
   getItemIcon,
+  hasBasicAttackAoe,
   isBow,
 } from "./equipment";
 import { campfire } from "./fire";
@@ -25,8 +28,9 @@ import {
 } from "./spawner";
 import {
   type Actor,
+  FLASK_COST_TIERS,
+  FLASK_POTENCY_TIERS,
   STARTER_BAG,
-  applyBuff,
   clearAllBuffs,
   createRunState,
   distTo,
@@ -42,22 +46,31 @@ import {
 import { createEmptyAllocation } from "./stats";
 import { createVfxSystem } from "./vfx";
 import { createWeatherSystem } from "./weather";
+import { createWoodcuttingUI } from "./woodcutting";
 import {
+  type HarvestKind,
+  type HarvestNodeKey,
+  type HarvestNodeView,
   MAP_MIN_ROW,
   camera,
   canvas,
+  depleteHarvestNode,
   depth,
   desktopPointer,
   engine,
   followCamera,
+  getHarvestNode,
   getResolutionInfo,
+  listNearbyGatherNodes,
   randomizeCampfires,
+  resetChunkHarvestNodes,
   resize,
   scene,
   setupWorld,
   stepResolution,
   sunShadows,
   terrains,
+  toppleTreeNode,
   trackSun,
   waitForWorldReady,
 } from "./world";
@@ -72,8 +85,16 @@ const toastIcoEl = output.querySelector<HTMLImageElement>(".toast-ico")!;
 const toastTxtEl = output.querySelector<HTMLElement>(".toast-txt")!;
 
 let layoutSyncHook: (() => void) | null = null;
+let cachedVpRect: DOMRect | null = null;
+function getCachedViewportRect(): DOMRect {
+  if (!cachedVpRect || cachedVpRect.width <= 0 || cachedVpRect.height <= 0) {
+    cachedVpRect = viewport.getBoundingClientRect();
+  }
+  return cachedVpRect;
+}
 
 function updateResButton() {
+  cachedVpRect = viewport.getBoundingClientRect();
   const info = getResolutionInfo();
   resBtn.textContent = `Res ${info.artWidth}×${info.artHeight}`;
   resBtn.title = `Game ${info.artWidth}×${info.artHeight} (${info.scale}× integer pixel scale · buffer ${info.renderWidth}×${info.renderHeight})`;
@@ -222,7 +243,7 @@ async function play() {
     name: "Player",
     kind: "human",
     row: 3380,
-    equipped: { weapon1: "weapon-club-0" },
+    equipped: {},
     baseHp: 100,
     baseDmg: 13,
     speed: 92,
@@ -260,7 +281,7 @@ async function play() {
     sfx.play("ui_click");
     const info = stepResolution();
     updateResButton();
-    hud.showToast(`Resolution: ${info.artWidth}×${info.artHeight} (${info.scale}× integer scale)`);
+    hud.showToast(`Res ${info.artWidth}×${info.artHeight} (${info.scale}×)`, 1.5);
   };
 
   weatherBtn.textContent = weather.getButtonLabel();
@@ -290,16 +311,51 @@ async function play() {
       hud.updateRunHud();
     },
     onConsume: hud.handleInventoryConsume,
-    onDropItem: (itemId, count) => {
-      const label = ITEMS[itemId]
-        ? `${ITEMS[itemId].name} (${ITEMS[itemId].star}★)`
-        : (CHESTS[itemId]?.name ?? LOOT[itemId]?.name ?? itemId);
-      spawner.spawnDropsAroundHero(itemId, count, 600);
+    onDropItem: (itemId, count, parcels) => {
+      const label = ITEMS[itemId]?.name ?? CHESTS[itemId]?.name ?? LOOT[itemId]?.name ?? itemId;
+      spawner.spawnDropsAroundHero(itemId, count, 600, parcels);
       sfx.play("equip_gear", 0.55);
-      hud.showToast(`Dropped ${label}${count > 1 ? ` ×${count}` : ""}`, 1.8, getItemIcon(itemId));
+      hud.showToast(`Dropped ${tm.esc(label)}${count > 1 ? ` ×${count}` : ""}`, 1.5, getItemIcon(itemId));
     },
     onOverflowDrop: spawner.spillOverflowToGround,
+    onOpenContainer: ({ items, gold, spilled }) => {
+      if (gold > 0) {
+        sfx.play("coin_pickup", 0.78);
+        vfx.spawnFloatingText(hero.x, 44, hero.z, `+${gold}G`, "gold");
+        hud.showLootToast("./meadow/woodland/73ebaa4f-d3db-4452-b3fe-d9ce727fa243-0.png", 1.65, gold);
+      }
+      for (let i = 0; i < items.length; i++) {
+        const ico = getItemIcon(items[i].id);
+        if (ico) hud.showLootToast(ico, 1.65, items[i].qty);
+      }
+      if (items.length === 0 && gold <= 0 && spilled === 0) {
+        hud.showToast("Empty Chest", 1.3);
+      }
+    },
     onBlockedAction: msg => hud.showToast(msg, 1.8),
+    onAutoSell: (unitsSold, goldEarned) => {
+      sfx.play("coin_pickup");
+      vfx.spawnBurst(hero.x, hero.z, new Color4(1, 0.86, 0.28, 1), 22, 16, new Color4(1, 0.98, 0.78, 1));
+      vfx.spawnBurst(goblinTrader.x, goblinTrader.z, new Color4(1, 0.86, 0.28, 1), 16, 14, new Color4(1, 0.98, 0.78, 1));
+      vfx.spawnFloatingText(hero.x, 44, hero.z, `+${goldEarned}G`, "gold");
+      hud.showToast(STRINGS.camp.autoSold(unitsSold, goldEarned), 2.6, "./hud/goblin-trader.png");
+    },
+    getFlaskState: () => ({
+      unlocked: state.unlockedAbilities.goldenPotion,
+      potencyLvl: state.flaskPotencyLvl,
+      costLvl: state.flaskCostLvl,
+    }),
+    onBuyFlaskUpgrade: kind => {
+      if (!state.unlockedAbilities.goldenPotion) return false;
+      if (kind === "potency") {
+        if (state.flaskPotencyLvl >= FLASK_POTENCY_TIERS.length - 1) return false;
+        state.flaskPotencyLvl++;
+        return true;
+      }
+      if (state.flaskCostLvl >= FLASK_COST_TIERS.length - 1) return false;
+      state.flaskCostLvl++;
+      return true;
+    },
   });
 
   const camp = createCampSystem({
@@ -330,6 +386,8 @@ async function play() {
     openSpChoiceUI: hud.openSpChoiceUI,
     onLeaveCampForCombat: camp.leaveCampForAction,
     onPermadeath: () => {
+      woodcutting.close();
+      cancelGathering();
       camp.closeAllPopupsForce();
       inventory.close();
       hud.closeStatPopups();
@@ -337,6 +395,272 @@ async function play() {
     },
     isRunOver: hud.isRunOver,
   });
+
+  // Extensible herb drop hook table (Dry Grass base + future alchemy herbs).
+  const HERB_BONUS_HOOKS: readonly { id: string; chance: number }[] = [];
+
+  function grantGatheredLoot(itemId: string, qty: number) {
+    const { added, spilled } = state.bag.addOrSpill(itemId, qty, spawner.spillOverflowToGround);
+    if (added > 0) {
+      const ico = getItemIcon(itemId);
+      if (ico) {
+        for (let i = 0; i < added; i++) hud.showLootToast(ico, 1.45);
+      }
+      hud.updateBagLabel();
+      hud.updateRunHud();
+      if (inventory.isOpen()) inventory.refresh();
+    } else if (spilled > 0) {
+      hud.showToast(STRINGS.run.bagFull(state.bag.length, inventory.getBagCapacity()), 1.8);
+    }
+  }
+
+  function getPlayerAxeStar(): number | null {
+    let best = state.bag.snapshot().bestAxeStar;
+    for (const id of [hero.equipped.weapon1, hero.equipped.weapon2]) {
+      if (id && id.startsWith("weapon-axe-") && ITEMS[id]) {
+        const st = ITEMS[id].star;
+        if (best === null || st > best) best = st;
+      }
+    }
+    return best;
+  }
+  const playerHasAxe = () => getPlayerAxeStar() !== null;
+
+  const woodcutting = createWoodcuttingUI({
+    host: viewport,
+    getEquipped: () => hero.equipped,
+    getBestAxeStar: getPlayerAxeStar,
+    isNodeAlive: ref => Boolean(getHarvestNode(ref)),
+    onLayout: () => {
+      hud.syncHudOffset();
+      hud.syncSmartUI();
+    },
+    onSwing: (node, quality) => {
+      hero.dir = face(node.x - hero.x, node.z - hero.z);
+      hero.action = "attack1";
+      hero.start = state.time;
+      sfx.play("weapon_swoosh", 0.9);
+      sfx.play(playerHasAxe() ? "hit_blade" : "hit_club", quality === "clean" ? 0.95 : 0.72);
+      vfx.spawnBurst(
+        node.x,
+        node.z,
+        quality === "clean" ? new Color4(1, 0.88, 0.36, 1) : new Color4(0.82, 0.62, 0.36, 1),
+        quality === "clean" ? 16 : 9,
+        14,
+        new Color4(0.95, 0.85, 0.62, 1)
+      );
+      state.shakeMag = Math.max(state.shakeMag, quality === "clean" ? 1.5 : 0.85);
+    },
+    onFelled: (node, fallDir, firewoodQty, scrapsQty) => {
+      toppleTreeNode(node.ref, fallDir);
+      sfx.play("special_slam", 0.75);
+      sfx.play("equip_gear", 0.8);
+      state.shakeMag = Math.max(state.shakeMag, 2.8);
+      const crownOffsetX = fallDir * Math.min(68, node.size * 0.26);
+      vfx.spawnBurst(
+        node.x + crownOffsetX,
+        node.z + 18,
+        new Color4(0.36, 0.78, 0.28, 1),
+        28,
+        24,
+        new Color4(0.76, 0.92, 0.42, 1)
+      );
+      vfx.spawnBurst(
+        node.x + crownOffsetX * 0.45,
+        node.z + 6,
+        new Color4(0.86, 0.68, 0.38, 1),
+        16,
+        16,
+        new Color4(1, 0.92, 0.68, 1)
+      );
+      grantGatheredLoot("loot-firewood", firewoodQty);
+      grantGatheredLoot("loot-wood-scraps", scrapsQty);
+    },
+  });
+
+  type PendingGather = {
+    ref: HarvestNodeKey;
+    kind: HarvestKind;
+    channelProgress: number;
+    channeling: boolean;
+  };
+  let pendingGather: PendingGather | null = null;
+  let steerCampTarget: ReturnType<typeof camp.findCampfireNear> = null;
+
+  const GATHER_META: Record<HarvestKind, { dur: number; icon: () => string; col: string; liftPx: number; title: string }> = {
+    grass: {
+      dur: 0.22,
+      icon: () => "./equipment/icons/loot-dry-grass.png",
+      col: "#f0c954",
+      liftPx: 22,
+      title: "Tap to gather Dry Grass",
+    },
+    herb: {
+      dur: 0.24,
+      icon: () => "./equipment/icons/loot-dry-grass.png",
+      col: "#f0c954",
+      liftPx: 22,
+      title: "Tap to gather Dry Grass",
+    },
+    firewood: {
+      dur: 0.26,
+      icon: () => "./equipment/icons/loot-firewood.png",
+      col: "#f5be58",
+      liftPx: 24,
+      title: "Tap to gather Firewood",
+    },
+    rock: {
+      dur: 0.28,
+      icon: () => LOOT["loot-stone"].icon,
+      col: "#cfd8e3",
+      liftPx: 18,
+      title: "Tap to gather small Stones",
+    },
+    tree: {
+      dur: 0,
+      icon: () => "./equipment/icons/weapon-axe.png",
+      col: "#ffd54a",
+      liftPx: 34,
+      title: "Tap to chop Tree",
+    },
+  };
+
+  let cachedNearbyGatherNodes: HarvestNodeView[] = [];
+  let nextGatherScanAt = 0;
+  let lastScanHadAxe = false;
+
+  function cancelGathering() {
+    pendingGather = null;
+    nextGatherScanAt = 0;
+    hud.syncGatherPops([]);
+  }
+
+  function hasActiveHostileThreat(): boolean {
+    if (hero.hp <= 0) return false;
+    if (state.time - state.lastCombat < 1.35) return true;
+    if (state.atCamp) return false;
+    let hostile = false;
+    spawner.forEachEnemyNearZ(hero.z, 175 * Math.SQRT2, en => {
+      if (hostile || en.hp <= 0 || en.friendly) return;
+      const d = distTo(hero, en);
+      const aggroTriggered = en.kind === "chicken" ? d <= 32 : d <= en.aggro;
+      if (aggroTriggered || state.time < en.provokedUntil) {
+        hostile = true;
+      }
+    });
+    return hostile;
+  }
+
+  function gatherStandTarget(node: HarvestNodeView): { x: number; z: number; reach: number } {
+    const side = hero.x <= node.x ? -1 : 1;
+    if (node.kind === "tree") {
+      return {
+        x: Math.max(26, Math.min(614, node.x + side * 22)),
+        z: Math.max(26, Math.min(maxWorldZ - 26, node.z - 3)),
+        reach: 16,
+      };
+    }
+    return {
+      x: Math.max(26, Math.min(614, node.x + side * 14)),
+      z: Math.max(26, Math.min(maxWorldZ - 26, node.z - 3)),
+      reach: 14,
+    };
+  }
+
+  function projectNodeToViewport(wx: number, wz: number, liftPx: number): { x: number; y: number } | null {
+    if (!camera.orthoRight || !camera.orthoTop) return null;
+    const vp = getCachedViewportRect();
+    if (vp.width <= 0 || vp.height <= 0) return null;
+    const u = 0.5 + (wx - state.lastCamX) / (2 * camera.orthoRight);
+    const dy = (wz - state.lastCamZ) * Math.SQRT1_2 + liftPx;
+    const v = 0.5 - dy / (2 * camera.orthoTop);
+    return { x: u * vp.width, y: v * vp.height };
+  }
+
+  hud.bindGatherPopTap((chunkId, localNodeIdx) => {
+    if (state.paused || inventory.isOpen() || woodcutting.isOpen() || hud.isRunOver() || !hero.hp) return;
+    const node = getHarvestNode({ chunkId, localNodeIdx });
+    if (!node) return;
+    if (node.kind === "tree" && !playerHasAxe()) return;
+    if (hasActiveHostileThreat()) {
+      sfx.play("ui_click", 0.45);
+      hud.showToast(STRINGS.gather.inCombat, 1.4);
+      return;
+    }
+    camp.closeNonBusyPopups();
+    steerCampTarget = null;
+    state.steerTarget = null;
+    state.devTarget = null;
+    state.campTarget = null;
+    state.pendingSpecial = null;
+    state.bowShot = null;
+    state.pendingBowSpecial.hand = null;
+    state.bowKite = null;
+    pendingGather = {
+      ref: node.ref,
+      kind: node.kind,
+      channelProgress: 0,
+      channeling: false,
+    };
+    nextGatherScanAt = 0;
+    sfx.play("ui_click", 0.65);
+  });
+
+  function completeHandGather(node: HarvestNodeView) {
+    const after = depleteHarvestNode(node.ref, 1);
+    nextGatherScanAt = 0;
+    if (!after) return;
+    hero.dir = face(node.x - hero.x, node.z - hero.z);
+    if (node.kind === "grass" || node.kind === "herb") {
+      const qty = 1 + (Math.random() < (node.kind === "herb" ? 0.55 : 0.35) ? 1 : 0);
+      sfx.play("footstep", 1.1);
+      sfx.play("equip_gear", 0.55);
+      vfx.spawnBurst(
+        node.x,
+        node.z,
+        new Color4(0.92, 0.78, 0.34, 1),
+        12,
+        12,
+        new Color4(1.0, 0.93, 0.58, 1)
+      );
+      grantGatheredLoot("loot-dry-grass", qty);
+      if (node.kind === "herb") {
+        for (const hook of HERB_BONUS_HOOKS) {
+          if (Math.random() < hook.chance) grantGatheredLoot(hook.id, 1);
+        }
+      }
+      return;
+    }
+    if (node.kind === "firewood") {
+      const qty = after.charges > 0 ? (Math.random() < 0.55 ? 2 : 1) : (Math.random() < 0.35 ? 2 : 1);
+      sfx.play("hit_club", 0.55);
+      sfx.play("equip_gear", 0.72);
+      vfx.spawnBurst(
+        node.x,
+        node.z,
+        new Color4(0.84, 0.62, 0.34, 1),
+        14,
+        13,
+        new Color4(0.98, 0.86, 0.62, 1)
+      );
+      grantGatheredLoot("loot-firewood", qty);
+      return;
+    }
+    if (node.kind === "rock") {
+      const qty = 1 + (Math.random() < 0.4 ? 1 : 0);
+      sfx.play("hit_club", 0.62);
+      sfx.play("coin_pickup", 0.52);
+      vfx.spawnBurst(
+        node.x,
+        node.z,
+        new Color4(0.76, 0.79, 0.83, 1),
+        15,
+        14,
+        new Color4(0.96, 0.95, 0.88, 1)
+      );
+      grantGatheredLoot("loot-stone", qty);
+    }
+  }
 
   hud.bindInteractiveSystems({ inventory, camp });
   hud.setGold(25);
@@ -364,8 +688,14 @@ async function play() {
     state.seenTutorials.clear();
     hud.closeUnlockPopup();
     state.goldShotsOn = false;
-    state.rescueUsedStretch = 0;
+    state.flaskPotencyLvl = 0;
+    state.flaskCostLvl = 0;
     state.tradingWithGoblin = false;
+    woodcutting.close();
+    cancelGathering();
+    steerCampTarget = null;
+    resetChunkHarvestNodes();
+    inventory.clearMarkedForSale();
     camp.closeAllPopupsForce();
     inventory.close();
     inventory.setCanEquip(false);
@@ -384,9 +714,7 @@ async function play() {
     clearAllBuffs(state);
     inventory.setBagCapacity(DEFAULT_BAG_CAPACITY);
     hud.setPaused(false);
-    applyBuff(state, "invuln", 1.5);
     for (const k of Object.keys(hero.equipped) as (keyof EquippedMap)[]) delete hero.equipped[k];
-    hero.equipped.weapon1 = "weapon-club-0";
     state.bag.reset(STARTER_BAG);
     hud.setGold(25);
     state.unspentSP = 0;
@@ -429,12 +757,17 @@ async function play() {
         hud.setPaused(!state.paused);
       }
     } else if (e.key === "Escape") {
+      if (woodcutting.isOpen()) {
+        woodcutting.close();
+        return;
+      }
       if (hud.handleEscapeKey()) return;
       if (camp.handleEscapeKey()) return;
       if (inventory.isOpen()) inventory.close();
     } else if (
       e.code === "Space" &&
       !inventory.isOpen() &&
+      !woodcutting.isOpen() &&
       !camp.isAnyPopupBlockingSpacebar() &&
       !state.paused &&
       !hud.isRunOver()
@@ -444,29 +777,71 @@ async function play() {
     }
   });
 
-  canvas.addEventListener("pointerdown", e => {
-    if (hud.handleCanvasTapDismiss()) return;
-    if (camp.handleCanvasTapDismiss()) return;
-    if (state.paused || inventory.isOpen() || hud.isRunOver() || !hero.hp) return;
+  // Guardrail #2: Unified Canvas Gesture Router + Slice 3 Loot Pickup (`Both / Swipe / Tap`)
+  // - short tap (< 16 px on pointerup) = container tap-pickup (in Both/Tap), else enemy target-lock or ground-steer
+  // - drag (>= 12 px) = Loot Swipe sweep (in Both/Swipe), never steering the Bot or canceling Bow draw
+  // - floating gather/woodcutting pop-ups handle single-tap walk-and-gather directly
+  const TAP_SLOP_PX = 16;
+  const SWIPE_SLOP_PX = 12;
+  const TAP_LOOT_RADIUS_PX = 34;
+  const SWIPE_LOOT_RADIUS_PX = 40;
+
+  function pickTerrainPoint(clientX: number, clientY: number) {
     const rect = canvas.getBoundingClientRect();
-    const pick = scene.pick(e.clientX - rect.left, e.clientY - rect.top, m => terrains.includes(m as Mesh));
-    if (!pick?.pickedPoint) return;
-    const p = pick.pickedPoint;
+    const pick = scene.pick(clientX - rect.left, clientY - rect.top, m => terrains.includes(m as Mesh));
+    return pick?.pickedPoint ? pick.pickedPoint.clone() : null;
+  }
+
+  function tryTapCollectLoot(clientX: number, clientY: number): boolean {
+    if (state.lootPickupMode === "swipe") return false;
+    return (
+      spawner.collectDropsAtClient(
+        clientX,
+        clientY,
+        getCachedViewportRect(),
+        TAP_LOOT_RADIUS_PX,
+        dropCallbacks
+      ) > 0
+    );
+  }
+
+  function handleCanvasLootSwipeSegment(x0: number, y0: number, x1: number, y1: number): boolean {
+    if (state.lootPickupMode === "tap") return false;
+    return (
+      spawner.collectDropsAlongClientSegment(
+        x0,
+        y0,
+        x1,
+        y1,
+        getCachedViewportRect(),
+        SWIPE_LOOT_RADIUS_PX,
+        dropCallbacks
+      ) > 0
+    );
+  }
+
+  function handleCleanCanvasTap(clientX: number, clientY: number, fallbackPt: ReturnType<typeof pickTerrainPoint>) {
+    if (state.paused || inventory.isOpen() || woodcutting.isOpen() || hud.isRunOver() || !hero.hp) return;
+    const p = pickTerrainPoint(clientX, clientY) ?? fallbackPt;
+    if (!p) return;
+
+    cancelGathering();
+    steerCampTarget = null;
 
     if (state.mode === "dev") {
-      state.devTarget = p.clone();
+      state.devTarget = p;
       return;
     }
 
     if (state.atCamp) {
-      state.campTarget = p.clone();
+      state.campTarget = p;
       return;
     }
 
     let tappedEnemy = null as Actor | null;
     let bestDist = 28;
     spawner.forEachEnemyNearZ(p.z, 64, en => {
-      if (en.hp <= 0) return;
+      if (en.hp <= 0 || en.friendly) return;
       const d = Math.hypot(en.x - p.x, (en.z - p.z) * Math.SQRT1_2);
       if (d < bestDist) {
         bestDist = d;
@@ -486,8 +861,78 @@ async function play() {
     state.bowShot = null;
     state.pendingBowSpecial.hand = null;
     state.bowKite = null;
-    state.steerTarget = p.clone();
-    state.steerUntil = state.time + 1.45;
+    state.steerTarget = p;
+    const tappedCamp = camp.findCampfireNear(p.x, p.z, 105);
+    if (tappedCamp) {
+      steerCampTarget = tappedCamp;
+      const travelDist = Math.hypot(hero.x - p.x, (hero.z - p.z) * Math.SQRT1_2);
+      state.steerUntil = state.time + Math.max(2.4, travelDist / 32 + 1.8);
+    } else {
+      state.steerUntil = state.time + 1.45;
+    }
+  }
+
+  canvas.addEventListener("pointerdown", e => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (woodcutting.isOpen()) {
+      if (!woodcutting.isSwiping()) {
+        sfx.play("ui_click", 0.55);
+        woodcutting.close();
+      }
+      return;
+    }
+    if (hud.handleCanvasTapDismiss()) return;
+    if (camp.handleCanvasTapDismiss()) return;
+    if (state.paused || inventory.isOpen() || hud.isRunOver() || !hero.hp) return;
+
+    cachedVpRect = viewport.getBoundingClientRect();
+    const pointerId = e.pointerId;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let prevX = startX;
+    let prevY = startY;
+    const downPt = pickTerrainPoint(startX, startY);
+    let swiping = false;
+    let collectedLoot = state.lootPickupMode === "both" && tryTapCollectLoot(startX, startY);
+
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      const distPx = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+      if (!swiping && distPx >= SWIPE_SLOP_PX) {
+        swiping = true;
+      }
+      if (swiping) {
+        if (handleCanvasLootSwipeSegment(prevX, prevY, ev.clientX, ev.clientY)) {
+          collectedLoot = true;
+        }
+        prevX = ev.clientX;
+        prevY = ev.clientY;
+      }
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      cleanup();
+      const totalDist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+      if (swiping || collectedLoot) return;
+      if (totalDist < TAP_SLOP_PX && tryTapCollectLoot(ev.clientX, ev.clientY)) return;
+      handleCleanCanvasTap(ev.clientX, ev.clientY, downPt);
+    };
+
+    const onCancel = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      cleanup();
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
   });
 
   // Pre-warm initial scenery instances, campfire lights, actor poses, and GPU shaders before revealing gameplay.
@@ -552,7 +997,7 @@ async function play() {
   let perfMaxFrame = 0;
 
   const dropCallbacks = {
-    addBagItem: (id: string) => inventory.addItem(id),
+    addBagItem: (id: string, parcel?: ContainerParcel) => inventory.addItem(id, parcel),
     getBagCapacity: () => inventory.getBagCapacity(),
     addGold: (delta: number) => hud.setGold(state.gold + delta),
     updateBagLabel: hud.updateBagLabel,
@@ -568,7 +1013,11 @@ async function play() {
     const time = state.time;
 
     const heroBowArmed = isBow(hero.equipped.weapon1) && state.bag.snapshot().arrowCount > 0;
-    const heroRange = heroBowArmed ? getBowTiming(hero.equipped.weapon1).range : 24;
+    const heroRange = heroBowArmed
+      ? getBowTiming(hero.equipped.weapon1).range
+      : hasBasicAttackAoe(hero.equipped.weapon1)
+        ? 28
+        : 24;
     const engageRange = Math.max(108, heroRange + 15);
 
     if (state.priorityTarget && state.priorityTarget.hp <= 0) state.priorityTarget = null;
@@ -606,10 +1055,80 @@ async function play() {
 
     const invOpen = inventory.isOpen();
     if (!invOpen) state.tradingWithGoblin = false;
+    const hasAxeNow = playerHasAxe();
+    if (!hasAxeNow) {
+      if (woodcutting.isOpen()) woodcutting.close();
+      if (pendingGather?.kind === "tree") cancelGathering();
+    }
+    if (invOpen || camp.isAnyPopupBlockingSpacebar()) {
+      if (woodcutting.isOpen()) woodcutting.close();
+      if (pendingGather) cancelGathering();
+    }
+    const hostileThreat = !state.paused && hero.hp > 0 ? hasActiveHostileThreat() : false;
+    if (!state.paused && dt > 0) {
+      if (hostileThreat) {
+        if (woodcutting.isOpen()) woodcutting.close();
+        if (pendingGather) cancelGathering();
+      }
+      woodcutting.tick(dt);
+    }
     camp.tickCampAndCooking(dt, hud.isRunOver());
 
-    state.bowKiteHold = false;
+    // Advance active single-tap walk-and-gather / tree woodcutting before standard auto-run movement.
+    let gatheringHandledMove = false;
     if (hero.hp > 0 && !state.paused) {
+      if (woodcutting.isOpen()) {
+        gatheringHandledMove = true;
+        heroRunning = false;
+      } else if (pendingGather) {
+        const node = getHarvestNode(pendingGather.ref);
+        if (!node) {
+          pendingGather = null;
+        } else {
+          gatheringHandledMove = true;
+          const stand = gatherStandTarget(node);
+          let arrived = pendingGather.channeling || distTo(hero, stand) <= stand.reach;
+          if (!arrived) {
+            heroRunning = spawner.move(hero, stand.x, stand.z, heroSpeed, dt);
+            if (!heroRunning) arrived = true;
+          }
+          if (arrived) {
+            hero.dir = face(node.x - hero.x, node.z - hero.z);
+            if (node.kind === "tree") {
+              pendingGather = null;
+              sfx.play("ui_click", 0.78);
+              woodcutting.openForTree(node, hero.x);
+            } else {
+              if (!pendingGather.channeling) {
+                pendingGather.channeling = true;
+                hero.action = "attack1";
+                hero.start = state.time;
+              }
+              const dur = Math.max(0.16, GATHER_META[node.kind].dur);
+              pendingGather.channelProgress += dt / dur;
+              if (pendingGather.channelProgress >= 1) {
+                pendingGather = null;
+                completeHandGather(node);
+              }
+            }
+          }
+        }
+      }
+      // Keep Camp Rest radius boundary active even while walking to a nearby gather/chop spot.
+      if (gatheringHandledMove && state.atCamp) {
+        const fireAnchor = state.activeCampFire ?? camp.nearestCampfireDist().spot;
+        const distFromCamp = fireAnchor
+          ? Math.hypot(hero.x - fireAnchor.x, (hero.z - depth(fireAnchor.row)) * Math.SQRT1_2)
+          : Infinity;
+        if (!fireAnchor || distFromCamp > 128) {
+          camp.leaveCampForAction();
+          hud.showToast(STRINGS.camp.leftCamp, 1.4);
+        }
+      }
+    }
+
+    state.bowKiteHold = false;
+    if (hero.hp > 0 && !state.paused && !gatheringHandledMove) {
       if (
         state.mode !== "dev" &&
         !state.atCamp &&
@@ -627,24 +1146,17 @@ async function play() {
         state.bowShot = null;
       }
       if (state.atCamp) {
-        hero.hp = Math.min(hero.maxHp, hero.hp + hero.maxHp * 0.25 * dt);
-        state.ep = Math.min(state.maxEp, state.ep + state.maxEp * 0.3 * dt);
+        const fireAnchor = state.activeCampFire ?? camp.nearestCampfireDist().spot;
         if (camp.isCanMoveAtCamp(invOpen) && state.campTarget) {
           heroRunning = spawner.move(hero, state.campTarget.x, state.campTarget.z, heroSpeed, dt);
           if (!heroRunning) state.campTarget = null;
         }
-        const fireAnchor = state.activeCampFire ?? camp.nearestCampfireDist().spot;
         const distFromCamp = fireAnchor
           ? Math.hypot(hero.x - fireAnchor.x, (hero.z - depth(fireAnchor.row)) * Math.SQRT1_2)
           : Infinity;
-        if (!fireAnchor || fireAnchor.burnRemaining <= 0 || distFromCamp > 128) {
+        if (!fireAnchor || distFromCamp > 128) {
           camp.leaveCampForAction();
-          const fireOut = Boolean(fireAnchor && fireAnchor.burnRemaining <= 0);
-          hud.showToast(
-            fireOut ? STRINGS.camp.fireWentOut : STRINGS.camp.leftCamp,
-            1.8,
-            fireOut ? SPRITE_FIRE_COLD : undefined
-          );
+          hud.showToast(STRINGS.camp.leftCamp, 1.4);
         }
       } else if (camp.hasCampUiHold(invOpen)) {
         heroRunning = false;
@@ -674,15 +1186,39 @@ async function play() {
         if (!heroRunning) state.devTarget = null;
       } else {
         if (state.steerTarget) {
-          const dSteer = distTo(hero, state.steerTarget);
-          if (time >= state.steerUntil || dSteer < 8) {
-            state.steerTarget = null;
-          } else {
-            heroRunning = spawner.move(hero, state.steerTarget.x, state.steerTarget.z, heroSpeed, dt);
+          const targetFire =
+            steerCampTarget ?? camp.findCampfireNear(state.steerTarget.x, state.steerTarget.z, 105);
+          if (targetFire) {
+            const distToFire = Math.hypot(
+              hero.x - targetFire.x,
+              (hero.z - depth(targetFire.row)) * Math.SQRT1_2
+            );
+            if (distToFire <= 84) {
+              const dest = state.steerTarget;
+              steerCampTarget = null;
+              camp.enterCampRest(false, targetFire);
+              const destFromFire = Math.hypot(
+                dest.x - targetFire.x,
+                (dest.z - depth(targetFire.row)) * Math.SQRT1_2
+              );
+              if (distTo(hero, dest) > 8 && destFromFire <= 108) {
+                state.campTarget = dest;
+                heroRunning = spawner.move(hero, dest.x, dest.z, heroSpeed, dt);
+              }
+            }
+          }
+          if (state.steerTarget) {
+            const dSteer = distTo(hero, state.steerTarget);
+            if (time >= state.steerUntil || dSteer < 8) {
+              state.steerTarget = null;
+              steerCampTarget = null;
+            } else {
+              heroRunning = spawner.move(hero, state.steerTarget.x, state.steerTarget.z, heroSpeed, dt);
+            }
           }
         }
 
-        if (!state.steerTarget) {
+        if (!state.steerTarget && !state.atCamp && !camp.hasCampUiHold(invOpen)) {
           if (state.priorityTarget && distTo(hero, state.priorityTarget) <= 180) {
             combatTarget = state.priorityTarget;
           } else {
@@ -763,6 +1299,10 @@ async function play() {
               if (curRow <= MAP_MIN_ROW + 220) {
                 state.stretch++;
                 spawner.clearDrops();
+                woodcutting.close();
+                cancelGathering();
+                steerCampTarget = null;
+                resetChunkHarvestNodes();
                 resetHeroCombatTransientState(state);
                 randomizeCampfires();
                 spawner.spawnGoblinTrader(time);
@@ -793,6 +1333,9 @@ async function play() {
 
     const { dist: campDist, spot: nearestFireSpot } = camp.nearestCampfireDist();
     const nearTrader = spawner.tickGoblinTrader(dt, invOpen);
+    if (nearTrader && !state.paused && hero.hp > 0) {
+      inventory.tryAutoSellNearTrader();
+    }
     camp.syncCampBar(campDist, nearestFireSpot, nearTrader, invOpen, hud.hudChanged);
 
     const inColdCampMenu = camp.isInColdCampMenu(campDist, invOpen);
@@ -860,7 +1403,7 @@ async function play() {
       spawner.draw(en, time, state, dt);
     });
 
-    if (hero.hp > 0 && !state.paused && !state.atCamp && !state.steerTarget && nearestInRange) {
+    if (hero.hp > 0 && !state.paused && !state.atCamp && !state.steerTarget && !gatheringHandledMove && nearestInRange) {
       if (heroBowArmed) {
         const passiveTarget =
           nearestInRange !== state.priorityTarget &&
@@ -877,9 +1420,14 @@ async function play() {
 
     if (hero.hp > 0 && !state.paused) {
       const liveRegen = getLiveHeroStats(state);
-      state.ep = Math.min(state.maxEp, state.ep + liveRegen.epRegen * dt);
-      if (hero.hp < hero.maxHp && time - state.lastCombat >= 4) {
-        hero.hp = Math.min(hero.maxHp, hero.hp + liveRegen.hpRegen * dt);
+      const campFireLit = Boolean(
+        state.atCamp && state.activeCampFire && state.activeCampFire.burnRemaining > 0
+      );
+      // Camp Rest grants only a modest boost over natural regen (1.25x cold, 1.45x warm fire) so Food & Drink stay primary recovery.
+      const campMult = state.atCamp ? (campFireLit ? 1.45 : 1.25) : 1;
+      state.ep = Math.min(state.maxEp, state.ep + liveRegen.epRegen * campMult * dt);
+      if (hero.hp < hero.maxHp && (state.atCamp || time - state.lastCombat >= 4)) {
+        hero.hp = Math.min(hero.maxHp, hero.hp + liveRegen.hpRegen * campMult * dt);
       }
     }
 
@@ -964,6 +1512,72 @@ async function play() {
     });
 
     const tHud0 = performance.now();
+    // Spawn sparse floating gather pop-ups over nearby curated props out of combat (<= 3 at once; Z-bucketed 10 Hz scan).
+    if (
+      hero.hp > 0 &&
+      !state.paused &&
+      !invOpen &&
+      !woodcutting.isOpen() &&
+      !camp.isAnyPopupBlockingSpacebar() &&
+      !hud.isRunOver() &&
+      !hostileThreat
+    ) {
+      if (hasAxeNow !== lastScanHadAxe) {
+        lastScanHadAxe = hasAxeNow;
+        nextGatherScanAt = 0;
+      }
+      if (time >= nextGatherScanAt) {
+        nextGatherScanAt = time + 0.1;
+        cachedNearbyGatherNodes = listNearbyGatherNodes(
+          state.lastCamX,
+          state.lastCamZ,
+          camera.orthoRight ?? 180,
+          camera.orthoTop ?? 340,
+          hero.x,
+          hero.z,
+          3,
+          pendingGather?.ref ?? null,
+          hasAxeNow
+        );
+      }
+      const bob = Math.sin(time * 2.6) * 2.2;
+      const pops = [];
+      for (let i = 0; i < cachedNearbyGatherNodes.length; i++) {
+        const node = cachedNearbyGatherNodes[i];
+        const meta = GATHER_META[node.kind];
+        const isActive = Boolean(
+          pendingGather &&
+            pendingGather.ref.chunkId === node.ref.chunkId &&
+            pendingGather.ref.localNodeIdx === node.ref.localNodeIdx
+        );
+        const isChanneling = Boolean(isActive && pendingGather?.channeling);
+        const pt = projectNodeToViewport(node.x, node.z, meta.liftPx);
+        if (!pt) continue;
+        const dHero = Math.hypot(node.x - hero.x, (node.z - hero.z) * Math.SQRT1_2);
+        const maxDist = node.kind === "tree" ? 285 : 245;
+        const opacity = isActive
+          ? 1
+          : Math.max(0.36, Math.min(0.96, 1 - Math.max(0, dHero - (maxDist - 95)) / 100));
+        pops.push({
+          chunkId: node.ref.chunkId,
+          localNodeIdx: node.ref.localNodeIdx,
+          screenX: pt.x,
+          screenY: pt.y + (isActive ? 0 : bob),
+          iconUrl: meta.icon(),
+          opacity,
+          active: isActive,
+          channeling: isChanneling,
+          progress: isChanneling && pendingGather ? pendingGather.channelProgress : 0,
+          colorHex: meta.col,
+          title: meta.title,
+        });
+      }
+      hud.syncGatherPops(pops);
+    } else {
+      cachedNearbyGatherNodes.length = 0;
+      nextGatherScanAt = 0;
+      hud.syncGatherPops([]);
+    }
     hud.updateRunHud();
     hud.tickToast(t0);
     const tFire0 = performance.now();

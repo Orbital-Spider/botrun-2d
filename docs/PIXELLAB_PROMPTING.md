@@ -53,3 +53,10 @@ Every upgradeable armor piece or weapon should read its star tier on both its `3
   - *1-dir props (`top-down`, transparent):* coins `16`, logs/twigs/bushes `32`, grass `48`, rocks `64`, trees `168` or `256` (`no ground under tree`).
   - *8-dir props (`low top-down`):* fences (`136×136`), barricades, spinning loot chests & material packs.
   - *5-frame ambient breeze loops:* `Only the outer leaf or blade tips stir slightly in a soft breeze. Roots fixed. Locked camera. Preserve shape, colors and size.`
+
+---
+
+## 5. Sound Effects (`create_sound_effect`)
+
+- **Physical acoustic prompts:** Describe real medieval materials and action transients (e.g., *"crisp resonant steel sword parry deflection ring, short metallic spark"*, *"heavy iron-tipped polearm cleaving impact"*, *"tight wooden bowstring release twang"*, *"stitched leather loot pouch cinch and coin clink"*) — avoid vague words like *"cool RPG skill sound"*.
+- **Clean single transients & multi-sample variety:** Request **one isolated one-shot event** with minimal silence padding and short natural decay (`0.2–0.8s` for combat hits/swings/footsteps; `0.8–1.8s` for parries, counters, chests, and chimes) so rapid horde hits stay crisp, and generate **`2–4` distinct variations** for high-frequency actions instead of relying on pitch-shifting a single WAV.

@@ -709,6 +709,93 @@ class AudioEngine {
     if (quality === "perfect") tone(1568, 1568, 0.16, 0.05, "sine", 0.08);
   }
 
+  private lastLootDropAt = 0;
+
+  /** Inviting golden sparkle bell + landing thud when a Chest or Loot Bag drops onto the meadow. */
+  playLootDrop(star: 0 | 1 | 2 | 3 = 0) {
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    const now = ctx.currentTime;
+    if (now - this.lastLootDropAt < 0.045) return;
+    this.lastLootDropAt = now;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+
+    const tone = (freq: number, endFreq: number, dur: number, delay: number, type: OscillatorType, vol: number) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now + delay);
+      if (endFreq !== freq) osc.frequency.exponentialRampToValueAtTime(Math.max(28, endFreq), now + delay + dur);
+      gain.gain.setValueAtTime(0.0001, now + delay);
+      gain.gain.linearRampToValueAtTime(vol, now + delay + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
+      osc.connect(gain);
+      gain.connect(this.master!);
+      osc.start(now + delay);
+      osc.stop(now + delay + dur + 0.02);
+    };
+
+    // Soft pouch / chest landing thump
+    tone(196, 104, 0.085, 0, "triangle", 0.14);
+    // Golden sparkle bell arpeggio scaled by container star tier
+    if (star === 0) {
+      tone(659.25, 659.25, 0.14, 0.015, "triangle", 0.14);
+      tone(880.0, 880.0, 0.22, 0.065, "sine", 0.15);
+    } else if (star === 1) {
+      tone(659.25, 659.25, 0.13, 0.015, "triangle", 0.15);
+      tone(880.0, 880.0, 0.16, 0.06, "triangle", 0.16);
+      tone(1046.5, 1046.5, 0.24, 0.11, "sine", 0.14);
+    } else if (star === 2) {
+      tone(659.25, 659.25, 0.13, 0.01, "triangle", 0.17);
+      tone(987.77, 987.77, 0.17, 0.055, "triangle", 0.18);
+      tone(1318.5, 1318.5, 0.28, 0.105, "sine", 0.17);
+    } else {
+      tone(783.99, 783.99, 0.13, 0.01, "triangle", 0.18);
+      tone(1046.5, 1046.5, 0.16, 0.055, "triangle", 0.18);
+      tone(1318.5, 1318.5, 0.2, 0.1, "sine", 0.17);
+      tone(1567.98, 1567.98, 0.32, 0.15, "sine", 0.15);
+    }
+  }
+
+  /** Woodcutting chop feedback: dull bark glance on miss, woody thump on +1 chop, resonant split + rising bell chime on +2 precision cut. */
+  playWoodChop(quality: "clean" | "good" | "miss", streak = 0) {
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const tone = (freq: number, endFreq: number, dur: number, delay: number, type: OscillatorType, vol: number) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now + delay);
+      if (endFreq !== freq) osc.frequency.exponentialRampToValueAtTime(Math.max(28, endFreq), now + delay + dur);
+      gain.gain.setValueAtTime(0.0001, now + delay);
+      gain.gain.linearRampToValueAtTime(vol, now + delay + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
+      osc.connect(gain);
+      gain.connect(this.master!);
+      osc.start(now + delay);
+      osc.stop(now + delay + dur + 0.02);
+    };
+    if (quality === "miss") {
+      tone(155, 92, 0.13, 0, "sawtooth", 0.11);
+      tone(112, 76, 0.15, 0.02, "triangle", 0.12);
+      return;
+    }
+    // Woody trunk impact transient
+    tone(220, 96, 0.11, 0, "triangle", quality === "clean" ? 0.24 : 0.17);
+    if (quality === "clean") {
+      // Escalating harmonic precision reward chime as player chains +2 cuts
+      const notes = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+      const root = notes[Math.min(notes.length - 1, Math.max(0, streak))];
+      tone(root, root, 0.16, 0.02, "triangle", 0.22);
+      tone(root * 1.5, root * 1.5, 0.24, 0.07, "sine", 0.18);
+      tone(root * 2, root * 2, 0.28, 0.11, "sine", 0.11);
+    }
+  }
+
   playCookOutcome(tier: "burn" | 0 | 1 | 2 | 3) {
     this.stopCookSizzle();
     if (this.muted || this.backgrounded || document.hidden) return;

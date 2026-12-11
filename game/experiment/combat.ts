@@ -7,6 +7,7 @@ import {
   ARROW_DMG_BONUS,
   LOOT,
   getBowTiming,
+  hasBasicAttackAoe,
   isBow,
 } from "./equipment";
 import type { SpawnerSystem } from "./spawner";
@@ -20,6 +21,7 @@ import {
   getLiveHeroStats,
   goldShotCost,
   goldenPotionCost,
+  goldenPotionRestore,
   handAbility,
   hasBuff,
   recalcHeroCaps,
@@ -233,12 +235,14 @@ export function createCombatSystem(opts: {
     if (heroBowBash) totalDamage = Math.max(1, Math.round(totalDamage * 0.5));
 
     const targets: Actor[] = [b];
-    if (a === hero && !bow) {
+    // Basic attacks are single-target by default (unarmed, 1H weapons, and 2H Bows); only 2H melee weapons cleave in an AoE.
+    const cleaveBasic = a === hero && !bow && !heroBowBash && hasBasicAttackAoe(a.equipped.weapon1);
+    if (cleaveBasic) {
       spawner.forEachEnemyNearZ(hero.z, 120, en => {
-        if (targets.length >= 4 || en === b || en.hp <= 0) return;
+        if (targets.length >= 4 || en === b || en.hp <= 0 || en.friendly) return;
         const dHero = distTo(hero, en);
         const dPrimary = distTo(b, en);
-        if (dHero <= 38 || dPrimary <= 30) {
+        if (dHero <= 42 || dPrimary <= 32) {
           targets.push(en);
         }
       });
@@ -257,7 +261,7 @@ export function createCombatSystem(opts: {
       const isMelee = !bow;
       const isDual = Boolean(a.equipped.weapon1 && a.equipped.weapon2);
       if (isMelee) {
-        vfx.spawnWeaponSwoosh(hero.x, hero.z, b.x, b.z, isDual, 34);
+        vfx.spawnWeaponSwoosh(hero.x, hero.z, b.x, b.z, isDual, cleaveBasic ? 42 : 30);
         sfx.play("weapon_swoosh", 0.85);
       }
       if (Math.random() > st.accuracy) {
@@ -316,7 +320,8 @@ export function createCombatSystem(opts: {
     if (state.bag.removeById(id, 1) <= 0) return null;
     opts.updateBagLabel();
     if (inventory.isOpen()) inventory.refresh();
-    return ARROW_DMG_BONUS[LOOT[id].arrowStar ?? 0];
+    const def = LOOT[id];
+    return def.arrowBonusDmg ?? ARROW_DMG_BONUS[def.arrowStar ?? 0];
   }
 
   function spawnArrowProjectile(tx: number, tz: number, flight: number) {
@@ -668,15 +673,22 @@ export function createCombatSystem(opts: {
       return;
     }
     opts.setGold(state.gold - cost);
-    const healHp = Math.round(state.hero.maxHp * 0.55);
-    const healEp = Math.round(state.maxEp * 0.55);
-    state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + healHp);
-    state.ep = Math.min(state.maxEp, state.ep + healEp);
+    const restore = goldenPotionRestore(state);
+    const prevHp = state.hero.hp;
+    const prevEp = state.ep;
+    state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + restore.hp);
+    state.ep = Math.min(state.maxEp, state.ep + restore.ep);
+    const healedHp = Math.round(state.hero.hp - prevHp);
+    const healedEp = Math.round(state.ep - prevEp);
     state.potionReadyAt = state.time + 8;
     sfx.play("golden_potion");
     vfx.spawnBurst(state.hero.x, state.hero.z, new Color4(0.35, 1, 0.72, 1), 26, 18, new Color4(1, 0.9, 0.4, 1));
-    vfx.spawnFloatingText(state.hero.x, 42, state.hero.z, `+${healHp} HP`, "heal");
-    opts.showToast(STRINGS.combat.usedGoldenPotion(cost, healHp, healEp), 1.8, "./hud/golden-potion.png");
+    if (healedHp > 0) {
+      vfx.spawnFloatingText(state.hero.x, 42, state.hero.z, `+${healedHp} HP`, "heal");
+    } else if (healedEp > 0) {
+      vfx.spawnFloatingText(state.hero.x, 42, state.hero.z, `+${healedEp} EP`, "gold");
+    }
+    opts.showToast(STRINGS.combat.usedGoldenPotion(cost, restore.hp, restore.ep), 1.8, "./hud/golden-potion.png");
     opts.updateRunHud();
   };
 
@@ -685,29 +697,24 @@ export function createCombatSystem(opts: {
       !state.unlockedAbilities.rescueStrike ||
       state.hero.hp <= 0 ||
       state.paused ||
-      state.grace < 1 ||
-      state.rescueUsedStretch === state.stretch
+      state.grace < 1
     ) {
       return;
     }
     const camFocusZ = camera.position.z + 800;
     const onScreen: Actor[] = [];
     spawner.forEachEnemyNearZ(camFocusZ, (camera.orthoTop! + 80) * Math.SQRT2, en => {
-      if (en.hp <= 0) return;
+      if (en.hp <= 0 || en.friendly) return;
       const dx = Math.abs(en.x - camera.position.x);
       const dz = Math.abs(en.z - camFocusZ) * Math.SQRT1_2;
       if (dx <= camera.orthoRight! + 40 && dz <= camera.orthoTop! + 50) {
         onScreen.push(en);
       }
     });
-    if (onScreen.length === 0) {
-      opts.showToast(STRINGS.combat.noEnemiesToSmite, 1.4, "./hud/rescue-strike.png");
-      return;
-    }
     state.grace--;
-    state.rescueUsedStretch = state.stretch;
     sfx.play("rescue_strike");
     vfx.triggerSmiteScreenFlash();
+    vfx.spawnBurst(state.hero.x, state.hero.z, new Color4(1, 0.9, 0.35, 1), 26, 22, new Color4(1, 1, 1, 1));
 
     state.shakeMag = 5.5;
     for (const en of onScreen) {

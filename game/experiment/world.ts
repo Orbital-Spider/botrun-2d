@@ -418,6 +418,15 @@ function buildNorthForestPlacements():Placement[]{
   const grasses=props.filter(p=>p.kind==="grass").map(p=>p.id);
   const flowers=props.filter(p=>p.kind==="flowers").map(p=>p.id);
   const rocks=props.filter(p=>p.kind==="rock"||/boulder/.test(p.family)).map(p=>p.id);
+  const smallStones=[
+    "6e222877-ff45-4a57-8efc-c8a750eeca86",
+    "5876b3ab-4975-4533-b43a-cf86a35a9221",
+    "5a991ac6-0126-4756-9d51-8762d39047f1",
+    "a085f7cd-fdc6-434b-8db8-b7992c9b5ec1",
+    "7dfc0ae7-b5c2-4084-9948-8d33c4e2e833",
+    "1a8db47f-9b25-4592-849c-3492110d028e",
+    "85be2807-22ba-40fd-a90e-bb63859b1310",
+  ];
   const logs=props.filter(p=>p.kind==="log").map(p=>p.id);
   const firewood=props.filter(p=>p.kind==="firewood").map(p=>p.id);
   const tents=props.filter(p=>/tent/.test(p.family)).map(p=>p.id);
@@ -473,8 +482,12 @@ function buildNorthForestPlacements():Placement[]{
         extra.push([pick(grasses),Math.round(x),Math.round(row+(rnd()-0.5)*28)]);
       }else if(r<0.78-forestT*0.12&&flowers.length){
         extra.push([pick(flowers),Math.round(x),Math.round(row+(rnd()-0.5)*28)]);
-      }else if(r<0.90&&rocks.length&&Math.abs(x-rx)>=rad+30){
+      }else if(r<0.85&&smallStones.length){
+        extra.push([pick(smallStones),Math.round(x),Math.round(row+(rnd()-0.5)*24)]);
+      }else if(r<0.92&&rocks.length&&Math.abs(x-rx)>=rad+32){
         extra.push([pick(rocks),Math.round(x),Math.round(row+(rnd()-0.5)*24)]);
+      }else if(firewood.length&&i===0&&Math.abs(x-rx)>=rad+28&&Math.abs(x-rx)<=rad+86&&rnd()<0.075){
+        extra.push([pick(firewood),Math.round(x),Math.round(row+(rnd()-0.5)*16)]);
       }else if(logs.length&&Math.abs(x-rx)>=rad+42&&rnd()<0.35+forestT*0.35){
         extra.push([pick(logs),Math.round(x),Math.round(row+(rnd()-0.5)*20)]);
       }
@@ -554,6 +567,84 @@ export function lightCampfire(spot:FireSpot,woodCount:number){
 export const fireMaterials:StandardMaterial[]=[];
 // Live access for the dev-only map editor. Gameplay never calls these.
 export const editable={add(_:Placement){},move(_i:number,_x:number,_row:number){},scale(_i:number,_sx:number,_sy:number){},remove(_i:number){},replace(_:Placement[]){},shadow(_key:string,_spec:ShadowSpec|null){}};
+
+// Guardrail #3: Chunk-local harvest node addressing `(chunkId, localNodeIdx)` (zero global indices or raw world Z).
+export type HarvestKind="grass"|"herb"|"firewood"|"rock"|"tree";
+export interface HarvestNodeKey{
+  readonly chunkId:number;
+  readonly localNodeIdx:number;
+}
+export interface HarvestNodeView{
+  readonly ref:HarvestNodeKey;
+  readonly kind:HarvestKind;
+  readonly treeShape:"pine"|"birch"|"broad";
+  readonly x:number;
+  readonly z:number;
+  readonly size:number;
+  readonly foot:number;
+  readonly sx:number;
+  readonly sy:number;
+  readonly charges:number;
+  readonly maxCharges:number;
+}
+// Only small 32x32 loose stone & pebble clusters are hand-gatherable; 48px/64px boulders & outcrops are reserved for future Ore Mining.
+const SMALL_STONE_PROP_IDS=new Set<string>([
+  "6e222877-ff45-4a57-8efc-c8a750eeca86",
+  "5876b3ab-4975-4533-b43a-cf86a35a9221",
+  "5a991ac6-0126-4756-9d51-8762d39047f1",
+  "a085f7cd-fdc6-434b-8db8-b7992c9b5ec1",
+  "7dfc0ae7-b5c2-4084-9948-8d33c4e2e833",
+  "1a8db47f-9b25-4592-849c-3492110d028e",
+  "85be2807-22ba-40fd-a90e-bb63859b1310",
+]);
+// Only warm yellow / dry grass tufts are hand-gatherable for Dry Grass kindling (green grass tufts & wildflowers are excluded).
+const YELLOW_DRY_GRASS_PROP_IDS=new Set<string>([
+  "9a94b0c9-c0f1-491c-b75a-c259647c8a88",
+  "e62d62dc-a213-4da9-bfdd-c5c031fa3685",
+  "45f630e0-e65b-42eb-9889-0f233e0af622",
+  "1344d0a6-3a8b-451e-81ed-0d195e76202d",
+  "b818cb85-b21e-433f-acb1-5554de90b804",
+  "528cb880-9f4c-4d1a-8286-e9d789337379",
+  "ccb31212-e0e1-4d38-9c7c-a4799343c2d9",
+  "e012ebdf-e740-46af-b51a-def2a2382515",
+  "574bc8fc-660d-47af-909d-1cc2856d3ffe",
+  "df7aacb3-0456-4585-a797-e844c65cedb7",
+  "59f5ba99-5e88-4889-94b3-4b7a9409c946",
+  "b0a91628-f19a-40cc-8160-0ca206c98d68",
+  "6283e1f8-fc64-4778-8418-ca9ecca1643a",
+  "c64f1b17-25c3-4465-87e9-917ec84f0688",
+]);
+function classifyHarvestKind(prop:{id:string,kind:string,family:string},sx=1,sy=1):HarvestKind|null{
+  if(prop.kind==="tree")return "tree";
+  if(prop.kind==="firewood")return "firewood";
+  if(SMALL_STONE_PROP_IDS.has(prop.id)&&Math.max(sx,sy)<=1.2)return "rock";
+  if(prop.kind==="grass"&&(YELLOW_DRY_GRASS_PROP_IDS.has(prop.id)||/yellow|dry/i.test(prop.family)))return "grass";
+  return null;
+}
+const harvestApi={
+  findAt(_wx:number,_wz:number,_allowTrees=true):HarvestNodeView|null{return null;},
+  listNearby(_camX:number,_camZ:number,_viewW:number,_viewH:number,_heroX:number,_heroZ:number,_maxCount?:number,_pinRef?:HarvestNodeKey|null,_allowTrees=true):HarvestNodeView[]{return [];},
+  get(_ref:HarvestNodeKey):HarvestNodeView|null{return null;},
+  deplete(_ref:HarvestNodeKey,_amount=1):HarvestNodeView|null{return null;},
+  toppleTree(_ref:HarvestNodeKey,_fallDir:number):boolean{return false;},
+  resetChunk(_chunkId?:number):void{},
+};
+export const findHarvestNodeAt=(worldX:number,worldZ:number,allowTrees=true)=>harvestApi.findAt(worldX,worldZ,allowTrees);
+export const listNearbyGatherNodes=(
+  camX:number,
+  camZ:number,
+  viewHalfW:number,
+  viewHalfH:number,
+  heroX:number,
+  heroZ:number,
+  maxCount=3,
+  pinRef?:HarvestNodeKey|null,
+  allowTrees=true
+)=>harvestApi.listNearby(camX,camZ,viewHalfW,viewHalfH,heroX,heroZ,maxCount,pinRef,allowTrees);
+export const getHarvestNode=(ref:HarvestNodeKey)=>harvestApi.get(ref);
+export const depleteHarvestNode=(ref:HarvestNodeKey,amount=1)=>harvestApi.deplete(ref,amount);
+export const toppleTreeNode=(ref:HarvestNodeKey,fallDir:number)=>harvestApi.toppleTree(ref,fallDir);
+export const resetChunkHarvestNodes=(chunkId?:number)=>harvestApi.resetChunk(chunkId);
 async function scenery(){
   const sources=new Map<string,Mesh[]>();
   // Hidden casters need their own visible source: the shadow pass skips instances of the hidden frame meshes.
@@ -835,6 +926,8 @@ async function scenery(){
     ensureFrames(FIRE_EMBERS_KEY);
     ensureFrames(FIRE_COLD_KEY);
   }
+  const chunkLocalCounts=new Map<number,number>();
+  const chunkHarvestMap=new Map<number,Map<number,ReturnType<typeof makeItem>>>();
   const makeItem=(entry:Placement,index:number)=>{
     const [key,x,row,sx=1,sy=1]=entry;
     const prop=props.find(p=>key.startsWith(p.id))!;
@@ -842,6 +935,11 @@ async function scenery(){
     const leafy=/bush|sap/.test(prop.family);
     const isTree=prop.kind==="tree";
     const treeShape:"pine"|"birch"|"broad"=!isTree?"broad":prop.family.includes("pine")?"pine":prop.family.includes("birch")?"birch":"broad";
+    const harvestKind=isEditorMode?null:classifyHarvestKind(prop,sx,sy);
+    const chunkId=Math.max(0,Math.floor((MAP_MAX_ROW-row)/CHUNK_HEIGHT));
+    const localNodeIdx=chunkLocalCounts.get(chunkId)??0;
+    chunkLocalCounts.set(chunkId,localNodeIdx+1);
+    const maxCharges=harvestKind==="firewood"?2:harvestKind?1:0;
     const foot=footOf(key,prop.size);
     const rhythm=leafy?rhythms.tree:rhythms[kind as keyof typeof rhythms];
     const atlasFrames=atlasUVs.get(key)??null;
@@ -854,15 +952,68 @@ async function scenery(){
     const shadowSpec=atlasFrames&&casts?shadowOf(key):null;
     const contour=!atlasFrames&&casts&&contourKind(prop)?contourCaster(key,prop.file.replace(".png",key.slice(prop.id.length)+".png"),prop.size,foot):null;
     return {
-      key,x,row,sx,sy,index,z,contour,shadow:null as InstancedMesh|null,casts,y:height(x,z),frames,rhythm,start,phase:Math.floor(Math.random()*5),
+      key,x,row,sx,sy,baseSx:sx,baseSy:sy,index,z,contour,shadow:null as InstancedMesh|null,casts,y:height(x,z),frames,rhythm,start,phase:Math.floor(Math.random()*5),
       atlasFrames,shadowSpec,
       instance:null as InstancedMesh|null,fireSpot,
       isTree,treeShape,size:prop.size,foot,
+      chunkId,localNodeIdx,harvestKind,isGatherSpot:false,charges:maxCharges,maxCharges,
+      isFalling:false,fallProgress:0,fallDir:1,
       occluded:false,occludedTime:0,fadeAlpha:1,fadeFrame:-1,lastFrame:0,fadeMesh:null as Mesh|null,
     };
   };
   type Item=ReturnType<typeof makeItem>;
   let items=initialPlacements.map(makeItem);
+  let gatherSpots:Item[]=[];
+  const GATHER_BUCKET_Z=512;
+  const gatherBuckets=new Map<number,Item[]>();
+  const indexHarvestNodes=()=>{
+    chunkHarvestMap.clear();
+    gatherBuckets.clear();
+    gatherSpots=[];
+    const byCat:Record<HarvestKind,Item[]>={firewood:[],rock:[],tree:[],herb:[],grass:[]};
+    for(const it of items){
+      it.isGatherSpot=false;
+      if(!it.harvestKind)continue;
+      if(it.x<36||it.x>604||it.row>3550||it.row<MAP_MIN_ROW+220)continue;
+      const rx=road(it.row);
+      const nearRoad=Math.abs(it.x-rx)<=255;
+      const nearCamp=fires.some(f=>Math.hypot(it.x-f.x,it.row-f.row)<=185);
+      if(!nearRoad&&!nearCamp)continue;
+      byCat[it.harvestKind].push(it);
+    }
+    const detHash=(it:Item)=>((Math.imul(it.chunkId*8191+it.localNodeIdx+17,2654435761))>>>0);
+    // Prioritize starter-area discovery (row 2920..3440) first so players spot 1-2 gather icons early, then deterministic spread.
+    const sortCandidates=(arr:Item[])=>arr.sort((a,b)=>{
+      const aStart=a.row>=2920&&a.row<=3440?0:1;
+      const bStart=b.row>=2920&&b.row<=3440?0:1;
+      return aStart-bStart||detHash(a)-detHash(b);
+    });
+    const dist2d=(a:Item,b:Item)=>Math.hypot(a.x-b.x,(a.z-b.z)*slope);
+    const pickedKindling:Item[]=[];
+    const pickSparse=(candidates:Item[],minAny:number,minSame:number,samePool?:Item[])=>{
+      sortCandidates(candidates);
+      const pool=samePool??[];
+      for(const cand of candidates){
+        if(gatherSpots.some(o=>dist2d(cand,o)<minAny))continue;
+        if(pool.some(o=>dist2d(cand,o)<minSame))continue;
+        cand.isGatherSpot=true;
+        gatherSpots.push(cand);
+        const gb=Math.floor(cand.z/GATHER_BUCKET_Z);
+        let glist=gatherBuckets.get(gb);
+        if(!glist){glist=[];gatherBuckets.set(gb,glist);}
+        glist.push(cand);
+        pool.push(cand);
+        let cmap=chunkHarvestMap.get(cand.chunkId);
+        if(!cmap){cmap=new Map();chunkHarvestMap.set(cand.chunkId,cmap);}
+        cmap.set(cand.localNodeIdx,cand);
+      }
+    };
+    pickSparse(byCat.firewood,68,82);
+    pickSparse(byCat.tree,74,215);
+    pickSparse(byCat.rock,76,220);
+    pickSparse(byCat.grass,74,210,pickedKindling);
+  };
+  indexHarvestNodes();
   // Pre-compile the shared alpha-blended faded-tree shader during startup loading so the first forest fade never hitches.
   if(!isEditorMode){
     const firstTree=items.find(it=>it.isTree);
@@ -876,6 +1027,7 @@ async function scenery(){
   const buckets=new Map<number,Item[]>();
   const activeItems=new Set<Item>();
   const fadingTrees=new Set<Item>();
+  const fallingTrees=new Set<Item>();
   const TREE_FADE_ALPHA=0.24;
   const TREE_ENTER_DELAY=0.26;
   const TREE_FADE_IN_SPEED=4.2;
@@ -924,6 +1076,7 @@ async function scenery(){
     item.occludedTime=0;
     item.fadeAlpha=1;
     fadingTrees.delete(item);
+    fallingTrees.delete(item);
     activeItems.delete(item);
   };
   const attachShadowTwin=(item:Item,frame:number)=>{
@@ -995,8 +1148,190 @@ async function scenery(){
   editable.move=(i,x,row)=>{const item=items[i];release(item);item.x=x;item.row=row;item.z=depth(row)+((item.index*0.6180339)%1)*.1;item.y=height(x,item.z);rebuildBuckets();nextUpdate=0};
   editable.scale=(i,sx,sy)=>{const item=items[i];release(item);item.sx=sx;item.sy=sy;nextUpdate=0};
   editable.shadow=(key,spec)=>{if(spec)shadowSpecs[key]=spec;else delete shadowSpecs[key];shadowSpecCache.delete(key);items.forEach(i=>{if(i.key===key)release(i)});nextUpdate=0};
-  editable.replace=list=>{items.forEach(release);items=list.map(makeItem);rebuildBuckets();nextUpdate=0};
+  editable.replace=list=>{chunkLocalCounts.clear();items.forEach(release);items=list.map(makeItem);indexHarvestNodes();rebuildBuckets();nextUpdate=0};
+
+  const toHarvestView=(it:Item):HarvestNodeView=>({
+    ref:{chunkId:it.chunkId,localNodeIdx:it.localNodeIdx},
+    kind:it.harvestKind!,
+    treeShape:it.treeShape,
+    x:it.x,
+    z:it.z,
+    size:it.size,
+    foot:it.foot,
+    sx:it.sx,
+    sy:it.sy,
+    charges:it.charges,
+    maxCharges:it.maxCharges,
+  });
+  const lookupHarvestItem=(ref:HarvestNodeKey):Item|null=>{
+    const it=chunkHarvestMap.get(ref.chunkId)?.get(ref.localNodeIdx)??null;
+    if(!it||!it.harvestKind)return null;
+    return it;
+  };
+  harvestApi.get=ref=>{
+    const it=lookupHarvestItem(ref);
+    return it&&it.isGatherSpot&&it.charges>0&&!it.isFalling?toHarvestView(it):null;
+  };
+  harvestApi.listNearby=(camX,camZ,viewHalfW,viewHalfH,heroX,heroZ,maxCount=3,pinRef=null,allowTrees=true)=>{
+    const scored:{it:Item,dHero:number,pinned:boolean}[]=[];
+    const zRadius=Math.max(290/slope,(viewHalfH+48)/slope);
+    const minB=Math.floor((Math.min(heroZ,camZ)-zRadius)/GATHER_BUCKET_Z);
+    const maxB=Math.floor((Math.max(heroZ,camZ)+zRadius)/GATHER_BUCKET_Z);
+    const rawPinned=pinRef?lookupHarvestItem(pinRef):null;
+    const pinnedItem=rawPinned&&(!(!allowTrees&&rawPinned.harvestKind==="tree"))?rawPinned:null;
+    let sawPinned=false;
+    for(let b=minB;b<=maxB;b++){
+      const bucket=gatherBuckets.get(b);
+      if(!bucket)continue;
+      for(let i=0;i<bucket.length;i++){
+        const it=bucket[i];
+        if(!it.isGatherSpot||it.charges<=0||it.isFalling)continue;
+        if(!allowTrees&&it.harvestKind==="tree")continue;
+        const pinned=it===pinnedItem;
+        if(pinned)sawPinned=true;
+        const dHero=Math.hypot(it.x-heroX,(it.z-heroZ)*slope);
+        const maxHeroDist=it.harvestKind==="tree"?285:245;
+        if(!pinned&&dHero>maxHeroDist)continue;
+        const liftPx=it.harvestKind==="tree"?34:22;
+        const dxCam=Math.abs(it.x-camX);
+        const dyCam=(it.z-camZ)*slope+liftPx;
+        if(!pinned&&(dxCam>viewHalfW-20||dyCam<-viewHalfH+106||dyCam>viewHalfH-34))continue;
+        scored.push({it,dHero,pinned});
+      }
+    }
+    if(pinnedItem&&!sawPinned&&pinnedItem.isGatherSpot&&pinnedItem.charges>0&&!pinnedItem.isFalling){
+      scored.push({it:pinnedItem,dHero:Math.hypot(pinnedItem.x-heroX,(pinnedItem.z-heroZ)*slope),pinned:true});
+    }
+    scored.sort((a,b)=>(a.pinned===b.pinned?0:a.pinned?-1:1)||a.dHero-b.dHero);
+    const limit=Math.max(1,maxCount);
+    const picked=new Set<Item>();
+    const seenBuckets=new Set<string>();
+    const bucketOf=(k:HarvestKind)=>k==="herb"||k==="grass"?"kindling":k;
+    const out:HarvestNodeView[]=[];
+    // Pass 1: pinned target + category diversity so nearby choppable trees & distinct resources always appear
+    for(let i=0;i<scored.length&&out.length<limit;i++){
+      const s=scored[i];
+      const b=bucketOf(s.it.harvestKind!);
+      if(!s.pinned&&seenBuckets.has(b))continue;
+      picked.add(s.it);
+      seenBuckets.add(b);
+      out.push(toHarvestView(s.it));
+    }
+    // Pass 2: fill any remaining slots by proximity
+    for(let i=0;i<scored.length&&out.length<limit;i++){
+      const s=scored[i];
+      if(picked.has(s.it))continue;
+      picked.add(s.it);
+      out.push(toHarvestView(s.it));
+    }
+    return out;
+  };
+  harvestApi.findAt=(wx,wz,allowTrees=true)=>{
+    let best:Item|null=null;
+    let bestDist=Infinity;
+    const minB=Math.floor((wz-360)/GATHER_BUCKET_Z);
+    const maxB=Math.floor((wz+120)/GATHER_BUCKET_Z);
+    for(let b=minB;b<=maxB;b++){
+      const bucket=gatherBuckets.get(b);
+      if(!bucket)continue;
+      for(let i=0;i<bucket.length;i++){
+        const it=bucket[i];
+        if(!it.isGatherSpot||!it.harvestKind||it.charges<=0||it.isFalling)continue;
+        if(!allowTrees&&it.harvestKind==="tree")continue;
+        const dx=Math.abs(wx-it.x);
+        const dy=(wz-it.z)*slope;
+        const h=it.foot*it.sy;
+        const w=it.size*it.sx;
+        const halfW=it.harvestKind==="tree"?Math.max(28,w*0.28):Math.max(24,w*0.48+10);
+        const maxH=it.harvestKind==="tree"?Math.max(46,h*0.72):Math.max(32,h+14);
+        if(dy>=-16&&dy<=maxH&&dx<=halfW){
+          const d=Math.hypot(dx/halfW,(dy-maxH*0.35)/(maxH*0.65));
+          if(d<bestDist){
+            bestDist=d;
+            best=it;
+          }
+        }
+      }
+    }
+    return best?toHarvestView(best):null;
+  };
+  harvestApi.deplete=(ref,amount=1)=>{
+    const it=lookupHarvestItem(ref);
+    if(!it||it.charges<=0||it.isFalling)return null;
+    it.charges=Math.max(0,it.charges-Math.max(1,Math.floor(amount)));
+    if(it.harvestKind==="firewood"&&it.charges>0){
+      const ratio=it.charges/Math.max(1,it.maxCharges);
+      it.sx=+(it.baseSx*(0.68+0.32*ratio)).toFixed(2);
+      it.sy=+(it.baseSy*(0.46+0.54*ratio)).toFixed(2);
+    }
+    release(it);
+    nextUpdate=0;
+    return toHarvestView(it);
+  };
+  harvestApi.toppleTree=(ref,fallDir)=>{
+    const it=lookupHarvestItem(ref);
+    if(!it||it.harvestKind!=="tree"||it.charges<=0||it.isFalling)return false;
+    it.charges=0;
+    it.isFalling=true;
+    it.fallProgress=0;
+    it.fallDir=fallDir>=0?1:-1;
+    itemToFallingMesh(it);
+    nextUpdate=0;
+    return true;
+  };
+  harvestApi.resetChunk=chunkId=>{
+    for(const [cid,cmap] of chunkHarvestMap){
+      if(chunkId!==undefined&&cid!==chunkId)continue;
+      for(const it of cmap.values()){
+        if(it.charges!==it.maxCharges||it.isFalling||it.sx!==it.baseSx||it.sy!==it.baseSy){
+          release(it);
+          it.charges=it.maxCharges;
+          it.isFalling=false;
+          it.fallProgress=0;
+          it.sx=it.baseSx;
+          it.sy=it.baseSy;
+        }
+      }
+    }
+    nextUpdate=0;
+  };
+  const itemToFallingMesh=(item:Item)=>{
+    const frame=Math.max(0,item.lastFrame);
+    if(item.instance){
+      shadows.removeShadowCaster(item.instance,false);
+      item.instance.dispose();
+      item.instance=null;
+    }
+    if(item.shadow){
+      shadows.removeShadowCaster(item.shadow,false);
+      item.shadow.dispose();
+      item.shadow=null;
+    }
+    if(item.fadeMesh){
+      item.fadeMesh.dispose(false,false);
+      item.fadeMesh=null;
+    }
+    fadingTrees.delete(item);
+    const fSource=fadedFrames(item.key,item.frames)[frame];
+    const fm=fSource.clone(item.key+" falling",null,true)!;
+    fm.isVisible=true;
+    fm.position.set(item.x,item.y,item.z);
+    grow(fm,item);
+    fm.isPickable=false;
+    fm.receiveShadows=false;
+    fm.alphaIndex=Math.round(-item.z*10);
+    fm.visibility=1;
+    fm.unfreezeWorldMatrix();
+    item.fadeMesh=fm;
+    item.fadeFrame=frame;
+    activeItems.add(item);
+    fallingTrees.add(item);
+  };
   const updateItem=(item:Item,time:number,cx:number,cz:number,viewX:number,viewZ:number,heroX?:number,heroZ?:number)=>{
+    if(item.harvestKind&&item.charges<=0){
+      if(!item.isFalling&&(item.instance||item.fadeMesh))release(item);
+      return;
+    }
     // Generous shadow-caster margin so long rotating shadows from tall trees/rocks never pop in or out on camera.
     const padX=item.casts?280:64;
     const padZ=item.casts?320:80;
@@ -1065,6 +1400,21 @@ async function scenery(){
   return (time:number,cx:number,cz:number,heroX?:number,heroZ?:number)=>{
     const fadeDt=Math.min(0.05,Math.max(0,time-lastFadeTime));
     lastFadeTime=time;
+    if(fallingTrees.size>0&&fadeDt>0){
+      for(const item of fallingTrees){
+        item.fallProgress+=fadeDt/0.68;
+        if(item.fallProgress>=1){
+          item.isFalling=false;
+          release(item);
+          nextUpdate=0;
+        }else if(item.fadeMesh){
+          const p=item.fallProgress;
+          const ease=p*p;
+          item.fadeMesh.rotation.z=-item.fallDir*ease*1.42;
+          item.fadeMesh.visibility=p<0.68?1:Math.max(0,1-(p-0.68)/0.32);
+        }
+      }
+    }
     if(fadingTrees.size>0&&fadeDt>0){
       for(const item of fadingTrees){
         // Re-check occlusion every frame for active/pending trees so exit restores immediately with zero 80ms lag.

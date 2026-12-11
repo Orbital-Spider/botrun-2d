@@ -23,11 +23,30 @@ import {
 } from "./stats";
 import { type FireSpot, depth } from "./world";
 
+export const FLASK_POTENCY_TIERS = [
+  { hp: 75, ep: 35, upgradeCost: 35 },
+  { hp: 115, ep: 55, upgradeCost: 75 },
+  { hp: 165, ep: 80, upgradeCost: 145 },
+  { hp: 230, ep: 110, upgradeCost: 260 },
+  { hp: 310, ep: 150, upgradeCost: null },
+] as const;
+
+export const GOLDEN_POTION_MIN_COST = 14;
+
+export const FLASK_COST_TIERS = [
+  { sipCost: 25, upgradeCost: 45 },
+  { sipCost: 21, upgradeCost: 95 },
+  { sipCost: 17, upgradeCost: 180 },
+  { sipCost: GOLDEN_POTION_MIN_COST, upgradeCost: null },
+] as const;
+
 export const STARTER_BAG = [
-  "loot-wolf-meat",
   "chest-wooden",
-  "weapon-shank-0",
   "loot-firewood",
+  "loot-dry-grass",
+  "loot-dry-grass",
+  "loot-dry-grass",
+  "loot-dry-grass",
   "loot-dry-grass",
 ] as const;
 
@@ -154,8 +173,11 @@ export interface FlyingArrow {
   bonus: number;
 }
 
+export type LootPickupMode = "both" | "swipe" | "tap";
+
 export interface RunState {
   mode: "play" | "dev";
+  lootPickupMode: LootPickupMode;
   paused: boolean;
   unlockAutoPaused: boolean;
   time: number;
@@ -178,11 +200,12 @@ export interface RunState {
   seenTutorials: Set<string>;
   goldShotsOn: boolean;
   potionReadyAt: number;
+  flaskPotencyLvl: number;
+  flaskCostLvl: number;
   w1ReadyAt: number;
   w2ReadyAt: number;
   lastCastHand: "w1" | "w2";
   lastCastTotal: number;
-  rescueUsedStretch: number;
   buffs: Map<BuffId, ActiveBuff>;
   atCamp: boolean;
   activeCampFire: FireSpot | null;
@@ -215,6 +238,7 @@ export interface RunState {
 export function createRunState(hero: Actor, goblinTrader: Actor, traderMule: Actor): RunState {
   return {
     mode: "play",
+    lootPickupMode: "both",
     paused: false,
     unlockAutoPaused: false,
     time: 0,
@@ -241,11 +265,12 @@ export function createRunState(hero: Actor, goblinTrader: Actor, traderMule: Act
     seenTutorials: new Set<string>(),
     goldShotsOn: false,
     potionReadyAt: 0,
+    flaskPotencyLvl: 0,
+    flaskCostLvl: 0,
     w1ReadyAt: 0,
     w2ReadyAt: 0,
     lastCastHand: "w1",
     lastCastTotal: 1,
-    rescueUsedStretch: 0,
     buffs: new Map<BuffId, ActiveBuff>(),
     atCamp: false,
     activeCampFire: null,
@@ -321,8 +346,18 @@ export function formatExactBuffTime(remSec: number): string {
   return `${s}s`;
 }
 
-export const goldShotCost = (state: RunState): number => 1 + state.level;
-export const goldenPotionCost = (state: RunState): number => Math.max(5, Math.round(state.gold * 0.15));
+export const goldShotCost = (state: RunState): number =>
+  1 + Math.floor((Math.max(1, state.level) - 1) / 5);
+
+export const goldenPotionCost = (state: RunState): number => {
+  const idx = Math.min(FLASK_COST_TIERS.length - 1, Math.max(0, state.flaskCostLvl));
+  return Math.max(GOLDEN_POTION_MIN_COST, FLASK_COST_TIERS[idx].sipCost);
+};
+
+export const goldenPotionRestore = (state: RunState): { hp: number; ep: number } => {
+  const idx = Math.min(FLASK_POTENCY_TIERS.length - 1, Math.max(0, state.flaskPotencyLvl));
+  return { hp: FLASK_POTENCY_TIERS[idx].hp, ep: FLASK_POTENCY_TIERS[idx].ep };
+};
 
 /** Ability in a HUD weapon slot: a two-handed bow puts its regular Shot into W2. */
 export function handAbility(state: RunState, hand: "w1" | "w2") {
@@ -385,10 +420,13 @@ export function recalcHeroCaps(state: RunState, keepRatio = false): void {
 }
 
 export function getDiscoveryCtx(state: RunState, groundIds?: string[]): DiscoveryCtx {
+  const queuedIds = state.bag.getQueuedParcelItemIds();
+  const mergedGroundIds =
+    queuedIds.length > 0 ? (groundIds && groundIds.length > 0 ? [...groundIds, ...queuedIds] : queuedIds) : groundIds;
   return {
     unlocked: state.unlockedAbilities,
     bag: state.bag,
-    groundIds,
+    groundIds: mergedGroundIds,
     kills: state.kills,
     grace: state.grace,
     luckMult: getLiveHeroStats(state).rareFindMult,

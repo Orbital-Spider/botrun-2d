@@ -9,49 +9,75 @@ export const GOBLIN_QUIPS: readonly { sfx: SfxName; text: string }[] = [
   { sfx: "goblin_quip_5", text: "\"Quiet out here... just you, me, and good bargains.\"" },
 ];
 
-/** Centralized player-facing UI & gameplay strings (ready for MMO dialogue expansion & localization). */
+const esc = (s: string | number) =>
+  String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** Safe inline semantic color tokens for borderless system toasts (`<output>`). */
+export const tm = {
+  esc,
+  sep: `<span class="tm-sep">·</span>`,
+  hp: (v: string | number) => `<span class="tm-hp">${esc(v)}</span>`,
+  ep: (v: string | number) => `<span class="tm-ep">${esc(v)}</span>`,
+  gold: (v: string | number) => `<span class="tm-gold">${esc(v)}</span>`,
+  cost: (v: string | number) => `<span class="tm-cost">${esc(v)}</span>`,
+  pwr: (v: string | number) => `<span class="tm-pwr">${esc(v)}</span>`,
+  spd: (v: string | number) => `<span class="tm-spd">${esc(v)}</span>`,
+  sp: (v: string | number) => `<span class="tm-sp">${esc(v)}</span>`,
+  grace: (v: string | number) => `<span class="tm-grace">${esc(v)}</span>`,
+} as const;
+
+/** Centralized player-facing UI & gameplay strings (concise, color-coded MMO system callouts). */
 export const STRINGS = {
   combat: {
-    noTarget: "No target",
-    outOfArrows: "Out of arrows · Craft more at Camp",
-    outOfGoldShots: "Out of gold · Gold Shots turned OFF",
+    noTarget: "No Target",
+    outOfArrows: "No Arrows",
+    outOfGoldShots: `No Gold ${tm.sep} Shots OFF`,
     goldShotsOff: "Gold Shots OFF",
-    noEnemiesToSmite: "No enemies on screen to smite",
+    noEnemiesToSmite: "No Foes Nearby",
     dodge: "DODGE",
     miss: "MISS",
-    needEp: (cost: number) => `Need ${cost} EP`,
-    needGoldShots: (cost: number) => `Need ${cost}G for Gold Shots`,
-    goldShotsOn: (cost: number) => `Gold Shots ON (2× dmg · ${cost}G/hit)`,
-    needGoldPotion: (cost: number) => `Need ${cost}G for Golden Potion`,
-    usedGoldenPotion: (cost: number, hp: number, ep: number) => `Golden Potion (-${cost}G) · +${hp} HP · +${ep} EP`,
-    usedRescueStrike: (count: number) => `RESCUE STRIKE! Wiped ${count} enemies (-1 Grace)`,
-    priorityTarget: (name: string) => `Priority target: ${name}`,
-    graceSaved: (left: number) => `Grace saved your Bot! (${left} left)`,
+    needEp: (cost: number) => `Need ${tm.ep(`${cost} EP`)}`,
+    needGoldShots: (cost: number) => `Need ${tm.gold(`${cost}G`)}`,
+    goldShotsOn: (cost: number) => `Gold Shots ${tm.pwr("2× DMG")} ${tm.sep} ${tm.cost(`-${cost}G/hit`)}`,
+    needGoldPotion: (cost: number) => `Need ${tm.gold(`${cost}G`)}`,
+    usedGoldenPotion: (cost: number, hp: number, ep: number) =>
+      `${tm.hp(`+${hp} HP`)} ${tm.ep(`+${ep} EP`)} ${tm.sep} ${tm.cost(`-${cost}G`)}`,
+    usedRescueStrike: (count: number) =>
+      count <= 0
+        ? `Divine Rescue ${tm.sep} ${tm.grace("-1 Grace")}`
+        : `Divine Rescue ${tm.sep} ${tm.pwr(`${count} Slain`)} ${tm.grace("-1 Grace")}`,
+    priorityTarget: (name: string) => `Target ${tm.sep} ${tm.pwr(name)}`,
+    graceSaved: (left: number) => `Grace Revival ${tm.sep} ${tm.grace(`${left} Left`)}`,
   },
   camp: {
-    coldFireRest: "Campfire is cold — light it with Firewood & Kindling first!",
-    coldFireCook: "Light the campfire first!",
-    resting: "Resting at Camp · Equip gear, Cook, or tap to walk around",
-    continuing: "Continuing run!",
-    burnedOut: "The campfire burned out! Add Firewood & Kindling to relight.",
-    fireWentOut: "Campfire went out!",
-    leftCamp: "Left camp · Continuing run!",
-    equipAtCamp: "Equip gear at Camp.",
-    eatAtCamp: "Eat & drink at Camp.",
-    cookPrompt: "Tap Cook, then pull off on gold for 3★!",
-    noRawMeat: "No raw meat in bag (hunt Pigs, Wolves, or Chickens).",
-    litFire: (wood: number, kindling: number, burn: string) =>
-      `Lit campfire (${wood}× Wood + ${kindling}× Kindling · ${burn})`,
-    traderQuip: (quip: string) => `Goblin Trader: ${quip}`,
+    coldFireCook: "Light Fire to Cook",
+    resting: "Resting",
+    continuing: "Onward",
+    burnedOut: "Fire Out",
+    leftCamp: "Left Camp",
+    equipAtCamp: "Equip at Camp",
+    eatAtCamp: "Eat & Drink at Camp",
+    cookPrompt: "Pull off on gold for 3★!",
+    noRawMeat: "No Raw Food",
+    litFire: (wood: number, _kindling: number, burn: string) =>
+      `Fire Lit ${tm.sp(burn)} ${tm.sep} ${tm.cost(`-${wood} Wood`)}`,
+    traderQuip: (quip: string) => `${esc(quip)}`,
+    autoSold: (units: number, gold: number) => `Sold ×${units} ${tm.sep} ${tm.gold(`+${gold}G`)}`,
+    protectedFromSell: "Protected Item",
+  },
+  gather: {
+    inCombat: "In Combat",
+    chopPrompt: "Slash straight along the line! (Clean = +2)",
+    chopMiss: "Missed line — slash straight across the guide!",
   },
   run: {
-    newBot: "New Bot begins the run!",
-    playMode: "Play mode · Auto-run active (tap to steer)",
-    devMode: "Dev mode · Tap anywhere to move",
-    bagFull: (used: number, cap: number) => `Bag is full (${used}/${cap})!`,
-    levelUp: (lvl: number, sp: number) => `Level Up! Bot reached Lv.${lvl} (+${sp} SP)`,
-    stretchAdvance: (stretch: number, foes: number, bears: number) =>
-      `Stretch ${stretch} · ${foes} foes ahead (${bears} Bears)!`,
+    newBot: "New Run",
+    playMode: "Play Mode · Auto-Run",
+    devMode: "Dev Mode · Free Move",
+    bagFull: (used: number, cap: number) => `Bag Full ${tm.cost(`${used}/${cap}`)}`,
+    levelUp: (lvl: number, sp: number) => `Level ${lvl} ${tm.sep} ${tm.sp(`+${sp} SP`)}`,
+    stretchAdvance: (stretch: number, foes: number, _bears: number) =>
+      `Stretch ${stretch} ${tm.sep} ${tm.pwr(`${foes} Foes`)}`,
     runSummary: (meters: number, stretch: number, lvl: number, kills: number) =>
       `Reached ${meters}m (Stretch ${stretch}) · Lv.${lvl} · ${kills} enemies slain`,
   },

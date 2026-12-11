@@ -170,7 +170,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
     loot: {
       discoveryTier: "weak",
       characteristic: [
-        { id: "loot-feather", chance: "always", minQty: 2, maxQty: 4 },
+        { id: "loot-feather", chance: "always", minQty: 10, maxQty: 20 },
         { id: "loot-raw-chicken", chance: 0.45, offsetX: 10, offsetZ: 2 },
         { id: "loot-egg", chance: 0.3, offsetX: -4, offsetZ: 6 },
       ],

@@ -1,5 +1,11 @@
 import { sfx } from "./audio";
-import type { Bag } from "./bag";
+import type { Bag, ContainerParcel } from "./bag";
+import { STRINGS } from "./data/strings";
+import {
+  FLASK_COST_TIERS,
+  FLASK_POTENCY_TIERS,
+  GOLDEN_POTION_MIN_COST,
+} from "./state";
 import type { ComputedStats, CoreStatKey } from "./stats";
 import {
   ActorSheet,
@@ -22,6 +28,8 @@ import {
   isArrow,
   isChest,
   isLoot,
+  isMaterialPack,
+  isProtectedFromAutoSell,
   openChest,
   rollShopStock,
   sumEquipmentStats,
@@ -30,6 +38,7 @@ import {
 const STAR_COLOR = ["#9a9a9a", "#d9dde2", "#f0c84b", "#ff9e2c"] as const;
 const REFRESH_COST = 10;
 type BagTab = "all" | "armor" | "weapons" | "misc";
+type ShopViewTab = ShopCategory | "flask";
 const COIN_FRAMES = Array.from(
   { length: 9 },
   (_, i) => `./meadow/woodland/73ebaa4f-d3db-4452-b3fe-d9ce727fa243-${i}.png`
@@ -106,31 +115,45 @@ const STYLES = `
 /* Regular gear (0★–3★) uses clean neutral slots; colored outlines are reserved for artifacts, enchanted items, chests & combinables */
 .inv-slot.eq-q0,.inv-slot.eq-q1,.inv-slot.eq-q2,.inv-slot.eq-q3{background:rgba(0,0,0,0.7);border-color:#5e5344;box-shadow:none}
 .inv-slot.enchanted{border-color:#6bc4ff;box-shadow:inset 0 0 10px #4fa8ff44,0 0 6px #4fa8ff44}
-/* Consumable slots: neutral border only (no colored outlines); keep slight green fill for food and subtle purple fill for buffs */
+/* Consumable slots: neutral #5e5344 border only; ~3x brighter soft interior gradients by type */
 .inv-slot.cons-slot{
   border-radius:10px;
   background:rgba(0,0,0,0.7);
   border-color:#5e5344;
   box-shadow:none;
 }
-.inv-slot.cons-hp{background:linear-gradient(145deg,rgba(14,34,16,0.7),rgba(4,10,6,0.7));border-color:#5e5344}
-.inv-slot.cons-ep{background:rgba(0,0,0,0.7);border-color:#5e5344}
-.inv-slot.cons-buff{background:linear-gradient(145deg,rgba(32,16,40,0.7),rgba(10,4,14,0.7));border-color:#5e5344}
-.inv-slot.cons-raw{background:rgba(0,0,0,0.7);border-color:#5e5344}
-.inv-slot.cons-q0,.inv-slot.cons-q1,.inv-slot.cons-q2,.inv-slot.cons-q3{border-color:#5e5344;box-shadow:none}
+.inv-slot.cons-hp{
+  background:radial-gradient(circle at 50% 44%,rgba(42,128,64,0.8) 0%,rgba(16,52,26,0.76) 72%,rgba(8,24,12,0.78) 100%);
+  border-color:#5e5344;box-shadow:inset 0 0 10px rgba(74,214,106,0.24);
+}
+.inv-slot.cons-ep{
+  background:radial-gradient(circle at 50% 44%,rgba(36,112,168,0.8) 0%,rgba(14,46,76,0.76) 72%,rgba(6,20,34,0.78) 100%);
+  border-color:#5e5344;box-shadow:inset 0 0 10px rgba(78,186,255,0.25);
+}
+.inv-slot.cons-buff{
+  background:radial-gradient(circle at 50% 44%,rgba(116,48,152,0.8) 0%,rgba(48,18,68,0.76) 72%,rgba(20,8,30,0.78) 100%);
+  border-color:#5e5344;box-shadow:inset 0 0 10px rgba(188,102,245,0.25);
+}
+.inv-slot.cons-raw{
+  background:radial-gradient(circle at 50% 44%,rgba(142,62,34,0.8) 0%,rgba(62,24,14,0.76) 72%,rgba(26,10,6,0.78) 100%);
+  border-color:#5e5344;box-shadow:inset 0 0 10px rgba(235,116,66,0.24);
+}
+.inv-slot.cons-q0,.inv-slot.cons-q1,.inv-slot.cons-q2,.inv-slot.cons-q3{border-color:#5e5344}
 .inv-cons-tag{
   position:absolute;top:1px;right:1px;padding:1px 3px;border-radius:3px;
   font:800 7px/1 system-ui;letter-spacing:.2px;color:#fff;background:rgba(0,0,0,0.7);
   pointer-events:none;z-index:2;
 }
-.inv-cons-tag.hp{color:#c9e8c5}
-.inv-cons-tag.ep{color:#c6d9e6}
-.inv-cons-tag.buff{color:#dfc9e8}
-.inv-cons-tag.raw{color:#d9ccb8}
+.inv-cons-tag.hp{color:#9effb0}
+.inv-cons-tag.ep{color:#a3dfff}
+.inv-cons-tag.buff{color:#e6b8ff}
+.inv-cons-tag.raw{color:#ffc29e}
 .inv-cons-tag.fuel{color:#d9ccb8}
 .inv-cons-tag.kindling{color:#d9ccb8}
 .inv-cons-tag.relic{color:#ffe678;border:1px solid #f7c948aa;background:rgba(42,28,4,0.85)}
 .inv-cons-tag.grace{color:#ff9b8f;border:1px solid #e64d45aa;background:rgba(44,10,10,0.85)}
+.inv-cons-tag.mw{color:#ffe478;border:1px solid #f7c94899;background:rgba(44,30,6,0.88)}
+.inv-card-name.mw-name{color:#ffd95e;text-shadow:0 0 8px rgba(255,210,72,0.42)}
 .inv-slot.relic-slot{
   border-color:#ffd44d;border-radius:8px;
   background:radial-gradient(circle at 50% 50%,rgba(92,66,12,0.78),rgba(14,10,4,0.75));
@@ -176,12 +199,19 @@ const STYLES = `
   background:#5ce03c;box-shadow:0 0 5px #5ce03c;pointer-events:none;
 }
 .inv-bag-tab.active .inv-tab-dot{background:#6ef250;box-shadow:0 0 6px #5ce03c}
-/* Loot Chest inviting shimmer + floating particle VFX */
+/* Loot Chest & Animal Material Pack shimmer + floating particle VFX */
 .inv-slot.chest-slot{
   border-color:#f7c948;
   background:radial-gradient(circle at 50% 55%,rgba(84,58,14,0.7),rgba(10,8,4,0.7));
   animation:chestPulse 1.8s ease-in-out infinite;
 }
+.inv-slot.chest-iron{
+  border-color:#b8cde0;
+  background:radial-gradient(circle at 50% 55%,rgba(44,58,74,0.74),rgba(10,12,16,0.74));
+  box-shadow:inset 0 0 10px rgba(176,208,238,0.28),0 0 6px rgba(154,192,226,0.32);
+  animation:none;
+}
+.inv-slot.chest-iron .chest-spark{background:#dceeff;box-shadow:0 0 6px #9ac6f0,0 0 2px #fff}
 .inv-slot.chest-red{
   border-color:#ff7b4a;
   background:radial-gradient(circle at 50% 55%,rgba(96,26,14,0.7),rgba(14,6,4,0.7));
@@ -191,6 +221,29 @@ const STYLES = `
   background:radial-gradient(circle at 50% 55%,rgba(56,34,94,0.7),rgba(10,14,26,0.7));
   animation:chestPrism 2.2s linear infinite;
 }
+.inv-slot.pack-slot{
+  border-radius:7px;
+  border-color:#b99867;
+  background:radial-gradient(circle at 50% 52%,rgba(74,54,30,0.74),rgba(12,10,6,0.74));
+  box-shadow:inset 0 0 8px rgba(214,174,112,0.22);
+  animation:none;
+}
+.inv-slot.pack-q1{
+  border-color:#8eb6c4;
+  background:radial-gradient(circle at 50% 52%,rgba(36,64,74,0.76),rgba(8,14,18,0.76));
+  box-shadow:inset 0 0 9px rgba(138,196,214,0.26);
+}
+.inv-slot.pack-q2{
+  border-color:#e67a52;
+  background:radial-gradient(circle at 50% 52%,rgba(92,28,24,0.76),rgba(16,8,6,0.76));
+  box-shadow:inset 0 0 10px rgba(242,142,84,0.28);
+}
+.inv-slot.pack-q3{
+  border-color:#d89eff;
+  background:radial-gradient(circle at 50% 52%,rgba(68,30,104,0.78),rgba(14,8,24,0.78));
+  animation:chestPrism 2.4s linear infinite;
+}
+.inv-cons-tag.pack{color:#ffe6b0;border:1px solid #b9986788;background:rgba(28,20,10,0.84)}
 .chest-spark{
   position:absolute;width:4px;height:4px;border-radius:50%;pointer-events:none;z-index:3;
   background:#fff4a8;box-shadow:0 0 6px #ffd44d,0 0 2px #fff;
@@ -353,11 +406,77 @@ const STYLES = `
 .shop-head{display:flex;align-items:center;justify-content:flex-start;padding:0 2px;touch-action:none}
 .shop-head h3{margin:0;font:800 11.5px/1 system-ui;letter-spacing:.5px;color:#fff7e2}
 .shop-tabs{display:flex;gap:2px;border-bottom:1.5px solid #2b241c}
+/* [Experiment] Mark for Sale + Goblin Auto-Sell toolbar & slot tags (isolated for easy revert) */
+.inv-mark-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:5px;
+  width:100%;min-height:28px;padding:2px 5px;border-radius:4px;
+  background:rgba(0,0,0,0.7);border:1px solid #6b563c;box-sizing:border-box;flex:0 0 auto;
+}
+.inv-mark-bar[hidden]{display:none}
+.inv-mark-btn{
+  display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:4px;
+  background:rgba(28,24,18,0.86);border:1px solid #756042;color:#f3e6c8;
+  font:800 10px/1 system-ui;letter-spacing:.25px;cursor:pointer;white-space:nowrap;
+}
+.inv-mark-btn .inv-coin{margin-right:0;vertical-align:0;width:13px;height:13px}
+.inv-mark-btn.active{
+  background:#f7c948;border-color:#161510;color:#14120c;text-shadow:none;
+  box-shadow:0 0 8px rgba(247,201,72,0.45);
+}
+.inv-mark-info{
+  flex:1;min-width:0;text-align:center;font:700 9.5px/1.1 system-ui;color:#dfd2b4;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.inv-mark-info.has-marks{color:#ffe484;font-weight:800}
+.inv-mark-act{
+  height:22px;padding:0 7px;border-radius:4px;background:rgba(36,30,20,0.88);
+  border:1px solid #8c7248;color:#ffe69e;font:800 9.5px/1 system-ui;cursor:pointer;white-space:nowrap;
+}
+.inv-mark-act.sell-now{background:#f7c948;border-color:#161510;color:#14120c;text-shadow:none}
+.inv-mark-act[hidden]{display:none}
+.inv-grid.mark-mode,.inv-grid.mark-mode .inv-slot{touch-action:none}
+.inv-slot.marked-sell{
+  border-color:#f7c948 !important;
+  box-shadow:inset 0 0 10px rgba(247,201,72,0.38),0 0 5px rgba(247,201,72,0.38) !important;
+}
+.inv-sell-badge{
+  position:absolute;top:1px;left:1px;z-index:4;pointer-events:none;
+  display:inline-flex;align-items:center;gap:2px;padding:1px 3px;border-radius:3px;
+  background:rgba(24,18,4,0.92);border:1px solid #f7c948cc;color:#ffe680;
+  font:900 6.5px/1 system-ui;letter-spacing:.2px;text-shadow:1px 1px 0 #000;
+}
+.inv-sell-badge img{width:9px !important;height:9px !important;display:block}
+.inv-grid.mark-mode .inv-slot.sell-protected{opacity:.42}
+
+/* Goblin Trader Golden Flask Upgrade cards inside FLASK shop tab */
 .shop-tab{
-  flex:1;min-height:32px;padding:6px 4px;border:1px solid #3c3328;border-bottom:none;border-radius:4px 4px 0 0;
-  background:#1c1712;color:#d6c8a4;font:800 11px/1 system-ui;letter-spacing:.4px;
+  flex:1;min-height:32px;padding:6px 3px;border:1px solid #3c3328;border-bottom:none;border-radius:4px 4px 0 0;
+  background:#1c1712;color:#d6c8a4;font:800 10px/1 system-ui;letter-spacing:.3px;
   cursor:pointer;text-shadow:none;
 }
+.shop-grid.flask-view{grid-template-columns:1fr;gap:5px}
+.flask-upg-card{
+  display:flex;align-items:center;gap:7px;width:100%;padding:6px 7px;text-align:left;
+  background:#1b1713;border:1px solid #6b573b;border-radius:5px;color:#f5efe0;cursor:pointer;
+}
+.flask-upg-card:disabled{opacity:.55;cursor:default}
+.flask-upg-ico{
+  width:36px;height:36px;flex:0 0 36px;border-radius:5px;
+  background:radial-gradient(circle at 50% 45%,rgba(38,118,148,0.45),rgba(16,14,11,0.9));
+  border:1px solid #5d7f8f;display:flex;align-items:center;justify-content:center;
+}
+.flask-upg-ico img{width:28px;height:28px;image-rendering:pixelated;object-fit:contain;pointer-events:none}
+.flask-upg-mid{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.flask-upg-mid b{font:800 10.5px/1.15 system-ui;color:#fff4d4}
+.flask-upg-mid small{font:700 9.5px/1.2 system-ui;color:#a9e6ff}
+.flask-upg-buy{
+  flex:0 0 auto;min-width:56px;height:26px;padding:0 7px;border-radius:5px;
+  background:#2a2217;border:1.5px solid #f7c948;color:#ffe999;
+  display:inline-flex;align-items:center;justify-content:center;gap:2px;
+  font:900 10px/1 system-ui;white-space:nowrap;
+}
+.flask-upg-card:disabled .flask-upg-buy{border-color:#5a4e3c;color:#a89c86}
+.shop-refresh[hidden]{display:none}
 .shop-tab.active{background:#f7c948;color:#14120c;border-color:#171510}
 .shop-grid{
   display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;
@@ -472,7 +591,7 @@ export interface InventoryController {
   close(): void;
   toggle(): void;
   isOpen(): boolean;
-  addItem(itemId: string): boolean;
+  addItem(itemId: string, parcel?: ContainerParcel): boolean;
   getBagCapacity(): number;
   setBagCapacity(cap: number): void;
   expandBag(delta: number): number;
@@ -481,6 +600,8 @@ export interface InventoryController {
   setVitals(vitals: InventoryVitals): void;
   setCanEquip(allowed: boolean): void;
   setCanTrade(allowed: boolean): void;
+  tryAutoSellNearTrader(): boolean;
+  clearMarkedForSale(): void;
   restockShop(): void;
   refresh(): void;
 }
@@ -494,9 +615,19 @@ export function createInventoryUI(options: {
   onChange: () => void;
   onGoldChange?: (delta: number) => void;
   onConsume?: (lootId: string) => string | { consumed: boolean; message: string };
-  onDropItem?: (itemId: string, count: number) => void;
+  onDropItem?: (itemId: string, count: number, parcels?: ContainerParcel[]) => void;
   onOverflowDrop?: (itemId: string, count: number) => void;
+  onOpenContainer?: (reward: {
+    containerId: string;
+    items: { id: string; qty: number }[];
+    gold: number;
+    spilled: number;
+    source?: string;
+  }) => void;
   onBlockedAction?: (msg: string) => void;
+  onAutoSell?: (unitsSold: number, goldEarned: number) => void;
+  getFlaskState?: () => { unlocked: boolean; potencyLvl: number; costLvl: number };
+  onBuyFlaskUpgrade?: (kind: "potency" | "cost") => boolean;
   getDiscoveryCtx?: () => DiscoveryCtx;
   getHeroStats?: () => ComputedStats;
 }): InventoryController {
@@ -510,7 +641,11 @@ export function createInventoryUI(options: {
     onConsume,
     onDropItem,
     onOverflowDrop,
+    onOpenContainer,
     onBlockedAction,
+    onAutoSell,
+    getFlaskState,
+    onBuyFlaskUpgrade,
     getDiscoveryCtx,
     getHeroStats,
   } = options;
@@ -553,6 +688,14 @@ export function createInventoryUI(options: {
         </div>
         <button type="button" class="inv-sell-handle" data-shop-open aria-label="Open shop">▼</button>
       </div>
+      <div class="inv-mark-bar" data-mark-bar>
+        <button type="button" class="inv-mark-btn" data-mark-toggle aria-pressed="false">
+          <img class="inv-coin" data-coin src="${COIN_FRAMES[0]}" alt="">
+          <span data-mark-lbl>Mark Sell</span>
+        </button>
+        <span class="inv-mark-info" data-mark-info>Auto-sells at Trader</span>
+        <button type="button" class="inv-mark-act" data-mark-act hidden>Clear</button>
+      </div>
       <div class="inv-bag-stage" data-bag-stage>
         <div class="inv-bag-body">
           <div class="inv-bag-tabs" role="tablist" aria-label="Bag filters">
@@ -571,6 +714,7 @@ export function createInventoryUI(options: {
             <button type="button" class="shop-tab active" data-tab="weapon">WEAPON</button>
             <button type="button" class="shop-tab" data-tab="armor">ARMOR</button>
             <button type="button" class="shop-tab" data-tab="misc">MISC</button>
+            <button type="button" class="shop-tab" data-tab="flask">FLASK</button>
           </div>
           <div class="shop-grid" data-shop-grid></div>
           <div class="shop-foot">
@@ -594,6 +738,11 @@ export function createInventoryUI(options: {
   const leftStack = root.querySelector<HTMLElement>(".inv-left-stack")!;
   const paperdollEl = root.querySelector<HTMLElement>(".inv-paperdoll")!;
   const sellWrapEl = root.querySelector<HTMLElement>(".inv-sell-wrap")!;
+  const markBarEl = root.querySelector<HTMLElement>("[data-mark-bar]")!;
+  const markToggleBtn = root.querySelector<HTMLButtonElement>("[data-mark-toggle]")!;
+  const markLblEl = root.querySelector<HTMLElement>("[data-mark-lbl]")!;
+  const markInfoEl = root.querySelector<HTMLElement>("[data-mark-info]")!;
+  const markActBtn = root.querySelector<HTMLButtonElement>("[data-mark-act]")!;
   const bagTabsEl = root.querySelector<HTMLElement>(".inv-bag-tabs")!;
   const leftCol = root.querySelector<HTMLElement>('[data-col="left"]')!;
   const rightCol = root.querySelector<HTMLElement>('[data-col="right"]')!;
@@ -625,12 +774,15 @@ export function createInventoryUI(options: {
   let gold = 0;
   let spinFrame = 0;
   let coinTick = 0;
-  let activeTab: ShopCategory = "weapon";
+  let activeTab: ShopViewTab = "weapon";
   let activeBagTab: BagTab = "all";
   let shopOpen = false;
   let canEquip = true;
   let canTrade = false;
   let suppressCloseUntil = 0;
+  // [Experiment] External UID set for Mark for Sale + Goblin Auto-Sell (never touches BagSlot.meta; Guardrail #4).
+  const markedForSaleUids = new Set<number>();
+  let markSellMode = false;
   root.classList.add("no-trade");
   const stock: Record<ShopCategory, (string | null)[]> = {
     weapon: rollShopStock("weapon", 6, getDiscoveryCtx?.()),
@@ -655,7 +807,9 @@ export function createInventoryUI(options: {
     const imgs = root.querySelectorAll<HTMLImageElement>("img[data-chest]");
     for (const img of imgs) {
       const chest = CHESTS[img.dataset.chest!];
-      if (chest) img.src = chest.frames[spinFrame];
+      if (chest && chest.frames.length > 1) {
+        img.src = chest.frames[spinFrame % chest.frames.length];
+      }
     }
     coinTick = (coinTick + 1) % 24;
     const coinSrc = COIN_FRAMES[Math.min(8, coinTick)];
@@ -676,10 +830,10 @@ export function createInventoryUI(options: {
     if (isChest(itemId)) {
       const chest = CHESTS[itemId];
       const img = document.createElement("img");
-      img.src = chest.frames[spinFrame];
+      img.src = chest.frames[spinFrame % chest.frames.length];
       img.alt = chest.name;
       img.draggable = false;
-      img.dataset.chest = itemId;
+      if (chest.frames.length > 1) img.dataset.chest = itemId;
       return img;
     }
     if (isLoot(itemId)) {
@@ -741,14 +895,14 @@ export function createInventoryUI(options: {
     if (!item && !chest && !loot) return;
 
     const title = item ? item.name : chest ? chest.name : loot.name;
-    const starNum = item ? item.star : loot?.star;
+    const starNum = item ? item.star : chest ? chest.star : loot?.star;
     const subParts: string[] = [];
     if (starNum !== undefined) subParts.push(`${starNum}★`);
     if (item) {
       subParts.push(item.grade);
-      subParts.push(item.category === "weapon" ? "Weapon" : item.slot);
+      subParts.push(item.category === "weapon" ? (item.twoHanded ? "2H Weapon" : "1H Weapon") : item.slot);
     } else if (chest) {
-      subParts.push(`${chest.tier} Chest`);
+      subParts.push(chest.kind === "pack" ? "Loot Bag" : "Corpse / Loot Chest");
     } else if (loot) {
       subParts.push(
         loot.unlockAbility
@@ -769,15 +923,33 @@ export function createInventoryUI(options: {
 
     const chips: { text: string; cls?: string }[] = [];
     if (item) {
+      if (item.category === "weapon") {
+        if (item.basicAttackAoe) {
+          chips.push({ text: "2H · AoE Basic Attacks", cls: "pwr" });
+        } else if (item.twoHanded) {
+          chips.push({ text: "2H · Single-Target Shots", cls: "spd" });
+        } else {
+          chips.push({ text: "1H · Single-Target Atk" });
+        }
+      }
       if (item.stats.hp) chips.push({ text: `+${item.stats.hp} HP` });
       if (item.stats.ep) chips.push({ text: `+${item.stats.ep} EP`, cls: "ep" });
       if (item.stats.power) chips.push({ text: `+${item.stats.power} PWR`, cls: "pwr" });
       if (item.stats.speed) chips.push({ text: `+${item.stats.speed} SPD`, cls: "spd" });
       if (item.stats.energy) chips.push({ text: `+${item.stats.energy} ENR`, cls: "enr" });
       if (item.stats.luck) chips.push({ text: `+${item.stats.luck} LCK`, cls: "lck" });
+    } else if (chest) {
+      const nextParcel = bag.peekParcel(itemId);
+      const qCount = bag.queuedParcelCount(itemId);
+      if (nextParcel?.source) chips.push({ text: `From: ${nextParcel.source}`, cls: "lck" });
+      if (qCount > 1) chips.push({ text: `${qCount} Queued`, cls: "ep" });
+      chips.push({ text: "Tap in Bag to Open", cls: "enr" });
     } else if (loot) {
       if (loot.unlockAbility) chips.push({ text: "Unlocks HUD Slot", cls: "pwr" });
       if (loot.grantGrace) chips.push({ text: `+${loot.grantGrace} Grace`, cls: "pwr" });
+      if (loot.arrowBonusDmg !== undefined) {
+        chips.push({ text: `+${loot.arrowBonusDmg} Bow DMG`, cls: loot.isMasterwork ? "lck" : "pwr" });
+      }
       if (loot.healHp) chips.push({ text: `+${loot.healHp} HP` });
       if (loot.restoreEp) chips.push({ text: `+${loot.restoreEp} EP`, cls: "ep" });
       const fmtDur = (sec: number) => (sec >= 60 ? `${Math.round(sec / 60)}m` : `${sec}s`);
@@ -791,7 +963,9 @@ export function createInventoryUI(options: {
         ? `Combine 3 matching ${item.star}★ copies to forge a stronger ${item.star + 1}★ piece.`
         : "Max star tier (3★) for this grade."
       : chest
-        ? `Tap in bag to open. Contains randomized gear, weapons, or bonus gold.`
+        ? chest.kind === "pack"
+          ? `Tap in Bag to unpack this creature's loot. Protected from Auto-Sell.`
+          : `Tap in Bag to open for rolled gear, material scraps, and gold. Protected from Auto-Sell.`
         : loot.description;
 
     const sellVal = getSellPrice(itemId);
@@ -813,7 +987,7 @@ export function createInventoryUI(options: {
     const head = document.createElement("div");
     head.className = "inv-card-head";
     const nameEl = document.createElement("div");
-    nameEl.className = "inv-card-name";
+    nameEl.className = `inv-card-name${loot?.isMasterwork ? " mw-name" : ""}`;
     nameEl.textContent = title;
     const subEl = document.createElement("div");
     subEl.className = "inv-card-sub";
@@ -924,6 +1098,7 @@ export function createInventoryUI(options: {
     if (open && !canTrade) return;
     const token = ++shopAnimToken;
     shopOpen = open;
+    markBarEl.hidden = open;
     if (!canEquip && !root.hidden) sizePreviewTo2xGamePixels();
     if (open) {
       renderShop();
@@ -1071,6 +1246,183 @@ export function createInventoryUI(options: {
   attachShopDrag(shopCloseBtn, "close", true);
   attachShopDrag(shopHead, "close", false);
 
+  function isSlotProtectedFromMark(itemId: string): boolean {
+    return isProtectedFromAutoSell(itemId, getDiscoveryCtx?.()?.unlocked);
+  }
+
+  function pruneMarkedForSale(): { units: number; totalGold: number; slots: number } {
+    let units = 0;
+    let totalGold = 0;
+    let slots = 0;
+    for (const uid of Array.from(markedForSaleUids)) {
+      const slot = bag.findByUid(uid);
+      if (!slot || slot.qty <= 0 || isSlotProtectedFromMark(slot.id)) {
+        markedForSaleUids.delete(uid);
+        continue;
+      }
+      slots++;
+      units += slot.qty;
+      totalGold += getSellPrice(slot.id) * slot.qty;
+    }
+    return { units, totalGold, slots };
+  }
+
+  function decorateSlotMarkVisual(slotBtn: HTMLElement, marked: boolean) {
+    slotBtn.classList.toggle("marked-sell", marked);
+    const existing = slotBtn.querySelector(".inv-sell-badge");
+    if (marked && !existing) {
+      const badge = document.createElement("span");
+      badge.className = "inv-sell-badge";
+      badge.innerHTML = `<img class="inv-coin" data-coin src="${COIN_FRAMES[Math.min(8, coinTick)]}" alt="">SELL`;
+      slotBtn.appendChild(badge);
+    } else if (!marked && existing) {
+      existing.remove();
+    }
+  }
+
+  function syncMarkBarUI() {
+    const summary = pruneMarkedForSale();
+    markBarEl.hidden = shopOpen;
+    markToggleBtn.classList.toggle("active", markSellMode);
+    markToggleBtn.setAttribute("aria-pressed", markSellMode ? "true" : "false");
+    markLblEl.textContent = markSellMode ? "Done" : "Mark Sell";
+    gridEl.classList.toggle("mark-mode", markSellMode);
+
+    if (summary.slots > 0) {
+      markInfoEl.textContent = `${summary.units} marked · +${summary.totalGold}G`;
+      markInfoEl.classList.add("has-marks");
+      markActBtn.hidden = false;
+      if (canTrade) {
+        markActBtn.textContent = `Sell +${summary.totalGold}G`;
+        markActBtn.classList.add("sell-now");
+      } else {
+        markActBtn.textContent = "Clear";
+        markActBtn.classList.remove("sell-now");
+      }
+    } else {
+      markInfoEl.textContent = markSellMode ? "Tap or drag slots to tag" : "Auto-sells at Trader";
+      markInfoEl.classList.remove("has-marks");
+      markActBtn.hidden = true;
+      markActBtn.classList.remove("sell-now");
+    }
+  }
+
+  function executeBatchSellMarked(): boolean {
+    const summary = pruneMarkedForSale();
+    if (summary.slots <= 0) return false;
+    let unitsSold = 0;
+    let earnedGold = 0;
+    for (const uid of Array.from(markedForSaleUids)) {
+      const slot = bag.findByUid(uid);
+      markedForSaleUids.delete(uid);
+      if (!slot || slot.qty <= 0 || isSlotProtectedFromMark(slot.id)) continue;
+      const unitPrice = getSellPrice(slot.id);
+      const removed = bag.removeByUid(uid);
+      if (removed > 0) {
+        unitsSold += removed;
+        earnedGold += removed * unitPrice;
+      }
+    }
+    if (unitsSold <= 0) return false;
+    applyGoldDelta(earnedGold);
+    note = STRINGS.camp.autoSold(unitsSold, earnedGold);
+    onAutoSell?.(unitsSold, earnedGold);
+    onChange();
+    if (!root.hidden) refresh();
+    return true;
+  }
+
+  markToggleBtn.onclick = () => {
+    markSellMode = !markSellMode;
+    sfx.play("ui_click", 0.65);
+    refresh();
+  };
+
+  markActBtn.onclick = () => {
+    if (canTrade) {
+      markSellMode = false;
+      executeBatchSellMarked();
+    } else {
+      markedForSaleUids.clear();
+      sfx.play("ui_click", 0.55);
+      refresh();
+    }
+  };
+
+  // Capture-phase tap & drag-paint handler across Bag slots when Mark Sell mode is active.
+  gridEl.addEventListener(
+    "pointerdown",
+    e => {
+      if (!markSellMode) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      const firstBtn = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-slot-uid]");
+      if (!firstBtn) return;
+      e.stopPropagation();
+      e.preventDefault();
+
+      const pointerId = e.pointerId;
+      try {
+        gridEl.setPointerCapture(pointerId);
+      } catch {
+        // Ignore synthetic capture failures
+      }
+      const visitedUids = new Set<number>();
+      let paintMark: boolean | null = null;
+
+      const visitSlotEl = (slotEl: HTMLElement | null, isInitialTap: boolean) => {
+        if (!slotEl || !gridEl.contains(slotEl)) return;
+        const uid = Number(slotEl.dataset.slotUid);
+        if (!Number.isFinite(uid) || visitedUids.has(uid)) return;
+        visitedUids.add(uid);
+        const slot = bag.findByUid(uid);
+        if (!slot || slot.qty <= 0) return;
+        if (isSlotProtectedFromMark(slot.id)) {
+          if (isInitialTap) {
+            sfx.play("ui_click", 0.45);
+            onBlockedAction?.(STRINGS.camp.protectedFromSell);
+          }
+          return;
+        }
+        if (paintMark === null) {
+          paintMark = !markedForSaleUids.has(uid);
+        }
+        const changed = paintMark ? !markedForSaleUids.has(uid) : markedForSaleUids.has(uid);
+        if (paintMark) markedForSaleUids.add(uid);
+        else markedForSaleUids.delete(uid);
+        if (changed) {
+          decorateSlotMarkVisual(slotEl, paintMark);
+          syncMarkBarUI();
+          sfx.play("ui_click", 0.5);
+        }
+      };
+
+      visitSlotEl(firstBtn, true);
+
+      const onMove = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
+        ev.preventDefault();
+        const hit = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>("[data-slot-uid]") ?? null;
+        visitSlotEl(hit, false);
+      };
+      const finish = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", finish);
+        window.removeEventListener("pointercancel", finish);
+        try {
+          if (gridEl.hasPointerCapture(pointerId)) gridEl.releasePointerCapture(pointerId);
+        } catch {
+          // Ignore release failures
+        }
+        suppressCloseUntil = performance.now() + 240;
+      };
+      window.addEventListener("pointermove", onMove, { passive: false });
+      window.addEventListener("pointerup", finish);
+      window.addEventListener("pointercancel", finish);
+    },
+    true
+  );
+
   for (const tabBtn of bagTabs) {
     tabBtn.onclick = () => {
       const next = tabBtn.dataset.bagTab as BagTab;
@@ -1084,13 +1436,15 @@ export function createInventoryUI(options: {
 
   for (const tabBtn of shopTabs) {
     tabBtn.onclick = () => {
-      activeTab = tabBtn.dataset.tab as ShopCategory;
+      activeTab = tabBtn.dataset.tab as ShopViewTab;
       shopTabs.forEach(t => t.classList.toggle("active", t === tabBtn));
+      sfx.play("ui_click", 0.55);
       renderShop();
     };
   }
 
   shopRefreshBtn.onclick = () => {
+    if (activeTab === "flask") return;
     if (gold < REFRESH_COST) {
       shopNote = `Need ${REFRESH_COST}G to refresh.`;
       shopNoteEl.textContent = shopNote;
@@ -1102,7 +1456,98 @@ export function createInventoryUI(options: {
     renderShop();
   };
 
+  function renderFlaskShop() {
+    shopGrid.classList.add("flask-view");
+    shopRefreshBtn.hidden = true;
+    const fs = getFlaskState?.() ?? { unlocked: false, potencyLvl: 0, costLvl: 0 };
+    const pIdx = Math.min(FLASK_POTENCY_TIERS.length - 1, Math.max(0, fs.potencyLvl));
+    const cIdx = Math.min(FLASK_COST_TIERS.length - 1, Math.max(0, fs.costLvl));
+    const curP = FLASK_POTENCY_TIERS[pIdx];
+    const nextP = FLASK_POTENCY_TIERS[pIdx + 1];
+    const curC = FLASK_COST_TIERS[cIdx];
+    const nextC = FLASK_COST_TIERS[cIdx + 1];
+
+    if (!fs.unlocked) {
+      shopNoteEl.textContent = "Find & unlock Golden Flask Relic in Bag first.";
+    } else {
+      shopNoteEl.textContent = shopNote;
+    }
+
+    const makeFlaskCard = (opts: {
+      title: string;
+      detail: string;
+      cost: number | null;
+      maxLabel: string;
+      kind: "potency" | "cost";
+    }) => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "flask-upg-card";
+      const canBuy = fs.unlocked && opts.cost !== null && gold >= opts.cost;
+      card.disabled = !canBuy;
+      const buyHtml = !fs.unlocked
+        ? "LOCKED"
+        : opts.cost === null
+          ? opts.maxLabel
+          : `<img class="inv-coin" data-coin src="${COIN_FRAMES[Math.min(8, coinTick)]}" alt="G"><span>${opts.cost}</span>`;
+      card.innerHTML = `
+        <div class="flask-upg-ico"><img src="./hud/golden-potion.png" alt=""></div>
+        <div class="flask-upg-mid">
+          <b>${opts.title}</b>
+          <small>${opts.detail}</small>
+        </div>
+        <div class="flask-upg-buy">${buyHtml}</div>
+      `;
+      card.onclick = () => {
+        if (!fs.unlocked || opts.cost === null) return;
+        if (gold < opts.cost) {
+          shopNote = `Not enough gold (need ${opts.cost}G).`;
+          shopNoteEl.textContent = shopNote;
+          return;
+        }
+        if (!onBuyFlaskUpgrade?.(opts.kind)) return;
+        applyGoldDelta(-opts.cost);
+        sfx.play("combine_upgrade");
+        shopNote =
+          opts.kind === "potency"
+            ? `Upgraded Flask Potency (-${opts.cost}G)!`
+            : `Reduced Flask Sip Cost (-${opts.cost}G)!`;
+        onChange();
+        renderShop();
+      };
+      return card;
+    };
+
+    const potencyCard = makeFlaskCard({
+      title: `Restore Amount · Lv.${pIdx + 1}/${FLASK_POTENCY_TIERS.length}`,
+      detail: nextP
+        ? `+${curP.hp} HP / +${curP.ep} EP → +${nextP.hp} HP / +${nextP.ep} EP`
+        : `MAX · Restores +${curP.hp} HP & +${curP.ep} EP`,
+      cost: curP.upgradeCost,
+      maxLabel: "MAX",
+      kind: "potency",
+    });
+
+    const costCard = makeFlaskCard({
+      title: `Sip Gold Cost · Lv.${cIdx + 1}/${FLASK_COST_TIERS.length}`,
+      detail: nextC
+        ? `${curC.sipCost}G → ${nextC.sipCost}G / sip (min ${GOLDEN_POTION_MIN_COST}G)`
+        : `MIN FLOOR · ${curC.sipCost}G / sip`,
+      cost: curC.upgradeCost,
+      maxLabel: `MIN ${GOLDEN_POTION_MIN_COST}G`,
+      kind: "cost",
+    });
+
+    shopGrid.replaceChildren(potencyCard, costCard);
+  }
+
   function renderShop() {
+    if (activeTab === "flask") {
+      renderFlaskShop();
+      return;
+    }
+    shopGrid.classList.remove("flask-view");
+    shopRefreshBtn.hidden = false;
     shopNoteEl.textContent = shopNote;
     const offers = stock[activeTab];
     const cards: HTMLButtonElement[] = [];
@@ -1127,7 +1572,7 @@ export function createInventoryUI(options: {
         card.title = item
           ? `${item.name} (${item.star}★) ${formatStats(id)} — ${price}G`
           : chest
-            ? `${chest.name} — ${price}G`
+            ? `${chest.name} (${chest.star}★) — ${price}G`
             : `${loot.name} (${loot.description}) — ${price}G`;
         art.appendChild(renderIcon(id));
         if (loot?.unlockAbility) {
@@ -1143,7 +1588,7 @@ export function createInventoryUI(options: {
           tag.textContent = "GRACE";
           art.appendChild(tag);
         }
-        const starVal = item ? item.star : loot?.star;
+        const starVal = item ? item.star : chest ? chest.star : loot?.star;
         if (starVal !== undefined) {
           const star = document.createElement("span");
           star.className = "inv-star";
@@ -1299,7 +1744,7 @@ export function createInventoryUI(options: {
           ghostTag.hidden = true;
           ghost.appendChild(ghostTag);
           ghost.appendChild(renderIcon(itemId));
-          const starVal = ITEMS[itemId]?.star ?? LOOT[itemId]?.star;
+          const starVal = ITEMS[itemId]?.star ?? CHESTS[itemId]?.star ?? LOOT[itemId]?.star;
           if (starVal !== undefined) {
             const star = document.createElement("span");
             star.className = "inv-star";
@@ -1366,12 +1811,13 @@ export function createInventoryUI(options: {
           onChange();
           refresh();
         } else if (droppedOutside) {
+          const droppedParcels = isChest(itemId) ? bag.dequeueParcels(itemId, live.qty) : undefined;
           const taken = bag.removeByUid(slotUid);
           if (taken <= 0) return;
           const dropName = ITEMS[itemId]
             ? `${ITEMS[itemId].name} (${ITEMS[itemId].star}★)`
             : CHESTS[itemId]?.name ?? LOOT[itemId]?.name ?? itemId;
-          onDropItem?.(itemId, taken);
+          onDropItem?.(itemId, taken, droppedParcels);
           note = `Dropped ${dropName}${taken > 1 ? ` ×${taken}` : ""}`;
           onChange();
           refresh();
@@ -1430,8 +1876,8 @@ export function createInventoryUI(options: {
     }, 620);
   }
 
-  function triggerCombine(itemId: string): boolean {
-    const res = combineThree(bag, itemId, equipped);
+  function triggerCombine(itemId: string, preferredBagUid?: number): boolean {
+    const res = combineThree(bag, itemId, equipped, preferredBagUid);
     if (!res) return false;
     const nextItem = ITEMS[res.created];
     sfx.playCombine(nextItem?.star ?? 1);
@@ -1469,12 +1915,12 @@ export function createInventoryUI(options: {
       attachHoldOrTap(btn, id, () => {
         if (matched && triggerCombine(id)) return;
         if (!canEquip) {
-          onBlockedAction?.("Equip gear at Camp.");
+          onBlockedAction?.(STRINGS.camp.equipAtCamp);
           return;
         }
         if (!bag.canAdd(id, 1)) {
           note = "Bag is full.";
-          onBlockedAction?.("Bag is full!");
+          onBlockedAction?.("Bag Full");
           refresh();
           return;
         }
@@ -1486,9 +1932,11 @@ export function createInventoryUI(options: {
         refresh();
       });
     } else if (slot === "weapon2" && equipped.weapon1 && ITEMS[equipped.weapon1]?.twoHanded) {
-      // Two-handed bow: off-hand shows a dimmed ghost of the bow and stays locked.
+      // Two-handed weapons (2H polearms/melee & 2H bows): off-hand shows a dimmed ghost and stays locked.
       btn.classList.add("eq-locked");
-      btn.title = "Two-handed bow uses both hands";
+      btn.title = ITEMS[equipped.weapon1]?.basicAttackAoe
+        ? "Two-handed weapon uses both hands (basic attacks cleave in AoE)"
+        : "Two-handed weapon uses both hands";
       const ghost = renderIcon(equipped.weapon1);
       ghost.style.opacity = "0.35";
       btn.appendChild(ghost);
@@ -1531,8 +1979,9 @@ export function createInventoryUI(options: {
       const availStackH = Math.max(220, (root.clientHeight || window.innerHeight) - padTop - padBottom);
       const paperH = canEquip ? (paperdollEl.offsetHeight || 226) + 3 : 0;
       const sellH = canTrade ? (sellWrapEl.offsetHeight || 48) + 3 : 0;
+      const markH = shopOpen ? 0 : (markBarEl.offsetHeight || 28) + 3;
       const tabsH = bagTabsEl.offsetHeight || 42;
-      availGridH = availStackH - paperH - sellH - tabsH - 2;
+      availGridH = availStackH - paperH - sellH - markH - tabsH - 2;
     }
     const fitRows = Math.max(2, Math.floor((Math.max(0, availGridH) - gridPadY + gap) / (slotSz + gap)));
     // Adaptive row display:
@@ -1606,6 +2055,7 @@ export function createInventoryUI(options: {
     const combinable = findCombinableGroups(bag, equipped);
     const matchBagUidSet = new Set(combinable.flatMap(g => g.bagUids));
     const matchEquipSet = new Set(combinable.flatMap(g => g.equippedSlots));
+    syncMarkBarUI();
 
     // Sync active bag tab state + green combine dots when matches exist in a tab.
     for (const tabBtn of bagTabs) {
@@ -1651,18 +2101,46 @@ export function createInventoryUI(options: {
         btn.dataset.slotUid = String(entry.uid);
         if (activeDragUid === entry.uid) btn.classList.add("dragging");
       }
+      if (entry && id) {
+        if (markedForSaleUids.has(entry.uid)) {
+          decorateSlotMarkVisual(btn, true);
+        } else if (markSellMode && isSlotProtectedFromMark(id)) {
+          btn.classList.add("sell-protected");
+        }
+      }
       if (entry && id && isChest(id)) {
         const chest = CHESTS[id];
-        btn.classList.add("filled", "chest-slot");
-        if (id.includes("red")) btn.classList.add("chest-red");
-        else if (id.includes("prismatic")) btn.classList.add("chest-prism");
-        btn.title = `${chest.name}${entry.qty > 1 ? ` ×${entry.qty}` : ""} (tap to open${canTrade ? `, drag to sell for ${chest.sellPrice}G each` : ", drag out to drop"})`;
-        btn.appendChild(renderIcon(id));
-        for (const cls of ["s1", "s2", "s3"]) {
-          const sp = document.createElement("span");
-          sp.className = `chest-spark ${cls}`;
-          btn.appendChild(sp);
+        const isPack = isMaterialPack(id);
+        btn.classList.add("filled", isPack ? "pack-slot" : "chest-slot");
+        if (isPack) {
+          if (chest.star >= 1) btn.classList.add(`pack-q${chest.star}`);
+        } else if (id.includes("iron")) {
+          btn.classList.add("chest-iron");
+        } else if (id.includes("red")) {
+          btn.classList.add("chest-red");
+        } else if (id.includes("prismatic")) {
+          btn.classList.add("chest-prism");
         }
+        const nextSrc = bag.peekParcel(id)?.source;
+        btn.title = `${chest.name} (${chest.star}★)${entry.qty > 1 ? ` ×${entry.qty}` : ""}${nextSrc ? ` · ${nextSrc}` : ""} (tap to open${canTrade ? `, drag to sell for ${chest.sellPrice}G each` : ", drag out to drop"})`;
+        btn.appendChild(renderIcon(id));
+        if (isPack) {
+          const tag = document.createElement("span");
+          tag.className = "inv-cons-tag pack";
+          tag.textContent = "LOOT";
+          btn.appendChild(tag);
+        } else {
+          for (const cls of ["s1", "s2", "s3"]) {
+            const sp = document.createElement("span");
+            sp.className = `chest-spark ${cls}`;
+            btn.appendChild(sp);
+          }
+        }
+        const star = document.createElement("span");
+        star.className = "inv-star";
+        star.style.color = STAR_COLOR[chest.star];
+        star.textContent = `${chest.star}★`;
+        btn.appendChild(star);
         if (entry.qty > 1) {
           const qty = document.createElement("span");
           qty.className = "inv-qty";
@@ -1670,18 +2148,27 @@ export function createInventoryUI(options: {
           btn.appendChild(qty);
         }
         attachDragToSell(btn, entry.uid, id, () => {
+          if (!bag.findByUid(entry.uid)) return;
+          const queued = bag.dequeueParcel(id);
           if (bag.removeByUid(entry.uid, 1) <= 0) return;
           sfx.play("chest_open");
-          const reward = openChest(id, getDiscoveryCtx?.());
-          const gained: string[] = [];
-          let spilledCount = 0;
+          const reward = queued ?? openChest(id, getDiscoveryCtx?.());
+          const groupedCounts = new Map<string, number>();
           for (const itemId of reward.items) {
-            const { spilled } = bag.addOrSpill(itemId, 1, onOverflowDrop ?? onDropItem);
+            groupedCounts.set(itemId, (groupedCounts.get(itemId) ?? 0) + 1);
+          }
+          const gained: string[] = [];
+          const addedItems: { id: string; qty: number }[] = [];
+          let spilledCount = 0;
+          for (const [itemId, count] of groupedCounts) {
+            const { added, spilled } = bag.addOrSpill(itemId, count, onOverflowDrop ?? onDropItem);
+            if (added > 0) addedItems.push({ id: itemId, qty: added });
             spilledCount += spilled;
             const it = ITEMS[itemId];
             const lt = LOOT[itemId];
             const ch = CHESTS[itemId];
-            const name = it ? `${it.name} (${it.star}★)` : lt ? lt.name : ch ? ch.name : itemId;
+            const baseName = it ? `${it.name} (${it.star}★)` : lt ? lt.name : ch ? ch.name : itemId;
+            const name = count > 1 ? `${baseName} ×${count}` : baseName;
             gained.push(spilled > 0 ? `${name} (ground)` : name);
           }
           if (reward.gold > 0) {
@@ -1691,8 +2178,15 @@ export function createInventoryUI(options: {
           note = gained.length
             ? `Opened ${chest.name}: ${gained.join(", ")}`
             : `Opened ${chest.name}: empty!`;
+          onOpenContainer?.({
+            containerId: id,
+            items: addedItems,
+            gold: reward.gold,
+            spilled: spilledCount,
+            source: queued?.source,
+          });
           if (spilledCount > 0) {
-            onBlockedAction?.(`Bag full · Spilled ${spilledCount} chest reward${spilledCount > 1 ? "s" : ""} on ground`);
+            onBlockedAction?.(`Bag Full · +${spilledCount} Ground`);
           }
           onChange();
           refresh();
@@ -1724,20 +2218,25 @@ export function createInventoryUI(options: {
             btn.classList.add("cons-raw");
             tag.className = "inv-cons-tag raw";
             tag.textContent = "RAW";
-          } else if (loot.isDrink) {
-            btn.classList.add("cons-ep");
-            tag.className = "inv-cons-tag ep";
-            tag.textContent = "EP";
-          } else if (loot.isFood) {
-            btn.classList.add("cons-hp");
-            tag.className = "inv-cons-tag hp";
-            tag.textContent = "HP";
-          } else {
+          } else if (loot.powerBoostSec || loot.speedBoostSec) {
             btn.classList.add("cons-buff");
             tag.className = "inv-cons-tag buff";
             tag.textContent = "BUFF";
+          } else if (loot.isDrink || (!loot.isFood && loot.restoreEp && !loot.healHp)) {
+            btn.classList.add("cons-ep");
+            tag.className = "inv-cons-tag ep";
+            tag.textContent = "EP";
+          } else {
+            btn.classList.add("cons-hp");
+            tag.className = "inv-cons-tag hp";
+            tag.textContent = "HP";
           }
           if (loot.star !== undefined) btn.classList.add(`cons-q${loot.star}`);
+          btn.appendChild(tag);
+        } else if (loot.isMasterwork) {
+          const tag = document.createElement("span");
+          tag.className = "inv-cons-tag mw";
+          tag.textContent = "MW";
           btn.appendChild(tag);
         } else if (loot.isFuel || loot.isKindling) {
           const tag = document.createElement("span");
@@ -1795,11 +2294,11 @@ export function createInventoryUI(options: {
         star.textContent = `${item.star}★`;
         btn.appendChild(star);
         attachDragToSell(btn, entry.uid, id, () => {
-          if (isMatched && triggerCombine(id)) return;
+          if (isMatched && triggerCombine(id, entry.uid)) return;
           if (!canEquip) {
             sfx.play("ui_click", 0.55);
-            note = "Equip gear at Camp.";
-            onBlockedAction?.("Equip gear at Camp.");
+            note = STRINGS.camp.equipAtCamp;
+            onBlockedAction?.(STRINGS.camp.equipAtCamp);
             return;
           }
           const live = bag.findByUid(entry.uid);
@@ -1821,7 +2320,7 @@ export function createInventoryUI(options: {
             const { spilled } = bag.addOrSpill(offhandId, 1, onOverflowDrop ?? onDropItem);
             if (spilled > 0) {
               const offName = ITEMS[offhandId]?.name ?? offhandId;
-              onBlockedAction?.(`Bag full · Spilled ${offName} on ground`);
+              onBlockedAction?.(`Bag Full · ${offName} Dropped`);
             }
           }
           sfx.play("equip_gear");
@@ -1854,6 +2353,7 @@ export function createInventoryUI(options: {
 
   const setInvVisible = (open: boolean) => {
     if (!open) {
+      markSellMode = false;
       closeItemCard();
       setShopOpen(false);
     }
@@ -1899,8 +2399,9 @@ export function createInventoryUI(options: {
     isOpen() {
       return !root.hidden;
     },
-    addItem(itemId: string) {
-      if (bag.add(itemId, 1) <= 0) return false;
+    addItem(itemId: string, parcel?: ContainerParcel) {
+      const ok = isChest(itemId) ? bag.addContainer(itemId, parcel) : bag.add(itemId, 1) > 0;
+      if (!ok) return false;
       note = isChest(itemId)
         ? `Picked up ${CHESTS[itemId].name}`
         : isLoot(itemId)
@@ -1949,6 +2450,15 @@ export function createInventoryUI(options: {
       canTrade = allowed;
       root.classList.toggle("no-trade", !canTrade);
       if (!canTrade && shopOpen) setShopOpen(false, false);
+      if (!root.hidden) refresh();
+    },
+    tryAutoSellNearTrader() {
+      if (markSellMode || markedForSaleUids.size === 0) return false;
+      return executeBatchSellMarked();
+    },
+    clearMarkedForSale() {
+      markedForSaleUids.clear();
+      markSellMode = false;
       if (!root.hidden) refresh();
     },
     restockShop() {

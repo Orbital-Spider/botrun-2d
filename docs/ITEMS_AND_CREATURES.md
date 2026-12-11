@@ -7,19 +7,19 @@ Read this file when adding or tuning mobs, NPCs, drop tables, scraps, chests, go
 - **Drop pacing:** Wildlife and chest drop rates are restrained (`50%` reduced from early alpha). Any mob can drop a chest at low odds, and plain `Feather` also drops occasionally from weak/mid random loot pools and chests.
 - **Gold & pack drop scaling:** Solo baseline wildlife drops usable/tradeable loot while **Human Bandits, Brown Bears, and Walking Toadstools** always drop Gold. Under the next-up `EPB` horde overhaul, **Lucky Treasure Mobs** also drop bonus Gold/Chests, and `Count > 1` packs scale down per-minion item/intact-gear drop odds ($1 / \text{Count}^{0.75}$) while consolidating pack value into larger Gold drops so `200`-slot bags don't spam-overflow (`[Open]` exact values/sinks).
 - **`EPB` & shared 4-stat creature scaling *(see [docs/WORLD_AND_PVE.md](WORLD_AND_PVE.md))*:** Live build still uses baseline species ranges below; next-up `EPB` overhaul puts all NPCs/wildlife on the player's `stats.ts` 4-stat engine (`Level` + `+3 SP` across `PWR/SPD/ENR/LCK`), dresses humanoids via virtual Shop gold (allowing armed NPCs to cast `~0.6s`-telegraphed weapon specials at higher EP costs with a `≤2–3` horde cast cap), and upgrades wildlife via `0★–3★` **Mutations**.
-- **`0★–3★` corpse chests & animal material packs:** Defeated armed enemies drop `1` **`0★–3★` Chest** (`0★ Wooden` → `1★ Iron/Reinforced` → `2★ Red & Gold` → `3★ Prismatic`, tiered by worn gear value); defeated wildlife drops a **`0★–3★` Material Pack / Box** holding **that exact creature's materials/food** (e.g., Chicken pack always yields `Feathers` / `Egg` / `Raw Chicken`).
+- **`0★–3★` corpse chests & animal loot bags:** Defeated armed enemies drop `1` **`0★–3★` Chest** (`0★ Wooden` → `1★ Ironbound` → `2★ Red & Gold` → `3★ Prismatic`, by worn gear value); defeated wildlife drops a **`0★–3★` Loot Bag** (`LOOT` tag in Bag) holding **that creature's materials/food** (Chicken → `10–20 Feathers` + rolled `Egg`/`Raw Chicken`), pulsing inside a golden bubble aura with drop chime SFX & starburst VFX.
   - **Pickup & Inventory opening:** Left alone, the Bot randomly grabs `50%` of containers; active players collect `100%` via `Swipe` / `Tap` (`MENU` switch `[Experiment]`). Both stack cleanly in the **Bag** and **open inside Inventory**.
 
 | Creature / NPC | Zone & Spawn Role | Behavior & Combat Profile | Characteristic Drops |
 | :--- | :--- | :--- | :--- |
-| **Chicken** | Meadow (`6` camp-area slots + meadow pool) | Passive small 4-dir mob; reacts within `60px` (`18–26 HP`, `1–3 dmg`, `5–7 XP`); vanishes in white feather burst | Always `2–4 Feathers` *(plain crafting material)*; `45%` `Raw Chicken` *(4-tier cook)*; `30%` `Egg` *(raw small HP or 4-tier `Scrambled Eggs`)* (`× DropRateMult`, cap `95%`) |
+| **Chicken** | Meadow (`6` camp-area slots + meadow pool) | Passive small 4-dir mob; reacts within `60px` (`18–26 HP`, `1–3 dmg`, `5–7 XP`); vanishes in white feather burst | Always `10–20 Feathers` *(plain crafting material)*; `45%` `Raw Chicken` *(4-tier cook)*; `30%` `Egg` *(raw small HP or 4-tier `Scrambled Eggs`)* (`× DropRateMult`, cap `95%`) |
 | **Farm Pig** | Meadow wildlife | Low-tier meadow creature | `Pork Chops` *(high-HP cooked camp food)* |
 | **Meadow Cow** | Meadow wildlife | Passive/low-tier meadow creature | `Fresh Milk` *(restores EP)* |
 | **Forest Slime** | Meadow / Forest | Low/mid creature | `Slime Gel` *(`10m` Haste consumable buff)* |
 | **Wild Boar** | Meadow / Forest | Mid creature | `Boar Tusk` *(`10m` `+5 PWR` consumable buff)* |
 | **Walking Toadstool** | Forest *(special)* | Weird forest mob | `Glowing Shroom Cap` *(`10m` Frenzy consumable buff)*, **Gold** |
 | **Wild Wolf** | Forest wildlife | Aggressive hunter | `Wolf Meat` *(cookable camp food)* |
-| **Forest Spider** | Forest wildlife | Forest creature | `Spider Silk` |
+| **Forest Spider** | Forest wildlife | Forest creature | `Spider Silk` *(crafting material; non-consumable)* |
 | **Brown Bear** | Forest mini-boss | `3×` stronger; lean vs alpha variants challenge up to ~`Lv. 10` | `Bear Fur` *(high value)*, **Gold**, reliable **HUD Artifact / Grace** drop source |
 | **Human Bandit** | Rare road encounter | Wears randomized Cloth gear & starter weapons; early grassland/forest stat range | **Gold**, reliable **HUD Artifact / Grace** source, worn gear (`30%–55%` intact, else material scraps) |
 | **Goblin Trader + Mule** | Random camps (`5–20m`) & off-road crossings | Friendly shorter green goblin + separate pack-mule sprite; spoken English quips | Proximity `Trade` button enables Inventory **Shop drawer** (`52/30/14/4%` `0★–3★` gear odds + `LCK`) & **Sell Area** |
@@ -32,18 +32,18 @@ At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact 
 | Material / Source | Resulting Item | Crafting & Camp Uses |
 | :--- | :--- | :--- |
 | **Cloth** | `Battle Scraps` (`Linen Rag`, `Bound Cloth`, `Burlap Rag`) | Campfire kindling (`5` kindling lights a cold fire) |
-| **Wood** *(wooden weapons, axe/hammer hafts, humanoids, wood mobs, future woodcutting `[Deferred]`)* | `Wood Scraps` | `0★` Wooden Arrow tip; campfire kindling |
-| **Stone** *(common trash drop from low-tier mobs/animals, rock mobs, stone hammers)* | `Stone` *(replaces rusty tip)* | `1★` Stone-Tipped Arrow tip |
+| **Wood** *(tree woodcutting minigame, wooden weapons, axe/hammer hafts, humanoids, wood mobs)* | `Wood Scraps` *(+ `Firewood` from trees & firewood stacks)* | `0★` Wooden Arrow tip; campfire kindling |
+| **Stone** *(tap-and-hold loose roadside rocks, low-tier mobs/animals, chests, stone hammers)* | `Stone` (`loot-stone`, replaces rusty tip) | `1★` Stone-Tipped Arrow tip |
 | **Rusty Metal** *(e.g., `Rusty Shank`)* | `Rusty Metal Scraps` | Trade / scrap recycle |
 | **Clean Iron / Metal** | `Metal Scraps` | `2★` Metal-Tipped Arrow tip |
-| **Bronze** *(low-chance random drop for now; Bronze gear `[Deferred]`)* | `Bronze` / `Bronze Scraps` | `3★` Bronze-Tipped Arrow tip |
+| **Bronze** *(low-chance drop from Bandits, Bears, Toadstools & Red/Prismatic chests; Bronze gear `[Deferred]`)* | `Bronze` (`loot-bronze`) | `3★` Bronze-Tipped Arrow tip |
 | **Leather** | `Leather Scraps` | Future leather crafting / repairs |
 
 ## Chests, Relics & Consumables
 
-- **Unopened Chests & Material Packs (`0★–3★`):** Stack in Bag by container type and star tier until tapped inside **Inventory** while running or at camp:
-  - **Armed-Enemy Chests (`0★–3★`):** **`0★` Wooden** → **`1★` Iron / Reinforced** *(new tier)* → **`2★` Red and Gold** → **`3★` Prismatic** *(top; reliable HUD Artifact & `Grace` source)*.
-  - **Wildlife Material Packs (`0★–3★`):** Package/box containers queuing the killed animals' actual crafting/food drops (e.g., Chicken `Feathers`/`Eggs`, Wolf `Wolf Meat`, Bear `Bear Fur`).
+- **Unopened Chests & Loot Bags (`0★–3★`, `≤ 8` stacked Bag slots via external FIFO queues):** Stack in Bag by container type and star tier (protected from `Mark Sell` Auto-Sell) until tapped inside **Inventory** while running or at camp:
+  - **Armed-Enemy Chests (`0★–3★`):** **`0★` Wooden Chest** → **`1★` Ironbound Chest** → **`2★` Red & Gold Chest** → **`3★` Prismatic Chest** *(tiered by worn gear gold value; reliable HUD Artifact & `Grace` source)*.
+  - **Wildlife Loot Bags (`0★–3★`, `LOOT` tag):** **`0★` Forager Loot Bag** → **`1★` Hunter Loot Bag** → **`2★` Prime Loot Bag** → **`3★` Alpha Loot Bag**, queuing each killed creature's guaranteed signature materials/food (+ Bear/Toadstool Gold).
 - **HUD Artifacts & Grace Feathers:** `Gold Shots Relic` (`Gold Shots`), `Golden Flask` (`Golden Potion`), and `Divine Rescue Seal` (`Divine Rescue`) plus stackable `Grace Feather` (`+1 Grace` when tapped in bag; duplicates of unlocked artifacts sell to the Trader) drop reliably from Brown Bears, Human Bandits, and Prismatic chests, with a tiny lucky chance from any mob (even `Lv. 1` pigs), Wooden/Red chests, and Trader `MISC` stock.
 - **Food, Drinks & Buffs:**
   - *Raw → Campfire-cooked (`0★ Lukewarm` / `1★ Charred` / `2★ Savory` / `3★ Golden Feast`, or Burned):* `Wolf Meat`, `Pork Chops`, `Raw Chicken`, and `Egg` → `Scrambled Eggs` (`Egg` is also edible raw for small HP).
@@ -65,10 +65,12 @@ At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact 
 | **Feet** (`boots`) | `Cloth Straps` | `Cloth Shoes` | `Thick Cloth Shoes` | `Thick Padded Cloth Shoes` |
 
 - **Weapons & Arrows (`game/experiment/data/items.ts` & `data/loot.ts`):**
-  - *1H Melee (dual-wieldable across `W1`/`W2`; full **`0★ → 3★` combine chains** for every weapon queued next — live build stops at `0★/1★` on most melee):*
-    - Clubs/blunt (`Wooden Club`, `Reinforced Club`, `Stone Hammer`, `Spiked Mace`) → `Crushing Blow` (`60 EP`, `6s` CD, AoE slam); blades/shanks (`Rusty Shank`, `Iron Dagger`) → `Flurry Stab` (`42 EP`, `4s` CD, burst + `3s` Haste); heavy blades/polearms (`Iron Hatchet`, `Shortsword`, `Iron Trident`) → `Whirlwind Cleave` (`54 EP`, `5s` CD, AoE sweep). *(`Power Strike` VFX is built and reserved.)*
-  - *2H Bows (`4`, `twoHanded`):* `0★ Short Bow` → `1★ Recurve Bow` → `2★ Hunting Bow` → `3★ Reinforced Longbow` (3-of-a-kind combine; final `1★–3★` naming `[Open]`). Grants `W1` `Piercing Shot` (`48 EP`, `4.5s` CD, `155px`) + `W2` `Shot` (`0 EP`, `122px`).
-  - *Arrows (`0★–3★` + same-star **Masterwork** — live build still names `1★` Rusty / `3★` Masterwork, updating next):* `0★` **Wood-Tipped Arrow** (`+2`), `1★` **Stone-Tipped Arrow** (`+4`), `2★` **Metal-Tipped Arrow** (`+7`), `3★` **Bronze-Tipped Arrow** (`+10`). Workbench **all-Perfect** crafts a **Masterwork** version at the *same* star (colored name + bonus damage); stackable in `Weapons` tab, highest-damage loaded first, never combines.
+  - *1H Melee (`24` items, dual-wieldable across `W1`/`W2`, **single-target basic attacks**, full **`0★ → 3★` combine chains** `weapon-{club|shank|hammer|mace|axe|sword}-{0..3}`):*
+    - Clubs/blunt (`Wooden Club`..`Heavy Ironbound Club`, `Stone Hammer`..`Forged War Hammer`, `Spiked Mace`..`Tempered War Mace`) → single-target basic attacks + `Crushing Blow` (`60 EP`, `6s` CD, AoE slam).
+    - Light blades (`Rusty Shank`..`Fine Stiletto`) → single-target basic attacks + `Flurry Stab` (`42 EP`, `4s` CD, burst + `3s` Haste); heavy 1H blades (`Iron Hatchet`..`Tempered Battle Axe`, `Shortsword`..`Tempered Knight Sword`) → single-target basic attacks + `Whirlwind Cleave` (`54 EP`, `5s` CD, AoE sweep; `Power Strike` VFX reserved).
+  - *2H Melee Polearms (`4`, `twoHanded`, `basicAttackAoe: true`, `weapon-spear-{0..3}`):* `0★ Iron Trident` → `1★ Barbed Trident` → `2★ Steel War Trident` → `3★ Champion Trident` (occupies both hands, locking `W2`; upgrades regular basic swings into **AoE Cleave** + `W1` `Whirlwind Cleave`).
+  - *2H Bows (`4`, `twoHanded`, `basicAttackAoe: false`):* `0★ Short Bow` → `1★ Recurve Bow` → `2★ Hunting Bow` → `3★ Reinforced Longbow` (3-of-a-kind combine; final `1★–3★` naming `[Open]`). **Single-target** regular `W2` `Shot` (`0 EP`, `122px`) + piercing/AoE `W1` skills like `Piercing Shot` (`48 EP`, `4.5s` CD, `155px` line).
+  - *Arrows (`0★–3★` + same-star **Masterwork**):* `0★` **Wood-Tipped Arrow** (`+2`, MW `+4`), `1★` **Stone-Tipped Arrow** (`+4`, MW `+6`), `2★` **Metal-Tipped Arrow** (`+7`, MW `+9`), `3★` **Bronze-Tipped Arrow** (`+10`, MW `+13`). Workbench **all-Perfect** crafts a **Masterwork** version (`ammo-arrow-mw-0..3`) at the *same* star (golden name + `MW` tag + bonus damage); stackable in `Weapons` tab, highest-damage loaded first, never combines.
 
 ## Camp Workbench Recipes (`game/experiment/crafting.ts`)
 
