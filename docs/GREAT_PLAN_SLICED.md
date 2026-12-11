@@ -34,6 +34,7 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 - [x] **Slice 2** — Unified Touch Router, Auto-Spawning Single-Tap World Gathering & Tree Woodcutting Minigame
 - [x] **Slice 3** — `0★–3★` Corpse Chests, Animal Loot Bags & `Wood/Stone/Metal/Bronze` Masterwork Arrows
 - [x] **Slice 4** — `150`-Mob / `600`-Projectile Horde `SpriteBatch` Engine & Mobile Governor `[Experiment]`
+- [ ] **Slice 4.5** — Camp 2-Tier Button Pinning, `3s` Channeled Food Regen & `Well Fed`, Unarmed/Beast Multi-Variant SFX, `2×` Woodcutting Cut-Lines & Craft/Arrow/Scrap Sprite Refresh (`3`-Candidate Gate)
 - [ ] **Slice 5** — Expanded `4-Stat` + CC/Status + Parry `COUNTER!` QTE Engine, `EPB` Mobs & Telegraphed NPC Specials
 - [ ] **Slice 6** — Seamless 3-Chunk Procedural Road Treadmill, Seeded Director, Weird Deck & AFK-Safe Crossroads
 - [ ] **Slice 7** — 3D Floating Weapon Cards (`W1`/`W2` Paper-Doll Arcs) & `+1..+3` Chaos Gem Equipment Enchanting
@@ -89,6 +90,29 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
   2. **Batched Mobs, Adaptive `ActorSheetPool` & Damaged-Only HP Bars:** `SharedMobBatch` per active creature sheet; per-quad UV `HumanoidSquadBatch` *(Guardrail #6)* using adaptive `ActorSheetPool ≤ 6` (unique random outfits when `≤ 6` visible → `4` squad templates + `2` unique Leader/Treasure slots in hordes); `1`-draw-call `HpBarBatch` (hidden on undamaged grunts).
   3. **Horde Governor, Multi-Variant SFX Router + `Dev` Stress Test:** Floating damage text cap (`≤ 24` with `0.15s` per-target multi-hit merge), crowd-scaled hit particles, nearest-`40` crisp sun-shadow actor casters (+ batched contact shadows for overflow fodder), round-robin multi-sample `SfxPool` + combat SFX voice limiter (`≤ 3 voices / 45 ms`) with remade/varied hit & swing samples, and a `Dev` Menu **Horde Stress Test** (`60 / 150 Mobs + Bullet Wave`).
 - **Eval checklist for owner:** Run `Dev` Horde Stress Test on PC & phone (`npm run phone`) to verify FPS, modular equipment visibility, independent animations, audio clarity, and screen readability at `150` mobs + `600` projectiles.
+
+---
+
+### [ ] Slice 4.5 — Camp Button Pinning, `3s` Food Regen & `Well Fed`, Unarmed/Beast SFX, `2×` Chop Lines & Craft/Scrap Sprite Refresh
+- **Files:** `game/index.html`, `game/experiment/{hud,camp,state,stats,combat,audio,woodcutting,crafting,inventory}.ts`, `game/experiment/data/{loot,creatures,strings}.ts`, `game/public/{hud,craft,equipment/icons,audio}/`
+- **Deliverables:**
+  1. **2-Tier Camp Popup Button Pinning & Large Skill-Slot Sizing (`index.html`, `hud.ts`):**
+     - Keep all `#camp-actions` buttons **large (`~56–58px` tall, slightly bigger than `54×54` `W1`/`W2` skill HUD slots, native `32×32` icons — remove `.compact`/`.tight` shrinking)**.
+     - Pin **`Rest / Continue` (`#camp-btn`) to the top row** and pin `Equip`, `Cook`, `Craft`, `Light Fire`, and `Trade` to the **bottom row** (`2` rows total; if bottom utilities wrap onto 2 rows on narrow screens, `Rest / Continue` jumps to the **top of the 3rd row** while `<output>` toasts lift above).
+  2. **`3.0s` Channeled Food Eating → `3.0s` `Food Regen` Buff + `3★` `Well Fed` Buff (`loot.ts`, `state.ts`, `stats.ts`, `hud.ts`, `combat.ts`, `inventory.ts`):**
+     - Replace instant flat-HP food healing with a **`3.0s` uninterrupted eating channel** showing a compact world-space progress bar on the Bot (matching the bow-draw bar style; canceled before consuming the item if damaged, moving/leaving camp, or opening another action).
+     - Completing the `3.0s` eat consumes `1` food and grants a **`3.0s` `Food Regen` (`food_regen`) buff** (`+HP/s` & `+EP/s` with distinct per-food profiles: **Pork** = heavy HP, **Wolf** = balanced HP+EP, **Chicken** = light HP + brisk EP, **Egg/Scrambled** = modest HP + high EP).
+     - Completing any **`3★` food** (`Golden Feast`) **also** grants a separate long-duration **`Well Fed` (`well_fed`) buff** (**`+10% Max HP`** + sustained bonus passive `HPregen`/`EPregen`, distinct from the `3.0s` burst), shown in `#top-left` with `.rpg-tip` details.
+  3. **Unarmed Metallic-SFX Removal & Multi-Variant Beast Attack/Hurt Audio (`combat.ts`, `creatures.ts`, `audio.ts`):**
+     - Stop playing `weapon_swoosh` when unarmed (`!hasWeapon`); add `3` non-metallic unarmed air/cloth swing WAVs + `3` bare-fist/kick thud WAVs.
+     - Add `hurtSfx?: SfxName` to `CreatureDef.combat` (throttled through `audio.ts`'s `45ms` combat voice limiter) and generate **`3`-variant round-robin `attackSfx` & `hurtSfx` pools** via PixelLab `create_sound_effect` for weaponless beast families: **Fowl** (`Chicken`), **Livestock/Boar** (`Pig`, `Boar`, `Cow`), **Predators** (`Wolf`, `Bear`), **Arachnid** (`Spider`), and **Gelatinous/Fungal** (`Slime`, `Toadstool`).
+  4. **`2×` Thicker Woodcutting Mini-Game Cut-Lines (`woodcutting.ts`):** Double the visual thickness of `#chop-pop`'s glowing target cut-lines (`~15 → ~30px` amber corridor, `2.6 → ~5.2px` animated dashed golden centerline, scaled anchor dots & directional chevron) for effortless mobile visibility.
+  5. **Cozy Semi-Realistic Crafting Table, Arrow & Scraps Sprite Regeneration (`3`-Candidate Gate First!):**
+     - Follow [PIXELLAB_PROMPTING.md](PIXELLAB_PROMPTING.md) (`warm [hue]. semi-realism. slightly desaturated colors. warm lighting.`) and **Guardrail #9**: generate and present **`3` static candidates per sprite** for owner selection **before** replacing any file in `game/public/`:
+       - **Crafting Table (`2`):** `hud/craft.png` (`32×32` icon) & `craft/workbench.png` (top-down workbench surface).
+       - **Arrows (`8`):** `0★` Wood, `1★` Stone, `2★` Metal, `3★` Bronze (`32×32` `ammo-arrow-0..3.png` icons + horizontal `craft/arrow-long-0..3.png` workbench sprites).
+       - **Scraps & Bronze (`8`):** `32×32` icons for `Linen Rag Scraps`, `Bound Cloth Scraps`, `Burlap Rag Scraps`, `Wood Scraps`, `Rusty Metal Scraps`, `Metal Scraps`, `Leather Scraps`, plus dedicated `Bronze` (`loot-bronze.png`, decoupled from `loot-rusty-scraps.png`).
+- **Eval checklist for owner:** Pick `1` of `3` candidates for each Craft/Arrow/Scrap sprite, test top-row `Rest/Continue` vs large bottom-row camp buttons, eat `0★–3★` foods at Camp (`3s` bar → `3s` HP/EP regen + `3★` `+10% Max HP` `Well Fed`), fight unarmed & against every beast species to verify zero metallic unarmed sounds and varied beast attack/hurt SFX, and chop a tree with `2×` thick cut-lines.
 
 ---
 
