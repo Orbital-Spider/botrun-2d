@@ -29,3 +29,9 @@ Read this file only when working on `game/experiment/editor.ts`, `game/vite.conf
 - **Local save (`/__editor/save` in `game/vite.config.mjs`):** Accepts local requests only, backs up the previous file to `.botrun-editor/placement-backups/`, writes `game/experiment/placements.json`, and reloads PC and phone previews.
 - **SHA-256 conflict guard:** Compares the on-disk parsed placement list hash against the editor's loaded hash and prompts before overwriting external changes.
 - **Automated test safety (DO NOT BREAK):** Automated or agent tests must use `?editor&testSave` (writes to `.botrun-editor/editor-test/placements.json`) and must **never** write, restore or clean up live `game/experiment/placements.json`.
+
+## Plugging Hand-Painted `?editor` Areas & Full Chunks into Procedural Runs
+
+- **Registry (`game/experiment/data/authored-stamps.ts`):** Accepts raw `[id, x, row, scaleX?, scaleY?]` tuples painted in `?editor` (`640px` space) or `1280px` play space:
+  - **Roadside / Location Area Stamps (`AUTHORED_AREA_STAMPS`):** Paste a cluster of tuples (or slice a bounding box via `extractEditorRegionAsStamp`) with `(anchorX, anchorRow, clearingRx, clearingRy)`. `director.ts` places them beside the live spline road in matching `biomes`, mirrors X when allowed, and registers footprints so procedural grass/trees never overlap hand-painted props.
+  - **Entire Hand-Painted Chunks (`AUTHORED_FULL_CHUNKS`):** Paste a `2048`-row window (`sourceWidth: 640` auto-centers `+320px` onto `1280px` gameplay chunks) with `(sourceSouthRow, entryX, exitX, roadWaypoints?)`. `director.ts` schedules matching full chunks without repeats per Bot run and `C1`-splines incoming/outgoing roads smoothly through `(entryX, exitX)`.

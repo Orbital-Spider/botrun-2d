@@ -17,6 +17,8 @@ import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import type { Scene } from "@babylonjs/core/scene";
 import { sfx } from "./audio";
 import type { ContainerParcel } from "./bag";
+import type { ChunkPlan } from "./director";
+import { createRng, hashSeed } from "./rng";
 import {
   type Action,
   BANDIT_CONFIG,
@@ -75,6 +77,8 @@ import { attachWorldFog, worldFogState } from "./weather";
 import {
   type FireSpot,
   MAP_MIN_ROW,
+  PLAY_CHUNK_HEIGHT,
+  PLAY_CHUNK_WIDTH,
   SHADOW_ONLY,
   V,
   camera,
@@ -82,7 +86,9 @@ import {
   depth,
   fires,
   height,
+  isEditorMode,
   lightCampfire,
+  rowFromZ,
   scene,
   setCampfireCold,
   spriteMaterial,
@@ -618,6 +624,11 @@ export function createActorFactory(
   fireTint: (color: Color3, x: number, z: number) => void
 ) {
   const maxWorldZ = depth(MAP_MIN_ROW);
+  const worldMaxX = isEditorMode ? 640 : PLAY_CHUNK_WIDTH;
+  let minWorldZ = 24;
+  function setMinWorldZ(z: number) {
+    minWorldZ = Number.isFinite(z) ? z : 24;
+  }
   const hpBarMatCache = new Map<string, StandardMaterial>();
   // Adaptive viewport-pooled compositor for NPC humans (<= 6 sheets total; Player keeps 1 dedicated ActorSheet).
   const npcSheetPool = new ActorSheetPool(HUMAN_ATLAS_URL, textures.baseHumanTex, 6);
@@ -868,6 +879,7 @@ export function createActorFactory(
     kind: MobKind;
     row: number;
     offsetX?: number;
+    exactX?: number;
     equipped?: EquippedMap;
     danger?: number;
     baseHp?: number;
@@ -913,7 +925,8 @@ export function createActorFactory(
           }));
     const maxHp = computed ? computed.maxHp : (options.baseHp ?? 100) + equipStats.hp;
     const maxEp = computed ? computed.maxEp : 50 + equipStats.ep;
-    const x = Math.max(40, Math.min(600, road(options.row) + (options.offsetX ?? 0)));
+    const rawX = options.exactX !== undefined ? options.exactX : road(options.row) + (options.offsetX ?? 0);
+    const x = Math.max(36, Math.min(worldMaxX - 36, rawX));
     const actor: Actor = {
       uid: nextActorUid++,
       name: options.name,
@@ -1012,9 +1025,10 @@ export function createActorFactory(
     const d = Math.hypot(dx, dz * Math.SQRT1_2);
     if (d < 0.25) return false;
     const step = Math.min(1, (speed * dt) / d);
+    const maxZ = isEditorMode ? maxWorldZ - 24 : Number.POSITIVE_INFINITY;
     a.dir = face(dx, dz);
-    a.x = Math.max(24, Math.min(616, a.x + dx * step));
-    a.z = Math.max(24, Math.min(maxWorldZ - 24, a.z + dz * step));
+    a.x = Math.max(24, Math.min(worldMaxX - 24, a.x + dx * step));
+    a.z = Math.max(minWorldZ, Math.min(maxZ, a.z + dz * step));
     if (a.zBucket !== undefined) syncEnemyBucket(a);
     return true;
   }
@@ -1027,6 +1041,10 @@ export function createActorFactory(
 
   function draw(a: Actor, t: number, state: RunState, dtStep = 0) {
     if (a.disposed) return;
+    if (a.isAmbushHidden && a.hp > 0) {
+      if (a.zBucket !== undefined) enabledEnemies.delete(a);
+      return;
+    }
     const z = a.z;
     const clip = a.spec.clips[a.action];
     if (a.action === "move" && dtStep > 0) {
@@ -1434,6 +1452,7 @@ export function createActorFactory(
     beginActorFrame,
     commitActorFrame,
     getHordeStats,
+    setMinWorldZ,
   };
 }
 
@@ -1446,6 +1465,8 @@ export function createSpawnerSystem(
   textures: PreloadedEntityTextures
 ) {
   const maxWorldZ = depth(MAP_MIN_ROW);
+  const worldMaxX = isEditorMode ? 640 : PLAY_CHUNK_WIDTH;
+  const worldCenterX = worldMaxX * 0.5;
   const {
     npcSheetPool,
     enemyBuckets,
@@ -1480,8 +1501,30 @@ export function createSpawnerSystem(
       // Copy snapshot only if callback may mutate bucket membership via `move()`.
       for (let i = bucket.length - 1; i >= 0; i--) {
         const en = bucket[i];
-        if (en) fn(en);
+        if (!en || (en.isAmbushHidden && en.hp > 0)) continue;
+        fn(en);
       }
+    }
+  }
+
+  function springChunkAmbush(chunkId: number | undefined) {
+    sfx.play("npc_telegraph", 0.78);
+    for (let i = 0; i < state.enemies.length; i++) {
+      const other = state.enemies[i];
+      if (!other.isAmbushHidden || other.hp <= 0) continue;
+      if (chunkId !== undefined && other.chunkId !== chunkId) continue;
+      other.isAmbushHidden = false;
+      other.provokedUntil = state.time + 16;
+      other.start = state.time;
+      other.next = state.time + 0.25;
+      vfx.spawnBurst(
+        other.x,
+        other.z,
+        new Color4(0.92, 0.72, 0.34, 1),
+        14,
+        15,
+        new Color4(1, 0.94, 0.72, 1)
+      );
     }
   }
 
@@ -1506,6 +1549,20 @@ export function createSpawnerSystem(
           const en = bucket[i];
           if (!en || visitedActors.get(en) === stamp) continue;
           visitedActors.set(en, stamp);
+          if (en.isAmbushHidden && en.hp > 0) {
+            if (!state.paused && state.hero.hp > 0 && !state.atCamp) {
+              const trigX = en.ambushTriggerX ?? en.x;
+              const trigZ = depth(en.ambushTriggerRow ?? en.spawnRow);
+              const dTrig = Math.hypot(state.hero.x - trigX, (state.hero.z - trigZ) * Math.SQRT1_2);
+              if (dTrig <= 76 || distTo(state.hero, en) <= 60 || en.hp < en.maxHp) {
+                springChunkAmbush(en.chunkId);
+              } else {
+                continue;
+              }
+            } else {
+              continue;
+            }
+          }
           simFn(en);
         }
       }
@@ -1531,10 +1588,10 @@ export function createSpawnerSystem(
   let traderWaypoints: { x: number; z: number }[] = [];
 
   const campStandPos = (spot: FireSpot) => {
-    const side = spot.x < 320 ? 1 : -1;
-    const gx = Math.max(44, Math.min(596, spot.x + side * 34));
+    const side = spot.x < worldCenterX ? 1 : -1;
+    const gx = Math.max(44, Math.min(worldMaxX - 44, spot.x + side * 34));
     const gz = depth(spot.row) + 10;
-    const mx = Math.max(44, Math.min(596, gx + side * 28));
+    const mx = Math.max(44, Math.min(worldMaxX - 44, gx + side * 28));
     const mz = gz - 14;
     return { gx, gz, mx, mz };
   };
@@ -1542,14 +1599,16 @@ export function createSpawnerSystem(
   function buildTraderPath(fromX: number, fromZ: number, targetIdx: number): { x: number; z: number }[] {
     const targetSpot = fires[targetIdx];
     if (!targetSpot) return [];
-    const fromRow = 3648 - fromZ * Math.SQRT1_2;
+    const fromRow = rowFromZ(fromZ);
     const toRow = targetSpot.row;
     const steps = 3 + Math.floor(Math.random() * 3);
     const pts: { x: number; z: number }[] = [];
     for (let i = 1; i < steps; i++) {
       const k = i / steps;
       const r = fromRow + (toRow - fromRow) * k + (Math.random() - 0.5) * 140;
-      const clampedRow = Math.max(MAP_MIN_ROW + 240, Math.min(3440, r));
+      const clampedRow = isEditorMode
+        ? Math.max(MAP_MIN_ROW + 240, Math.min(3440, r))
+        : Math.min(state.southClampRow - 40, r);
       const rx = road(clampedRow);
       let wx: number;
       if (Math.random() < 0.28) {
@@ -1558,11 +1617,19 @@ export function createSpawnerSystem(
         const side = Math.random() < 0.5 ? -1 : 1;
         wx = rx + side * (74 + Math.random() * 90);
       }
-      pts.push({ x: Math.max(46, Math.min(594, wx)), z: depth(clampedRow) });
+      pts.push({ x: Math.max(46, Math.min(worldMaxX - 46, wx)), z: depth(clampedRow) });
     }
     const end = campStandPos(targetSpot);
     pts.push({ x: end.gx, z: end.gz });
     return pts;
+  }
+
+  function isCampfireActivelyOverrun(spot: FireSpot): boolean {
+    if (!state.overrunCampCleared && state.overrunCampFire === spot) return true;
+    if (spot.isOverrun && state.enemies.some(e => e.isCampGuard && e.chunkId === spot.chunkId && e.hp > 0)) {
+      return true;
+    }
+    return false;
   }
 
   function pickSafeTraderCampIdx(excludeIdx = -1): number {
@@ -1570,7 +1637,7 @@ export function createSpawnerSystem(
     const candidates: number[] = [];
     for (let i = 0; i < fires.length; i++) {
       if (i === excludeIdx) continue;
-      if (!state.overrunCampCleared && state.overrunCampFire === fires[i]) continue;
+      if (isCampfireActivelyOverrun(fires[i])) continue;
       candidates.push(i);
     }
     if (candidates.length === 0) {
@@ -1596,18 +1663,18 @@ export function createSpawnerSystem(
       traderStayUntil = nowSec + TRADER_STAY_MIN + Math.random() * (TRADER_STAY_MAX - TRADER_STAY_MIN);
     } else {
       traderCampIdx = pickSafeTraderCampIdx();
-      const startRow = Math.max(
-        MAP_MIN_ROW + 400,
-        Math.min(3100, fires[traderCampIdx].row + (Math.random() < 0.5 ? 420 : -420))
-      );
+      const rawStartRow = fires[traderCampIdx].row + (Math.random() < 0.5 ? 360 : -360);
+      const startRow = isEditorMode
+        ? Math.max(MAP_MIN_ROW + 400, Math.min(3100, rawStartRow))
+        : Math.min(state.southClampRow - 80, rawStartRow);
       const onRoad = Math.random() < 0.45;
       const sx = onRoad
         ? road(startRow) + (Math.random() - 0.5) * 26
-        : Math.max(52, Math.min(588, road(startRow) + (Math.random() < 0.5 ? -1 : 1) * (80 + Math.random() * 65)));
+        : Math.max(52, Math.min(worldMaxX - 52, road(startRow) + (Math.random() < 0.5 ? -1 : 1) * (80 + Math.random() * 65)));
       goblinTrader.x = sx;
       goblinTrader.z = depth(startRow);
       goblinTrader.dir = "south";
-      traderMule.x = Math.max(46, Math.min(594, sx + 26));
+      traderMule.x = Math.max(46, Math.min(worldMaxX - 46, sx + 26));
       traderMule.z = goblinTrader.z - 16;
       traderMule.dir = "south";
       traderState = "travel";
@@ -1709,7 +1776,7 @@ export function createSpawnerSystem(
     en.isCampGuard = false;
     en.spawnRow = row;
     en.offsetX = offsetX;
-    en.x = Math.max(40, Math.min(600, road(row) + offsetX));
+    en.x = Math.max(40, Math.min(worldMaxX - 40, road(row) + offsetX));
     en.z = depth(row);
     syncEnemyBucket(en);
     en.dir = "south";
@@ -1720,14 +1787,23 @@ export function createSpawnerSystem(
     resetActorRuntimeState(state, en);
   }
 
-  function makeActorFromRolledUnit(u: RolledUnitSpec, baseRow: number, baseOffsetX: number): Actor {
-    const clampedRow = Math.max(MAP_MIN_ROW + 240, Math.min(3340, baseRow + u.rowDelta));
+  function makeActorFromRolledUnit(
+    u: RolledUnitSpec,
+    baseRow: number,
+    baseOffsetX: number,
+    exactBaseX?: number
+  ): Actor {
+    const clampedRow = isEditorMode
+      ? Math.max(MAP_MIN_ROW + 240, Math.min(3340, baseRow + u.rowDelta))
+      : baseRow + u.rowDelta;
     const offsetX = baseOffsetX + u.offsetXDelta;
+    const exactX = exactBaseX !== undefined ? exactBaseX + u.offsetXDelta : undefined;
     return makeActor({
       name: u.name,
       kind: u.kind,
       row: clampedRow,
       offsetX,
+      exactX,
       equipped: u.equipped,
       danger: u.danger,
       baseHp: u.baseHp,
@@ -2000,20 +2076,22 @@ export function createSpawnerSystem(
       const phi = ((i * 2.39996323) % (Math.PI * 1.52)) - Math.PI * 0.76;
       let dx = Math.sin(phi) * rad;
       let dzScreen = Math.cos(phi) * rad;
-      if (hero.x + dx < 34 || hero.x + dx > 606) dx = -dx;
-      const wx = Math.max(30, Math.min(610, hero.x + dx + (Math.random() - 0.5) * 16));
-      if (hero.z + dzScreen * Math.SQRT2 > maxWorldZ - 48) {
+      if (hero.x + dx < 34 || hero.x + dx > worldMaxX - 34) dx = -dx;
+      const wx = Math.max(30, Math.min(worldMaxX - 30, hero.x + dx + (Math.random() - 0.5) * 16));
+      const minStressZ = isEditorMode ? 36 : depth(state.southClampRow + 40);
+      const maxStressZ = isEditorMode ? maxWorldZ - 36 : hero.z + 8000;
+      if (isEditorMode && hero.z + dzScreen * Math.SQRT2 > maxWorldZ - 48) {
         dzScreen = -Math.max(115, Math.abs(dzScreen));
       }
-      let wz = Math.max(36, Math.min(maxWorldZ - 36, hero.z + dzScreen * Math.SQRT2));
+      let wz = Math.max(minStressZ, Math.min(maxStressZ, hero.z + dzScreen * Math.SQRT2));
       const dHero = Math.hypot(wx - hero.x, (wz - hero.z) * Math.SQRT1_2);
       if (dHero < 110) {
-        const pushDir = hero.z + 165 < maxWorldZ - 36 ? 1 : -1;
+        const pushDir = !isEditorMode || hero.z + 165 < maxWorldZ - 36 ? 1 : -1;
         const needDzScreen = Math.sqrt(Math.max(4, 112 * 112 - (wx - hero.x) * (wx - hero.x)));
-        wz = Math.max(36, Math.min(maxWorldZ - 36, hero.z + pushDir * needDzScreen * Math.SQRT2));
+        wz = Math.max(minStressZ, Math.min(maxStressZ, hero.z + pushDir * needDzScreen * Math.SQRT2));
       }
 
-      const spawnRow = Math.round(3648 - wz * Math.SQRT1_2);
+      const spawnRow = Math.round(rowFromZ(wz));
       const offsetX = Math.round(wx - road(spawnRow));
       const stressLevel = isLeader ? Math.max(4, state.level + 2) : Math.max(1, Math.round(1 + tierHint * Math.max(2, state.level)));
       const mutRoll = kind !== "human" && !isLeader && tierHint > 0.55 ? rollBeastMutation(kind, tierHint * 7) : null;
@@ -2291,6 +2369,7 @@ export function createSpawnerSystem(
     value: number;
     pileIdx: number;
     size: number;
+    chunkId?: number;
   };
   type ItemDrop = {
     uid: number;
@@ -2304,6 +2383,7 @@ export function createSpawnerSystem(
     baseRate: number;
     guardUntil: number;
     activeGuardUntil: number;
+    chunkId?: number;
   };
   type ChestDrop = {
     uid: number;
@@ -2322,6 +2402,7 @@ export function createSpawnerSystem(
     parcels: ContainerParcel[];
     unqueuedCount: number;
     botAutoCollect: boolean;
+    chunkId?: number;
   };
   type AnyDrop = GoldDrop | ItemDrop | ChestDrop;
 
@@ -2423,7 +2504,7 @@ export function createSpawnerSystem(
     else enabledDrops.delete(drop);
   }
 
-  function dropGold(x: number, z: number, value = 1): GoldDrop {
+  function dropGold(x: number, z: number, value = 1, chunkId?: number): GoldDrop {
     const pileIdx = Math.floor(Math.random() * Math.max(1, piles.length));
     const pile = piles[pileIdx];
     return registerDrop({
@@ -2436,10 +2517,11 @@ export function createSpawnerSystem(
       value,
       pileIdx,
       size: pile?.size ?? 16,
+      chunkId,
     });
   }
 
-  function dropItem(itemId: string, x: number, z: number, guardUntil = 0): ItemDrop {
+  function dropItem(itemId: string, x: number, z: number, guardUntil = 0, chunkId?: number): ItemDrop {
     const loot = LOOT[itemId];
     const mat = getItemDropMat(itemId);
     const isSpecialDrop = Boolean(loot?.unlockAbility || loot?.grantGrace);
@@ -2492,6 +2574,7 @@ export function createSpawnerSystem(
       baseRate,
       guardUntil,
       activeGuardUntil,
+      chunkId,
     });
   }
 
@@ -2529,12 +2612,13 @@ export function createSpawnerSystem(
     z: number,
     guardUntil = 0,
     parcel?: ContainerParcel,
-    botAutoCollect = true
+    botAutoCollect = true,
+    chunkId?: number
   ): { drop: ChestDrop; merged: boolean } {
     const isPack = isMaterialPack(chestId);
     const newStar = (CHESTS[chestId]?.star ?? 0) as 0 | 1 | 2 | 3;
 
-    if (guardUntil <= 0) {
+    if (guardUntil <= 0 && chunkId === undefined) {
       const existing = findNearbyMergeableContainer(x, z, isPack);
       if (existing) {
         if (parcel) {
@@ -2574,6 +2658,7 @@ export function createSpawnerSystem(
       parcels: parcel ? [parcel] : [],
       unqueuedCount: parcel ? 0 : 1,
       botAutoCollect,
+      chunkId,
     });
     return { drop: created, merged: false };
   }
@@ -2584,9 +2669,10 @@ export function createSpawnerSystem(
     z: number,
     guardUntil = 0,
     parcel?: ContainerParcel,
-    botAutoCollect = true
+    botAutoCollect = true,
+    chunkId?: number
   ): ChestDrop {
-    return dropChestWithMerge(chestId, x, z, guardUntil, parcel, botAutoCollect).drop;
+    return dropChestWithMerge(chestId, x, z, guardUntil, parcel, botAutoCollect, chunkId).drop;
   }
 
   function clearDrops() {
@@ -2615,11 +2701,13 @@ export function createSpawnerSystem(
     parcels?: readonly ContainerParcel[]
   ) {
     const guardUntil = guardSec > 0 ? state.time + guardSec : 0;
+    const minZ = isEditorMode ? 24 : depth(state.southClampRow + 40);
+    const maxZ = isEditorMode ? maxWorldZ - 24 : state.hero.z + 4096;
     for (let i = 0; i < count; i++) {
       const ang = (i / Math.max(1, count)) * Math.PI * 2 + Math.PI * 0.75;
       const rad = count > 1 ? 24 + (i % 2) * 8 : 24;
-      const dx = Math.max(24, Math.min(616, state.hero.x + Math.cos(ang) * rad));
-      const dz = Math.max(24, Math.min(maxWorldZ - 24, state.hero.z - Math.abs(Math.sin(ang)) * rad - 8));
+      const dx = Math.max(24, Math.min(worldMaxX - 24, state.hero.x + Math.cos(ang) * rad));
+      const dz = Math.max(minZ, Math.min(maxZ, state.hero.z - Math.abs(Math.sin(ang)) * rad - 8));
       if (CHESTS[itemId]) {
         dropChest(itemId, dx, dz, guardUntil, parcels?.[i], true);
       } else {
@@ -3073,16 +3161,36 @@ export function createSpawnerSystem(
     b: Actor,
     t: number,
     onAwardXp: (xp: number) => void,
-    onCampLiberated?: () => void
+    onCampLiberated?: () => void,
+    onSiegeCleared?: () => void
   ) {
     state.kills++;
     if (b.xpReward > 0) onAwardXp(b.xpReward);
     if (state.priorityTarget === b) state.priorityTarget = null;
-    if (b.isCampGuard && !state.overrunCampCleared) {
-      const stillGuarded = state.enemies.some(e => e !== b && e.isCampGuard && e.hp > 0);
+    if (b.isCampGuard) {
+      const stillGuarded = state.enemies.some(
+        e => e !== b && e.isCampGuard && e.chunkId === b.chunkId && e.hp > 0
+      );
       if (!stillGuarded) {
-        state.overrunCampCleared = true;
+        if (!state.overrunCampFire || state.overrunCampFire.chunkId === b.chunkId) {
+          state.overrunCampCleared = true;
+        }
         onCampLiberated?.();
+      }
+    }
+    if (b.isSiegeRaider) {
+      const stillSieged = state.enemies.some(e => e !== b && e.isSiegeRaider && e.hp > 0);
+      if (!stillSieged) {
+        dropGold(state.goblinTrader.x, state.goblinTrader.z - 10, 25);
+        vfx.spawnBurst(
+          state.goblinTrader.x,
+          state.goblinTrader.z,
+          new Color4(1, 0.88, 0.34, 1),
+          20,
+          16,
+          new Color4(1, 0.98, 0.78, 1)
+        );
+        onSiegeCleared?.();
       }
     }
 
@@ -3247,7 +3355,8 @@ export function createSpawnerSystem(
     if (isTreasure && containerId === "chest-iron") containerId = "chest-red";
     if (isTreasure && (containerId === "pack-0" || containerId === "pack-1")) containerId = "pack-2";
     const botAutoCollect = Math.random() < 0.5;
-    const dropZ = Math.max(24, b.z - 6);
+    const minDropZ = isEditorMode ? 24 : depth(state.southClampRow + 40);
+    const dropZ = Math.max(minDropZ, b.z - 6);
     const { merged } = dropChestWithMerge(
       containerId,
       b.x,
@@ -3293,6 +3402,291 @@ export function createSpawnerSystem(
     pose(b, "death", t);
   }
 
+  function buildPlacedChestParcel(chestId: string, plan: ChunkPlan, dropIdx: number): ContainerParcel {
+    const rng = createRng(hashSeed(plan.runSeed, "placed-chest-loot", plan.chunkIndex, dropIdx));
+    const star = (CHESTS[chestId]?.star ?? 0) as 0 | 1 | 2 | 3;
+    const items: string[] = [];
+    if (isMaterialPack(chestId)) {
+      const foodPool = ["loot-wolf-meat", "loot-pork-chop", "loot-raw-chicken", "loot-egg", "loot-cow-milk"];
+      items.push(rng.pick(foodPool));
+      items.push(star >= 2 ? "loot-metal-scraps" : "loot-wood-scraps");
+      if (star >= 1 || rng.chance(0.5)) items.push("loot-firewood");
+      return {
+        items,
+        gold: Math.round(rng.int(4, 10 + star * 6) * plan.rareMult),
+        source: plan.weirdEvent?.title ?? "Roadside Pack",
+      };
+    }
+    const targetGearStar = Math.min(3, Math.max(0, star + (rng.chance(0.28 * plan.rareMult) ? 1 : 0)));
+    const gearPool = Object.keys(ITEMS).filter(id => ITEMS[id]?.star === targetGearStar);
+    if (gearPool.length > 0) {
+      items.push(rng.pick(gearPool));
+    }
+    if (star >= 2 && rng.chance(0.55)) {
+      items.push("loot-bronze");
+    } else {
+      items.push(rng.pick(["loot-metal-scraps", "loot-leather-scraps", "loot-stone", "loot-wood-scraps"] as const));
+    }
+    if (rng.chance(0.45)) {
+      items.push(rng.pick(["ammo-arrow-1", "ammo-arrow-2", "loot-cow-milk"] as const));
+    }
+    const baseGold = star >= 3 ? rng.int(28, 52) : star === 2 ? rng.int(18, 34) : star === 1 ? rng.int(11, 22) : rng.int(6, 14);
+    return {
+      items,
+      gold: Math.max(4, Math.round(baseGold * plan.rareMult)),
+      source: plan.weirdEvent?.title ?? "Roadside Chest",
+    };
+  }
+
+  function evictChunkEntities(chunkId: number) {
+    const { enemies } = state;
+    let write = 0;
+    for (let i = 0; i < enemies.length; i++) {
+      const en = enemies[i];
+      if (!en.friendly && !en.isStressMob && en.chunkId === chunkId) {
+        clearActorTargetRefs(en);
+        disposeActor(en);
+      } else {
+        enemies[write++] = en;
+      }
+    }
+    enemies.length = write;
+
+    for (let i = allDrops.length - 1; i >= 0; i--) {
+      if (allDrops[i].chunkId === chunkId) {
+        destroyDrop(allDrops[i]);
+      }
+    }
+  }
+
+  function spawnChunkEntities(plan: ChunkPlan) {
+    evictChunkEntities(plan.chunkIndex);
+    actorFactory.setMinWorldZ(isEditorMode ? 24 : depth(state.southClampRow + 60));
+    if (plan.chunkIndex < 0) return;
+
+    const heroLuckMult = getLiveHeroStats(state).rareFindMult * plan.rareMult;
+    const effStretch = 1 + Math.floor(plan.chunkIndex / 3);
+    const zoneProgress01 = Math.min(1, plan.chunkIndex * 0.12);
+    let chunkHasTreasure = state.enemies.some(e => e.hp > 0 && e.isTreasureMob);
+
+    for (let i = 0; i < plan.encounters.length; i++) {
+      const enc = plan.encounters[i];
+      if (enc.isOverrunGarrison) {
+        const spot =
+          fires.find(f => f.chunkId === plan.chunkIndex && f.isOverrun) ??
+          fires.find(f => f.chunkId === plan.chunkIndex) ??
+          null;
+        if (spot) {
+          setCampfireCold(spot);
+          state.overrunCampFire = spot;
+          state.overrunCampCleared = false;
+        }
+        const cRow = spot ? spot.row : enc.row;
+        const cX = spot ? spot.x : enc.x;
+        const units = rollOverrunCampGarrison({
+          campRow: cRow,
+          campX: cX,
+          roadAtCampX: plan.evalRoadX(cRow),
+          stretch: effStretch,
+        });
+        for (let uIdx = 0; uIdx < units.length; uIdx++) {
+          const u = units[uIdx];
+          const exactBaseX = plan.evalRoadX(cRow);
+          const actor = makeActorFromRolledUnit(u, cRow, 0, exactBaseX);
+          actor.chunkId = plan.chunkIndex;
+          actor.isCampGuard = true;
+          actor.start = state.time;
+          actor.next = state.time;
+          state.enemies.push(actor);
+        }
+        continue;
+      }
+
+      const allowTreasure =
+        !chunkHasTreasure &&
+        !enc.brawlFaction &&
+        !enc.isAmbushHidden &&
+        !enc.isSiegeRaider &&
+        plan.chunkIndex >= 1;
+      const group = rollEpbEncounterGroup({
+        kind: enc.kind,
+        zoneProgress01,
+        stretch: effStretch,
+        heroLuckMult,
+        branchMult: enc.epbMult ?? 1,
+        forceSingle: enc.forceSingle,
+        allowTreasure,
+        shortRoadSparse: enc.forceShortSparse ?? (plan.chunkIndex <= 2),
+        forceTreasure: enc.forceTreasure,
+        forceLeader: enc.forceLeader,
+        customTitle: enc.customTitle,
+      });
+      if (group.some(u => u.isTreasureMob)) chunkHasTreasure = true;
+
+      const baseRoadX = plan.evalRoadX(enc.row);
+      const baseOffsetX = enc.x - baseRoadX;
+      for (let g = 0; g < group.length; g++) {
+        const u = g === 0 ? { ...group[0], offsetXDelta: 0, rowDelta: 0 } : group[g];
+        const actor = makeActorFromRolledUnit(u, enc.row, baseOffsetX, enc.x);
+        actor.chunkId = plan.chunkIndex;
+        actor.brawlFaction = enc.brawlFaction;
+        actor.isAmbushHidden = enc.isAmbushHidden;
+        actor.ambushTriggerX = enc.ambushTriggerX;
+        actor.ambushTriggerRow = enc.ambushTriggerRow;
+        actor.isSiegeRaider = enc.isSiegeRaider;
+        actor.start = state.time;
+        actor.next = state.time;
+        state.enemies.push(actor);
+      }
+    }
+
+    for (let i = 0; i < plan.groundDrops.length; i++) {
+      const gd = plan.groundDrops[i];
+      const dz = depth(gd.row);
+      if (gd.kind === "gold") {
+        dropGold(gd.x, dz, gd.goldValue ?? 5, plan.chunkIndex);
+      } else if (gd.kind === "item" && gd.itemId) {
+        dropItem(gd.itemId, gd.x, dz, 0, plan.chunkIndex);
+      } else if (gd.kind === "chest" && gd.chestId) {
+        dropChest(
+          gd.chestId,
+          gd.x,
+          dz,
+          0,
+          buildPlacedChestParcel(gd.chestId, plan, i),
+          true,
+          plan.chunkIndex
+        );
+      }
+    }
+
+    if (
+      plan.weirdEvent?.id === "sieged_trader" &&
+      plan.weirdEvent.siegedTraderX !== undefined &&
+      plan.weirdEvent.siegedTraderRow !== undefined
+    ) {
+      const tx = Math.max(46, Math.min(worldMaxX - 46, plan.weirdEvent.siegedTraderX));
+      const tz = depth(plan.weirdEvent.siegedTraderRow);
+      state.goblinTrader.x = tx;
+      state.goblinTrader.z = tz;
+      state.goblinTrader.dir = "south";
+      state.traderMule.x = Math.max(46, Math.min(worldMaxX - 46, tx + (tx < worldCenterX ? -24 : 24)));
+      state.traderMule.z = tz + 14;
+      state.traderMule.dir = "south";
+      traderState = "camp";
+      traderWaypoints = [];
+      traderStayUntil = state.time + 360;
+    }
+  }
+
+  function evictEntitiesSouthOf(maxSouthRow: number) {
+    actorFactory.setMinWorldZ(isEditorMode ? 24 : depth(state.southClampRow + 60));
+    const cutoffRow = maxSouthRow + 160;
+    const { enemies } = state;
+    let write = 0;
+    for (let i = 0; i < enemies.length; i++) {
+      const en = enemies[i];
+      if (!en.friendly && rowFromZ(en.z) > cutoffRow) {
+        clearActorTargetRefs(en);
+        disposeActor(en);
+      } else {
+        enemies[write++] = en;
+      }
+    }
+    enemies.length = write;
+
+    for (let i = allDrops.length - 1; i >= 0; i--) {
+      if (rowFromZ(allDrops[i].z) > cutoffRow) {
+        destroyDrop(allDrops[i]);
+      }
+    }
+  }
+
+  /** Guardrail #8: Recycle the singleton Goblin Trader + Pack Mule ahead when `> 1.5` chunks south of the Bot. */
+  function recycleTraderIfFarSouth() {
+    if (isEditorMode) return;
+    if (state.enemies.some(e => e.isSiegeRaider && e.hp > 0)) return;
+    const thresholdZ = (1.5 * PLAY_CHUNK_HEIGHT) / Math.SQRT1_2;
+    if (state.hero.z - state.goblinTrader.z <= thresholdZ) return;
+
+    const aheadCamps: number[] = [];
+    for (let i = 0; i < fires.length; i++) {
+      if (isCampfireActivelyOverrun(fires[i])) continue;
+      if (depth(fires[i].row) >= state.hero.z - 220) {
+        aheadCamps.push(i);
+      }
+    }
+    if (aheadCamps.length > 0) {
+      traderCampIdx = aheadCamps[Math.floor(Math.random() * aheadCamps.length)];
+      const pos = campStandPos(fires[traderCampIdx]);
+      state.goblinTrader.x = pos.gx;
+      state.goblinTrader.z = pos.gz;
+      state.goblinTrader.dir = "south";
+      state.traderMule.x = pos.mx;
+      state.traderMule.z = pos.mz;
+      state.traderMule.dir = "south-west";
+      traderState = "camp";
+      traderWaypoints = [];
+      traderStayUntil = state.time + TRADER_STAY_MIN + Math.random() * (TRADER_STAY_MAX - TRADER_STAY_MIN);
+      return;
+    }
+
+    const aheadRow = rowFromZ(state.hero.z) - 920;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const gx = Math.max(54, Math.min(worldMaxX - 54, road(aheadRow) + side * 66));
+    const gz = depth(aheadRow);
+    state.goblinTrader.x = gx;
+    state.goblinTrader.z = gz;
+    state.goblinTrader.dir = "south";
+    state.traderMule.x = Math.max(46, Math.min(worldMaxX - 46, gx + side * 24));
+    state.traderMule.z = gz + 14;
+    state.traderMule.dir = "south";
+    traderState = "camp";
+    traderWaypoints = [];
+    traderStayUntil = state.time + 120;
+  }
+
+  function rebaseZ(shiftZ: number) {
+    if (shiftZ === 0) return;
+    actorFactory.setMinWorldZ(isEditorMode ? 24 : depth(state.southClampRow + 60));
+    state.hero.z += shiftZ;
+    state.hero.wanderZ += shiftZ;
+    state.goblinTrader.z += shiftZ;
+    state.goblinTrader.wanderZ += shiftZ;
+    state.traderMule.z += shiftZ;
+    state.traderMule.wanderZ += shiftZ;
+    for (let i = 0; i < traderWaypoints.length; i++) {
+      traderWaypoints[i].z += shiftZ;
+    }
+
+    enemyBuckets.length = 0;
+    for (let i = 0; i < state.enemies.length; i++) {
+      const en = state.enemies[i];
+      en.z += shiftZ;
+      en.wanderZ += shiftZ;
+      en.zBucket = undefined;
+      if (en.specialCast) {
+        en.specialCast.originZ += shiftZ;
+        en.specialCast.aimZ += shiftZ;
+      }
+      syncEnemyBucket(en);
+    }
+
+    dropBuckets.length = 0;
+    for (let i = 0; i < allDrops.length; i++) {
+      const d = allDrops[i];
+      d.z += shiftZ;
+      d.zBucket = bucketOf(d.z);
+      let bucket = dropBuckets[d.zBucket];
+      if (!bucket) dropBuckets[d.zBucket] = bucket = [];
+      bucket.push(d);
+      if (d.kind === "item") {
+        d.mesh.position.z += shiftZ;
+        (d.shine.emitter as InstanceType<typeof V>).z += shiftZ;
+      }
+    }
+  }
+
   return {
     getHpBarMat: actorFactory.getHpBarMat,
     beginActorFrame,
@@ -3310,6 +3704,11 @@ export function createSpawnerSystem(
     spawnGoblinTrader,
     tickGoblinTrader,
     spawnInitialEnemies,
+    spawnChunkEntities,
+    evictChunkEntities,
+    evictEntitiesSouthOf,
+    recycleTraderIfFarSouth,
+    rebaseZ,
     composeAllHumanSheets,
     respawnDormantEnemy,
     respawnAllEnemies,

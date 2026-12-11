@@ -2143,6 +2143,28 @@ export function createVfxSystem(state: RunState) {
     return brightFlash;
   }
 
+  function rebaseZ(deltaZ: number): void {
+    for (let i = 0; i < activeFlashes.length; i++) activeFlashes[i].mesh.position.z += deltaZ;
+    for (let i = 0; i < activeSwooshes.length; i++) activeSwooshes[i].mesh.position.z += deltaZ;
+    for (let i = 0; i < activeAbilityRings.length; i++) activeAbilityRings[i].mesh.position.z += deltaZ;
+    for (let i = 0; i < activeStreaks.length; i++) {
+      activeStreaks[i].z0 += deltaZ;
+      activeStreaks[i].mesh.position.z += deltaZ;
+    }
+    for (let i = 0; i < activeCombatTexts.length; i++) {
+      activeCombatTexts[i].z += deltaZ;
+      activeCombatTexts[i].mesh.position.z += deltaZ;
+    }
+    for (let i = 0; i < burstPool.length; i++) {
+      const em = burstPool[i].emitter;
+      if (em && typeof (em as { z?: number }).z === "number") (em as { z: number }).z += deltaZ;
+    }
+    for (let i = 0; i < splatterPool.length; i++) {
+      const em = splatterPool[i].emitter;
+      if (em && typeof (em as { z?: number }).z === "number") (em as { z: number }).z += deltaZ;
+    }
+  }
+
   return {
     glint,
     dropTex,
@@ -2169,6 +2191,7 @@ export function createVfxSystem(state: RunState) {
     triggerSmiteScreenFlash,
     prewarmVfx,
     tickVfx,
+    rebaseZ,
     getBrightestFlash,
     setCrowdCount,
     getCrowdCount,

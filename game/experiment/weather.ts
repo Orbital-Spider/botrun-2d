@@ -44,7 +44,7 @@ export interface WorldFogUniforms {
 
 /** Shared live 3D world-space fog state read by every attached WorldFog3DPlugin without shader recompilation. */
 export const worldFogState: WorldFogUniforms = {
-  focusX: 320,
+  focusX: 640,
   focusZ: 380,
   radius: 260,
   strength: 0,
@@ -291,7 +291,7 @@ export function createWeatherSystem(
     driftSeed: number;
   }
   const drops: RainDrop[] = Array.from({ length: MAX_DROPS }, () => ({
-    x: 320 + (Math.random() - 0.5) * 620,
+    x: 640 + (Math.random() - 0.5) * 920,
     y: Math.random() * 270,
     z: 380 + (Math.random() - 0.5) * 1080,
     speed: 245 + Math.random() * 145,
@@ -537,7 +537,7 @@ export function createWeatherSystem(
     return mode === "auto" ? `Weather: Auto (${activeLbl})` : `Weather: ${activeLbl}`;
   }
 
-  let lastCamX = 320;
+  let lastCamX = 640;
   let lastCamZ = 380;
 
   function update(params: {
@@ -904,5 +904,18 @@ export function createWeatherSystem(
     };
   }
 
-  return { update, setMode, stepMode, getButtonLabel };
+  function rebaseZ(deltaZ: number): void {
+    lastCamZ += deltaZ;
+    worldFogState.focusZ += deltaZ;
+    worldFogState.fireZ += deltaZ;
+    worldFogState.flashZ += deltaZ;
+    for (let i = 0; i < drops.length; i++) drops[i].z += deltaZ;
+    for (let i = 0; i < splashes.length; i++) splashes[i].z += deltaZ;
+    for (let i = 0; i < mistBanks.length; i++) {
+      mistBanks[i].z += deltaZ;
+      mistBanks[i].mesh.position.z += deltaZ;
+    }
+  }
+
+  return { update, setMode, stepMode, getButtonLabel, rebaseZ };
 }

@@ -493,6 +493,9 @@ export function rollEpbEncounterGroup(opts: {
   forceSingle?: boolean;
   allowTreasure?: boolean;
   shortRoadSparse?: boolean;
+  forceTreasure?: boolean;
+  forceLeader?: boolean;
+  customTitle?: string;
 }): RolledUnitSpec[] {
   const { kind, zoneProgress01, stretch } = opts;
   const isShortSparse = opts.shortRoadSparse !== false;
@@ -547,11 +550,11 @@ export function rollEpbEncounterGroup(opts: {
   const groupTreasureOdds = canRollTreasure
     ? Math.min(0.045, baseTreasureRate * heroLuckScale)
     : 0;
-  const groupHasTreasure = groupTreasureOdds > 0 && Math.random() < groupTreasureOdds;
+  const groupHasTreasure = Boolean(opts.forceTreasure) || (groupTreasureOdds > 0 && Math.random() < groupTreasureOdds);
 
   const out: RolledUnitSpec[] = [];
   for (let i = 0; i < count; i++) {
-    const isLeader = count >= 3 && i === 0;
+    const isLeader = (Boolean(opts.forceLeader) || count >= 3) && i === 0;
     const isTreasureMob = groupHasTreasure && i === 0;
 
     const unitLevel = clamp(baseLevel + (isLeader ? 1 : 0) + (isTreasureMob ? 1 : 0), 1, 45);
@@ -628,7 +631,9 @@ export function rollEpbEncounterGroup(opts: {
 
     const baseName = MOB_NAMES[kind];
     let displayName = baseName;
-    if (isTreasureMob) {
+    if (opts.customTitle && i === 0) {
+      displayName = opts.customTitle;
+    } else if (isTreasureMob) {
       displayName = `Golden ${baseName}`;
     } else if (mutation) {
       displayName = `${mutation.prefix} ${baseName}`;

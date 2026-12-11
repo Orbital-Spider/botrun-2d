@@ -51,6 +51,9 @@ export type SfxName =
   | "craft_finish"
   | "craft_miss"
   | "eat_bite"
+  | "reveal_warlord"
+  | "reveal_haven"
+  | "reveal_mystery"
   | "coin_pickup"
   | "chest_open"
   | "equip_gear"
@@ -299,6 +302,9 @@ const SFX_FILES: Record<SfxName, SfxSpec> = {
     volume: 0.56,
     jitter: 0.06,
   },
+  reveal_warlord: { urls: ["./audio/reveal-warlord.wav"], volume: 0.80, jitter: 0.01 },
+  reveal_haven: { urls: ["./audio/reveal-haven.wav"], volume: 0.74, jitter: 0.01 },
+  reveal_mystery: { urls: ["./audio/reveal-mystery.wav"], volume: 0.76, jitter: 0.01 },
   coin_pickup: { urls: ["./audio/coin-pickup.wav"], volume: 0.45, jitter: 0.08 },
   chest_open: { urls: ["./audio/chest-open.wav", "./audio/chest-open-2.wav"], volume: 0.68, jitter: 0.03 },
   equip_gear: { urls: ["./audio/equip-gear.wav"], volume: 0.52, jitter: 0.06 },
@@ -1873,12 +1879,40 @@ class AudioEngine {
     this.nextMusicAt = this.elapsed + 8;
   }
 
-  private triggerMusicCue() {
-    if (this.musicPlaying || this.musicLoading || this.muted || this.backgrounded || document.hidden) return;
+  /** Play Dark Souls-style location discovery stinger and clear space for upcoming location music. */
+  playLocationReveal(kind: "main" | "safe" | "elite" | "mystery") {
+    this.stopMusic(2.0);
+    this.nextMusicAt = Math.max(this.nextMusicAt, this.elapsed + 30);
+    const sfxKey: SfxName =
+      kind === "elite"
+        ? "reveal_warlord"
+        : kind === "mystery"
+          ? "reveal_mystery"
+          : "reveal_haven";
+    this.play(sfxKey, 1.0);
+  }
+
+  /** Crossfade into a chosen Crossroad destination's unique thematic chill medieval music track. */
+  playLocationMusic(kind: "main" | "safe" | "elite" | "mystery") {
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const url =
+      kind === "elite"
+        ? "./audio/music-warlord.mp3"
+        : kind === "safe"
+          ? "./audio/music-haven.mp3"
+          : kind === "mystery"
+            ? "./audio/music-mystery.mp3"
+            : MUSIC_TRACKS[this.musicTrackIdx++ % MUSIC_TRACKS.length];
+    this.playSpecificMusicUrl(url, kind === "elite" ? 0.26 : 0.23);
+  }
+
+  private playSpecificMusicUrl(url: string, targetGain = 0.22) {
+    if (this.muted || this.backgrounded || document.hidden) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.master) return;
-    const url = MUSIC_TRACKS[this.musicTrackIdx % MUSIC_TRACKS.length];
-    this.musicTrackIdx++;
+    if (this.musicPlaying || this.musicLoading) {
+      this.stopMusic(1.5);
+    }
     this.musicLoading = true;
     const token = ++this.musicToken;
 
@@ -1887,7 +1921,7 @@ class AudioEngine {
       if (token !== this.musicToken) return;
       this.musicLoading = false;
       if (!buf || !this.ctx || this.ctx !== ctx || !this.master || this.muted || this.backgrounded || document.hidden) {
-        this.nextMusicAt = this.elapsed + 12;
+        this.nextMusicAt = this.elapsed + 15;
         return;
       }
       if (ctx.state !== "running" && ctx.state !== "closed") {
@@ -1898,7 +1932,7 @@ class AudioEngine {
       const gain = ctx.createGain();
       const now = ctx.currentTime;
       gain.gain.setValueAtTime(0, now);
-      gain.gain.linearRampToValueAtTime(0.22, now + 3.0);
+      gain.gain.linearRampToValueAtTime(targetGain, now + 3.2);
       src.connect(gain);
       gain.connect(this.master);
       this.musicSource = src;
@@ -1909,7 +1943,6 @@ class AudioEngine {
         this.musicSource = null;
         this.musicGain = null;
         this.musicPlaying = false;
-        // Rest in meadow ambience for 45-80s before next occasional travel music cue.
         this.nextMusicAt = this.elapsed + 45 + Math.random() * 35;
       };
       try {
@@ -1921,6 +1954,13 @@ class AudioEngine {
         this.nextMusicAt = this.elapsed + 15;
       }
     });
+  }
+
+  private triggerMusicCue() {
+    if (this.musicPlaying || this.musicLoading || this.muted || this.backgrounded || document.hidden) return;
+    const url = MUSIC_TRACKS[this.musicTrackIdx % MUSIC_TRACKS.length];
+    this.musicTrackIdx++;
+    this.playSpecificMusicUrl(url, 0.22);
   }
 
   /** Call once per frame from the render loop to smoothly crossfade ambience, weather, footsteps, and occasional music. */

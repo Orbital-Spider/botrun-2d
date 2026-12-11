@@ -80,6 +80,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   const menuBtn = document.querySelector<HTMLButtonElement>("#menu-btn")!;
   const menuPop = document.querySelector<HTMLElement>("#menu-pop")!;
   const modeBtn = document.querySelector<HTMLButtonElement>("#mode")!;
+  const devSeedBtn = document.querySelector<HTMLButtonElement>("#dev-seed")!;
   const devGearBtn = document.querySelector<HTMLButtonElement>("#dev-gear")!;
   const devHordeBtn = document.querySelector<HTMLButtonElement>("#dev-horde")!;
   const devBulletsBtn = document.querySelector<HTMLButtonElement>("#dev-bullets")!;
@@ -92,9 +93,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   const fpsEl = document.querySelector<HTMLElement>("#fps-readout")!;
 
   const campActionsEl = document.querySelector<HTMLElement>("#camp-actions")!;
-  const campRowTopEl = campActionsEl.querySelector<HTMLElement>(".camp-row-top");
   const campRowBottomEl = campActionsEl.querySelector<HTMLElement>(".camp-row-bottom");
-  const campBtn = document.querySelector<HTMLButtonElement>("#camp-btn")!;
   const equipBtn = document.querySelector<HTMLButtonElement>("#equip-btn")!;
   const cookBtn = document.querySelector<HTMLButtonElement>("#cook-btn")!;
   const craftBtn = document.querySelector<HTMLButtonElement>("#craft-btn")!;
@@ -122,6 +121,123 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   const statusBarEl = document.querySelector<HTMLElement>("#status-bar")!;
   const buffInfoPop = document.querySelector<HTMLElement>("#buff-info-pop")!;
   const hudInfoPop = document.querySelector<HTMLElement>("#hud-info-pop")!;
+  const crossroadsEl = document.querySelector<HTMLElement>("#crossroads-ui")!;
+  const crossroadsBtns = {
+    left: crossroadsEl.querySelector<HTMLButtonElement>('[data-xr-lane="left"]')!,
+    main: crossroadsEl.querySelector<HTMLButtonElement>('[data-xr-lane="main"]')!,
+    right: crossroadsEl.querySelector<HTMLButtonElement>('[data-xr-lane="right"]')!,
+  };
+  let crossroadPickCb: ((lane: "left" | "main" | "right") => void) | null = null;
+  let rerollSeedCb: (() => void) | null = null;
+
+  const CROSSROAD_KIND_ICONS: Record<"main" | "safe" | "elite" | "mystery", string> = {
+    main: "./hud/stat-c-move.png",
+    safe: "./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png",
+    elite: "./hud/xr-skull.png",
+    mystery: "./hud/stat-c-rare.png",
+  };
+
+  const locRevealEl = document.querySelector<HTMLElement>("#location-reveal")!;
+  const locRevealTitleEl = document.querySelector<HTMLElement>("#location-reveal-title")!;
+  let locRevealTimer = 0;
+
+  function hideLocationReveal() {
+    if (locRevealTimer) {
+      window.clearTimeout(locRevealTimer);
+      locRevealTimer = 0;
+    }
+    locRevealEl.classList.remove("active", "kind-main", "kind-safe", "kind-elite", "kind-mystery");
+    locRevealEl.hidden = true;
+  }
+
+  function triggerLocationReveal(title: string, kind: "main" | "safe" | "elite" | "mystery") {
+    hideLocationReveal();
+    locRevealTitleEl.textContent = title.toUpperCase();
+    locRevealEl.classList.add(`kind-${kind}`);
+    locRevealEl.hidden = false;
+    // Force reflow so rapid consecutive reveals restart the CSS keyframe cleanly.
+    void locRevealEl.offsetWidth;
+    locRevealEl.classList.add("active");
+    locRevealTimer = window.setTimeout(() => {
+      locRevealTimer = 0;
+      locRevealEl.classList.remove("active");
+      locRevealEl.hidden = true;
+    }, 5450);
+  }
+
+  for (const lane of ["left", "main", "right"] as const) {
+    crossroadsBtns[lane].addEventListener("click", e => {
+      e.stopPropagation();
+      if (state.hero.hp <= 0 || state.paused) return;
+      sfx.play("ui_click", 0.8);
+      crossroadPickCb?.(lane);
+    });
+  }
+  devSeedBtn.addEventListener("click", () => {
+    sfx.play("ui_click", 0.8);
+    menuPop.hidden = true;
+    rerollSeedCb?.();
+  });
+
+  function bindCrossroadPick(onPick: (lane: "left" | "main" | "right") => void) {
+    crossroadPickCb = onPick;
+  }
+
+  function bindDevSeedReroll(onReroll: () => void) {
+    rerollSeedCb = onReroll;
+  }
+
+  function syncCrossroadsUI(opts: {
+    visible: boolean;
+    selectedLane: "left" | "main" | "right";
+    options?: readonly {
+      lane: "left" | "main" | "right";
+      kind: "main" | "safe" | "elite" | "mystery";
+      label: string;
+    }[];
+  }) {
+    const show = Boolean(
+      opts.visible &&
+        opts.options &&
+        opts.options.length >= 2 &&
+        state.hero.hp > 0 &&
+        runOverEl.hidden &&
+        !invRef?.isOpen() &&
+        statsSheetEl.hidden &&
+        spChoiceEl.hidden
+    );
+    if (!show || !opts.options) {
+      if (hudChanged("xrVis", false)) crossroadsEl.hidden = true;
+      return;
+    }
+    if (hudChanged("xrVis", true)) crossroadsEl.hidden = false;
+    const sig = `${opts.selectedLane}|${opts.options.map(o => `${o.lane}:${o.kind}:${o.label}`).join("|")}`;
+    if (!hudChanged("xrSig", sig)) return;
+
+    const byLane = new Map(opts.options.map(o => [o.lane, o] as const));
+    for (const lane of ["left", "main", "right"] as const) {
+      const btn = crossroadsBtns[lane];
+      const opt = byLane.get(lane);
+      if (!opt) {
+        btn.hidden = true;
+        continue;
+      }
+      btn.hidden = false;
+      const icoEl = btn.querySelector<HTMLImageElement>(".xr-ico")!;
+      const dirEl = btn.querySelector<HTMLElement>(".xr-dir")!;
+      const titleEl = btn.querySelector<HTMLElement>("b")!;
+      const isSel = opt.lane === opts.selectedLane;
+      btn.className = `xr-btn kind-${opt.kind}${isSel ? " sel" : ""}`;
+      icoEl.src = CROSSROAD_KIND_ICONS[opt.kind];
+      dirEl.textContent =
+        opt.lane === "left"
+          ? "◀ LEFT"
+          : opt.lane === "right"
+            ? "RIGHT ▶"
+            : "▲ STRAIGHT";
+      titleEl.textContent = opt.label;
+    }
+  }
   const goldPillEl = document.querySelector<HTMLElement>("#gold")!;
   const gracePillEl = document.querySelector<HTMLElement>(".grace-pill")!;
   const runDistEl = document.querySelector<HTMLElement>("#run-dist")!;
@@ -454,12 +570,9 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
 
     const hudBottom = (hudLowerEl && hudLowerEl.offsetHeight > 0 ? hudLowerEl.offsetHeight : 160) + 8;
 
-    if (!campActionsEl.hidden) {
-      if (campRowTopEl) campRowTopEl.hidden = campBtn.hidden;
-      if (campRowBottomEl) {
-        campRowBottomEl.hidden =
-          equipBtn.hidden && cookBtn.hidden && craftBtn.hidden && fireBtn.hidden && tradeBtn.hidden;
-      }
+    if (!campActionsEl.hidden && campRowBottomEl) {
+      campRowBottomEl.hidden =
+        equipBtn.hidden && cookBtn.hidden && craftBtn.hidden && fireBtn.hidden && tradeBtn.hidden;
     }
 
     if (!parryQteBtn.hidden) {
@@ -1973,7 +2086,13 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   function updateRunHud() {
     const { hero, time } = state;
     const distInt = Math.floor(state.distanceMeters);
-    if (hudChanged("dist", `${distInt}:${state.stretch}`)) runDistEl.textContent = `${distInt}m · St.${state.stretch}`;
+    const distLabel = `${distInt}m · ${state.currentBiomeLabel}`;
+    if (hudChanged("dist", distLabel)) runDistEl.textContent = distLabel;
+    if (state.mode === "dev") {
+      const seedHex = `#${(state.runSeed >>> 0).toString(16).toUpperCase().padStart(6, "0").slice(-6)}`;
+      const seedLabel = `Seed: ${seedHex} · Ch.${state.currentChunkIndex} · ${state.currentBranchId}`;
+      if (hudChanged("devSeedLbl", seedLabel)) devSeedBtn.textContent = seedLabel;
+    }
     if (hudChanged("lvl", state.level)) lvlNumEl.textContent = String(state.level);
     if (hudChanged("grace", state.grace)) graceCountEl.textContent = String(state.grace);
 
@@ -2442,9 +2561,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   }
 
   function stressEnemyOriginZ(aheadOffset: number): number {
-    const hz = state.hero.z;
-    if (hz + aheadOffset <= maxWorldZ) return hz + aheadOffset;
-    return Math.max(48, Math.min(maxWorldZ, hz - aheadOffset));
+    return state.hero.z + aheadOffset;
   }
 
   function cycleHordeStress() {
@@ -2555,6 +2672,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     state.mode = next;
     modeBtn.textContent = next === "play" ? "Mode: Play" : "Mode: Dev";
     const isDev = next === "dev";
+    devSeedBtn.hidden = !isDev;
     devGearBtn.hidden = !isDev;
     devHordeBtn.hidden = !isDev;
     devBulletsBtn.hidden = !isDev;
@@ -2755,6 +2873,11 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     handleCanvasTapDismiss,
     bindGatherPopTap,
     syncGatherPops,
+    bindCrossroadPick,
+    bindDevSeedReroll,
+    syncCrossroadsUI,
+    triggerLocationReveal,
+    hideLocationReveal,
   };
 }
 
