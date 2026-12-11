@@ -25,9 +25,24 @@ import woodland from "../woodland.json";
 import placements from "./placements.json";
 import footprints from "./footprints.json";
 import shadowTable from "./shadows.json";
-import {paint,CHUNK_HEIGHT,MAP_CHUNKS,MAP_MIN_ROW,MAP_MAX_ROW,road,pathRadius} from "./ground";
+import {
+  paint,
+  paintChunkSlice,
+  CHUNK_HEIGHT,
+  EDITOR_CHUNK_WIDTH,
+  PLAY_CHUNK_HEIGHT,
+  PLAY_CHUNK_WIDTH,
+  PLAY_ROAD_CENTER_X,
+  MAP_CHUNKS,
+  MAP_MIN_ROW,
+  MAP_MAX_ROW,
+  road,
+  pathRadius,
+  setDynamicRoadSampler,
+} from "./ground";
+import type { ChunkPlan } from "./director";
 import {attachWorldFog} from "./weather";
-export {MAP_MIN_ROW,MAP_MAX_ROW};
+export {MAP_MIN_ROW,MAP_MAX_ROW,PLAY_CHUNK_HEIGHT,PLAY_CHUNK_WIDTH,PLAY_ROAD_CENTER_X,EDITOR_CHUNK_WIDTH};
 
 export const canvas=document.querySelector("canvas")!;
 export const engine=new Engine(canvas,false,{stencil:false,antialias:false,powerPreference:"high-performance"});
@@ -38,7 +53,9 @@ scene.skipPointerDownPicking=true;
 scene.skipPointerUpPicking=true;
 export const V=Vector3;
 const slope=Math.SQRT1_2;
-export const depth=(row:number)=>(3648-row)/slope;
+let zOriginRow=3648;
+export const depth=(row:number)=>(zOriginRow-row)/slope;
+export const rowFromZ=(z:number)=>zOriginRow-z*slope;
 export const camera=new FreeCamera("Meadow",new V(0,800,-800),scene);
 camera.mode=Camera.ORTHOGRAPHIC_CAMERA;
 camera.rotation.x=Math.PI/4;
@@ -216,23 +233,77 @@ export function upright(id:string,size:number,foot:number,mat:StandardMaterial){
 }
 export function cast(m:Mesh|InstancedMesh){shadows.addShadowCaster(m,false)}
 export function uncast(m:Mesh|InstancedMesh){shadows.removeShadowCaster(m,false)}
-const isEditorMode=import.meta.env.DEV&&new URLSearchParams(location.search).has("editor");
-const chunkDepth=CHUNK_HEIGHT/slope;
-export const terrain=MeshBuilder.CreateGround("Wildflower Meadow",{width:640,height:chunkDepth,subdivisions:1},scene);
-terrain.position.set(320,0,chunkDepth/2);
+export const isEditorMode=import.meta.env.DEV&&new URLSearchParams(location.search).has("editor");
+const activeChunkWidth=isEditorMode?EDITOR_CHUNK_WIDTH:PLAY_CHUNK_WIDTH;
+const activeCenterX=activeChunkWidth*0.5;
+const activeChunkHeight=isEditorMode?CHUNK_HEIGHT:PLAY_CHUNK_HEIGHT;
+const chunkDepth=activeChunkHeight/slope;
+export const terrain=MeshBuilder.CreateGround("Wildflower Meadow",{width:activeChunkWidth,height:chunkDepth,subdivisions:1},scene);
+terrain.position.set(activeCenterX,0,chunkDepth/2);
 terrain.computeWorldMatrix(true);
 terrain.receiveShadows=true;
 export const terrains:Mesh[]=[terrain];
 if(!isEditorMode){
   for(let c=1;c<MAP_CHUNKS;c++){
-    const g=MeshBuilder.CreateGround("Wildflower Forest "+c,{width:640,height:chunkDepth,subdivisions:1},scene);
-    g.position.set(320,0,chunkDepth/2+c*chunkDepth);
+    const g=MeshBuilder.CreateGround("Wildflower Road "+c,{width:activeChunkWidth,height:chunkDepth,subdivisions:1},scene);
+    g.position.set(activeCenterX,0,chunkDepth/2+c*chunkDepth);
     g.computeWorldMatrix(true);
     g.receiveShadows=true;
     terrains.push(g);
   }
 }
 export const height=(_x:number,_z:number)=>0;
+
+let groundTileSheet:HTMLImageElement|null=null;
+interface GroundRingSlot{
+  readonly mesh:Mesh;
+  readonly mat:StandardMaterial;
+  readonly tex:DynamicTexture;
+  readonly ctx:CanvasRenderingContext2D;
+  plan:ChunkPlan|null;
+  prevShade:number;
+  paintNextRow:number;
+  painting:boolean;
+  placeCursor:number;
+  mountingProps:boolean;
+}
+const groundRingSlots:GroundRingSlot[]=[];
+let activeCrossroadChunkIdx=-1;
+let activeCrossroadLane:"left"|"main"|"right"="main";
+
+function evalActiveRoadX(row:number):number{
+  let nearest:ChunkPlan|null=null;
+  let bestDist=Infinity;
+  for(let i=0;i<groundRingSlots.length;i++){
+    const p=groundRingSlots[i].plan;
+    if(!p)continue;
+    if(row<=p.southRow&&row>=p.northRow){
+      return p.chunkIndex===activeCrossroadChunkIdx?p.evalLaneX(activeCrossroadLane,row):p.evalRoadX(row);
+    }
+    const d=row>p.southRow?row-p.southRow:p.northRow-row;
+    if(d<bestDist){bestDist=d;nearest=p;}
+  }
+  if(nearest){
+    return nearest.chunkIndex===activeCrossroadChunkIdx
+      ? nearest.evalLaneX(activeCrossroadLane,row)
+      : nearest.evalRoadX(row);
+  }
+  return activeCenterX;
+}
+
+function evalActivePathRadius(row:number):number{
+  for(let i=0;i<groundRingSlots.length;i++){
+    const p=groundRingSlots[i].plan;
+    if(p&&row<=p.southRow&&row>=p.northRow)return p.evalPathRadius(row);
+  }
+  return 30;
+}
+
+export function setActiveCrossroadLaneForRoad(chunkIndex:number,lane:"left"|"main"|"right"){
+  activeCrossroadChunkIdx=chunkIndex;
+  activeCrossroadLane=lane;
+}
+
 async function canvasToGpuTexture(name:string,surface:HTMLCanvasElement,hasAlpha:boolean):Promise<Texture>{
   const blob=await new Promise<Blob|null>(r=>surface.toBlob(r,"image/png"));
   if(blob){
@@ -252,20 +323,60 @@ async function canvasToGpuTexture(name:string,surface:HTMLCanvasElement,hasAlpha
 export async function setupWorld(onProgress?:(pct:number,label:string)=>void){
   onProgress?.(0.08,"Loading meadow ground…");
   const sheet=new Image();sheet.src="meadow/woodland/21940b27-4343-4eb1-b799-9497cd5b72a1.png";await sheet.decode();
-  const surface=document.createElement("canvas");surface.width=640;surface.height=CHUNK_HEIGHT;
-  const sCtx=surface.getContext("2d")!;
-  for(let c=0;c<terrains.length;c++){
-    onProgress?.(0.12+(c/terrains.length)*0.22,`Painting map region ${c+1}/${terrains.length}…`);
+  groundTileSheet=sheet;
+  if(isEditorMode){
+    const surface=document.createElement("canvas");surface.width=640;surface.height=CHUNK_HEIGHT;
+    const sCtx=surface.getContext("2d")!;
+    onProgress?.(0.18,"Painting editor region…");
     await new Promise(r=>requestAnimationFrame(r));
     sCtx.clearRect(0,0,640,CHUNK_HEIGHT);
-    const rowOffset=-c*CHUNK_HEIGHT;
-    const shade=c===0?0:c===1?0.55:1.0;
-    paint(sCtx,sheet,rowOffset,shade);
-    const ground=new StandardMaterial("Painted terrain "+c,scene);
-    const tex=await canvasToGpuTexture("Road "+c,surface,false);
-    ground.diffuseTexture=tex;ground.specularColor=Color3.Black();attachWorldFog(ground);terrains[c].material=ground;
+    paint(sCtx,sheet,0,0);
+    const ground=new StandardMaterial("Painted terrain 0",scene);
+    const tex=await canvasToGpuTexture("Road 0",surface,false);
+    ground.diffuseTexture=tex;ground.specularColor=Color3.Black();attachWorldFog(ground);terrain.material=ground;
+    surface.width=0;surface.height=0;
+  }else{
+    // Allocate 3 persistent reusable 1280x2048 DynamicTextures (~30 MB total VRAM forever, zero runtime texture alloc).
+    groundRingSlots.length=0;
+    for(let c=0;c<terrains.length;c++){
+      onProgress?.(0.12+(c/terrains.length)*0.22,`Preparing road ring buffer ${c+1}/${terrains.length}…`);
+      await new Promise(r=>requestAnimationFrame(r));
+      const dt=new DynamicTexture(
+        "RoadRingSlot_"+c,
+        {width:PLAY_CHUNK_WIDTH,height:PLAY_CHUNK_HEIGHT},
+        scene,
+        false,
+        Texture.NEAREST_SAMPLINGMODE
+      );
+      dt.hasAlpha=false;
+      dt.anisotropicFilteringLevel=1;
+      dt.wrapU=Texture.CLAMP_ADDRESSMODE;
+      dt.wrapV=Texture.CLAMP_ADDRESSMODE;
+      const ctx=dt.getContext() as unknown as CanvasRenderingContext2D;
+      ctx.imageSmoothingEnabled=false;
+      ctx.fillStyle="#4b692f";
+      ctx.fillRect(0,0,PLAY_CHUNK_WIDTH,PLAY_CHUNK_HEIGHT);
+      dt.update(true);
+      const ground=new StandardMaterial("RoadRingMat_"+c,scene);
+      ground.diffuseTexture=dt;
+      ground.specularColor=Color3.Black();
+      attachWorldFog(ground);
+      terrains[c].material=ground;
+      groundRingSlots.push({
+        mesh:terrains[c],
+        mat:ground,
+        tex:dt,
+        ctx,
+        plan:null,
+        prevShade:0,
+        paintNextRow:PLAY_CHUNK_HEIGHT,
+        painting:false,
+        placeCursor:0,
+        mountingProps:false,
+      });
+    }
+    setDynamicRoadSampler(evalActiveRoadX,evalActivePathRadius);
   }
-  surface.width=0;surface.height=0;
   onProgress?.(0.38,"Packing scenery atlas…");
   await new Promise(r=>requestAnimationFrame(r));
   return scenery();
@@ -391,7 +502,7 @@ export const FIRE_MAX_BURN_SEC=300;
 export const FIRE_WOOD_SEC=90;
 export const FIRE_LOW_EMBER_SEC=35;
 export type FireVisualState="roaring"|"embers"|"cold";
-export type FireSpot={key:string,x:number,row:number,sx:number,sy:number,burnRemaining:number,visualState:FireVisualState};
+export type FireSpot={key:string,x:number,row:number,sx:number,sy:number,burnRemaining:number,visualState:FireVisualState,chunkId?:number,isOverrun?:boolean};
 export const isCampfireKey=(key:string)=>key===FIRE_ROARING_KEY||key===FIRE_EMBERS_KEY||key===FIRE_COLD_KEY;
 export const litFire=(key:string)=>woodland.scenery.some(p=>p.id===key&&p.family.includes("campfire")&&!("abandoned" in p&&p.abandoned));
 function visualForBurn(burn:number):FireVisualState{
@@ -496,17 +607,14 @@ function buildNorthForestPlacements():Placement[]{
   return extra;
 }
 
-const initialPlacements:Placement[]=[...(placements as Placement[]),...buildNorthForestPlacements()];
+const initialPlacements:Placement[]=isEditorMode?(placements as Placement[]):[];
 export const fires:FireSpot[]=initialPlacements.flatMap(([key,x,row,sx=1,sy=1])=>{
   if(isEditorMode){
     if(!litFire(key))return [];
     const vs:FireVisualState=key===FIRE_EMBERS_KEY?"embers":"roaring";
     return [{key,x,row,sx,sy,burnRemaining:999999,visualState:vs}];
   }
-  if(!isCampfireKey(key))return [];
-  const vs:FireVisualState=key===FIRE_COLD_KEY?"cold":key===FIRE_EMBERS_KEY?"embers":"roaring";
-  const burn=vs==="cold"?0:vs==="embers"?30:140;
-  return [{key,x,row,sx,sy,burnRemaining:burn,visualState:vs}];
+  return [];
 });
 /** Randomize lit/unlit state & remaining burn durations across all roadside camps (called on start, new Bot, and new stretch). */
 export function randomizeCampfires(){
@@ -651,6 +759,17 @@ export const getHarvestNode=(ref:HarvestNodeKey)=>harvestApi.get(ref);
 export const depleteHarvestNode=(ref:HarvestNodeKey,amount=1)=>harvestApi.deplete(ref,amount);
 export const toppleTreeNode=(ref:HarvestNodeKey,fallDir:number)=>harvestApi.toppleTree(ref,fallDir);
 export const resetChunkHarvestNodes=(chunkId?:number)=>harvestApi.resetChunk(chunkId);
+const worldStreamApi={
+  mountChunk(_slotIdx:number,_plan:ChunkPlan,_prevShade:number,_immediate:boolean):void{},
+  tickPainter():void{},
+  rebaseZ(_shiftZ:number):void{},
+  resetOrigin():void{},
+};
+export const mountProceduralChunk=(slotIdx:0|1|2,plan:ChunkPlan,prevForestShade=0,immediate=false)=>
+  worldStreamApi.mountChunk(slotIdx,plan,prevForestShade,immediate);
+export const tickProceduralGroundPainter=()=>worldStreamApi.tickPainter();
+export const rebaseWorldZ=(shiftZ:number)=>worldStreamApi.rebaseZ(shiftZ);
+export const resetProceduralWorldOrigin=()=>worldStreamApi.resetOrigin();
 async function scenery(){
   const sources=new Map<string,Mesh[]>();
   // Hidden casters need their own visible source: the shadow pass skips instances of the hidden frame meshes.
@@ -797,15 +916,15 @@ async function scenery(){
 
   if(!isEditorMode){
     const eligibleKeys=new Map<string,{prop:typeof props[number],file:string,frames:number}>();
-    for(const [key] of initialPlacements){
+    // Pack ALL <=64px atlas-eligible catalog props so every procedural chunk (0..999+) gets 100% SpriteBatch coverage.
+    for(const prop of props){
+      const key=prop.id;
       if(eligibleKeys.has(key))continue;
-      const prop=props.find(p=>key.startsWith(p.id));
-      if(!prop)continue;
       const kind=prop.family.includes("tent")?"tent":prop.family.includes("campfire")&&!("abandoned" in prop && prop.abandoned)?"campfire":prop.kind;
       if(!isAtlasEligible(key,prop,kind))continue;
       const leafy=/bush|sap/.test(prop.family);
       const rhythm=leafy?rhythms.tree:rhythms[kind as keyof typeof rhythms];
-      const file=prop.file.replace(".png",key.slice(prop.id.length)+(rhythm?"-ambient.png":".png"));
+      const file=prop.file.replace(".png",rhythm?"-ambient.png":".png");
       eligibleKeys.set(key,{prop,file,frames:rhythm?5:1});
     }
     const loaded=await Promise.all(
@@ -932,9 +1051,10 @@ async function scenery(){
     ensureFrames(FIRE_EMBERS_KEY);
     ensureFrames(FIRE_COLD_KEY);
   }
+  let nextItemSerial=1;
   const chunkLocalCounts=new Map<number,number>();
   const chunkHarvestMap=new Map<number,Map<number,ReturnType<typeof makeItem>>>();
-  const makeItem=(entry:Placement,index:number)=>{
+  const makeItem=(entry:Placement,index:number,explicitChunkId?:number)=>{
     const [key,x,row,sx=1,sy=1]=entry;
     const prop=props.find(p=>key.startsWith(p.id))!;
     const kind=prop.family.includes("tent")?"tent":prop.family.includes("campfire")&&!("abandoned" in prop && prop.abandoned)?"campfire":prop.kind;
@@ -942,7 +1062,7 @@ async function scenery(){
     const isTree=prop.kind==="tree";
     const treeShape:"pine"|"birch"|"broad"=!isTree?"broad":prop.family.includes("pine")?"pine":prop.family.includes("birch")?"birch":"broad";
     const harvestKind=isEditorMode?null:classifyHarvestKind(prop,sx,sy);
-    const chunkId=Math.max(0,Math.floor((MAP_MAX_ROW-row)/CHUNK_HEIGHT));
+    const chunkId=explicitChunkId!==undefined?explicitChunkId:Math.max(0,Math.floor((MAP_MAX_ROW-row)/activeChunkHeight));
     const localNodeIdx=chunkLocalCounts.get(chunkId)??0;
     chunkLocalCounts.set(chunkId,localNodeIdx+1);
     const maxCharges=harvestKind==="firewood"?2:harvestKind?1:0;
@@ -968,27 +1088,23 @@ async function scenery(){
     };
   };
   type Item=ReturnType<typeof makeItem>;
-  let items=initialPlacements.map(makeItem);
+  let items=initialPlacements.map((e,idx)=>makeItem(e,idx));
   let gatherSpots:Item[]=[];
   const GATHER_BUCKET_Z=512;
   const gatherBuckets=new Map<number,Item[]>();
-  const indexHarvestNodes=()=>{
-    chunkHarvestMap.clear();
-    gatherBuckets.clear();
-    gatherSpots=[];
+  const indexChunkItemsForHarvest=(subset:Item[])=>{
     const byCat:Record<HarvestKind,Item[]>={firewood:[],rock:[],tree:[],herb:[],grass:[]};
-    for(const it of items){
+    for(const it of subset){
       it.isGatherSpot=false;
       if(!it.harvestKind)continue;
-      if(it.x<36||it.x>604||it.row>3550||it.row<MAP_MIN_ROW+220)continue;
+      if(it.x<36||it.x>activeChunkWidth-36||it.row>3560||(isEditorMode&&it.row<MAP_MIN_ROW+220))continue;
       const rx=road(it.row);
-      const nearRoad=Math.abs(it.x-rx)<=255;
+      const nearRoad=Math.abs(it.x-rx)<=265;
       const nearCamp=fires.some(f=>Math.hypot(it.x-f.x,it.row-f.row)<=185);
       if(!nearRoad&&!nearCamp)continue;
       byCat[it.harvestKind].push(it);
     }
     const detHash=(it:Item)=>((Math.imul(it.chunkId*8191+it.localNodeIdx+17,2654435761))>>>0);
-    // Prioritize starter-area discovery (row 2920..3440) first so players spot 1-2 gather icons early, then deterministic spread.
     const sortCandidates=(arr:Item[])=>arr.sort((a,b)=>{
       const aStart=a.row>=2920&&a.row<=3440?0:1;
       const bStart=b.row>=2920&&b.row<=3440?0:1;
@@ -1019,12 +1135,18 @@ async function scenery(){
     pickSparse(byCat.rock,76,220);
     pickSparse(byCat.grass,74,210,pickedKindling);
   };
+  const indexHarvestNodes=()=>{
+    chunkHarvestMap.clear();
+    gatherBuckets.clear();
+    gatherSpots=[];
+    indexChunkItemsForHarvest(items);
+  };
   indexHarvestNodes();
   // Pre-compile the shared alpha-blended faded-tree shader during startup loading so the first forest fade never hitches.
   if(!isEditorMode){
-    const firstTree=items.find(it=>it.isTree);
-    if(firstTree){
-      const warm=fadedFrames(firstTree.key,firstTree.frames);
+    const treeProp=props.find(p=>p.kind==="tree");
+    if(treeProp){
+      const warm=fadedFrames(treeProp.id,ensureFrames(treeProp.id));
       contourPromises.push((warm[0].material as StandardMaterial).forceCompilationAsync(warm[0]).catch(()=>{}));
     }
   }
@@ -1154,7 +1276,307 @@ async function scenery(){
   editable.move=(i,x,row)=>{const item=items[i];release(item);item.x=x;item.row=row;item.z=depth(row)+((item.index*0.6180339)%1)*.1;item.y=height(x,item.z);rebuildBuckets();nextUpdate=0};
   editable.scale=(i,sx,sy)=>{const item=items[i];release(item);item.sx=sx;item.sy=sy;nextUpdate=0};
   editable.shadow=(key,spec)=>{if(spec)shadowSpecs[key]=spec;else delete shadowSpecs[key];shadowSpecCache.delete(key);items.forEach(i=>{if(i.key===key)release(i)});nextUpdate=0};
-  editable.replace=list=>{chunkLocalCounts.clear();items.forEach(release);items=list.map(makeItem);indexHarvestNodes();rebuildBuckets();nextUpdate=0};
+  editable.replace=list=>{chunkLocalCounts.clear();items.forEach(release);items=list.map((e,idx)=>makeItem(e,idx));indexHarvestNodes();rebuildBuckets();nextUpdate=0};
+
+  const rebuildGatherBuckets=()=>{
+    gatherBuckets.clear();
+    for(let i=0;i<gatherSpots.length;i++){
+      const gs=gatherSpots[i];
+      const gb=Math.floor(gs.z/GATHER_BUCKET_Z);
+      let glist=gatherBuckets.get(gb);
+      if(!glist){glist=[];gatherBuckets.set(gb,glist);}
+      glist.push(gs);
+    }
+  };
+
+  const evictChunkScenery=(evictChunkId:number)=>{
+    let kept=0;
+    for(let i=0;i<items.length;i++){
+      const it=items[i];
+      if(it.chunkId===evictChunkId){
+        release(it);
+      }else{
+        items[kept++]=it;
+      }
+    }
+    items.length=kept;
+
+    let gKept=0;
+    for(let i=0;i<gatherSpots.length;i++){
+      if(gatherSpots[i].chunkId!==evictChunkId){
+        gatherSpots[gKept++]=gatherSpots[i];
+      }
+    }
+    gatherSpots.length=gKept;
+    chunkHarvestMap.delete(evictChunkId);
+    chunkLocalCounts.delete(evictChunkId);
+
+    for(let i=fires.length-1;i>=0;i--){
+      if(fires[i].chunkId===evictChunkId){
+        fires.splice(i,1);
+      }
+    }
+  };
+
+  // 16-slice time-sliced chunk ground painter (128 rows/frame + WebGL2 partial texSubImage2D + 380 props/frame = zero stutter!).
+  const PAINT_SLICE_ROWS=128;
+  const MOUNT_PROPS_PER_FRAME=380;
+  const sliceUploadCanvas=document.createElement("canvas");
+  sliceUploadCanvas.width=PLAY_CHUNK_WIDTH;
+  sliceUploadCanvas.height=PAINT_SLICE_ROWS;
+  const sliceUploadCtx=sliceUploadCanvas.getContext("2d")!;
+  sliceUploadCtx.imageSmoothingEnabled=false;
+
+  const slotCreatedItems:Item[][]=[[],[],[]];
+  const validPropPrefixSet=new Set<string>(props.map(p=>p.id));
+  const hasCatalogProp=(key:string)=>validPropPrefixSet.has(key)||(key.length>37&&key[36]==="-"&&validPropPrefixSet.has(key.slice(0,36)));
+
+  const uploadGroundSliceToGpu=(slot:GroundRingSlot,y0:number,y1:number)=>{
+    const sliceH=y1-y0;
+    if(sliceH<=0)return;
+    const rawEngine=engine as unknown as {
+      _gl?:WebGL2RenderingContext;
+      _bindTextureDirectly?:(target:number,texture:unknown,forTextureDataUpdate?:boolean,force?:boolean)=>boolean;
+      _unpackFlipY?:(value:boolean)=>void;
+    };
+    const internalTex=slot.tex.getInternalTexture();
+    if(rawEngine._gl&&rawEngine._bindTextureDirectly&&rawEngine._unpackFlipY&&internalTex?.isReady){
+      if(sliceUploadCanvas.height!==sliceH)sliceUploadCanvas.height=sliceH;
+      sliceUploadCtx.clearRect(0,0,PLAY_CHUNK_WIDTH,sliceH);
+      sliceUploadCtx.drawImage(
+        slot.ctx.canvas,
+        0,
+        y0,
+        PLAY_CHUNK_WIDTH,
+        sliceH,
+        0,
+        0,
+        PLAY_CHUNK_WIDTH,
+        sliceH
+      );
+      const gl=rawEngine._gl;
+      const wasBound=rawEngine._bindTextureDirectly(gl.TEXTURE_2D,internalTex,true,false);
+      rawEngine._unpackFlipY(true);
+      gl.texSubImage2D(
+        gl.TEXTURE_2D,
+        0,
+        0,
+        PLAY_CHUNK_HEIGHT-y1,
+        PLAY_CHUNK_WIDTH,
+        sliceH,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        sliceUploadCanvas
+      );
+      if(!wasBound){
+        rawEngine._bindTextureDirectly(gl.TEXTURE_2D,null);
+      }
+      return;
+    }
+    if(y1>=PLAY_CHUNK_HEIGHT){
+      slot.tex.update(true);
+    }
+  };
+
+  const mountPropsStep=(slotIdx:number,slot:GroundRingSlot,limit:number)=>{
+    const plan=slot.plan;
+    if(!plan)return;
+    const created=slotCreatedItems[slotIdx];
+    const end=Math.min(plan.placements.length,slot.placeCursor+limit);
+    for(let i=slot.placeCursor;i<end;i++){
+      const entry=plan.placements[i];
+      if(!hasCatalogProp(entry[0]))continue;
+      const item=makeItem(entry,nextItemSerial++,plan.chunkIndex);
+      items.push(item);
+      created.push(item);
+      const b=Math.floor(item.z/BUCKET_Z);
+      let list=buckets.get(b);
+      if(!list){list=[];buckets.set(b,list);}
+      list.push(item);
+    }
+    slot.placeCursor=end;
+    if(slot.placeCursor>=plan.placements.length){
+      slot.mountingProps=false;
+      indexChunkItemsForHarvest(created);
+      created.length=0;
+      nextUpdate=0;
+    }
+  };
+
+  worldStreamApi.mountChunk=(slotIdx,plan,prevShade,immediate)=>{
+    if(isEditorMode)return;
+    const slot=groundRingSlots[slotIdx];
+    if(!slot)return;
+    if(slot.plan){
+      evictChunkScenery(slot.plan.chunkIndex);
+    }
+    evictChunkScenery(plan.chunkIndex);
+    rebuildBuckets();
+    rebuildGatherBuckets();
+
+    slot.plan=plan;
+    slot.prevShade=prevShade;
+    slot.placeCursor=0;
+    slotCreatedItems[slotIdx].length=0;
+    const centerRow=plan.northRow+PLAY_CHUNK_HEIGHT*0.5;
+    slot.mesh.position.set(activeCenterX,0,depth(centerRow));
+    slot.mesh.computeWorldMatrix(true);
+
+    for(let i=0;i<plan.camps.length;i++){
+      const c=plan.camps[i];
+      const burn=c.startLit?c.burnSec:0;
+      const vs=visualForBurn(burn);
+      fires.push({
+        key:keyForVisual(vs),
+        x:c.x,
+        row:c.row,
+        sx:1,
+        sy:1,
+        burnRemaining:burn,
+        visualState:vs,
+        chunkId:plan.chunkIndex,
+        isOverrun:c.isOverrun,
+      });
+    }
+
+    chunkLocalCounts.set(plan.chunkIndex,0);
+    if(immediate){
+      slot.mountingProps=true;
+      mountPropsStep(slotIdx,slot,plan.placements.length+1);
+      nextUpdate=0;
+    }else{
+      slot.mountingProps=plan.placements.length>0;
+      mountPropsStep(slotIdx,slot,MOUNT_PROPS_PER_FRAME);
+    }
+
+    if(!groundTileSheet)return;
+    if(immediate){
+      paintChunkSlice(
+        slot.ctx,
+        groundTileSheet,
+        {
+          width:PLAY_CHUNK_WIDTH,
+          northRow:plan.northRow,
+          height:PLAY_CHUNK_HEIGHT,
+          forestShade:plan.forestShade,
+          prevForestShade:prevShade,
+          dirtMasks:plan.dirtMasks,
+          evalRoadX:plan.evalRoadX,
+          evalPathRadius:plan.evalPathRadius,
+          evalForkXs:plan.evalForkXs,
+          evalStubRoads:plan.evalStubRoads,
+        },
+        0,
+        PLAY_CHUNK_HEIGHT
+      );
+      slot.paintNextRow=PLAY_CHUNK_HEIGHT;
+      slot.painting=false;
+      slot.tex.update(true);
+    }else{
+      slot.paintNextRow=0;
+      slot.painting=true;
+      worldStreamApi.tickPainter();
+    }
+  };
+
+  worldStreamApi.tickPainter=()=>{
+    if(isEditorMode||!groundTileSheet)return;
+    for(let s=0;s<groundRingSlots.length;s++){
+      const slot=groundRingSlots[s];
+      if(!slot.plan)continue;
+      if(slot.mountingProps){
+        mountPropsStep(s,slot,MOUNT_PROPS_PER_FRAME);
+      }
+      if(!slot.painting)continue;
+      const y0=slot.paintNextRow;
+      const y1=Math.min(PLAY_CHUNK_HEIGHT,y0+PAINT_SLICE_ROWS);
+      paintChunkSlice(
+        slot.ctx,
+        groundTileSheet,
+        {
+          width:PLAY_CHUNK_WIDTH,
+          northRow:slot.plan.northRow,
+          height:PLAY_CHUNK_HEIGHT,
+          forestShade:slot.plan.forestShade,
+          prevForestShade:slot.prevShade,
+          dirtMasks:slot.plan.dirtMasks,
+          evalRoadX:slot.plan.evalRoadX,
+          evalPathRadius:slot.plan.evalPathRadius,
+          evalForkXs:slot.plan.evalForkXs,
+          evalStubRoads:slot.plan.evalStubRoads,
+        },
+        y0,
+        y1
+      );
+      uploadGroundSliceToGpu(slot,y0,y1);
+      slot.paintNextRow=y1;
+      if(y1>=PLAY_CHUNK_HEIGHT){
+        slot.painting=false;
+      }
+      // At most 1 128-row slice per frame globally so frame times stay rock-steady 60fps on mobile.
+      return;
+    }
+  };
+
+  worldStreamApi.rebaseZ=shiftZ=>{
+    if(isEditorMode||shiftZ===0)return;
+    zOriginRow+=shiftZ*slope;
+    for(let s=0;s<groundRingSlots.length;s++){
+      const slot=groundRingSlots[s];
+      if(slot.plan){
+        slot.mesh.position.set(activeCenterX,0,depth(slot.plan.northRow+PLAY_CHUNK_HEIGHT*0.5));
+      }else{
+        slot.mesh.position.z+=shiftZ;
+      }
+      slot.mesh.computeWorldMatrix(true);
+    }
+    for(let i=0;i<items.length;i++){
+      const it=items[i];
+      it.z+=shiftZ;
+      if(it.instance){
+        it.instance.unfreezeWorldMatrix();
+        it.instance.position.z+=shiftZ;
+        it.instance.freezeWorldMatrix();
+      }
+      if(it.shadow){
+        it.shadow.unfreezeWorldMatrix();
+        it.shadow.position.z+=shiftZ;
+        it.shadow.freezeWorldMatrix();
+      }
+      if(it.fadeMesh){
+        if(!it.isFalling)it.fadeMesh.unfreezeWorldMatrix();
+        it.fadeMesh.position.z+=shiftZ;
+        if(!it.isFalling)it.fadeMesh.freezeWorldMatrix();
+      }
+    }
+    rebuildBuckets();
+    rebuildGatherBuckets();
+    nextUpdate=0;
+  };
+
+  worldStreamApi.resetOrigin=()=>{
+    if(isEditorMode)return;
+    zOriginRow=3648;
+    activeCrossroadChunkIdx=-1;
+    activeCrossroadLane="main";
+    for(let i=0;i<items.length;i++)release(items[i]);
+    items=[];
+    gatherSpots=[];
+    buckets.clear();
+    gatherBuckets.clear();
+    chunkHarvestMap.clear();
+    chunkLocalCounts.clear();
+    fires.length=0;
+    for(let s=0;s<groundRingSlots.length;s++){
+      groundRingSlots[s].plan=null;
+      groundRingSlots[s].painting=false;
+      groundRingSlots[s].paintNextRow=PLAY_CHUNK_HEIGHT;
+      groundRingSlots[s].placeCursor=0;
+      groundRingSlots[s].mountingProps=false;
+      slotCreatedItems[s].length=0;
+    }
+    nextUpdate=0;
+  };
 
   const toHarvestView=(it:Item):HarvestNodeView=>({
     ref:{chunkId:it.chunkId,localNodeIdx:it.localNodeIdx},

@@ -36,7 +36,7 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 - [x] **Slice 4** — `150`-Mob / `600`-Projectile Horde `SpriteBatch` Engine & Mobile Governor `[Experiment]`
 - [x] **Slice 4.5** — Camp 2-Tier Button Pinning, `3s` Channeled Food Regen & `Well Fed`, Unarmed/Beast Multi-Variant SFX, `2×` Woodcutting Cut-Lines & Craft/Arrow/Scrap Sprite Refresh (`3`-Candidate Gate)
 - [x] **Slice 5** — Expanded `4-Stat` + CC/Status + Parry `COUNTER!` QTE Engine, `EPB` Mobs & Telegraphed NPC Specials
-- [ ] **Slice 6** — Seamless 3-Chunk Procedural Road Treadmill, Seeded Director, Weird Deck & AFK-Safe Crossroads
+- [x] **Slice 6** — Seamless 3-Chunk Procedural Road Treadmill, Seeded Director, Weird Deck & AFK-Safe Crossroads
 - [ ] **Slice 7** — 3D Floating Weapon Cards (`W1`/`W2` Paper-Doll Arcs) & `+1..+3` Chaos Gem Equipment Enchanting
 - [ ] **Slice 8** — Dual-Atlas Multi-Biome Streamer (Desert, Snow, Undead), `8`-Dir Modular Skeletons (`Lead Jab`), `0★–3★` Leather/Metal Armor & Peck-the-Vein Ore Mining
 
@@ -128,13 +128,13 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 
 ---
 
-### [ ] Slice 6 — Seamless 3-Chunk Treadmill, Seeded Director, Weird Deck & Crossroads
-- **Files:** `game/experiment/{rng,director,ground,world,spawner,combat,hud,main}.ts`, `game/experiment/data/prefabs.ts`
+### [x] Slice 6 — Seamless 3-Chunk Treadmill, Seeded Director, Weird Deck & Crossroads
+- **Files:** `game/experiment/{rng,director,ground,world,spawner,combat,camp,audio,hud,main}.ts`, `game/experiment/data/{prefabs,authored-stamps}.ts`, `game/public/{hud,audio}/`
 - **Deliverables:**
-  1. **Seamless 3-Chunk Ring Buffer & Tile/Spline Painter:** Rolling `3 × 640×2048` flat shadow-receiving ground chunks, time-sliced `64×64` Wang/autotiles + continuous `C1` spline road + prefab ground masks across 4–6 frames, stale south bucket cleanup, south bow-kite clamp, Goblin Trader ahead-recycling, `#top-left` `Distance · Biome` label *(Guardrail #8)*, silent `Z` coordinate rebase every `~20,000` units, and preserved `?editor` single-chunk mode.
-  2. **Seeded Director & Weird Event Deck:** Deterministic `(RunSeed, ChunkIndex, BranchId)` PRNG (shown in `Dev` menu), *Tension → Release → Curiosity* pacing with guaranteed Camp/Firewood pity floor, modular `640×H` road stamps, and the **Shuffle-Bag Weird Event Deck** (Bandit-vs-Bear brawls, warm abandoned camps with food, coin-trail ambushes, sieged Trader, eccentric solo elites).
-  3. **AFK-Safe Crossroads:** `640×1024` Y-fork / 3-way signpost stamps (`~6–8s` non-pausing approach badges; **zero input auto-follows Main Road**; tapping Easier/Safe, Harder/Elite, or Mystery/Sidequest applies branch modifiers and splines smoothly back to `x ≈ 320`).
-- **Eval checklist for owner:** Run seamlessly across `25+` chunks (`Z`-rebase & zero stutter), test active vs AFK Crossroad choices, and encounter Weird Deck events.
+  1. **Seamless `2×`-Wide 3-Chunk Ring Buffer & 2D World-UV Ground Painter:** Rolling `3 × 1280×2048` shadow-receiving ground chunks (road width unchanged `~28–34px`), time-sliced `128`-row/frame 2D world-UV dirt + `C1` road + smooth camp turnouts + 360° pixel-art grass overhang (`21940b27`) via WebGL2 `texSubImage2D`, south eviction & kite clamp, Trader recycling, `#top-left` `Distance · Biome` *(Guardrail #8)*, silent `Z` rebase at `20,000`, and `640×3648` `?editor`.
+  2. **Per-Bot Procedural Director, Hand-Painted Stamp/Chunk Hooks & Weird Deck:** Fresh `nextDistinctRunSeed` road per Bot from `Chunk 0` (no repeated fixed starter layout), `?editor`-compatible `AUTHORED_AREA_STAMPS` & `AUTHORED_FULL_CHUNKS`, seeded `Grasslands → Forest → Randomized` curve, `≤ 2`-chunk Camp pity floor + early Bandit Boss Camp (`Ch. 1` or `2`), removed `#camp-btn`, and the 5-card **Shuffle-Bag Weird Event Deck**.
+  3. **Wide-Angle `2/3`-Way AFK-Safe Crossroads + Dark Souls Location Reveal & Unique Music:** Wide-angle (`x = 180..1100` + seam tapers) `2`-way & `3`-way Crossroads (`Direction + Color + Pixel Icon + Name`, Candidate C `hud/xr-skull.png` for `Warlord's Pass`; zero input auto-follows `Main Road`), triggering a non-pausing **Dark Souls `#location-reveal` banner + stinger after `30s` of active running** and crossfading into that destination's unique chill medieval music track `~12.5s` later.
+- **Eval checklist for owner:** Run seamlessly across `25+` chunks (`Z`-rebase & zero stutter), test active vs AFK Crossroad choices (`30s` Dark Souls location reveal + `~42.5s` unique location music), verify zero camp/road tiling seams and distinct new-Bot roads.
 
 ---
 

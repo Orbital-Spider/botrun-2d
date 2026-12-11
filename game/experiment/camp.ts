@@ -49,8 +49,6 @@ export function createCampSystem(opts: {
   const { state, vfx, inventory } = opts;
   const viewport = document.querySelector("main")!;
   const campActionsEl = document.querySelector<HTMLElement>("#camp-actions")!;
-  const campBtn = document.querySelector<HTMLButtonElement>("#camp-btn")!;
-  const campBtnLbl = campBtn.querySelector<HTMLElement>("span")!;
   const equipBtn = document.querySelector<HTMLButtonElement>("#equip-btn")!;
   const cookBtn = document.querySelector<HTMLButtonElement>("#cook-btn")!;
   const craftBtn = document.querySelector<HTMLButtonElement>("#craft-btn")!;
@@ -216,6 +214,9 @@ export function createCampSystem(opts: {
   /** True while hostile enemies (or the stretch's Bandit Chieftain camp garrison) contest this campfire. */
   function isCampContested(spot?: FireSpot | null): boolean {
     if (!spot) return false;
+    if (spot.isOverrun && state.enemies.some(e => e.isCampGuard && e.chunkId === spot.chunkId && e.hp > 0)) {
+      return true;
+    }
     if (spot === state.overrunCampFire && !state.overrunCampCleared) {
       if (state.enemies.some(e => e.isCampGuard && e.hp > 0)) return true;
     }
@@ -700,17 +701,6 @@ export function createCampSystem(opts: {
     }
   };
 
-  campBtn.onclick = () => {
-    if (state.hero.hp <= 0 || state.paused) return;
-    sfx.play("ui_click");
-    if (!state.atCamp) {
-      enterCampRest(false);
-    } else {
-      leaveCampForAction();
-      opts.showToast(STRINGS.camp.continuing, 1.2);
-    }
-  };
-
   function tickCampAndCooking(dt: number, isRunOver: boolean) {
     if (!state.paused && dt > 0) {
       if (state.mode === "play" && state.atCamp && state.activeCampFire && isCampContested(state.activeCampFire)) {
@@ -802,7 +792,6 @@ export function createCampSystem(opts: {
     const campContested = state.mode === "play" && isCampContested(fireSpotForCamp);
     const campLit = Boolean(fireSpotForCamp && fireSpotForCamp.burnRemaining > 0);
     const canCook = !campContested && campLit && hasRawMeatInBag();
-    const burnLabel = campLit && fireSpotForCamp ? formatBurnTime(fireSpotForCamp.burnRemaining) : "";
     const canEquipNow = state.mode === "dev" || (!campContested && (state.atCamp || campDist < 110));
     inventory.setCanEquip(canEquipNow);
     inventory.setCanTrade(state.mode === "dev" || nearTrader);
@@ -813,12 +802,8 @@ export function createCampSystem(opts: {
       state.hero.hp > 0 && !invOpen && !firePopOpen && !cookOpen && !craftOpen && !campContested
         ? campDist < 95 || state.atCamp
           ? !campLit
-            ? state.mode === "play"
-              ? `play-cold:${state.atCamp ? 1 : 0}`
-              : "dev-cold"
-            : state.mode === "play"
-              ? `${state.atCamp ? "play-rest" : "play-near"}:${canCook ? 1 : 0}`
-              : `dev-lit:${canCook ? 1 : 0}`
+            ? "cold"
+            : `lit:${canCook ? 1 : 0}`
           : "hide"
         : "hide";
     const showTradeBtn =
@@ -828,54 +813,22 @@ export function createCampSystem(opts: {
       tradeBtn.hidden = !showTradeBtn;
       equipBtn.hidden = campBase === "hide";
       craftBtn.hidden = campBase === "hide";
-      if (campBase.startsWith("play-cold")) {
+      if (campBase === "cold") {
         campActionsEl.hidden = false;
-        campBtn.hidden = false;
         cookBtn.hidden = true;
         fireBtn.hidden = false;
         fireBtnIcon.src = SPRITE_FIRE_ROARING;
         fireBtnLbl.textContent = "Light Fire";
-        campBtnLbl.textContent = state.atCamp ? "Continue ▶" : "Rest";
-        campBtn.classList.toggle("resting", state.atCamp);
-      } else if (campBase === "dev-cold") {
+      } else if (campBase.startsWith("lit:")) {
         campActionsEl.hidden = false;
-        campBtn.hidden = true;
-        cookBtn.hidden = true;
-        fireBtn.hidden = false;
-        fireBtnIcon.src = SPRITE_FIRE_ROARING;
-        fireBtnLbl.textContent = "Light Fire";
-      } else if (campBase.startsWith("play-rest")) {
-        campActionsEl.hidden = false;
-        campBtn.hidden = false;
-        cookBtn.hidden = !canCook;
-        fireBtn.hidden = true;
-        campBtnLbl.textContent = `Continue ▶ (${burnLabel})`;
-        campBtn.classList.add("resting");
-      } else if (campBase.startsWith("play-near")) {
-        campActionsEl.hidden = false;
-        campBtn.hidden = canCook;
-        cookBtn.hidden = !canCook;
-        fireBtn.hidden = true;
-        campBtnLbl.textContent = `Rest (${burnLabel})`;
-        campBtn.classList.remove("resting");
-      } else if (campBase.startsWith("dev-lit")) {
-        campActionsEl.hidden = false;
-        campBtn.hidden = true;
         cookBtn.hidden = !canCook;
         fireBtn.hidden = true;
       } else {
-        campBtn.hidden = true;
         cookBtn.hidden = true;
         fireBtn.hidden = true;
         campActionsEl.hidden = !showTradeBtn;
       }
       opts.syncSmartUI();
-    }
-
-    if (campBase.startsWith("play-rest") && hudChanged("campBurn", `rest:${burnLabel}`)) {
-      campBtnLbl.textContent = `Continue ▶ (${burnLabel})`;
-    } else if (campBase.startsWith("play-near") && !canCook && hudChanged("campBurn", `near:${burnLabel}`)) {
-      campBtnLbl.textContent = `Rest (${burnLabel})`;
     }
 
     if (cookOpen && (!canCook || (campBase === "hide" && campDist > 130))) closeCookingUI();

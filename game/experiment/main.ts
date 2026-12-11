@@ -6,6 +6,13 @@ import { createCampSystem } from "./camp";
 import { createCombatSystem } from "./combat";
 import { STRINGS, tm } from "./data/strings";
 import {
+  type BranchKind,
+  type ChunkPlan,
+  type CrossroadLane,
+  generateChunkPlan,
+  resolveMainTrunkBoundaryX,
+} from "./director";
+import {
   CHESTS,
   DEFAULT_BAG_CAPACITY,
   type EquippedMap,
@@ -21,6 +28,7 @@ import { road } from "./ground";
 import { createHudSystem } from "./hud";
 import { createInventoryUI } from "./inventory";
 import { createProjectileSystem } from "./projectile";
+import { createRunSeed, formatSeedHex, nextDistinctRunSeed } from "./rng";
 import {
   TRADER_WALK_SPEED,
   createActorFactory,
@@ -59,24 +67,34 @@ import {
   type HarvestNodeKey,
   type HarvestNodeView,
   MAP_MIN_ROW,
+  PLAY_CHUNK_HEIGHT,
+  PLAY_CHUNK_WIDTH,
   camera,
   canvas,
   depleteHarvestNode,
   depth,
   desktopPointer,
   engine,
+  fires,
   followCamera,
   getHarvestNode,
   getResolutionInfo,
+  isEditorMode,
   listNearbyGatherNodes,
+  mountProceduralChunk,
   randomizeCampfires,
+  rebaseWorldZ,
   resetChunkHarvestNodes,
+  resetProceduralWorldOrigin,
   resize,
+  rowFromZ,
   scene,
+  setActiveCrossroadLaneForRoad,
   setupWorld,
   stepResolution,
   sunShadows,
   terrains,
+  tickProceduralGroundPainter,
   toppleTreeNode,
   trackSun,
   waitForWorldReady,
@@ -234,7 +252,9 @@ function hideLoadingScreen() {
 
 async function play() {
   const maxWorldZ = depth(MAP_MIN_ROW);
-  randomizeCampfires();
+  const worldMaxX = isEditorMode ? 640 : PLAY_CHUNK_WIDTH;
+  const worldCenterX = worldMaxX * 0.5;
+  if (isEditorMode) randomizeCampfires();
   setLoadProgress(0.05, "Preparing Wildflower Meadow…");
   const animateScenery = await setupWorld(setLoadProgress);
   const entityTextures = await preloadActorAndDropTextures();
@@ -276,8 +296,107 @@ async function play() {
   const vfx = createVfxSystem(state);
   const spawner = createSpawnerSystem(state, vfx, actorFactory, entityTextures);
   const projectiles = createProjectileSystem({ state, spawner });
-  spawner.spawnGoblinTrader(0);
-  spawner.spawnInitialEnemies();
+
+  const slotForChunk = (idx: number): 0 | 1 | 2 => (((idx % 3) + 3) % 3) as 0 | 1 | 2;
+  const activeChunkPlans = new Map<number, ChunkPlan>();
+  let lastArmedLocationBranchId = "";
+
+  function armLocationCue(branchId: string, title: string, kind: BranchKind) {
+    if (lastArmedLocationBranchId === branchId) return;
+    lastArmedLocationBranchId = branchId;
+    state.pendingLocationCue = {
+      branchId,
+      title,
+      kind,
+      runSec: 0,
+      revealed: false,
+      musicStarted: false,
+    };
+  }
+
+  function clampPlayZ(z: number, pad = 26): number {
+    if (isEditorMode) return Math.max(pad, Math.min(maxWorldZ - pad, z));
+    const minZ = depth(state.southClampRow + 40);
+    return Math.max(minZ, z);
+  }
+
+  function clampCameraZ(targetZ: number): number {
+    const viewHalfZ = (camera.orthoTop ?? 340) * Math.SQRT2;
+    if (isEditorMode) {
+      return viewHalfZ >= maxWorldZ / 2
+        ? maxWorldZ / 2
+        : Math.max(viewHalfZ, Math.min(maxWorldZ - viewHalfZ, targetZ));
+    }
+    const behindPlan = activeChunkPlans.get(state.currentChunkIndex - 1);
+    const aheadPlan = activeChunkPlans.get(state.currentChunkIndex + 1);
+    const minZ = behindPlan ? depth(behindPlan.southRow) + viewHalfZ : targetZ - 4096;
+    const maxZ = aheadPlan ? depth(aheadPlan.northRow) - viewHalfZ : targetZ + 4096;
+    if (minZ >= maxZ) return (minZ + maxZ) * 0.5;
+    return Math.max(minZ, Math.min(maxZ, targetZ));
+  }
+
+  function mountInitialProceduralRoad(seed: number) {
+    const cleanSeed = seed >>> 0 || 1;
+    for (let i = 0; i < state.enemies.length; i++) {
+      spawner.disposeActor(state.enemies[i]);
+    }
+    state.enemies.length = 0;
+    state.overrunCampFire = null;
+    state.overrunCampCleared = false;
+    spawner.clearDrops();
+    projectiles.clear();
+    resetProceduralWorldOrigin();
+    activeChunkPlans.clear();
+
+    state.runSeed = cleanSeed;
+    state.currentChunkIndex = 0;
+    state.stretch = 1;
+    state.currentBranchId = "main";
+    state.currentBranchKind = "main";
+    state.currentBranchLabel = "Main Road";
+    state.chosenCrossroadLane = "main";
+    state.chosenCrossroadChunk = -1;
+    state.pendingLocationCue = null;
+    lastArmedLocationBranchId = "";
+    setActiveCrossroadLaneForRoad(-1, "main");
+
+    const c0EntryX = resolveMainTrunkBoundaryX(cleanSeed, 0);
+    const planBehind = generateChunkPlan({ runSeed: cleanSeed, chunkIndex: -1, entryX: c0EntryX });
+    const plan0 = generateChunkPlan({ runSeed: cleanSeed, chunkIndex: 0, entryX: c0EntryX });
+    const plan1 = generateChunkPlan({ runSeed: cleanSeed, chunkIndex: 1, entryX: plan0.exitX });
+    activeChunkPlans.set(-1, planBehind);
+    activeChunkPlans.set(0, plan0);
+    activeChunkPlans.set(1, plan1);
+
+    state.currentBiomeLabel = plan0.biomeLabel;
+    state.southClampRow = Math.min(3616, planBehind.southRow - 160);
+
+    mountProceduralChunk(slotForChunk(-1), planBehind, 0, true);
+    mountProceduralChunk(slotForChunk(0), plan0, planBehind.forestShade, true);
+    mountProceduralChunk(slotForChunk(1), plan1, plan0.forestShade, true);
+    fire.sync(fires);
+
+    const startRow = 3380;
+    hero.x = plan0.evalRoadX(startRow);
+    hero.z = depth(startRow);
+    hero.wanderX = hero.x;
+    hero.wanderZ = hero.z;
+    state.lastRow = startRow;
+
+    spawner.spawnGoblinTrader(state.time);
+    spawner.spawnChunkEntities(plan0);
+    spawner.spawnChunkEntities(plan1);
+  }
+
+  if (isEditorMode) {
+    spawner.spawnGoblinTrader(0);
+    spawner.spawnInitialEnemies();
+  } else {
+    const urlSeedRaw = new URLSearchParams(location.search).get("seed");
+    const parsedSeed = urlSeedRaw ? Number.parseInt(urlSeedRaw.replace(/^#/, ""), 16) : Number.NaN;
+    const initialSeed = Number.isFinite(parsedSeed) && parsedSeed > 0 ? parsedSeed >>> 0 : createRunSeed();
+    mountInitialProceduralRoad(initialSeed);
+  }
 
   setLoadProgress(0.74, "Dressing characters & gear…");
   await spawner.composeAllHumanSheets();
@@ -395,6 +514,8 @@ async function play() {
     openSpChoiceUI: hud.openSpChoiceUI,
     onLeaveCampForCombat: camp.leaveCampForAction,
     onPermadeath: () => {
+      state.pendingLocationCue = null;
+      hud.hideLocationReveal();
       woodcutting.close();
       cancelGathering();
       camp.closeAllPopupsForce();
@@ -564,14 +685,14 @@ async function play() {
     const side = hero.x <= node.x ? -1 : 1;
     if (node.kind === "tree") {
       return {
-        x: Math.max(26, Math.min(614, node.x + side * 22)),
-        z: Math.max(26, Math.min(maxWorldZ - 26, node.z - 3)),
+        x: Math.max(26, Math.min(worldMaxX - 26, node.x + side * 22)),
+        z: clampPlayZ(node.z - 3, 26),
         reach: 16,
       };
     }
     return {
-      x: Math.max(26, Math.min(614, node.x + side * 14)),
-      z: Math.max(26, Math.min(maxWorldZ - 26, node.z - 3)),
+      x: Math.max(26, Math.min(worldMaxX - 26, node.x + side * 14)),
+      z: clampPlayZ(node.z - 3, 26),
       reach: 14,
     };
   }
@@ -673,6 +794,85 @@ async function play() {
   }
 
   hud.bindInteractiveSystems({ inventory, camp, spawner, projectiles });
+
+  const CROSSROAD_TOAST_STYLE: Record<BranchKind, { color: string; icon: string }> = {
+    main: { color: "#ffe694", icon: "./hud/stat-c-move.png" },
+    safe: { color: "#8ff096", icon: "./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png" },
+    elite: { color: "#ff8274", icon: "./hud/xr-skull.png" },
+    mystery: { color: "#d8a8ff", icon: "./hud/stat-c-rare.png" },
+  };
+
+  function formatCrossroadToast(lane: CrossroadLane, kind: BranchKind, label: string): { html: string; icon: string } {
+    const meta = CROSSROAD_TOAST_STYLE[kind];
+    const dirTxt = lane === "left" ? "◀ Left" : lane === "right" ? "Right ▶" : "▲ Straight";
+    return {
+      html: `<b style="color:${meta.color}">${dirTxt} · ${tm.esc(label)}</b>`,
+      icon: meta.icon,
+    };
+  }
+
+  function selectCrossroadLane(lane: CrossroadLane, announce = true) {
+    if (isEditorMode) return;
+    const curPlan = activeChunkPlans.get(state.currentChunkIndex);
+    if (!curPlan?.crossroads) return;
+    const opt = curPlan.crossroads.options.find(o => o.lane === lane);
+    if (!opt) return;
+
+    state.chosenCrossroadLane = opt.lane;
+    state.chosenCrossroadChunk = curPlan.chunkIndex;
+    setActiveCrossroadLaneForRoad(curPlan.chunkIndex, opt.lane);
+    armLocationCue(opt.branchId, opt.revealTitle, opt.kind);
+
+    const unchosenForkExits = curPlan.crossroads.options
+      .filter(o => o.lane !== opt.lane)
+      .map(o => o.targetX);
+
+    const aheadIdx = curPlan.chunkIndex + 1;
+    const curAhead = activeChunkPlans.get(aheadIdx);
+    if (!curAhead || curAhead.branchId !== opt.branchId || curAhead.entryX !== opt.targetX) {
+      const nextAhead = generateChunkPlan({
+        runSeed: state.runSeed,
+        chunkIndex: aheadIdx,
+        branchId: opt.branchId,
+        branchKind: opt.kind,
+        entryX: opt.targetX,
+        unchosenForkExits,
+      });
+      activeChunkPlans.set(aheadIdx, nextAhead);
+      mountProceduralChunk(slotForChunk(aheadIdx), nextAhead, curPlan.forestShade, false);
+      fire.sync(fires);
+      spawner.spawnChunkEntities(nextAhead);
+    }
+    if (announce) {
+      const t = formatCrossroadToast(opt.lane, opt.kind, opt.label);
+      hud.showToast(t.html, 1.5, t.icon);
+    }
+  }
+
+  hud.bindCrossroadPick(lane => {
+    selectCrossroadLane(lane, true);
+  });
+
+  hud.bindDevSeedReroll(() => {
+    if (isEditorMode) return;
+    hud.clearHordeStress();
+    woodcutting.close();
+    cancelGathering();
+    steerCampTarget = null;
+    camp.closeAllPopupsForce();
+    resetHeroCombatTransientState(state);
+    hud.hideLocationReveal();
+    state.distanceMeters = 0;
+    const nextSeed = nextDistinctRunSeed(state.runSeed);
+    mountInitialProceduralRoad(nextSeed);
+    hero.dir = "north";
+    hero.action = "idle";
+    hero.start = state.time;
+    hero.next = state.time;
+    void spawner.composeAllHumanSheets();
+    hud.updateRunHud();
+    hud.showToast(`Seed #${formatSeedHex(nextSeed)} ${tm.sep} ${tm.esc(state.currentBiomeLabel)}`, 2.0);
+  });
   hud.setGold(25);
   inventory.setLevel(state.level);
   inventory.setCanEquip(false);
@@ -686,6 +886,8 @@ async function play() {
 
   function resetBotRun() {
     wasWellFed = false;
+    state.pendingLocationCue = null;
+    hud.hideLocationReveal();
     hud.hidePermadeathModal();
     hud.clearHordeStress();
     projectiles.clear();
@@ -715,8 +917,6 @@ async function play() {
     inventory.close();
     inventory.setCanEquip(false);
     inventory.setCanTrade(false);
-    randomizeCampfires();
-    spawner.spawnGoblinTrader(state.time);
     inventory.restockShop();
     vfx.clearLevelUpVfx();
     vfx.clearGraceReviveVfx();
@@ -740,14 +940,27 @@ async function play() {
     recalcHeroCaps(state, false);
     hero.hp = hero.maxHp;
     state.ep = state.maxEp;
-    hero.x = road(3380);
-    hero.z = depth(3380);
+    if (isEditorMode) {
+      randomizeCampfires();
+      spawner.spawnGoblinTrader(state.time);
+      hero.x = road(3380);
+      hero.z = depth(3380);
+      spawner.respawnAllEnemies(1);
+    } else {
+      // Clear any URL `?seed=` pin after death so every new Bot gets a fresh procedural road.
+      if (location.search.includes("seed=")) {
+        const cleanParams = new URLSearchParams(location.search);
+        cleanParams.delete("seed");
+        const qs = cleanParams.toString();
+        history.replaceState(null, "", `${location.pathname}${qs ? `?${qs}` : ""}${location.hash}`);
+      }
+      mountInitialProceduralRoad(nextDistinctRunSeed(state.runSeed));
+    }
     hero.dir = "north";
     hero.action = "idle";
     hero.start = state.time;
     hero.next = state.time;
     resetActorRuntimeState(state, hero);
-    spawner.respawnAllEnemies(1);
     hud.updateBagLabel();
     hud.updateRunHud();
     inventory.refresh();
@@ -848,11 +1061,6 @@ async function play() {
       return;
     }
 
-    if (state.atCamp) {
-      state.campTarget = p;
-      return;
-    }
-
     let tappedEnemy = null as Actor | null;
     let bestDist = 28;
     spawner.forEachEnemyNearZ(p.z, 64, en => {
@@ -864,6 +1072,7 @@ async function play() {
       }
     });
     if (tappedEnemy) {
+      if (state.atCamp) camp.leaveCampForAction();
       state.priorityTarget = tappedEnemy;
       if (state.pendingSpecial) state.pendingSpecial.target = tappedEnemy;
       state.steerTarget = null;
@@ -872,10 +1081,51 @@ async function play() {
       return;
     }
 
+    if (state.atCamp) {
+      const fireAnchor = state.activeCampFire ?? camp.nearestCampfireDist().spot;
+      const distFromFire = fireAnchor
+        ? Math.hypot(p.x - fireAnchor.x, (p.z - depth(fireAnchor.row)) * Math.SQRT1_2)
+        : Infinity;
+      if (distFromFire <= 76) {
+        state.campTarget = p;
+        return;
+      }
+      // Tapping down the road or outside the immediate fire circle seamlessly exits Camp Rest & resumes running.
+      camp.leaveCampForAction();
+    }
+
     state.pendingSpecial = null;
     state.bowShot = null;
     state.pendingBowSpecial.hand = null;
     state.bowKite = null;
+
+    if (!isEditorMode) {
+      const curPlan = activeChunkPlans.get(state.currentChunkIndex);
+      if (curPlan?.crossroads) {
+        const tapRow = rowFromZ(p.z);
+        if (tapRow <= curPlan.crossroads.entryRow + 60 && tapRow >= curPlan.northRow) {
+          const currentLane =
+            state.chosenCrossroadChunk === curPlan.chunkIndex
+              ? state.chosenCrossroadLane
+              : curPlan.crossroads.defaultLane;
+          let nearestLane: CrossroadLane | null = null;
+          let nearestDx = 110;
+          for (let i = 0; i < curPlan.crossroads.options.length; i++) {
+            const opt = curPlan.crossroads.options[i];
+            const lx = curPlan.evalLaneX(opt.lane, tapRow);
+            const dx = Math.abs(p.x - lx);
+            if (dx < nearestDx) {
+              nearestDx = dx;
+              nearestLane = opt.lane;
+            }
+          }
+          if (nearestLane && nearestLane !== currentLane) {
+            selectCrossroadLane(nearestLane, true);
+          }
+        }
+      }
+    }
+
     state.steerTarget = p;
     const tappedCamp = camp.findCampfireNear(p.x, p.z, 105);
     if (tappedCamp) {
@@ -955,11 +1205,11 @@ async function play() {
   await new Promise(r => requestAnimationFrame(r));
   {
     const limit = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-    const initCx = camera.orthoRight! >= 320 ? 320 : limit(hero.x, camera.orthoRight!, 640 - camera.orthoRight!);
-    const initCz =
-      camera.orthoTop! * Math.SQRT2 >= maxWorldZ / 2
-        ? maxWorldZ / 2
-        : limit(hero.z, camera.orthoTop! * Math.SQRT2, maxWorldZ - camera.orthoTop! * Math.SQRT2);
+    const initCx =
+      camera.orthoRight! >= worldCenterX
+        ? worldCenterX
+        : limit(hero.x, camera.orthoRight!, worldMaxX - camera.orthoRight!);
+    const initCz = clampCameraZ(hero.z);
     state.lastCamX = initCx;
     state.lastCamZ = initCz;
     followCamera(initCx, initCz);
@@ -1030,6 +1280,96 @@ async function play() {
     const dt = state.paused ? 0 : rawDt;
     state.time += dt;
     const time = state.time;
+
+    tickProceduralGroundPainter();
+
+    if (!isEditorMode) {
+      const curPlan = activeChunkPlans.get(state.currentChunkIndex);
+      const curHeroRow = rowFromZ(hero.z);
+      if (curPlan && curHeroRow <= curPlan.northRow) {
+        const oldBehindIdx = state.currentChunkIndex - 1;
+        state.currentChunkIndex += 1;
+        state.stretch = 1 + Math.floor(state.currentChunkIndex / 3);
+        activeChunkPlans.delete(oldBehindIdx);
+
+        const newBehind = curPlan;
+        let newCur = activeChunkPlans.get(state.currentChunkIndex);
+        if (!newCur) {
+          newCur = generateChunkPlan({
+            runSeed: state.runSeed,
+            chunkIndex: state.currentChunkIndex,
+            entryX: newBehind.exitX,
+          });
+          activeChunkPlans.set(state.currentChunkIndex, newCur);
+          mountProceduralChunk(slotForChunk(state.currentChunkIndex), newCur, newBehind.forestShade, true);
+          spawner.spawnChunkEntities(newCur);
+        }
+
+        state.currentBiomeLabel = newCur.biomeLabel;
+        state.currentBranchId = newCur.branchId;
+        state.currentBranchKind = newCur.branchKind;
+        state.currentBranchLabel = newCur.branchLabel;
+        const nextDefaultLane: CrossroadLane = newCur.crossroads ? newCur.crossroads.defaultLane : "main";
+        state.chosenCrossroadLane = nextDefaultLane;
+        state.chosenCrossroadChunk = newCur.crossroads ? newCur.chunkIndex : -1;
+        setActiveCrossroadLaneForRoad(
+          newCur.crossroads ? newCur.chunkIndex : -1,
+          nextDefaultLane
+        );
+        state.southClampRow = Math.min(3616, newBehind.southRow - 160);
+
+        spawner.evictEntitiesSouthOf(newBehind.southRow);
+        spawner.recycleTraderIfFarSouth();
+
+        const newAheadIdx = state.currentChunkIndex + 1;
+        const defaultOpt = newCur.crossroads
+          ? (newCur.crossroads.options.find(o => o.lane === nextDefaultLane) ?? newCur.crossroads.options[0])
+          : null;
+        const unchosenForkExits = newCur.crossroads && defaultOpt
+          ? newCur.crossroads.options.filter(o => o.lane !== defaultOpt.lane).map(o => o.targetX)
+          : [];
+        const newAhead = generateChunkPlan({
+          runSeed: state.runSeed,
+          chunkIndex: newAheadIdx,
+          branchId: defaultOpt ? defaultOpt.branchId : "main",
+          branchKind: defaultOpt ? defaultOpt.kind : "main",
+          entryX: defaultOpt ? defaultOpt.targetX : newCur.exitX,
+          unchosenForkExits,
+        });
+        activeChunkPlans.set(newAheadIdx, newAhead);
+        mountProceduralChunk(slotForChunk(newAheadIdx), newAhead, newCur.forestShade, false);
+        fire.sync(fires);
+        spawner.spawnChunkEntities(newAhead);
+
+        if (newCur.weirdEvent) {
+          const meta = CROSSROAD_TOAST_STYLE.mystery;
+          hud.showToast(`<b style="color:${meta.color}">${tm.esc(newCur.weirdEvent.title)}</b>`, 2.0, meta.icon);
+        } else if (newCur.branchKind !== "main") {
+          const meta = CROSSROAD_TOAST_STYLE[newCur.branchKind];
+          hud.showToast(`<b style="color:${meta.color}">${tm.esc(newCur.branchLabel)}</b>`, 1.65, meta.icon);
+        }
+      }
+
+      // Silent Z-coordinate rebase every ~20,000 units (exact multiple of BUCKET_Z = 512, zero visual jump).
+      if (hero.z >= 20000 && !woodcutting.isOpen()) {
+        const shiftZ = -Math.floor((hero.z - 6656) / 512) * 512;
+        if (shiftZ !== 0) {
+          rebaseWorldZ(shiftZ);
+          fire.sync(fires);
+          spawner.rebaseZ(shiftZ);
+          projectiles.rebaseZ(shiftZ);
+          vfx.rebaseZ(shiftZ);
+          weather.rebaseZ(shiftZ);
+          state.lastCamZ += shiftZ;
+          if (state.steerTarget) state.steerTarget.z += shiftZ;
+          if (state.campTarget) state.campTarget.z += shiftZ;
+          if (state.devTarget) state.devTarget.z += shiftZ;
+          if (state.bowKite) state.bowKite.z += shiftZ;
+          if (state.eating) state.eating.startZ += shiftZ;
+          nextGatherScanAt = 0;
+        }
+      }
+    }
 
     const heroBowArmed = isBow(hero.equipped.weapon1) && state.bag.snapshot().arrowCount > 0;
     const heroRange = heroBowArmed
@@ -1279,15 +1619,21 @@ async function play() {
           } else if (threat) {
             state.bowKiteShot = state.bowShotCount;
             const runDist = 95;
-            const heroRow = 3648 - hero.z * Math.SQRT1_2;
+            const heroRow = rowFromZ(hero.z);
             const sideOffset = (hero.x - road(heroRow)) * 0.5;
             let best: { x: number; z: number } | null = null;
             let bestD = -1;
-            const minKiteRow = MAP_MIN_ROW + 260;
+            const aheadPlan = activeChunkPlans.get(state.currentChunkIndex + 1);
+            const minKiteRow = isEditorMode
+              ? MAP_MIN_ROW + 260
+              : aheadPlan
+                ? aheadPlan.northRow + 120
+                : heroRow - PLAY_CHUNK_HEIGHT;
+            const maxKiteRow = isEditorMode ? 3648 - 40 : state.southClampRow;
             for (const dir of [-1, 1]) {
-              const row = Math.max(minKiteRow, Math.min(3648 - 40, heroRow + dir * runDist));
-              const x = Math.max(40, Math.min(600, road(row) + sideOffset));
-              const z = Math.max(36, Math.min(maxWorldZ - 36, depth(row)));
+              const row = Math.max(minKiteRow, Math.min(maxKiteRow, heroRow + dir * runDist));
+              const x = Math.max(40, Math.min(worldMaxX - 40, road(row) + sideOffset));
+              const z = clampPlayZ(depth(row), 36);
               const dd = Math.hypot(x - threat.x, (z - threat.z) * Math.SQRT1_2);
               if (dd > bestD) {
                 bestD = dd;
@@ -1328,8 +1674,8 @@ async function play() {
             if (nearDrop) {
               heroRunning = spawner.move(hero, nearDrop.x, nearDrop.z, heroSpeed, dt);
             } else {
-              const curRow = 3648 - hero.z * Math.SQRT1_2;
-              if (curRow <= MAP_MIN_ROW + 220) {
+              const curRow = rowFromZ(hero.z);
+              if (isEditorMode && curRow <= MAP_MIN_ROW + 220) {
                 state.stretch++;
                 hud.clearHordeStress();
                 projectiles.clear();
@@ -1349,7 +1695,7 @@ async function play() {
                 const bearCount = state.enemies.filter(e => e.kind === "bear").length;
                 hud.showToast(STRINGS.run.stretchAdvance(state.stretch, state.enemies.length, bearCount), 2.8);
               } else {
-                const nextRow = Math.max(MAP_MIN_ROW + 180, curRow - 64);
+                const nextRow = isEditorMode ? Math.max(MAP_MIN_ROW + 180, curRow - 64) : curRow - 64;
                 heroRunning = spawner.move(hero, road(nextRow), depth(nextRow), heroSpeed, dt);
               }
             }
@@ -1358,7 +1704,7 @@ async function play() {
       }
     }
 
-    const heroRow = 3648 - hero.z * Math.SQRT1_2;
+    const heroRow = rowFromZ(hero.z);
     if (state.mode === "play" && heroRow < state.lastRow) {
       state.distanceMeters += (state.lastRow - heroRow) / 16;
       state.lastRow = heroRow;
@@ -1407,8 +1753,8 @@ async function play() {
           if (crowdSpreadActive && (en.uid & 7) !== 0) {
             const slotAng = (en.uid * 2.39996323) % (Math.PI * 2);
             const slotRad = 22 + (en.uid % 13) * 6.5;
-            const goalX = Math.max(28, Math.min(612, hero.x + Math.cos(slotAng) * slotRad));
-            const goalZ = Math.max(28, Math.min(maxWorldZ - 28, hero.z + Math.sin(slotAng) * slotRad * Math.SQRT2));
+            const goalX = Math.max(28, Math.min(worldMaxX - 28, hero.x + Math.cos(slotAng) * slotRad));
+            const goalZ = clampPlayZ(hero.z + Math.sin(slotAng) * slotRad * Math.SQRT2, 28);
             const dGoal = Math.hypot(en.x - goalX, (en.z - goalZ) * Math.SQRT1_2);
             moving = dGoal > 5 && spawner.move(en, goalX, goalZ, mobSprintSpeed, dt);
             if (!moving) en.dir = face(hero.x - en.x, hero.z - en.z);
@@ -1420,7 +1766,7 @@ async function play() {
         en.sprinting = false;
         en.animScale = 0.72 * Math.min(1.35, mobSprintSpeed / Math.max(24, en.baseSpeed));
         if (en.hp > 0 && !state.paused && !enemyAct.blocksMove) {
-          const homeX = Math.max(40, Math.min(600, road(en.spawnRow) + en.offsetX));
+          const homeX = Math.max(36, Math.min(worldMaxX - 36, road(en.spawnRow) + en.offsetX));
           const homeZ = depth(en.spawnRow);
           const homeDist = Math.hypot(en.x - homeX, (en.z - homeZ) * Math.SQRT1_2);
           if (homeDist > 38) {
@@ -1430,8 +1776,8 @@ async function play() {
           } else if (!en.wandering && time >= en.wanderNext) {
             const ang = Math.random() * Math.PI * 2;
             const rad = 10 + Math.random() * 20;
-            en.wanderX = Math.max(36, Math.min(604, homeX + Math.cos(ang) * rad));
-            en.wanderZ = Math.max(36, Math.min(maxWorldZ - 36, homeZ + Math.sin(ang) * rad * Math.SQRT2));
+            en.wanderX = Math.max(36, Math.min(worldMaxX - 36, homeX + Math.cos(ang) * rad));
+            en.wanderZ = clampPlayZ(homeZ + Math.sin(ang) * rad * Math.SQRT2, 36);
             en.wandering = true;
           }
           if (en.wandering) {
@@ -1623,11 +1969,11 @@ async function play() {
     vfx.tickVfx(dt);
 
     const limit = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-    let cx = camera.orthoRight! >= 320 ? 320 : limit(hero.x, camera.orthoRight!, 640 - camera.orthoRight!);
-    let cz =
-      camera.orthoTop! * Math.SQRT2 >= maxWorldZ / 2
-        ? maxWorldZ / 2
-        : limit(hero.z, camera.orthoTop! * Math.SQRT2, maxWorldZ - camera.orthoTop! * Math.SQRT2);
+    let cx =
+      camera.orthoRight! >= worldCenterX
+        ? worldCenterX
+        : limit(hero.x, camera.orthoRight!, worldMaxX - camera.orthoRight!);
+    let cz = clampCameraZ(hero.z);
     state.lastCamX = cx;
     state.lastCamZ = cz;
     if (state.shakeMag > 0.05 && !state.paused) {
@@ -1760,6 +2106,49 @@ async function play() {
       nextGatherScanAt = 0;
       hud.syncGatherPops([]);
     }
+    const activePlan = activeChunkPlans.get(state.currentChunkIndex);
+    const xr = !isEditorMode ? (activePlan?.crossroads ?? null) : null;
+    if (xr && activePlan && heroRow < xr.apexRow - 20) {
+      const committedLane =
+        state.chosenCrossroadChunk === activePlan.chunkIndex
+          ? state.chosenCrossroadLane
+          : xr.defaultLane;
+      const committedOpt = xr.options.find(o => o.lane === committedLane);
+      if (committedOpt) {
+        armLocationCue(committedOpt.branchId, committedOpt.revealTitle, committedOpt.kind);
+      }
+    }
+    if (!isEditorMode && state.pendingLocationCue && !state.paused && hero.hp > 0 && heroRunning) {
+      const cue = state.pendingLocationCue;
+      cue.runSec += dt;
+      if (!cue.revealed && cue.runSec >= 30.0) {
+        cue.revealed = true;
+        hud.triggerLocationReveal(cue.title, cue.kind);
+        sfx.playLocationReveal(cue.kind);
+      }
+      if (cue.revealed && !cue.musicStarted && cue.runSec >= 42.5) {
+        cue.musicStarted = true;
+        sfx.playLocationMusic(cue.kind);
+        state.pendingLocationCue = null;
+      }
+    }
+    const showCrossroads = Boolean(
+      xr &&
+        activePlan &&
+        !state.atCamp &&
+        !woodcutting.isOpen() &&
+        !camp.isAnyPopupBlockingSpacebar() &&
+        heroRow <= xr.entryRow + 90 &&
+        heroRow >= xr.apexRow - 260
+    );
+    hud.syncCrossroadsUI({
+      visible: showCrossroads,
+      selectedLane:
+        activePlan && state.chosenCrossroadChunk === activePlan.chunkIndex
+          ? state.chosenCrossroadLane
+          : (xr?.defaultLane ?? "main"),
+      options: xr?.options,
+    });
     hud.updateRunHud();
     hud.tickToast(t0);
     const tFire0 = performance.now();

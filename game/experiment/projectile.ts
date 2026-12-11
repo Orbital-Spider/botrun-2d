@@ -478,7 +478,7 @@ const MAX_STEP_HITS = 16;
 
 const GRID_CELL_X = 64;
 const GRID_CELL_Z = 64;
-const GRID_COLS = 11; // 11 * 64 = 704 px across X (covers 0..640 with margin)
+const GRID_COLS = 21; // 21 * 64 = 1344 px across X (covers 0..1280 2x-wide chunk with margin)
 const GRID_ROWS = 64; // 64 * 64 = 4096 Z units centered around state.lastCamZ (±2048)
 const GRID_TOTAL_CELLS = GRID_COLS * GRID_ROWS;
 const GRID_SCAN_RADIUS_Z = 2000;
@@ -569,7 +569,7 @@ export function createProjectileSystem(opts: CreateProjectileSystemOpts) {
   mesh.receiveShadows = false;
 
   const boundsMin = new V(0, 0, 0);
-  const boundsMax = new V(640, 64, 1024);
+  const boundsMax = new V(1280, 64, 1024);
   const batchBounds = new BoundingInfo(boundsMin, boundsMax);
   mesh.setBoundingInfo(batchBounds);
   mesh.subMeshes[0].setBoundingInfo(batchBounds);

@@ -193,19 +193,17 @@ output .loot-chip small{
 }
 #camp-actions{
   position:absolute;bottom:var(--hud-bottom);left:50%;transform:translateX(-50%);
-  display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:5px;
+  display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:center;gap:5px;
   width:min(352px,calc(100% - 10px));max-width:min(352px,calc(100% - 10px));z-index:23;
   pointer-events:none;transition:bottom .15s ease-out;
 }
 #camp-actions[hidden]{display:none}
-.camp-row-top,.camp-row-bottom{
-  display:flex;align-items:center;justify-content:center;gap:5px;width:100%;pointer-events:none;
+.camp-row-bottom{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:5px;width:100%;pointer-events:none;
 }
-.camp-row-bottom{flex-wrap:wrap}
-.camp-row-top[hidden],.camp-row-bottom[hidden]{display:none}
-.camp-row-top:has(#camp-btn[hidden]){display:none}
+.camp-row-bottom[hidden]{display:none}
 #camp-actions button{pointer-events:auto}
-#camp-btn,#equip-btn,#cook-btn,#craft-btn,#fire-btn,#trade-btn{
+#equip-btn,#cook-btn,#craft-btn,#fire-btn,#trade-btn{
   background:rgba(0,0,0,0.7);border:1.5px solid #6b5a42;color:#fff4d8;
   min-width:56px;height:56px;padding:0 11px 0 8px;border-radius:6px;font:800 12px/1.15 system-ui;letter-spacing:.25px;
   box-shadow:0 3px 10px #0009;text-shadow:1px 1px 0 #000;white-space:nowrap;
@@ -226,9 +224,45 @@ output .loot-chip small{
   background:rgba(0,0,0,0.7);border:1px solid #594a38;font:800 10px/1 system-ui;color:#ffe6a8;
   margin-left:auto;flex-shrink:0;
 }
-#camp-btn:active,#equip-btn:active,#cook-btn:active,#craft-btn:active,#fire-btn:active,#trade-btn:active{transform:scale(.96)}
-#camp-btn[hidden],#equip-btn[hidden],#cook-btn[hidden],#craft-btn[hidden],#fire-btn[hidden],#trade-btn[hidden]{display:none}
-#camp-btn.resting{color:#fff7e2;background:rgba(18,22,16,0.76)}
+#equip-btn:active,#cook-btn:active,#craft-btn:active,#fire-btn:active,#trade-btn:active{transform:scale(.96)}
+#equip-btn[hidden],#cook-btn[hidden],#craft-btn[hidden],#fire-btn[hidden],#trade-btn[hidden]{display:none}
+
+/* Dark Souls-Style Non-Pausing Location Name Reveal Banner */
+#location-reveal{
+  --lr-col:#f2ead6;--lr-glow:rgba(218,176,94,0.42);--lr-rule:rgba(168,136,78,0.62);--lr-hi:#ffe8b3;
+  position:absolute;left:0;right:0;top:27%;z-index:25;pointer-events:none;
+  padding:20px 14px 22px;text-align:center;
+  background:linear-gradient(180deg,transparent 0%,rgba(4,4,4,0.66) 28%,rgba(4,4,4,0.78) 50%,rgba(4,4,4,0.66) 72%,transparent 100%);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;
+  opacity:0;
+}
+#location-reveal[hidden]{display:none}
+#location-reveal.active{animation:locRevealAnim 5.4s cubic-bezier(.22,.61,.36,1) forwards}
+#location-reveal.kind-elite{
+  --lr-col:#f7dfd0;--lr-glow:rgba(214,68,44,0.58);--lr-rule:rgba(182,78,56,0.72);--lr-hi:#ffb99e;
+}
+#location-reveal.kind-safe{
+  --lr-col:#f5efd8;--lr-glow:rgba(146,204,116,0.45);--lr-rule:rgba(142,178,104,0.66);--lr-hi:#dfffc2;
+}
+#location-reveal.kind-mystery{
+  --lr-col:#eee4fa;--lr-glow:rgba(176,122,235,0.52);--lr-rule:rgba(154,116,204,0.68);--lr-hi:#e8d0ff;
+}
+#location-reveal-title{
+  font:400 clamp(17px,5.1vw,23px)/1.18 "Palatino Linotype","Book Antiqua",Georgia,"Times New Roman",serif;
+  letter-spacing:.23em;padding-left:.23em;text-transform:uppercase;color:var(--lr-col);
+  text-shadow:0 2px 6px #000,0 0 16px var(--lr-glow),0 0 2px #000;
+}
+#location-reveal-rule{
+  width:min(284px,82%);height:1.5px;
+  background:linear-gradient(90deg,transparent 0%,var(--lr-rule) 28%,var(--lr-hi) 50%,var(--lr-rule) 72%,transparent 100%);
+  box-shadow:0 0 10px var(--lr-glow);
+}
+@keyframes locRevealAnim{
+  0%{opacity:0;transform:scale(.97)}
+  22%{opacity:1;transform:scale(1)}
+  74%{opacity:1;transform:scale(1.01)}
+  100%{opacity:0;transform:scale(1.02)}
+}
 
 /* Circular Thumb-Reachable Parry COUNTER! QTE Reaction Button */
 #parry-qte-btn{
@@ -1092,6 +1126,40 @@ output .loot-chip small{
 #loading-bar .bar-seg[data-seg="3"]{z-index:3}
 #loading-bar .bar-seg[data-seg="4"]{z-index:2}
 #loading-bar .bar-seg[data-seg="5"]{z-index:1}
+/* AFK-Safe Non-Pausing Crossroads Signpost Badges (2-way or 3-way: Direction + Color + Pixel Icon + Name) */
+#crossroads-ui{
+  position:absolute;left:50%;top:max(52px,calc(env(safe-area-inset-top) + 44px));
+  transform:translateX(-50%);z-index:19;width:min(342px,calc(100% - 12px));
+  display:flex;justify-content:center;pointer-events:none;
+}
+#crossroads-ui[hidden]{display:none}
+.xr-row{display:flex;justify-content:center;align-items:stretch;gap:6px;width:100%}
+.xr-btn{
+  pointer-events:auto;flex:1 1 0;min-width:0;max-width:152px;
+  position:relative;padding:5px 6px;border-radius:7px;
+  background:rgba(0,0,0,0.74);border:1.5px solid #5c4e3a;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-align:center;
+  box-shadow:0 3px 10px #000a;cursor:pointer;touch-action:manipulation;
+  transition:transform .08s ease,border-color .14s ease,box-shadow .14s ease,background .14s ease;
+}
+.xr-btn[hidden]{display:none}
+.xr-btn:active{transform:scale(.95)}
+.xr-top{display:inline-flex;align-items:center;justify-content:center;gap:4px;max-width:100%}
+.xr-ico{width:20px;height:20px;object-fit:contain;image-rendering:pixelated;flex:0 0 auto;filter:drop-shadow(0 1px 1px #000)}
+.xr-btn .xr-dir{font:800 9px/1 system-ui;letter-spacing:.35px;text-transform:uppercase;white-space:nowrap}
+.xr-btn b{font:800 10.5px/1.15 system-ui;text-shadow:1px 1px 0 #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.xr-btn.kind-main{border-color:#8a7244}
+.xr-btn.kind-main .xr-dir,.xr-btn.kind-main b{color:#ffe694}
+.xr-btn.kind-safe{border-color:#4b8a54}
+.xr-btn.kind-safe .xr-dir,.xr-btn.kind-safe b{color:#8ff096}
+.xr-btn.kind-elite{border-color:#9e473e}
+.xr-btn.kind-elite .xr-dir,.xr-btn.kind-elite b{color:#ff8274}
+.xr-btn.kind-mystery{border-color:#7c56a8}
+.xr-btn.kind-mystery .xr-dir,.xr-btn.kind-mystery b{color:#d8a8ff}
+.xr-btn.sel.kind-main{background:rgba(46,35,14,0.88);border-color:#f5cd64;box-shadow:0 0 10px rgba(245,205,100,0.45),0 3px 10px #000b}
+.xr-btn.sel.kind-safe{background:rgba(16,42,22,0.88);border-color:#7ce486;box-shadow:0 0 10px rgba(124,228,134,0.44),0 3px 10px #000b}
+.xr-btn.sel.kind-elite{background:rgba(48,16,14,0.88);border-color:#ff7a6b;box-shadow:0 0 10px rgba(255,122,107,0.46),0 3px 10px #000b}
+.xr-btn.sel.kind-mystery{background:rgba(34,18,52,0.88);border-color:#cc98ff;box-shadow:0 0 10px rgba(204,152,255,0.46),0 3px 10px #000b}
 </style></head><body><main>
 <canvas aria-label="Wildflower Meadow"></canvas>
 <div id="float-layer"></div>
@@ -1103,13 +1171,24 @@ output .loot-chip small{
 
 <div id="top-left">
   <div class="top-meta">
-    <span id="run-dist">0m · St.1</span>
+    <span id="run-dist">0m · Grasslands</span>
     <span id="fps-readout">60 FPS</span>
   </div>
   <div id="status-bar"></div>
 </div>
 <div id="buff-info-pop" class="rpg-tip" role="dialog" aria-label="Buff info" hidden></div>
 <div id="hud-info-pop" class="rpg-tip" role="dialog" aria-label="Skill info" hidden></div>
+<div id="crossroads-ui" role="region" aria-label="Crossroads choice" hidden>
+  <div class="xr-row">
+    <button type="button" class="xr-btn" data-xr-lane="left"><span class="xr-top"><img class="xr-ico" src="./hud/stat-c-move.png" alt=""><span class="xr-dir">◀ LEFT</span></span><b>Haven Trail</b></button>
+    <button type="button" class="xr-btn sel kind-main" data-xr-lane="main"><span class="xr-top"><img class="xr-ico" src="./hud/stat-c-move.png" alt=""><span class="xr-dir">▲ STRAIGHT</span></span><b>Main Road</b></button>
+    <button type="button" class="xr-btn" data-xr-lane="right"><span class="xr-top"><img class="xr-ico" src="./hud/xr-skull.png" alt=""><span class="xr-dir">RIGHT ▶</span></span><b>Warlord's Pass</b></button>
+  </div>
+</div>
+<div id="location-reveal" aria-live="polite" hidden>
+  <div id="location-reveal-title">WARLORD'S PASS</div>
+  <div id="location-reveal-rule"></div>
+</div>
 
 <div id="top-right">
   <button id="menu-btn" type="button" aria-label="Menu"><span>MENU</span><i></i><i></i><i></i></button>
@@ -1119,6 +1198,7 @@ output .loot-chip small{
 <button id="pause-banner" type="button" hidden>PAUSED · TAP TO RESUME</button>
 <div id="menu-pop" hidden>
   <button id="mode" type="button">Mode: Play</button>
+  <button id="dev-seed" type="button" hidden>Seed: #000000 · Ch.0</button>
   <button id="dev-gear" type="button" hidden>Load 3★ Test Gear</button>
   <button id="dev-horde" type="button" hidden>Horde Test: Off</button>
   <button id="dev-bullets" type="button" hidden>Bullet Wave (600)</button>
@@ -1132,9 +1212,6 @@ output .loot-chip small{
 </div>
 
 <div id="camp-actions" hidden>
-  <div class="camp-row-top">
-    <button id="camp-btn" type="button"><img class="camp-ico" src="./meadow/woodland/846b006e-c814-4aeb-8f68-7455509a826b.png" alt=""><span>Rest</span></button>
-  </div>
   <div class="camp-row-bottom">
     <button id="equip-btn" type="button" hidden><img class="camp-ico" src="./equipment/icons/cloth-chest-1.png" alt=""><span>Equip</span></button>
     <button id="cook-btn" type="button"><img class="camp-ico" src="./equipment/icons/food-roast-3.png" alt=""><span>Cook</span></button>

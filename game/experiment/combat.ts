@@ -430,12 +430,21 @@ export function createCombatSystem(opts: {
     if (target.hp <= 0) {
       clearActorStatuses(target);
       if (target !== hero) {
-        spawner.handleEnemyDeath(target, t, awardXp, () =>
-          opts.showToast(
-            "Bandit Camp Liberated!",
-            2.4,
-            "./meadow/woodland/846b006e-c814-4aeb-8f68-7455509a826b.png"
-          )
+        const heroParticipated = attacker === hero || (target.provokedUntil > 0 && t < target.provokedUntil + 6);
+        spawner.handleEnemyDeath(
+          target,
+          t,
+          heroParticipated ? awardXp : () => {},
+          () =>
+            opts.showToast(
+              "Bandit Camp Liberated!",
+              2.4,
+              "./meadow/woodland/846b006e-c814-4aeb-8f68-7455509a826b.png"
+            ),
+          () => {
+            const quip = sfx.playGoblinQuip();
+            opts.showToast(`Trader Rescued! "${quip}"`, 2.8, "./hud/goblin-trader.png");
+          }
         );
       } else if (state.grace > 0) {
         state.grace--;
@@ -920,6 +929,34 @@ export function createCombatSystem(opts: {
     }
 
     if (!inAggro) {
+      // Weird Event Deck (`bandit_vs_bear`): opposing brawl factions fight each other until the Bot steps in!
+      if (en.brawlFaction && !state.paused && dt > 0) {
+        let bestRival: Actor | null = null;
+        let bestD = 165;
+        spawner.forEachEnemyNearZ(en.z, 175 * Math.SQRT2, other => {
+          if (other === en || other.hp <= 0 || !other.brawlFaction || other.brawlFaction === en.brawlFaction) return;
+          const dr = distTo(en, other);
+          if (dr < bestD) {
+            bestD = dr;
+            bestRival = other;
+          }
+        });
+        if (bestRival) {
+          const rival: Actor = bestRival;
+          const dr = distTo(en, rival);
+          const mobSlow = t < en.slowUntil ? en.slowFactor : 1;
+          const spd = (en.actorStats ? en.actorStats.moveSpeed : en.baseSpeed) * 0.88 * mobSlow;
+          if (dr > 24) {
+            en.sprinting = true;
+            const moved = spawner.move(en, rival.x, rival.z, spd, dt);
+            spawner.pose(en, moved ? "move" : "idle", t);
+          } else {
+            en.sprinting = false;
+            strike(en, rival, Math.max(2, Math.round(en.baseDmg * 0.75)), t);
+          }
+          return { blocksMove: true, blocksMelee: true };
+        }
+      }
       return { blocksMove: false, blocksMelee: false };
     }
 

@@ -181,6 +181,16 @@ export interface Actor {
   isStressMob?: boolean;
   /** Assigned to guard the stretch's Bandit-overrun camp (`state.overrunCampFire`). */
   isCampGuard?: boolean;
+  /** Procedural chunk index owning this actor (`undefined` for persistent actors or stress mobs). */
+  chunkId?: number;
+  /** Weird Event Deck faction brawl side (`"bandit"` vs `"wildlife"` fight each other). */
+  brawlFaction?: "bandit" | "wildlife";
+  /** Hidden coin-trail ambush predator waiting for the Bot to approach `(ambushTriggerX, ambushTriggerRow)`. */
+  isAmbushHidden?: boolean;
+  ambushTriggerX?: number;
+  ambushTriggerRow?: number;
+  /** Bandit currently besieging the Goblin Trader camp (`sieged_trader` Weird Event). */
+  isSiegeRaider?: boolean;
   /** Marked true once disposed by spawner. */
   disposed?: boolean;
 }
@@ -269,6 +279,15 @@ export interface FlyingArrow {
 
 export type LootPickupMode = "both" | "swipe" | "tap";
 
+export interface PendingLocationCue {
+  branchId: string;
+  title: string;
+  kind: "main" | "safe" | "elite" | "mystery";
+  runSec: number;
+  revealed: boolean;
+  musicStarted: boolean;
+}
+
 export interface RunState {
   mode: "play" | "dev";
   lootPickupMode: LootPickupMode;
@@ -276,6 +295,19 @@ export interface RunState {
   unlockAutoPaused: boolean;
   time: number;
   stretch: number;
+  /** Slice 6 deterministic procedural road seed & active chunk/branch state. */
+  runSeed: number;
+  currentChunkIndex: number;
+  currentBranchId: string;
+  currentBranchKind: "main" | "safe" | "elite" | "mystery";
+  currentBranchLabel: string;
+  currentBiomeLabel: string;
+  chosenCrossroadLane: "left" | "main" | "right";
+  chosenCrossroadChunk: number;
+  /** Armed after picking/committing to a Crossroads branch: triggers Dark Souls title at 30s running + music at ~43s. */
+  pendingLocationCue: PendingLocationCue | null;
+  /** Southernmost safe world row above `[Behind]`'s south edge (for bow-kiting & movement clamp). */
+  southClampRow: number;
   distanceMeters: number;
   lastRow: number;
   level: number;
@@ -346,6 +378,16 @@ export function createRunState(hero: Actor, goblinTrader: Actor, traderMule: Act
     unlockAutoPaused: false,
     time: 0,
     stretch: 1,
+    runSeed: ((Math.random() * 0xffffffff) >>> 0) || 0x5b07a123,
+    currentChunkIndex: 0,
+    currentBranchId: "main",
+    currentBranchKind: "main",
+    currentBranchLabel: "Main Road",
+    currentBiomeLabel: "Grasslands",
+    chosenCrossroadLane: "main",
+    chosenCrossroadChunk: -1,
+    pendingLocationCue: null,
+    southClampRow: 3560,
     distanceMeters: 0,
     lastRow: 3380,
     level: 1,
@@ -403,7 +445,7 @@ export function createRunState(hero: Actor, goblinTrader: Actor, traderMule: Act
     tradingWithGoblin: false,
     lastCombat: -99,
     shakeMag: 0,
-    lastCamX: 320,
+    lastCamX: 640,
     lastCamZ: depth(3380),
     bag: new Bag(STARTER_BAG, DEFAULT_BAG_CAPACITY),
     hero,
