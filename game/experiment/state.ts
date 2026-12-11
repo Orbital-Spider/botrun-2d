@@ -9,6 +9,7 @@ import {
   type HudArtifactKey,
   type ItemStats,
   LOOT,
+  type WeaponAbility,
   getWeaponAbility,
   isBow,
   sumEquipmentStats,
@@ -28,6 +29,8 @@ import { type FireSpot, depth } from "./world";
 export const FOOD_EAT_DURATION_SEC = 3;
 export const FOOD_REGEN_DURATION_SEC = 3;
 export const WELL_FED_DURATION_SEC = 600;
+export const PARRY_QTE_WINDOW_SEC = 1.05;
+export const PARRY_QTE_HORDE_CD_SEC = 6.5;
 export { WELL_FED_EP_REGEN, WELL_FED_HP_REGEN, WELL_FED_MAX_HP_MULT };
 
 export const FLASK_POTENCY_TIERS = [
@@ -76,6 +79,39 @@ export const isAttack = (a: Action): boolean => a === "attack1" || a === "attack
 export const distTo = (a: { x: number; z: number }, b: { x: number; z: number }): number =>
   Math.hypot(a.x - b.x, (a.z - b.z) * Math.SQRT1_2);
 
+export type StatusDotKind = "bleed" | "burn" | "venom";
+
+export type BeastMutationKind = "alpha" | "rabid" | "hardened" | "spitter";
+
+export interface BeastMutationInfo {
+  kind: BeastMutationKind;
+  star: 1 | 2 | 3;
+  prefix: string;
+}
+
+export interface NpcSpecialCast {
+  ability: WeaponAbility;
+  epCost: number;
+  startedAt: number;
+  fireAt: number;
+  duration: number;
+  shape: "circle" | "line";
+  aimX: number;
+  aimZ: number;
+  originX: number;
+  originZ: number;
+  radius: number;
+  lineLength: number;
+  lineHalfWidth: number;
+}
+
+export interface ParryQteState {
+  target: Actor | null;
+  startedAt: number;
+  until: number;
+  duration: number;
+}
+
 export interface Actor {
   uid: number;
   name: string;
@@ -99,6 +135,30 @@ export interface Actor {
   z: number;
   hp: number;
   maxHp: number;
+  level: number;
+  ep: number;
+  maxEp: number;
+  allocatedStats?: CoreStatAllocation;
+  actorStats?: ComputedStats;
+  /** Runtime CC & Status effect timers (`0` when inactive). */
+  stunUntil: number;
+  slowUntil: number;
+  slowFactor: number;
+  dotUntil: number;
+  dotDps: number;
+  dotKind: StatusDotKind | null;
+  dotNextTickAt: number;
+  dotSource: Actor | null;
+  /** NPC special ability & ranged projectile state. */
+  specialReadyAt: number;
+  rangedReadyAt: number;
+  specialCast: NpcSpecialCast | null;
+  /** EPB wildlife mutation, visual scale, Lucky Treasure Mob & pack drop scaling metadata. */
+  mutation?: BeastMutationInfo | null;
+  visualScale?: number;
+  isTreasureMob?: boolean;
+  treasureAnnounced?: boolean;
+  packCount?: number;
   dir: string;
   action: Action;
   start: number;
@@ -119,6 +179,8 @@ export interface Actor {
   isLeader?: boolean;
   /** Spawned by Dev Horde Stress Test (`clearStressMobs` disposes these cleanly). */
   isStressMob?: boolean;
+  /** Assigned to guard the stretch's Bandit-overrun camp (`state.overrunCampFire`). */
+  isCampGuard?: boolean;
   /** Marked true once disposed by spawner. */
   disposed?: boolean;
 }
@@ -139,13 +201,13 @@ export const BUFF_DEFS: Record<BuffId, BuffDef> = {
     id: "haste",
     title: "Haste",
     icon: "./hud/buff-haste.png",
-    desc: "+22 Move Speed & +32% Attack Speed.",
+    desc: "+22 Move Speed, +32% Attack Speed & +25% Cast Speed.",
   },
   pwr: {
     id: "pwr",
     title: "Power Boost",
     icon: "./hud/ab-cleave.png",
-    desc: "+5 PWR (higher damage & crit chance).",
+    desc: "+5 PWR (higher damage, crit, status & CC break).",
     gold: true,
     powerBonus: 5,
   },
@@ -238,6 +300,9 @@ export interface RunState {
   w2ReadyAt: number;
   lastCastHand: "w1" | "w2";
   lastCastTotal: number;
+  parryQte: ParryQteState | null;
+  parryQteCooldownUntil: number;
+  onTriggerParryCounter: (() => void) | null;
   buffs: Map<BuffId, ActiveBuff>;
   eating: EatingState | null;
   foodRegenHpRate: number;
@@ -245,6 +310,8 @@ export interface RunState {
   foodRegenIcon: string;
   atCamp: boolean;
   activeCampFire: FireSpot | null;
+  overrunCampFire: FireSpot | null;
+  overrunCampCleared: boolean;
   campTarget: { x: number; z: number } | null;
   devTarget: { x: number; z: number } | null;
   steerTarget: { x: number; z: number } | null;
@@ -307,6 +374,9 @@ export function createRunState(hero: Actor, goblinTrader: Actor, traderMule: Act
     w2ReadyAt: 0,
     lastCastHand: "w1",
     lastCastTotal: 1,
+    parryQte: null,
+    parryQteCooldownUntil: 0,
+    onTriggerParryCounter: null,
     buffs: new Map<BuffId, ActiveBuff>(),
     eating: null,
     foodRegenHpRate: 0,
@@ -314,6 +384,8 @@ export function createRunState(hero: Actor, goblinTrader: Actor, traderMule: Act
     foodRegenIcon: "./equipment/icons/food-roast-2.png",
     atCamp: false,
     activeCampFire: null,
+    overrunCampFire: null,
+    overrunCampCleared: false,
     campTarget: null,
     devTarget: null,
     steerTarget: null,
@@ -363,11 +435,25 @@ export function hasBuff(state: RunState, id: BuffId): boolean {
   return getActiveBuff(state, id) !== null;
 }
 
+export function clearActorStatuses(a: Actor): void {
+  a.stunUntil = 0;
+  a.slowUntil = 0;
+  a.slowFactor = 1;
+  a.dotUntil = 0;
+  a.dotDps = 0;
+  a.dotKind = null;
+  a.dotNextTickAt = 0;
+  a.dotSource = null;
+  a.specialCast = null;
+}
+
 export function clearAllBuffs(state: RunState): void {
   state.buffs.clear();
   state.eating = null;
+  state.parryQte = null;
   state.foodRegenHpRate = 0;
   state.foodRegenEpRate = 0;
+  clearActorStatuses(state.hero);
 }
 
 export function startEatingFood(state: RunState, itemId: string, slotUid?: number): boolean {
@@ -459,19 +545,24 @@ export function refreshHeroStats(state: RunState): ComputedStats {
   const powerBonus = getActivePowerBonus(state);
   const hasteActive = hasBuff(state, "haste");
   const wellFedActive = hasBuff(state, "well_fed");
+  const hasWep = Boolean(state.hero.equipped.weapon1 || state.hero.equipped.weapon2);
+  const hasMelee = hasWep && !isBow(state.hero.equipped.weapon1);
   const stats = computeHeroStats({
     level: state.level,
     exp: state.xp,
     unspentSP: state.unspentSP,
     allocated: state.allocatedStats,
     equipStats: state.hero.equipStats,
-    hasWeapon: Boolean(state.hero.equipped.weapon1 || state.hero.equipped.weapon2),
+    hasWeapon: hasWep,
+    hasMeleeWeapon: hasMelee,
     isDualWield: Boolean(state.hero.equipped.weapon1 && state.hero.equipped.weapon2),
     powerBuff: powerBonus,
     hasteActive,
     wellFedActive,
   });
   state.heroStats = stats;
+  state.hero.level = state.level;
+  state.hero.actorStats = stats;
   state.lastBuffSig = `${powerBonus}:${hasteActive ? 1 : 0}:${wellFedActive ? 1 : 0}`;
   return stats;
 }
@@ -492,6 +583,7 @@ export function recalcHeroCaps(state: RunState, keepRatio = false): void {
   const st = refreshHeroStats(state);
   state.hero.maxHp = st.maxHp;
   state.maxEp = st.maxEp;
+  state.hero.maxEp = st.maxEp;
   if (keepRatio) {
     if (state.hero.hp > 0) {
       state.hero.hp = Math.max(1, Math.min(state.hero.maxHp, state.hero.hp + Math.max(0, state.hero.maxHp - prevMaxHp)));
@@ -501,6 +593,7 @@ export function recalcHeroCaps(state: RunState, keepRatio = false): void {
     state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp);
     state.ep = Math.min(state.maxEp, state.ep);
   }
+  state.hero.ep = state.ep;
 }
 
 export function getDiscoveryCtx(state: RunState, groundIds?: string[]): DiscoveryCtx {
@@ -532,11 +625,16 @@ export function resetActorRuntimeState(state: RunState, e: Actor): void {
   e.hitFlashUntil = 0;
   e.animPhase = 0;
   e.wanderNext = state.time + 1 + Math.random() * 4;
+  e.ep = e.maxEp;
+  e.specialReadyAt = state.time + 1.2 + Math.random() * 2.4;
+  e.rangedReadyAt = state.time + 0.4 + Math.random() * 0.8;
+  clearActorStatuses(e);
 }
 
 export function resetHeroCombatTransientState(state: RunState): void {
   state.flyingArrows.length = 0;
   state.eating = null;
+  state.parryQte = null;
   state.bowShot = null;
   state.bowKite = null;
   state.bowReadyAt = 0;
@@ -548,4 +646,5 @@ export function resetHeroCombatTransientState(state: RunState): void {
   state.priorityTarget = null;
   state.steerTarget = null;
   state.devTarget = null;
+  clearActorStatuses(state.hero);
 }

@@ -32,6 +32,7 @@ import {
   FLASK_COST_TIERS,
   FLASK_POTENCY_TIERS,
   FOOD_REGEN_DURATION_SEC,
+  type NpcSpecialCast,
   STARTER_BAG,
   WELL_FED_DURATION_SEC,
   applyBuff,
@@ -1021,6 +1022,8 @@ async function play() {
     showLootToast: hud.showLootToast,
   };
 
+  const activeNpcTelegraphs: { caster: Actor; cast: NpcSpecialCast }[] = [];
+
   engine.runRenderLoop(() => {
     const t0 = performance.now();
     const rawDt = Math.min(desktopPointer.matches ? 0.15 : 0.07, engine.getDeltaTime() / 1000);
@@ -1066,9 +1069,14 @@ async function play() {
       }
     }
     const liveStats = getLiveHeroStats(state);
-    const heroSprintSpeed = liveStats.moveSpeed;
-    const heroJogSpeed = liveStats.moveSpeed * 0.6;
-    hero.sprinting = heroThreatNearby;
+    const heroSlowMult = time < hero.slowUntil ? hero.slowFactor : 1;
+    const heroStunned = hero.hp > 0 && time < hero.stunUntil;
+    if (state.parryQte && (time >= state.parryQte.until || hero.hp <= 0)) {
+      state.parryQte = null;
+    }
+    const heroSprintSpeed = liveStats.moveSpeed * heroSlowMult;
+    const heroJogSpeed = heroSprintSpeed * 0.6;
+    hero.sprinting = heroThreatNearby && !heroStunned;
     const heroSpeed = hero.sprinting ? heroSprintSpeed : heroJogSpeed;
     hero.animScale = hero.sprinting
       ? Math.min(1.45, heroSprintSpeed / 92)
@@ -1100,7 +1108,7 @@ async function play() {
 
     // Advance active single-tap walk-and-gather / tree woodcutting before standard auto-run movement.
     let gatheringHandledMove = false;
-    if (hero.hp > 0 && !state.paused) {
+    if (hero.hp > 0 && !state.paused && !heroStunned) {
       if (woodcutting.isOpen()) {
         gatheringHandledMove = true;
         heroRunning = false;
@@ -1153,7 +1161,7 @@ async function play() {
     }
 
     state.bowKiteHold = false;
-    if (hero.hp > 0 && !state.paused && !gatheringHandledMove) {
+    if (hero.hp > 0 && !state.paused && !gatheringHandledMove && !heroStunned) {
       if (
         state.mode !== "dev" &&
         !state.atCamp &&
@@ -1213,7 +1221,7 @@ async function play() {
         if (state.steerTarget) {
           const targetFire =
             steerCampTarget ?? camp.findCampfireNear(state.steerTarget.x, state.steerTarget.z, 105);
-          if (targetFire) {
+          if (targetFire && !camp.isCampContested(targetFire)) {
             const distToFire = Math.hypot(
               hero.x - targetFire.x,
               (hero.z - depth(targetFire.row)) * Math.SQRT1_2
@@ -1370,38 +1378,48 @@ async function play() {
     const crowdSpreadActive = spawner.getHordeStats().visibleMobs > 12;
     let nearestInRange = null as Actor | null;
     let nearestDist = Infinity;
+    activeNpcTelegraphs.length = 0;
     spawner.tickActiveEnemies(en => {
       if (!en.hp && en.respawnAt && time >= en.respawnAt) {
         spawner.respawnDormantEnemy(en);
       }
 
       const d = distTo(hero, en);
-      const mobSprintSpeed = en.baseSpeed + en.equipStats.speed * 2;
+      const mobSlowMult = time < en.slowUntil ? en.slowFactor : 1;
+      const mobBaseMove = en.actorStats ? en.actorStats.moveSpeed : en.baseSpeed + en.equipStats.speed * 2;
+      const mobSprintSpeed = mobBaseMove * mobSlowMult;
       const mobJogSpeed = mobSprintSpeed * 0.6;
       const canAggro = en.hp > 0 && hero.hp > 0 && !state.paused && !state.atCamp;
       const provokeRange = en.isStressMob ? 640 : 320;
       const inAggro =
         canAggro && ((!inColdCampMenu && d <= en.aggro) || (time < en.provokedUntil && d <= provokeRange));
+
+      const enemyAct = !state.paused
+        ? combat.tickEnemyCombat(en, d, canAggro, inAggro, dt, activeNpcTelegraphs)
+        : { blocksMove: true, blocksMelee: true };
+
       let moving = false;
       if (inAggro) {
-        en.sprinting = true;
+        en.sprinting = !enemyAct.blocksMove;
         en.wandering = false;
         en.animScale = Math.min(1.4, mobSprintSpeed / Math.max(24, en.baseSpeed));
-        if (crowdSpreadActive && (en.uid & 7) !== 0) {
-          const slotAng = (en.uid * 2.39996323) % (Math.PI * 2);
-          const slotRad = 22 + (en.uid % 13) * 6.5;
-          const goalX = Math.max(28, Math.min(612, hero.x + Math.cos(slotAng) * slotRad));
-          const goalZ = Math.max(28, Math.min(maxWorldZ - 28, hero.z + Math.sin(slotAng) * slotRad * Math.SQRT2));
-          const dGoal = Math.hypot(en.x - goalX, (en.z - goalZ) * Math.SQRT1_2);
-          moving = dGoal > 5 && spawner.move(en, goalX, goalZ, mobSprintSpeed, dt);
-          if (!moving) en.dir = face(hero.x - en.x, hero.z - en.z);
-        } else {
-          moving = d > 22 && spawner.move(en, hero.x, hero.z, mobSprintSpeed, dt);
+        if (!enemyAct.blocksMove) {
+          if (crowdSpreadActive && (en.uid & 7) !== 0) {
+            const slotAng = (en.uid * 2.39996323) % (Math.PI * 2);
+            const slotRad = 22 + (en.uid % 13) * 6.5;
+            const goalX = Math.max(28, Math.min(612, hero.x + Math.cos(slotAng) * slotRad));
+            const goalZ = Math.max(28, Math.min(maxWorldZ - 28, hero.z + Math.sin(slotAng) * slotRad * Math.SQRT2));
+            const dGoal = Math.hypot(en.x - goalX, (en.z - goalZ) * Math.SQRT1_2);
+            moving = dGoal > 5 && spawner.move(en, goalX, goalZ, mobSprintSpeed, dt);
+            if (!moving) en.dir = face(hero.x - en.x, hero.z - en.z);
+          } else {
+            moving = d > 22 && spawner.move(en, hero.x, hero.z, mobSprintSpeed, dt);
+          }
         }
       } else {
         en.sprinting = false;
         en.animScale = 0.72 * Math.min(1.35, mobSprintSpeed / Math.max(24, en.baseSpeed));
-        if (en.hp > 0 && !state.paused) {
+        if (en.hp > 0 && !state.paused && !enemyAct.blocksMove) {
           const homeX = Math.max(40, Math.min(600, road(en.spawnRow) + en.offsetX));
           const homeZ = depth(en.spawnRow);
           const homeDist = Math.hypot(en.x - homeX, (en.z - homeZ) * Math.SQRT1_2);
@@ -1425,7 +1443,7 @@ async function play() {
           }
         }
       }
-      if (canAggro && d <= 24) {
+      if (canAggro && !enemyAct.blocksMelee && d <= 24) {
         combat.strike(en, hero, en.baseDmg, time);
       }
       if (en.hp > 0 && hero.hp > 0 && !state.atCamp && d <= heroRange) {
@@ -1442,8 +1460,17 @@ async function play() {
       }
       spawner.draw(en, time, state, dt);
     });
+    vfx.syncNpcTelegraphs(activeNpcTelegraphs);
 
-    if (hero.hp > 0 && !state.paused && !state.atCamp && !state.steerTarget && !gatheringHandledMove && nearestInRange) {
+    if (
+      hero.hp > 0 &&
+      !state.paused &&
+      !heroStunned &&
+      !state.atCamp &&
+      !state.steerTarget &&
+      !gatheringHandledMove &&
+      nearestInRange
+    ) {
       if (heroBowArmed) {
         const passiveTarget =
           nearestInRange !== state.priorityTarget &&
@@ -1455,6 +1482,13 @@ async function play() {
         }
       } else {
         combat.strike(hero, nearestInRange, hero.baseDmg, time);
+      }
+    }
+
+    if (hero.hp > 0 && !state.paused) {
+      combat.tickActorStatuses(hero, dt, time);
+      if (hero.hp <= 0) {
+        cancelEatingFood(state);
       }
     }
 

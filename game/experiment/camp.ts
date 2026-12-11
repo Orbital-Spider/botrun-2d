@@ -72,15 +72,85 @@ export function createCampSystem(opts: {
   const cookPopEl = document.querySelector<HTMLElement>("#cook-pop")!;
   const cookCloseBtn = document.querySelector<HTMLButtonElement>("#cook-close")!;
   const cookListEl = document.querySelector<HTMLElement>("#cook-list")!;
+  const cookBarEl = document.querySelector<HTMLElement>("#cook-bar")!;
+  const cookSweetLblEl = document.querySelector<HTMLElement>("#cook-sweet-lbl")!;
+  const cookTickEls = {
+    b0: cookBarEl.querySelector<HTMLElement>('[data-ck-tick="b0"]')!,
+    s1l: cookBarEl.querySelector<HTMLElement>('[data-ck-tick="s1l"]')!,
+    s2l: cookBarEl.querySelector<HTMLElement>('[data-ck-tick="s2l"]')!,
+    s3l: cookBarEl.querySelector<HTMLElement>('[data-ck-tick="s3l"]')!,
+    s3r: cookBarEl.querySelector<HTMLElement>('[data-ck-tick="s3r"]')!,
+    s2r: cookBarEl.querySelector<HTMLElement>('[data-ck-tick="s2r"]')!,
+    s1r: cookBarEl.querySelector<HTMLElement>('[data-ck-tick="s1r"]')!,
+    b1: cookBarEl.querySelector<HTMLElement>('[data-ck-tick="b1"]')!,
+  };
   const cookCursorEl = document.querySelector<HTMLElement>("#cook-cursor")!;
   const cookActBtn = document.querySelector<HTMLButtonElement>("#cook-act")!;
   const cookResultEl = document.querySelector<HTMLElement>("#cook-result")!;
+
+  interface CookZones {
+    center: number;
+    burnL: number;
+    s1L: number;
+    s2L: number;
+    s3L: number;
+    s3R: number;
+    s2R: number;
+    s1R: number;
+    burnR: number;
+  }
 
   let cookOpen = false;
   let cookSelectedId: string | null = null;
   let cookSizzling = false;
   let cookPos = 0;
   let cookSpeed = 0.56;
+  let cookJitter = 0;
+  let activeCookZones: CookZones = buildCookZones(0.5);
+
+  function buildCookZones(rawCenter: number): CookZones {
+    const c = Math.max(0.22, Math.min(0.78, rawCenter));
+    const s3Half = 0.026;
+    const s2Half = 0.072;
+    const s1Half = 0.15;
+    const s3L = Math.max(0.11, c - s3Half);
+    const s3R = Math.min(0.89, c + s3Half);
+    const s2L = Math.max(0.09, c - s2Half);
+    const s2R = Math.min(0.91, c + s2Half);
+    const s1L = Math.max(0.07, c - s1Half);
+    const s1R = Math.min(0.93, c + s1Half);
+    // Lighter left-shifted foods (e.g. Eggs) burn earlier on the right if left on the fire too long;
+    // heavier right-shifted cuts (e.g. Pork Chop) ruin on the left if pulled off raw/cold too early.
+    const burnL = Math.min(s1L - 0.03, Math.max(0.06, 0.06 + (c - 0.24) * 0.24));
+    const burnR = Math.max(s1R + 0.03, Math.min(0.94, 0.68 + (c - 0.24) * 0.48));
+    return { center: c, burnL, s1L, s2L, s3L, s3R, s2R, s1R, burnR };
+  }
+
+  function syncCookGaugeZones(foodId: string | null) {
+    const baseCenter = foodId ? (LOOT[foodId]?.cookTargetCenter ?? 0.5) : 0.5;
+    const z = buildCookZones(baseCenter + cookJitter);
+    activeCookZones = z;
+    const p = (v: number) => `${(v * 100).toFixed(2)}%`;
+    cookBarEl.style.background = `linear-gradient(90deg,
+      #4b1510 0%,#4b1510 ${p(z.burnL)},
+      #5c5852 ${p(z.burnL)},#5c5852 ${p(z.s1L)},
+      #94561b ${p(z.s1L)},#94561b ${p(z.s2L)},
+      #3d8c2a ${p(z.s2L)},#3d8c2a ${p(z.s3L)},
+      #f7ca3e ${p(z.s3L)},#ffe878 ${p(z.s3R)},
+      #3d8c2a ${p(z.s3R)},#3d8c2a ${p(z.s2R)},
+      #94561b ${p(z.s2R)},#94561b ${p(z.s1R)},
+      #5c5852 ${p(z.s1R)},#5c5852 ${p(z.burnR)},
+      #4b1510 ${p(z.burnR)},#4b1510 100%)`;
+    cookSweetLblEl.style.left = p(z.center);
+    cookTickEls.b0.style.left = p(z.burnL);
+    cookTickEls.s1l.style.left = p(z.s1L);
+    cookTickEls.s2l.style.left = p(z.s2L);
+    cookTickEls.s3l.style.left = p(z.s3L);
+    cookTickEls.s3r.style.left = p(z.s3R);
+    cookTickEls.s2r.style.left = p(z.s2R);
+    cookTickEls.s1r.style.left = p(z.s1R);
+    cookTickEls.b1.style.left = p(z.burnR);
+  }
 
   let firePopOpen = false;
   let fireTargetSpot: FireSpot | null = null;
@@ -143,9 +213,31 @@ export function createCampSystem(opts: {
     return picked;
   }
 
+  /** True while hostile enemies (or the stretch's Bandit Chieftain camp garrison) contest this campfire. */
+  function isCampContested(spot?: FireSpot | null): boolean {
+    if (!spot) return false;
+    if (spot === state.overrunCampFire && !state.overrunCampCleared) {
+      if (state.enemies.some(e => e.isCampGuard && e.hp > 0)) return true;
+    }
+    const fz = depth(spot.row);
+    for (let i = 0; i < state.enemies.length; i++) {
+      const en = state.enemies[i];
+      if (en.hp <= 0 || en.friendly) continue;
+      const d = Math.hypot(en.x - spot.x, (en.z - fz) * Math.SQRT1_2);
+      if (d <= 150) return true;
+    }
+    return false;
+  }
+
   function enterCampRest(quiet = false, chosenSpot?: FireSpot) {
     const spot = chosenSpot ?? nearestCampfireDist().spot;
     if (!spot) return;
+    if (state.mode === "play" && isCampContested(spot)) {
+      if (!quiet) {
+        opts.showToast("Clear bandits to claim camp!", 1.7, SPRITE_FIRE_COLD);
+      }
+      return;
+    }
     state.atCamp = true;
     state.steerTarget = null;
     state.campTarget = null;
@@ -300,11 +392,13 @@ export function createCampSystem(opts: {
       b.onclick = () => {
         if (cookSizzling) return;
         cookSelectedId = id;
+        cookJitter = 0;
         sfx.play("ui_click", 0.7);
         renderCookingUI();
       };
       cookListEl.appendChild(b);
     }
+    syncCookGaugeZones(cookSelectedId);
     cookActBtn.disabled = false;
     cookActBtn.classList.toggle("sizzling", cookSizzling);
     const selDef = cookSelectedId ? LOOT[cookSelectedId] : undefined;
@@ -326,24 +420,25 @@ export function createCampSystem(opts: {
       return;
     }
 
+    const z = activeCookZones;
     let outcomeId: string | null = null;
     let tierLabel = "";
-    if (pos < 0.12 || pos > 0.88) {
+    if (pos < z.burnL || pos > z.burnR) {
       sfx.playCookOutcome("burn");
       vfx.spawnBurst(state.hero.x, state.hero.z, new Color4(0.35, 0.32, 0.3, 0.9), 14, 12, new Color4(0.85, 0.32, 0.12, 0.9));
       cookResultEl.innerHTML = `<span style="color:#ff8672">Burnt ${def.name}!</span>`;
       opts.showToast(`${tm.cost("Burnt")} ${tm.esc(def.name)}`, 1.5, def.icon);
-    } else if (pos >= 0.475 && pos <= 0.525) {
+    } else if (pos >= z.s3L && pos <= z.s3R) {
       outcomeId = def.cookedTiers[3];
       tierLabel = "3★ PERFECT!";
       sfx.playCookOutcome(3);
       vfx.spawnBurst(state.hero.x, state.hero.z, new Color4(1, 0.86, 0.3, 1), 24, 16, new Color4(1, 1, 0.9, 1));
-    } else if (pos >= 0.43 && pos <= 0.57) {
+    } else if (pos >= z.s2L && pos <= z.s2R) {
       outcomeId = def.cookedTiers[2];
       tierLabel = "2★ SAVORY!";
       sfx.playCookOutcome(2);
       vfx.spawnBurst(state.hero.x, state.hero.z, new Color4(1, 0.68, 0.25, 1), 16, 12, new Color4(1, 0.9, 0.55, 1));
-    } else if (pos >= 0.34 && pos <= 0.66) {
+    } else if (pos >= z.s1L && pos <= z.s1R) {
       outcomeId = def.cookedTiers[1];
       tierLabel = "1★ CHARRED";
       sfx.playCookOutcome(1);
@@ -370,6 +465,7 @@ export function createCampSystem(opts: {
       );
     }
     cookPos = 0;
+    cookJitter = 0;
     cookCursorEl.style.left = "0%";
     opts.onBagAndHudChanged();
     inventory.refresh();
@@ -591,7 +687,11 @@ export function createCampSystem(opts: {
     if (!cookSizzling) {
       cookSizzling = true;
       cookPos = 0;
-      cookSpeed = 0.54 + Math.random() * 0.14;
+      const foodSpeedMult = LOOT[cookSelectedId]?.cookSpeedMult ?? 1;
+      cookSpeed = (0.54 + Math.random() * 0.13) * foodSpeedMult;
+      // Subtle dynamic per-attempt heat drift around this food's characteristic left/right sweet spot.
+      cookJitter = (Math.random() * 2 - 1) * 0.032;
+      syncCookGaugeZones(cookSelectedId);
       cookCursorEl.style.left = "0%";
       sfx.startCookSizzle();
       renderCookingUI();
@@ -613,6 +713,9 @@ export function createCampSystem(opts: {
 
   function tickCampAndCooking(dt: number, isRunOver: boolean) {
     if (!state.paused && dt > 0) {
+      if (state.mode === "play" && state.atCamp && state.activeCampFire && isCampContested(state.activeCampFire)) {
+        leaveCampForAction();
+      }
       const extinguished = tickCampfires(dt);
       if (state.atCamp && state.activeCampFire && extinguished.includes(state.activeCampFire)) {
         closeCookingUI();
@@ -696,17 +799,18 @@ export function createCampSystem(opts: {
     hudChanged: (key: string, val: string | number | boolean) => boolean
   ) {
     const fireSpotForCamp = state.activeCampFire ?? nearestFireSpot;
+    const campContested = state.mode === "play" && isCampContested(fireSpotForCamp);
     const campLit = Boolean(fireSpotForCamp && fireSpotForCamp.burnRemaining > 0);
-    const canCook = campLit && hasRawMeatInBag();
+    const canCook = !campContested && campLit && hasRawMeatInBag();
     const burnLabel = campLit && fireSpotForCamp ? formatBurnTime(fireSpotForCamp.burnRemaining) : "";
-    const canEquipNow = state.mode === "dev" || state.atCamp || campDist < 110;
+    const canEquipNow = state.mode === "dev" || (!campContested && (state.atCamp || campDist < 110));
     inventory.setCanEquip(canEquipNow);
     inventory.setCanTrade(state.mode === "dev" || nearTrader);
 
     const chopPopEl = document.getElementById("chop-pop");
     const craftOpen = crafting.isOpen() || Boolean(chopPopEl && !chopPopEl.hidden);
     const campBase =
-      state.hero.hp > 0 && !invOpen && !firePopOpen && !cookOpen && !craftOpen
+      state.hero.hp > 0 && !invOpen && !firePopOpen && !cookOpen && !craftOpen && !campContested
         ? campDist < 95 || state.atCamp
           ? !campLit
             ? state.mode === "play"
@@ -783,6 +887,7 @@ export function createCampSystem(opts: {
     nearestCampfireDist,
     nearestLitCampfireDist,
     findCampfireNear,
+    isCampContested,
     openFireUI,
     enterCampRest,
     leaveCampForAction,

@@ -27,6 +27,8 @@ img,svg,canvas{user-select:none;-webkit-user-select:none;-webkit-user-drag:none;
 .status-chip i{position:absolute;left:2px;right:2px;bottom:2px;height:3px;background:#0d0e0d;display:block;overflow:hidden;pointer-events:none}
 .status-chip b{display:block;height:100%;background:#6ef278;width:100%}
 .status-chip.gold b{background:#ffd74a}
+.status-chip.debuff{border-color:#e0483e;background:#2a1010dc;box-shadow:0 2px 6px rgba(224,72,62,0.44)}
+.status-chip.debuff b{background:#ff5a4f}
 .status-time{font:800 9px/1 system-ui;color:#fff4d8;letter-spacing:.1px;text-shadow:1px 0 #000,-1px 0 #000,0 1px #000,0 -1px #000;pointer-events:none}
 /* MMO/RPG Structured Info Tooltips (shared by #buff-info-pop & #hud-info-pop) */
 .rpg-tip{
@@ -144,14 +146,22 @@ main.inv-open #top-left *{pointer-events:none}
 main{--hud-bottom:168px}
 output{
   position:absolute;bottom:calc(var(--hud-bottom) + 4px);left:50%;transform:translateX(-50%);
-  max-width:min(298px,calc(100% - 16px));
-  display:inline-flex;align-items:center;justify-content:center;gap:6px;
-  background:rgba(8,10,9,0.68);color:#efe7d4;border:none;outline:none;border-radius:999px;
-  padding:4px 11px;font:600 11.5px/1.2 system-ui;letter-spacing:.12px;pointer-events:none;z-index:29;
+  width:max-content;max-width:min(336px,calc(100% - 14px));
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;
+  background:rgba(8,10,9,0.72);color:#efe7d4;border:none;outline:none;border-radius:999px;
+  padding:4px 11px;font:600 11.5px/1.25 system-ui;letter-spacing:.12px;pointer-events:none;z-index:29;
   box-shadow:0 3px 12px rgba(0,0,0,0.46);text-shadow:0 1px 2px #000;text-align:center;
 }
 output[hidden]{display:none}
+output .toast-txt{
+  display:inline-block;max-width:min(296px,calc(100vw - 50px));
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;line-height:1.25;
+}
 output.icon-only{background:rgba(8,10,9,0.54);padding:4px 7px;gap:4px;border-radius:12px}
+output.below-hud{z-index:31}
+output.below-hud.icon-only{padding:2px 6px;gap:4px}
+output.below-hud .loot-chip,output.below-hud .loot-chip img{width:32px;height:32px;flex-basis:32px}
+output.below-hud.icon-only .toast-ico{width:32px;height:32px;flex-basis:32px}
 output .toast-ico{
   width:18px;height:18px;image-rendering:pixelated;object-fit:contain;flex:0 0 18px;display:block;
 }
@@ -219,6 +229,45 @@ output .loot-chip small{
 #camp-btn:active,#equip-btn:active,#cook-btn:active,#craft-btn:active,#fire-btn:active,#trade-btn:active{transform:scale(.96)}
 #camp-btn[hidden],#equip-btn[hidden],#cook-btn[hidden],#craft-btn[hidden],#fire-btn[hidden],#trade-btn[hidden]{display:none}
 #camp-btn.resting{color:#fff7e2;background:rgba(18,22,16,0.76)}
+
+/* Circular Thumb-Reachable Parry COUNTER! QTE Reaction Button */
+#parry-qte-btn{
+  position:absolute;left:50%;bottom:calc(var(--hud-bottom) + 8px);transform:translateX(-50%);z-index:23;
+  width:62px;height:62px;padding:0;border-radius:50%;overflow:visible;
+  background:radial-gradient(circle at 50% 38%,rgba(78,56,14,0.96) 0%,rgba(22,15,5,0.98) 78%);
+  border:2px solid #9c7a2e;color:#fff7dc;
+  box-shadow:0 0 18px rgba(255,212,72,0.55),0 4px 14px rgba(0,0,0,0.88),inset 0 0 10px rgba(255,222,110,0.28);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  pointer-events:auto;touch-action:manipulation;cursor:pointer;
+  animation:pqPop .16s cubic-bezier(.18,1.38,.3,1) both;
+}
+#parry-qte-btn[hidden]{display:none}
+#parry-qte-btn:active{transform:translateX(-50%) scale(.92)}
+#parry-qte-btn .pq-ring{
+  position:absolute;inset:-4px;width:calc(100% + 8px);height:calc(100% + 8px);
+  transform:rotate(-90deg);pointer-events:none;z-index:2;
+}
+#parry-qte-btn .pq-track{fill:none;stroke:rgba(255,232,140,0.18);stroke-width:4}
+#parry-qte-btn .pq-arc{
+  fill:none;stroke:#ffe066;stroke-width:4.2;stroke-linecap:round;
+  stroke-dasharray:175.93;stroke-dashoffset:0;
+  filter:drop-shadow(0 0 4px rgba(255,212,64,0.8));
+}
+#parry-qte-btn .pq-ico{
+  position:relative;z-index:1;width:30px;height:30px;margin-top:-6px;
+  image-rendering:pixelated;object-fit:contain;
+  filter:drop-shadow(0 0 5px rgba(255,220,96,0.75));pointer-events:none;
+}
+#parry-qte-btn .pq-lbl{
+  position:absolute;bottom:4px;left:50%;transform:translateX(-50%);z-index:3;
+  padding:1px 5px;border-radius:6px;background:rgba(12,9,3,0.88);border:1px solid #ffd859aa;
+  font:900 7.5px/1 system-ui;letter-spacing:.45px;color:#fff4b8;white-space:nowrap;
+  text-shadow:1px 1px 0 #000;pointer-events:none;
+}
+@keyframes pqPop{
+  0%{opacity:0;transform:translateX(-50%) translateY(8px) scale(.76)}
+  100%{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}
+}
 
 /* Compact Campfire Lighting Popup (neutral border, strictly above HUD) */
 #fire-pop{
@@ -300,23 +349,29 @@ output .loot-chip small{
 }
 .cook-empty{font:600 10px/1.25 system-ui;color:#bfb095;align-self:center;padding:0 4px}
 .cook-gauge-wrap{display:flex;flex-direction:column;gap:2px}
-.cook-labels{display:flex;justify-content:space-between;font:800 8.5px/1 system-ui;color:#cbbba0;letter-spacing:.2px}
+.cook-labels{position:relative;height:11px;display:flex;justify-content:space-between;align-items:center;font:800 8.5px/1 system-ui;color:#cbbba0;letter-spacing:.2px}
+.cook-sweet-lbl{
+  position:absolute;top:0;left:50%;transform:translateX(-50%);color:#ffe26b;
+  text-shadow:1px 1px 0 #000,-1px 0 0 #000;white-space:nowrap;pointer-events:none;
+  transition:left .18s cubic-bezier(.22,1,.36,1);
+}
 .cook-bar{
   position:relative;height:54px;border-radius:5px;overflow:hidden;border:1.5px solid #594a38;
-  background:linear-gradient(90deg,
-    #4b1510 0%,#4b1510 12%,
-    #5c5852 12%,#5c5852 34%,
-    #94561b 34%,#94561b 43%,
-    #3d8c2a 43%,#3d8c2a 47.5%,
-    #f7ca3e 47.5%,#ffe878 52.5%,
-    #3d8c2a 52.5%,#3d8c2a 57%,
-    #94561b 57%,#94561b 66%,
-    #5c5852 66%,#5c5852 88%,
-    #4b1510 88%,#4b1510 100%);
+  background:#4b1510;
   box-shadow:inset 0 2px 6px #0008;
 }
+.cook-tick{
+  position:absolute;top:0;bottom:0;width:1.5px;transform:translateX(-50%);pointer-events:none;
+  background:rgba(24,16,10,0.82);box-shadow:1px 0 0 rgba(255,244,214,0.22);
+  transition:left .18s cubic-bezier(.22,1,.36,1);
+}
+.cook-tick.tier2{width:2px;background:rgba(210,255,196,0.72);box-shadow:0 0 3px rgba(0,0,0,0.85)}
+.cook-tick.gold{
+  width:2.5px;z-index:2;background:#fff4ad;
+  box-shadow:0 0 5px rgba(255,218,74,0.9),1px 0 0 #1c1104,-1px 0 0 #1c1104;
+}
 #cook-cursor{
-  position:absolute;top:-2px;bottom:-2px;left:0%;width:6px;transform:translateX(-50%);
+  position:absolute;top:-2px;bottom:-2px;left:0%;width:6px;z-index:3;transform:translateX(-50%);
   background:#ffffff;border:1.5px solid #2b1400;border-radius:2px;
   box-shadow:0 0 8px #fff59d,0 0 3px #ffffff;
 }
@@ -479,6 +534,10 @@ output .loot-chip small{
   position:absolute;left:0;right:0;bottom:0;z-index:22;
   padding:0 3px max(5px,env(safe-area-inset-bottom));
   display:flex;flex-direction:column;gap:5px;pointer-events:none;
+}
+@media (pointer: fine) and (min-height: 580px){
+  main{--hud-bottom:208px}
+  #hud-lower{padding-bottom:max(44px,env(safe-area-inset-bottom))}
 }
 @media (pointer: coarse){
   main{--hud-bottom:238px}
@@ -859,11 +918,11 @@ output .loot-chip small{
 /* Full Hierarchical Color-Coded Stats UI (opened by clicking Level box when not in levelup phase) */
 #stats-sheet{
   position:absolute;left:0;right:0;margin:0 auto;bottom:calc(var(--hud-bottom) + 10px);
-  z-index:27;width:min(326px,calc(100% - 14px));max-height:calc(100dvh - var(--hud-bottom) - 56px);
-  overflow-y:auto;background:rgba(8,10,8,0.88);
-  border:1.5px solid #7d6644;border-radius:9px;padding:8px 9px;
+  z-index:27;width:min(332px,calc(100% - 12px));max-height:calc(100dvh - var(--hud-bottom) - 48px);
+  overflow-y:auto;background:rgba(8,10,8,0.9);
+  border:1.5px solid #7d6644;border-radius:9px;padding:7px 8px;
   box-shadow:0 12px 30px #000c,inset 0 0 18px #0008;
-  display:flex;flex-direction:column;gap:7px;color:#f5efe0;pointer-events:auto;
+  display:flex;flex-direction:column;gap:5px;color:#f5efe0;pointer-events:auto;
   animation:spHeadPop .2s cubic-bezier(.22,1,.36,1) both;
 }
 #stats-sheet[hidden]{display:none}
@@ -901,42 +960,42 @@ output .loot-chip small{
 .st-card.enr{border-color:#256e32}
 .st-card.lck{border-color:#7d651c}
 .st-card-head{
-  display:flex;align-items:center;justify-content:space-between;padding:4px 7px;
-  font:900 11px/1.1 system-ui;letter-spacing:.45px;text-shadow:1px 1px 0 #000;
+  display:flex;align-items:center;justify-content:space-between;padding:3px 6px;
+  font:900 10.5px/1.1 system-ui;letter-spacing:.4px;text-shadow:1px 1px 0 #000;
 }
-.st-card-head-l{display:inline-flex;align-items:center;gap:5px}
-.st-card-ico{width:36px;height:36px;image-rendering:pixelated;object-fit:contain;display:block;flex:0 0 36px}
+.st-card-head-l{display:inline-flex;align-items:center;gap:4px}
+.st-card-ico{width:26px;height:26px;image-rendering:pixelated;object-fit:contain;display:block;flex:0 0 26px}
 .st-card.pwr .st-card-head{background:linear-gradient(90deg,rgba(224,62,52,0.34),rgba(224,62,52,0.08));color:#ff786e;border-bottom:1px solid #662622}
 .st-card.spd .st-card-head{background:linear-gradient(90deg,rgba(43,127,255,0.34),rgba(43,127,255,0.08));color:#6ec0ff;border-bottom:1px solid #224b73}
 .st-card.enr .st-card-head{background:linear-gradient(90deg,rgba(46,189,68,0.34),rgba(46,189,68,0.08));color:#74f084;border-bottom:1px solid #205e2c}
 .st-card.lck .st-card-head{background:linear-gradient(90deg,rgba(224,173,24,0.34),rgba(224,173,24,0.08));color:#ffe25c;border-bottom:1px solid #6b5516}
 .st-card-body{
-  display:flex;flex-direction:column;gap:3px;padding:5px 6px 6px 10px;position:relative;
+  display:flex;flex-direction:column;gap:2px;padding:4px 5px 5px 9px;position:relative;
 }
 .st-card-body::before{
-  content:"";position:absolute;left:5px;top:5px;bottom:6px;width:1.5px;border-radius:1px;opacity:.5;
+  content:"";position:absolute;left:4.5px;top:4px;bottom:5px;width:1.5px;border-radius:1px;opacity:.5;
 }
 .st-card.pwr .st-card-body::before{background:#ff6b61}
 .st-card.spd .st-card-body::before{background:#63b3ff}
 .st-card.enr .st-card-body::before{background:#69e878}
 .st-card.lck .st-card-body::before{background:#ffe055}
 .st-child{
-  display:flex;align-items:center;justify-content:space-between;gap:4px;
-  font:700 9.8px/1.2 system-ui;
+  display:flex;align-items:center;justify-content:space-between;gap:3px;
+  font:700 9.3px/1.15 system-ui;
 }
-.st-child-l{display:inline-flex;align-items:center;gap:4px;min-width:0;color:#ccc2ab;white-space:nowrap}
-.st-c-ico{width:14px;height:14px;flex:0 0 14px;image-rendering:pixelated;object-fit:contain;display:block}
-.st-child b{color:#fff8e6;font-weight:800;text-shadow:1px 1px 0 #000}
+.st-child-l{display:inline-flex;align-items:center;gap:3px;min-width:0;color:#ccc2ab;white-space:nowrap}
+.st-c-ico{width:12px;height:12px;flex:0 0 12px;image-rendering:pixelated;object-fit:contain;display:block}
+.st-child b{color:#fff8e6;font-weight:800;text-shadow:1px 1px 0 #000;white-space:nowrap}
 .st-foot-box{
-  display:flex;flex-direction:column;gap:5px;
-  padding:5px 6px;border-radius:5px;background:rgba(0,0,0,0.68);border:1px solid #4d4233;
+  display:flex;flex-direction:column;gap:4px;
+  padding:4px 6px;border-radius:5px;background:rgba(0,0,0,0.68);border:1px solid #4d4233;
 }
 .st-foot{
-  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;
 }
 .st-foot-sub{
-  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;
-  padding-top:5px;border-top:1px solid #383026;
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;
+  padding-top:4px;border-top:1px solid #383026;
 }
 .st-foot-item{display:flex;flex-direction:column;align-items:center;gap:1px;text-align:center}
 .st-foot-item small{font:700 8px/1 system-ui;letter-spacing:.35px;color:#b8ad94;text-transform:uppercase}
@@ -1084,6 +1143,14 @@ output .loot-chip small{
     <button id="trade-btn" type="button" hidden><img class="camp-ico" src="./hud/goblin-trader.png" alt=""><span>Trade</span></button>
   </div>
 </div>
+<button id="parry-qte-btn" type="button" aria-label="Parry Counter Attack" hidden>
+  <svg class="pq-ring" viewBox="0 0 64 64" aria-hidden="true">
+    <circle class="pq-track" cx="32" cy="32" r="28"></circle>
+    <circle class="pq-arc" data-pq-arc cx="32" cy="32" r="28"></circle>
+  </svg>
+  <img class="pq-ico" src="./hud/ab-strike.png" alt="">
+  <span class="pq-lbl">COUNTER</span>
+</button>
 <div id="fire-pop" hidden>
   <div class="cook-head">
     <span class="fire-head-title"><img id="fire-head-ico" class="camp-ico-md" src="./meadow/woodland/9286cb08-a7de-4d9e-bdc2-9af17c250a5d.png" alt=""><b id="fire-title">LIGHT FIRE</b><span id="fire-status" class="fire-sub"></span></span>
@@ -1105,8 +1172,18 @@ output .loot-chip small{
     <button id="cook-close" class="cook-close" type="button" aria-label="Close cooking">×</button>
   </div>
   <div class="cook-gauge-wrap">
-    <div class="cook-labels"><span>BURN</span><span>0★</span><span>1★</span><span style="color:#ffe26b">2·3★</span><span>1★</span><span>0★</span><span>BURN</span></div>
-    <div class="cook-bar"><div id="cook-cursor"></div></div>
+    <div class="cook-labels"><span>BURN</span><span id="cook-sweet-lbl" class="cook-sweet-lbl">2·3★</span><span>BURN</span></div>
+    <div class="cook-bar" id="cook-bar">
+      <i class="cook-tick" data-ck-tick="b0"></i>
+      <i class="cook-tick" data-ck-tick="s1l"></i>
+      <i class="cook-tick tier2" data-ck-tick="s2l"></i>
+      <i class="cook-tick gold" data-ck-tick="s3l"></i>
+      <i class="cook-tick gold" data-ck-tick="s3r"></i>
+      <i class="cook-tick tier2" data-ck-tick="s2r"></i>
+      <i class="cook-tick" data-ck-tick="s1r"></i>
+      <i class="cook-tick" data-ck-tick="b1"></i>
+      <div id="cook-cursor"></div>
+    </div>
   </div>
   <div class="cook-action-row">
     <div id="cook-list" class="cook-list"></div>
@@ -1244,6 +1321,10 @@ output .loot-chip small{
         <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-dmg.png" alt="">Damage Amp</span><b id="st-dmg-amp">×1.07</b></div>
         <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-crit.png" alt="">Crit Chance</span><b id="st-crit">10%</b></div>
         <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-epmult.png" alt="">EP Cost Mult</span><b id="st-ep-mult">×1.00</b></div>
+        <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-dmg.png" alt="">Pierce</span><b id="st-pierce">+0</b></div>
+        <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-crit.png" alt="">CC Dur</span><b id="st-cc-dur">0.75s</b></div>
+        <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-lckcrit.png" alt="">Efct Chance</span><b id="st-efct-ch">12%</b></div>
+        <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-blk.png" alt="">CC Break</span><b id="st-cc-brk">-0%</b></div>
       </div>
     </div>
     <div class="st-card spd">
@@ -1251,7 +1332,9 @@ output .loot-chip small{
       <div class="st-card-body">
         <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-move.png" alt="">Move Speed</span><b id="st-move">91</b></div>
         <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-aspd.png" alt="">Atk Speed</span><b id="st-aspd">1.17/s</b></div>
-        <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-blk.png" alt="">Block</span><b id="st-blk">5%</b></div>
+        <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-aspd.png" alt="">Cast Speed</span><b id="st-cast-spd">×1.00</b></div>
+        <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-blk.png" alt="">Parry</span><b id="st-parry">2%</b></div>
+        <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-blk.png" alt="">Block</span><b id="st-blk">3%</b></div>
         <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-ddg.png" alt="">Dodge</span><b id="st-ddg">5%</b></div>
       </div>
     </div>
@@ -1262,6 +1345,8 @@ output .loot-chip small{
         <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-hpreg.png" alt="">HP Regen</span><b id="st-hpreg">1.8/s</b></div>
         <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-maxep.png" alt="">Max EP</span><b id="st-maxep">50</b></div>
         <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-epreg.png" alt="">EP Regen</span><b id="st-epreg">3.7/s</b></div>
+        <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-hpreg.png" alt="">Efct Dur</span><b id="st-efct-dur">2.5s</b></div>
+        <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-epreg.png" alt="">Abil Regen</span><b id="st-abil-reg">×1.00</b></div>
       </div>
     </div>
     <div class="st-card lck">
@@ -1271,6 +1356,7 @@ output .loot-chip small{
         <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-rare.png" alt="">Rare Find</span><b id="st-rare">×1.00</b></div>
         <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-lckcrit.png" alt="">Bonus Crit</span><b id="st-lck-crit">+0.8%</b></div>
         <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-lckddg.png" alt="">Bonus Dodge</span><b id="st-lck-ddg">+0.5%</b></div>
+        <div class="st-child"><span class="st-child-l"><img class="st-c-ico" src="./hud/stat-c-rare.png" alt="">Proc Bonus</span><b id="st-lck-proc">+0.6%</b></div>
       </div>
     </div>
   </div>
@@ -1282,6 +1368,7 @@ output .loot-chip small{
     </div>
     <div class="st-foot-sub">
       <div class="st-foot-item"><small>Accuracy</small><b id="st-acc">88%</b></div>
+      <div class="st-foot-item"><small>CC Chance</small><b id="st-cc-ch">7%</b></div>
       <div class="st-foot-item"><small>Atk EP Cost</small><b id="st-atk-ep">1 EP</b></div>
     </div>
   </div>

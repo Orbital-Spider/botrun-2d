@@ -185,6 +185,10 @@ export function createWoodcuttingUI(opts: {
   let barsDone = 0;
   let leftBarsDone = 0;
   let rightBarsDone = 0;
+  let boutBars = 0;
+  let barsPerBout = 4;
+  let switchesDone = 0;
+  let maxSwitches = 2;
   let cleanBars = 0;
   let cleanStreak = 0;
   let stepIndex = 0;
@@ -272,12 +276,12 @@ export function createWoodcuttingUI(opts: {
   function getTreeTierSpec(node: HarvestNodeView) {
     const effSize = node.size * ((node.sx + node.sy) * 0.5);
     if (node.treeShape === "birch" || effSize < 166) {
-      return { bars: 8, trunkW: 74, baseWood: 2, baseScraps: 1 };
+      return { bars: 8, maxSwitches: 1, barsPerBout: 4, trunkW: 74, baseWood: 2, baseScraps: 1 };
     }
     if (effSize >= 224) {
-      return { bars: 18, trunkW: 108, baseWood: 6, baseScraps: 3 };
+      return { bars: 18, maxSwitches: 3, barsPerBout: 5, trunkW: 108, baseWood: 6, baseScraps: 3 };
     }
-    return { bars: 12, trunkW: 90, baseWood: 4, baseScraps: 2 };
+    return { bars: 12, maxSwitches: 2, barsPerBout: 4, trunkW: 90, baseWood: 4, baseScraps: 2 };
   }
 
   function buildCutSchedule(): CutPathSpec[] {
@@ -328,12 +332,16 @@ export function createWoodcuttingUI(opts: {
     notchSide = heroX <= node.x ? -1 : 1;
     const tier = getTreeTierSpec(node);
     barsNeeded = tier.bars;
+    maxSwitches = tier.maxSwitches;
+    barsPerBout = tier.barsPerBout;
     trunkWidthPx = tier.trunkW;
     baseWoodYield = tier.baseWood;
     baseScrapYield = tier.baseScraps;
     barsDone = 0;
     leftBarsDone = 0;
     rightBarsDone = 0;
+    boutBars = 0;
+    switchesDone = 0;
     cleanBars = 0;
     cleanStreak = 0;
     stepIndex = 0;
@@ -400,7 +408,7 @@ export function createWoodcuttingUI(opts: {
 
   function sampleActiveCutPath(shakeX = 0): SampledPathPoint[] {
     const notch = getNotchCenter();
-    const spec = cutSchedule[Math.floor(stepIndex / 2) % Math.max(1, cutSchedule.length)] ?? {
+    const spec = cutSchedule[stepIndex % Math.max(1, cutSchedule.length)] ?? {
       angleDeg: 13,
       offsetY: 0,
     };
@@ -573,6 +581,7 @@ export function createWoodcuttingUI(opts: {
       if (lostSide !== undefined) {
         if (lostSide < 0) leftBarsDone = Math.max(0, leftBarsDone - 1);
         else rightBarsDone = Math.max(0, rightBarsDone - 1);
+        if (lostSide === notchSide) boutBars = Math.max(0, boutBars - 1);
       }
       lostPipIndex = barsDone;
       lostPipTimer = 0.42;
@@ -595,7 +604,7 @@ export function createWoodcuttingUI(opts: {
     statusEl.textContent = `${statusText} (${barsDone}/${barsNeeded})`;
     stepIndex++;
     nextLinePause = 0.22;
-    armNextBeat(NEXT_BEAT_DURATION, true);
+    armNextBeat(NEXT_BEAT_DURATION, false);
     trail = [];
     syncPipsAndPreview();
   }
@@ -621,6 +630,7 @@ export function createWoodcuttingUI(opts: {
       barSides.push(landedSide);
     }
     barsDone += actualGain;
+    boutBars += actualGain;
     if (landedSide < 0) leftBarsDone += actualGain;
     else rightBarsDone += actualGain;
     if (isClean) cleanBars += actualGain;
@@ -669,13 +679,21 @@ export function createWoodcuttingUI(opts: {
       close();
       opts.onFelled(felledNode, fallDir, wood, scraps);
     } else {
-      // Rhythmic flip: hold already absorbed the pause, so snap straight to the opposite side!
-      nextLinePause = 0.10;
-      armNextBeat(NEXT_BEAT_DURATION, true);
+      const shouldSwitch = barsDone < barsNeeded && switchesDone < maxSwitches && boutBars >= barsPerBout;
+      if (shouldSwitch) {
+        switchesDone++;
+        boutBars = 0;
+      }
+      nextLinePause = shouldSwitch ? 0.14 : 0.09;
+      armNextBeat(NEXT_BEAT_DURATION, shouldSwitch);
       statusEl.className = isClean ? "clean" : "good";
       statusEl.textContent = isClean
-        ? `CLEAN +2! Switch side (${barsDone}/${barsNeeded})`
-        : `Good +1 · Switch side (${barsDone}/${barsNeeded})`;
+        ? shouldSwitch
+          ? `CLEAN +2! Switch side (${barsDone}/${barsNeeded})`
+          : `CLEAN CUT! +2 (${barsDone}/${barsNeeded})`
+        : shouldSwitch
+          ? `Good +1 · Switch side (${barsDone}/${barsNeeded})`
+          : `Good chop +1 (${barsDone}/${barsNeeded})`;
     }
   }
 

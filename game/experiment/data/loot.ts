@@ -271,6 +271,10 @@ export interface LootDef {
   isFood?: boolean;
   isDrink?: boolean;
   cookable?: boolean;
+  /** Characteristic cooking gauge sweet-spot center `[0..1]` (lighter foods left ~0.27, heavier cuts right ~0.74). */
+  cookTargetCenter?: number;
+  /** Relative sizzle cursor speed multiplier for this raw ingredient (`1.0` default). */
+  cookSpeedMult?: number;
   cookedTiers?: readonly [string, string, string, string];
   healHp?: number;
   restoreEp?: number;
@@ -557,6 +561,8 @@ export const LOOT: Record<string, LootDef> = {
     sellPrice: 5,
     isFood: true,
     cookable: true,
+    cookTargetCenter: 0.6,
+    cookSpeedMult: 0.98,
     eatDurationSec: 3,
     foodRegenHpPerSec: 8,
     foodRegenEpPerSec: 2,
@@ -600,6 +606,8 @@ export const LOOT: Record<string, LootDef> = {
     sellPrice: 5,
     isFood: true,
     cookable: true,
+    cookTargetCenter: 0.74,
+    cookSpeedMult: 0.92,
     eatDurationSec: 3,
     foodRegenHpPerSec: 12,
     healHp: 36,
@@ -651,6 +659,8 @@ export const LOOT: Record<string, LootDef> = {
     sellPrice: 4,
     isFood: true,
     cookable: true,
+    cookTargetCenter: 0.41,
+    cookSpeedMult: 1.04,
     eatDurationSec: 3,
     foodRegenHpPerSec: 7,
     foodRegenEpPerSec: 3,
@@ -676,6 +686,8 @@ export const LOOT: Record<string, LootDef> = {
     sellPrice: 2,
     isFood: true,
     cookable: true,
+    cookTargetCenter: 0.27,
+    cookSpeedMult: 1.12,
     eatDurationSec: 3,
     foodRegenHpPerSec: 3,
     foodRegenEpPerSec: 4,

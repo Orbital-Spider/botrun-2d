@@ -7,6 +7,7 @@ import {
   ARROW_DMG_BONUS,
   LOOT,
   getBowTiming,
+  getWeaponAbility,
   hasBasicAttackAoe,
   isBow,
 } from "./equipment";
@@ -15,9 +16,14 @@ import type { SpawnerSystem } from "./spawner";
 import {
   type Actor,
   type BowShotState,
+  type NpcSpecialCast,
+  PARRY_QTE_HORDE_CD_SEC,
+  PARRY_QTE_WINDOW_SEC,
   type RunState,
+  type StatusDotKind,
   applyBuff,
   cancelEatingFood,
+  clearActorStatuses,
   distTo,
   face,
   getEatingProgress,
@@ -31,7 +37,9 @@ import {
   resetHeroCombatTransientState,
 } from "./state";
 import {
+  type ComputedStats,
   SP_PER_LEVEL,
+  effectiveCooldown,
   effectiveEpCost,
   getNextLevelExp,
   rollBasicAttackDamage,
@@ -44,6 +52,15 @@ export interface CombatInventoryAdapter {
   refresh: () => void;
   setLevel: (level: number) => void;
 }
+
+export interface DamageApplyOpts {
+  isMelee?: boolean;
+  skipDefense?: boolean;
+  isDoT?: boolean;
+}
+
+const MAX_CONCURRENT_NPC_CASTS = 3;
+const DOT_TICK_INTERVAL = 0.75;
 
 export function createCombatSystem(opts: {
   state: RunState;
@@ -104,7 +121,156 @@ export function createCombatSystem(opts: {
 
   let lastHeroLevelToastAt = -10;
   let lastHeroHurtSplatterAt = -10;
+  let lastTreasureToastAt = -10;
   const lastBeastHurtAt = new WeakMap<Actor, number>();
+
+  function resolveActorStats(a: Actor): ComputedStats | undefined {
+    return a === state.hero ? getLiveHeroStats(state) : a.actorStats;
+  }
+
+  function applyStun(source: Actor | null, target: Actor, rawDuration: number, t: number) {
+    if (target.hp <= 0) return;
+    if (target === state.hero && hasBuff(state, "invuln")) return;
+    const targetStats = resolveActorStats(target);
+    const ccBreak = targetStats?.ccBreak ?? 0;
+    const effDur = rawDuration * (1 - ccBreak);
+    if (effDur < 0.18) return;
+    if (source === state.hero && target !== state.hero) target.provokedUntil = Math.max(target.provokedUntil, t + 8);
+    const wasStunned = t < target.stunUntil;
+    target.stunUntil = Math.max(target.stunUntil, t + effDur);
+    // Interrupt active ~0.6s NPC weapon special telegraph or Hero bow/eat channels!
+    target.specialCast = null;
+    if (target === state.hero) {
+      state.bowShot = null;
+      cancelEatingFood(state);
+    }
+    if (!wasStunned) {
+      sfx.play("cc_stun", 0.82);
+      vfx.spawnFloatingText(target.x, 45, target.z, STRINGS.combat.stunned, "gold", target);
+      vfx.spawnBurst(target.x, target.z, new Color4(1, 0.94, 0.48, 1), 10, 12, new Color4(1, 1, 1, 1));
+    }
+  }
+
+  function applySlow(target: Actor, duration: number, factor: number, t: number) {
+    if (target.hp <= 0) return;
+    if (target === state.hero && hasBuff(state, "invuln")) return;
+    const wasSlowed = t < target.slowUntil;
+    target.slowFactor = wasSlowed ? Math.min(target.slowFactor, factor) : factor;
+    target.slowUntil = Math.max(target.slowUntil, t + duration);
+    if (!wasSlowed) {
+      sfx.play("status_frost", 0.72);
+      vfx.spawnBurst(target.x, target.z, new Color4(0.45, 0.88, 1, 0.95), 8, 11, new Color4(0.85, 0.98, 1, 1));
+    }
+  }
+
+  function applyDot(
+    source: Actor | null,
+    target: Actor,
+    kind: StatusDotKind,
+    dps: number,
+    duration: number,
+    t: number
+  ) {
+    if (target.hp <= 0 || dps <= 0) return;
+    if (target === state.hero && hasBuff(state, "invuln")) return;
+    const wasActive = t < target.dotUntil && target.dotKind === kind;
+    target.dotKind = kind;
+    target.dotDps = wasActive ? Math.max(target.dotDps, dps) : dps;
+    target.dotUntil = Math.max(target.dotUntil, t + duration);
+    target.dotSource = source;
+    if (target.dotNextTickAt <= t || target.dotNextTickAt > t + DOT_TICK_INTERVAL + 0.1) {
+      target.dotNextTickAt = t + DOT_TICK_INTERVAL;
+    }
+    if (!wasActive) {
+      if (kind === "bleed") sfx.play("status_bleed", 0.72);
+      else sfx.play("slime_splat", 0.55);
+    }
+  }
+
+  function tryProcAttackStatuses(
+    attacker: Actor,
+    target: Actor,
+    hitDamage: number,
+    weaponId: string | undefined,
+    t: number,
+    isSpecial = false
+  ) {
+    if (target.hp <= 0 || hitDamage <= 0) return;
+    const st = resolveActorStats(attacker);
+    if (!st) return;
+
+    const isBlunt =
+      Boolean(
+        weaponId &&
+          (weaponId.startsWith("weapon-club") ||
+            weaponId.startsWith("weapon-hammer") ||
+            weaponId.startsWith("weapon-mace"))
+      ) ||
+      attacker.kind === "bear" ||
+      attacker.kind === "boar";
+
+    const isBlade =
+      Boolean(
+        weaponId &&
+          (weaponId.startsWith("weapon-shank") ||
+            weaponId.startsWith("weapon-axe") ||
+            weaponId.startsWith("weapon-sword") ||
+            weaponId.startsWith("weapon-spear"))
+      ) ||
+      attacker.mutation?.kind === "rabid" ||
+      attacker.kind === "wolf";
+
+    if (isBlunt) {
+      const stunOdds = st.ccChance * (isSpecial ? 1.85 : attacker === state.hero ? 0.45 : 0.25);
+      if (Math.random() < Math.min(0.65, stunOdds)) {
+        applyStun(attacker, target, st.ccDuration, t);
+      }
+    }
+
+    if (isBlade) {
+      const bleedOdds = st.efctChance * (isSpecial ? 1.45 : attacker === state.hero ? 0.55 : 0.32);
+      if (Math.random() < Math.min(0.75, bleedOdds)) {
+        applyDot(attacker, target, "bleed", Math.max(2, hitDamage * 0.22), st.efctDuration, t);
+      }
+    } else if (attacker.kind === "slime") {
+      if (Math.random() < Math.min(0.65, st.efctChance * 0.85)) {
+        applySlow(target, Math.min(3.5, st.efctDuration), 0.68, t);
+      }
+    } else if (attacker.kind === "spider" || attacker.kind === "shroom" || attacker.mutation?.kind === "spitter") {
+      if (Math.random() < Math.min(0.7, st.efctChance * 0.85)) {
+        applyDot(attacker, target, "venom", Math.max(2, hitDamage * 0.2), st.efctDuration, t);
+      }
+    }
+  }
+
+  function tickActorStatuses(a: Actor, dt: number, t: number) {
+    if (a.hp <= 0 || dt <= 0) return;
+    if (a !== state.hero) {
+      const epRegen = a.actorStats?.epRegen ?? 2.8;
+      a.ep = Math.min(a.maxEp, a.ep + epRegen * dt);
+    }
+    if (a.slowUntil > 0 && t >= a.slowUntil) {
+      a.slowUntil = 0;
+      a.slowFactor = 1;
+    }
+    if (a.dotUntil > 0) {
+      while (a.hp > 0 && t < a.dotUntil && t >= a.dotNextTickAt) {
+        const tickDmg = Math.max(1, Math.round(a.dotDps * DOT_TICK_INTERVAL));
+        a.dotNextTickAt += DOT_TICK_INTERVAL;
+        applyDamage(a.dotSource, a, tickDmg, t, false, false, {
+          isMelee: false,
+          skipDefense: true,
+          isDoT: true,
+        });
+      }
+      if (t >= a.dotUntil) {
+        a.dotUntil = 0;
+        a.dotDps = 0;
+        a.dotKind = null;
+        a.dotSource = null;
+      }
+    }
+  }
 
   function awardXp(amount: number) {
     if (amount <= 0) return;
@@ -146,37 +312,69 @@ export function createCombatSystem(opts: {
     rawDamage: number,
     t: number,
     empowered = false,
-    isCrit = false
-  ) {
+    isCrit = false,
+    dmgOpts?: DamageApplyOpts
+  ): number {
     const { hero } = state;
-    if (target.hp <= 0) return;
-    if (target === hero && hasBuff(state, "invuln")) return;
+    if (target.hp <= 0) return 0;
+    if (target === hero && hasBuff(state, "invuln")) return 0;
     if (attacker === hero || target === hero) state.lastCombat = t;
 
     let finalDamage = rawDamage;
     let blocked = false;
-    if (target === hero && rawDamage > 0 && rawDamage < 5000) {
-      const st = getLiveHeroStats(state);
-      if (Math.random() < st.dodgeChance) {
-        vfx.spawnFloatingText(hero.x, 44, hero.z, STRINGS.combat.dodge, "normal", hero);
-        return;
-      }
-      if (Math.random() < st.blockChance) {
-        blocked = true;
-        finalDamage = Math.max(1, Math.round(rawDamage * (1 - st.blockDmgRdct)));
+    const isMelee = dmgOpts?.isMelee !== false;
+    const canDefend = !dmgOpts?.skipDefense && !dmgOpts?.isDoT && rawDamage > 0 && rawDamage < 5000;
+
+    if (canDefend) {
+      const st = resolveActorStats(target);
+      if (st) {
+        // Guardrail #7 Roll Order: Dodge (0 dmg, no QTE) -> Parry (0-dmg weapon deflect + COUNTER! QTE) -> Block (% dmg reduction, no QTE)
+        const effDodge = target === hero ? st.dodgeChance : Math.min(0.22, st.dodgeChance * 0.65);
+        if (Math.random() < effDodge) {
+          vfx.spawnFloatingText(target.x, 44, target.z, STRINGS.combat.dodge, "normal", target);
+          return 0;
+        }
+        const effParry = isMelee
+          ? target === hero
+            ? st.parryChance
+            : Math.min(0.14, st.parryChance * 0.55)
+          : 0;
+        if (effParry > 0 && Math.random() < effParry) {
+          sfx.play("parry_clang");
+          vfx.spawnParryDeflectVfx(target.x, target.z, attacker?.x ?? target.x, attacker?.z ?? target.z);
+          vfx.spawnFloatingText(target.x, 45, target.z, STRINGS.combat.parry, "gold", target);
+          if (target === hero && t >= state.parryQteCooldownUntil) {
+            state.parryQte = {
+              target: attacker && attacker.hp > 0 && !attacker.friendly ? attacker : null,
+              startedAt: t,
+              until: t + PARRY_QTE_WINDOW_SEC,
+              duration: PARRY_QTE_WINDOW_SEC,
+            };
+            state.parryQteCooldownUntil = t + PARRY_QTE_HORDE_CD_SEC;
+            opts.updateRunHud();
+          }
+          return 0;
+        }
+        const effBlock = target === hero ? st.blockChance : Math.min(0.38, st.blockChance);
+        if (Math.random() < effBlock) {
+          blocked = true;
+          finalDamage = Math.max(1, Math.round(rawDamage * (1 - st.blockDmgRdct)));
+        }
       }
     }
 
-    if (target === hero) {
+    if (target === hero && !dmgOpts?.isDoT) {
       cancelEatingFood(state);
     }
-    target.hitFlashUntil = t + (isCrit ? 0.14 : 0.09);
+    if (!dmgOpts?.isDoT) {
+      target.hitFlashUntil = t + (isCrit ? 0.14 : 0.09);
+    }
     if (attacker === hero && target !== hero) target.provokedUntil = t + 8;
     target.hp = Math.max(0, target.hp - finalDamage);
 
     if (target !== hero) {
       if (finalDamage < 5000) {
-        if (target.kind !== "human" && target.hp > 0) {
+        if (!dmgOpts?.isDoT && target.kind !== "human" && target.hp > 0) {
           const hurtSfx = CREATURES[target.kind].combat.hurtSfx;
           if (hurtSfx) {
             const prevHurt = lastBeastHurtAt.get(target) ?? -10;
@@ -186,17 +384,19 @@ export function createCombatSystem(opts: {
             }
           }
         }
-        vfx.spawnSplatter(
-          target.x,
-          target.z,
-          CREATURES[target.kind].combat.splatter,
-          isCrit ? 16 : empowered ? 12 : 7,
-          isCrit ? 1.0 : 0.75
-        );
+        if (!dmgOpts?.isDoT) {
+          vfx.spawnSplatter(
+            target.x,
+            target.z,
+            CREATURES[target.kind].combat.splatter,
+            isCrit ? 16 : empowered ? 12 : 7,
+            isCrit ? 1.0 : 0.75
+          );
+        }
         if (isCrit) {
           vfx.spawnBurst(target.x, target.z, new Color4(1, 0.72, 0.18, 1), 18, 15, new Color4(1, 1, 0.92, 1));
           state.shakeMag = Math.max(state.shakeMag, 2.5);
-        } else if (attacker === hero) {
+        } else if (attacker === hero && !dmgOpts?.isDoT) {
           vfx.spawnBurst(target.x, target.z, new Color4(1, 0.96, 0.85, 0.9), 6, 9, new Color4(1, 0.85, 0.55, 0.85));
           state.shakeMag = Math.max(state.shakeMag, empowered ? 2.2 : 0.85);
         }
@@ -209,7 +409,7 @@ export function createCombatSystem(opts: {
         }
       }
     } else {
-      if (t < lastHeroHurtSplatterAt || t - lastHeroHurtSplatterAt >= 0.16) {
+      if (!dmgOpts?.isDoT && (t < lastHeroHurtSplatterAt || t - lastHeroHurtSplatterAt >= 0.16)) {
         lastHeroHurtSplatterAt = t;
         vfx.spawnSplatter(hero.x, hero.z, "blood", blocked ? 3 : 6, blocked ? 0.45 : 0.6);
       }
@@ -222,14 +422,24 @@ export function createCombatSystem(opts: {
         hero,
         finalDamage
       );
-      state.shakeMag = Math.max(state.shakeMag, blocked ? 0.55 : 1.1);
+      if (!dmgOpts?.isDoT) {
+        state.shakeMag = Math.max(state.shakeMag, blocked ? 0.55 : 1.1);
+      }
     }
 
     if (target.hp <= 0) {
+      clearActorStatuses(target);
       if (target !== hero) {
-        spawner.handleEnemyDeath(target, t, awardXp);
+        spawner.handleEnemyDeath(target, t, awardXp, () =>
+          opts.showToast(
+            "Bandit Camp Liberated!",
+            2.4,
+            "./meadow/woodland/846b006e-c814-4aeb-8f68-7455509a826b.png"
+          )
+        );
       } else if (state.grace > 0) {
         state.grace--;
+        state.parryQte = null;
         hero.hp = Math.round(hero.maxHp * 0.7);
         state.ep = Math.round(state.maxEp * 0.5);
         applyBuff(state, "invuln", 2.8);
@@ -246,7 +456,94 @@ export function createCombatSystem(opts: {
         opts.onPermadeath();
       }
     }
+    return finalDamage;
   }
+
+  /** Free (`0 EP`, off-GCD) instant `100%` Critical Riposte triggered by `#parry-qte-btn` or `KeyC`. */
+  function triggerParryCounter(): boolean {
+    const { hero, time, parryQte } = state;
+    if (!parryQte || time >= parryQte.until || hero.hp <= 0 || state.paused || opts.isRunOver()) {
+      return false;
+    }
+    state.parryQte = null;
+    cancelEatingFood(state);
+
+    let mainTarget: Actor | null =
+      parryQte.target && parryQte.target.hp > 0 && !parryQte.target.friendly && distTo(hero, parryQte.target) <= 78
+        ? parryQte.target
+        : null;
+
+    if (!mainTarget) {
+      let bestD = 115;
+      spawner.forEachEnemyNearZ(hero.z, 130 * Math.SQRT2, en => {
+        if (en.hp <= 0 || en.friendly) return;
+        const d = distTo(hero, en);
+        if (d <= bestD) {
+          bestD = d;
+          mainTarget = en;
+        }
+      });
+    }
+    if (!mainTarget) {
+      opts.updateRunHud();
+      return false;
+    }
+
+    const st = getLiveHeroStats(state);
+    let dmg = Math.max(4, Math.round(rollBasicAttackDamage(st) * 2.25 * st.critDmgMult));
+    let gsTriggered = false;
+    if (state.goldShotsOn) {
+      const cost = goldShotCost(state);
+      if (state.gold >= cost) {
+        opts.setGold(state.gold - cost);
+        dmg *= 2;
+        gsTriggered = true;
+      } else {
+        state.goldShotsOn = false;
+        opts.showToast(STRINGS.combat.outOfGoldShots, 1.4, "./hud/gold-shot.png");
+      }
+    }
+
+    hero.dir = face(mainTarget.x - hero.x, mainTarget.z - hero.z);
+    hero.action = "attack1";
+    hero.start = time;
+
+    sfx.play("parry_counter");
+    if (gsTriggered) vfx.spawnGoldShotImpactVfx(mainTarget.x, mainTarget.z);
+    vfx.spawnParryCounterVfx(hero.x, hero.z, mainTarget.x, mainTarget.z);
+    vfx.spawnFloatingText(hero.x, 48, hero.z, STRINGS.combat.counter, "crit", hero);
+    state.shakeMag = Math.max(state.shakeMag, 3.6);
+
+    const dealt = applyDamage(hero, mainTarget, dmg, time, true, true, { isMelee: true, skipDefense: true });
+    if (dealt > 0 && mainTarget.hp > 0) {
+      applyStun(hero, mainTarget, Math.max(0.75, st.ccDuration), time);
+      tryProcAttackStatuses(hero, mainTarget, dealt, hero.equipped.weapon1 || hero.equipped.weapon2, time, true);
+    }
+
+    // Dual-wield or 2H melee Counter Riposte also cleaves up to 2 adjacent attackers in tight crowds!
+    const canCleaveSplash =
+      Boolean(hero.equipped.weapon1 && hero.equipped.weapon2) || hasBasicAttackAoe(hero.equipped.weapon1);
+    if (canCleaveSplash) {
+      const splashTargets: Actor[] = [];
+      spawner.forEachEnemyNearZ(hero.z, 64, en => {
+        if (splashTargets.length >= 2 || en === mainTarget || en.hp <= 0 || en.friendly) return;
+        if (distTo(hero, en) <= 40 || distTo(mainTarget!, en) <= 32) {
+          splashTargets.push(en);
+        }
+      });
+      const splashDmg = Math.max(2, Math.round(dmg * 0.72));
+      for (const sp of splashTargets) {
+        applyDamage(hero, sp, splashDmg, time, true, true, { isMelee: true, skipDefense: true });
+      }
+    }
+
+    opts.updateRunHud();
+    return true;
+  }
+
+  state.onTriggerParryCounter = () => {
+    triggerParryCounter();
+  };
 
   function playWeaponHitSfx(weaponId?: string, vol?: number) {
     if (!weaponId) sfx.play("hit_unarmed", vol);
@@ -262,22 +559,24 @@ export function createCombatSystem(opts: {
     }
   }
 
-  function strike(a: Actor, b: Actor, damage: number, t: number, bow?: { bonus: number }) {
+  function strike(a: Actor, b: Actor, damage: number, t: number, bow?: { bonus: number; pierced?: boolean }) {
     const { hero } = state;
-    if ((!bow && t < a.next) || a.hp <= 0 || b.hp <= 0) return;
+    if ((!bow && t < a.next) || a.hp <= 0 || b.hp <= 0 || t < a.stunUntil) return;
     if (a === hero) cancelEatingFood(state);
-    a.dir = face(b.x - a.x, b.z - a.z);
+    if (!bow?.pierced) {
+      a.dir = face(b.x - a.x, b.z - a.z);
+    }
     const heroBowBash = a === hero && !bow && isBow(a.equipped.weapon1);
     const armedWeaponId = a.equipped.weapon1 || a.equipped.weapon2;
     const hasWeapon = Boolean(armedWeaponId);
     const attack: Action = a.kind === "human" && !hasWeapon && Math.random() < 0.5 ? "attack2" : "attack1";
-    const st = a === hero ? getLiveHeroStats(state) : null;
+    const st = resolveActorStats(a);
+    const slowMult = t < a.slowUntil ? a.slowFactor : 1;
     const mobCombat = CREATURES[a.kind].combat;
-    const baseCd = st
-      ? 1 / st.attackSpeed
-      : attack === "attack2" && mobCombat.attack2Cd
-        ? mobCombat.attack2Cd
-        : mobCombat.attackCd;
+    const rawAtkSpd = st
+      ? st.attackSpeed * slowMult
+      : (1 / (attack === "attack2" && mobCombat.attack2Cd ? mobCombat.attack2Cd : mobCombat.attackCd)) * slowMult;
+    const baseCd = 1 / Math.max(0.28, rawAtkSpd);
     if (!bow) {
       a.action = attack;
       a.start = t;
@@ -285,12 +584,13 @@ export function createCombatSystem(opts: {
     }
     let totalDamage = st ? rollBasicAttackDamage(st) : damage + a.equipStats.power;
     if (bow) totalDamage += bow.bonus;
+    if (bow?.pierced) totalDamage = Math.max(1, Math.round(totalDamage * 0.85));
     if (heroBowBash) totalDamage = Math.max(1, Math.round(totalDamage * 0.5));
 
     const targets: Actor[] = [b];
     // Basic attacks are single-target by default (unarmed, 1H weapons, and 2H Bows); only 2H melee weapons cleave in an AoE.
-    const cleaveBasic = a === hero && !bow && !heroBowBash && hasBasicAttackAoe(a.equipped.weapon1);
-    if (cleaveBasic) {
+    const cleaveBasic = !bow && !heroBowBash && hasBasicAttackAoe(a.equipped.weapon1);
+    if (cleaveBasic && a === hero) {
       spawner.forEachEnemyNearZ(hero.z, 120, en => {
         if (targets.length >= 4 || en === b || en.hp <= 0 || en.friendly) return;
         const dHero = distTo(hero, en);
@@ -304,12 +604,14 @@ export function createCombatSystem(opts: {
     let empowered = false;
     let isCrit = false;
     if (a === hero && st) {
-      const atkEpCost = effectiveEpCost(st.attackEpCost, st);
-      if (state.ep >= atkEpCost) {
-        state.ep = Math.max(0, state.ep - atkEpCost);
-      } else {
-        state.ep = 0;
-        totalDamage = Math.max(1, Math.round(totalDamage * 0.78));
+      if (!bow?.pierced) {
+        const atkEpCost = effectiveEpCost(st.attackEpCost, st);
+        if (state.ep >= atkEpCost) {
+          state.ep = Math.max(0, state.ep - atkEpCost);
+        } else {
+          state.ep = 0;
+          totalDamage = Math.max(1, Math.round(totalDamage * 0.78));
+        }
       }
       const isMelee = !bow;
       const isDual = Boolean(a.equipped.weapon1 && a.equipped.weapon2);
@@ -332,7 +634,11 @@ export function createCombatSystem(opts: {
       }
       if (state.goldShotsOn) {
         const cost = goldShotCost(state);
-        if (state.gold >= cost) {
+        if (bow?.pierced) {
+          totalDamage *= 2;
+          empowered = true;
+          vfx.spawnGoldShotImpactVfx(b.x, b.z);
+        } else if (state.gold >= cost) {
           opts.setGold(state.gold - cost);
           totalDamage *= 2;
           empowered = true;
@@ -352,15 +658,29 @@ export function createCombatSystem(opts: {
           for (const tgt of targets) vfx.spawnBurst(tgt.x, tgt.z, new Color4(1, 0.92, 0.72, 0.9), 7, 10);
         }
       }
-    } else if (a.kind === "human") {
-      if (hasWeapon) playWeaponHitSfx(armedWeaponId, mobCombat.attackSfxVol);
-      else sfx.play("hit_unarmed", mobCombat.attackSfxVol);
     } else {
-      sfx.play(mobCombat.attackSfx, mobCombat.attackSfxVol);
+      // NPC / Wildlife Accuracy & Crit from shared 4-stat sheet!
+      if (st && Math.random() > st.accuracy) {
+        vfx.spawnFloatingText(b.x, 42, b.z, STRINGS.combat.miss, "normal", b);
+        return;
+      }
+      if (st && Math.random() < Math.min(0.35, st.critChance * 0.75)) {
+        isCrit = true;
+        totalDamage = Math.round(totalDamage * Math.min(1.55, st.critDmgMult));
+      }
+      if (a.kind === "human") {
+        if (hasWeapon) playWeaponHitSfx(armedWeaponId, mobCombat.attackSfxVol);
+        else sfx.play("hit_unarmed", mobCombat.attackSfxVol);
+      } else {
+        sfx.play(mobCombat.attackSfx, mobCombat.attackSfxVol);
+      }
     }
 
     for (const tgt of targets) {
-      applyDamage(a, tgt, totalDamage, t, empowered, isCrit);
+      const dealt = applyDamage(a, tgt, totalDamage, t, empowered, isCrit, { isMelee: !bow });
+      if (dealt > 0 && tgt.hp > 0) {
+        tryProcAttackStatuses(a, tgt, dealt, armedWeaponId, t, false);
+      }
     }
   }
 
@@ -372,7 +692,10 @@ export function createCombatSystem(opts: {
   }
 
   function bowCycleScale(): number {
-    return Math.min(1.6, Math.max(0.45, 1.12 / Math.max(0.3, getLiveHeroStats(state).attackSpeed)));
+    const st = getLiveHeroStats(state);
+    const slowMult = state.time < state.hero.slowUntil ? state.hero.slowFactor : 1;
+    const effSpeed = st.attackSpeed * (0.45 + 0.55 * st.castSpeed) * slowMult;
+    return Math.min(1.75, Math.max(0.38, 1.12 / Math.max(0.28, effSpeed)));
   }
 
   function takeBestArrow(): number | null {
@@ -393,6 +716,8 @@ export function createCombatSystem(opts: {
     const len = Math.max(1, Math.hypot(dx, dz));
     const nx = dx / len;
     const nz = dz / len;
+    const st = getLiveHeroStats(state);
+    const pierce = st.pierceCount;
     const goldReady = state.goldShotsOn && state.gold >= goldShotCost(state);
     projectiles.spawn({
       visual: goldReady ? "arrow_gold" : "arrow",
@@ -400,12 +725,16 @@ export function createCombatSystem(opts: {
       x: hx + nx * 7,
       y: height(hx, hz) + 17,
       z: hz + nz * 7,
-      speed: goldReady ? 470 : 440,
+      targetX: target.x,
+      targetZ: target.z,
+      speed: goldReady ? 470 : 445,
+      maxRange: pierce > 0 ? 190 : 0,
       ttl: 1.4,
-      radius: 7.5,
+      radius: pierce > 0 ? 9 : 7.5,
+      pierce,
       arrowBonus: bonus,
       empowered: goldReady,
-      homingTarget: target,
+      homingTarget: pierce > 0 ? null : target,
       homingTurnRate: 26,
     });
   }
@@ -416,7 +745,7 @@ export function createCombatSystem(opts: {
       if (hero.hp <= 0 || info.target.hp <= 0) return;
       if (info.isStressWave) {
         sfx.playArrowHit();
-        applyDamage(hero, info.target, Math.max(1, info.damage), time, info.empowered, info.isCrit);
+        applyDamage(hero, info.target, Math.max(1, info.damage), time, info.empowered, info.isCrit, { isMelee: false });
         return;
       }
       if (info.isSpecial) {
@@ -426,10 +755,13 @@ export function createCombatSystem(opts: {
           sfx.playArrowHit();
           vfx.spawnBurst(info.target.x, info.target.z, new Color4(0.52, 0.94, 1, 1), 10, 12);
         }
-        applyDamage(hero, info.target, Math.max(1, info.damage), time, true, info.isCrit);
+        applyDamage(hero, info.target, Math.max(1, info.damage), time, true, info.isCrit, { isMelee: false });
         return;
       }
-      strike(hero, info.target, hero.baseDmg, time, { bonus: info.arrowBonus });
+      strike(hero, info.target, hero.baseDmg, time, {
+        bonus: info.arrowBonus,
+        pierced: info.hitIndex > 0,
+      });
     },
     onEnemyProjectileHit: info => {
       const { hero, time } = state;
@@ -439,9 +771,257 @@ export function createCombatSystem(opts: {
       } else {
         sfx.playArrowHit();
       }
-      applyDamage(info.attacker, hero, Math.max(1, info.damage), time, false, false);
+      const dealt = applyDamage(info.attacker, hero, Math.max(1, info.damage), time, false, false, { isMelee: false });
+      if (dealt > 0 && hero.hp > 0) {
+        if (info.visual === "venom") {
+          const atkStats = info.attacker?.actorStats;
+          applyDot(
+            info.attacker ?? null,
+            hero,
+            "venom",
+            Math.max(2, dealt * 0.28),
+            atkStats?.efctDuration ?? 2.6,
+            time
+          );
+        } else if (info.visual === "orb_frost") {
+          applySlow(hero, 2.4, 0.68, time);
+        } else if (info.visual === "orb_fire") {
+          applyDot(info.attacker ?? null, hero, "burn", Math.max(3, dealt * 0.3), 2.8, time);
+        }
+      }
     },
   });
+
+  function resolveNpcSpecialCast(en: Actor, cast: NpcSpecialCast, t: number) {
+    const { hero } = state;
+    const enStats = en.actorStats;
+    en.ep = Math.max(0, en.ep - cast.epCost);
+    const cdScale = enStats ? Math.max(0.4, enStats.abilityRegen) : 1;
+    en.specialReadyAt = t + (cast.ability.cooldown * 1.45) / cdScale;
+    en.dir = face(cast.aimX - en.x, cast.aimZ - en.z);
+    en.action = "attack1";
+    en.start = t;
+    en.next = t + 0.65;
+
+    const rawBase = enStats ? rollBasicAttackDamage(enStats) : en.baseDmg + en.equipStats.power;
+    const specialDmg = Math.max(3, Math.round(rawBase * cast.ability.damageMult * 0.86));
+
+    if (cast.ability.kind === "volley") {
+      const dx = cast.aimX - cast.originX;
+      const dz = (cast.aimZ - cast.originZ) * Math.SQRT1_2;
+      const dl = Math.max(1, Math.hypot(dx, dz));
+      const ux = dx / dl;
+      const uz = dz / dl;
+      const boltSpeed = 520;
+      sfx.play("bow_shot", 0.92);
+      vfx.spawnWeaponSpecialVfx(cast.ability, hero, [], false, en);
+      projectiles.spawn({
+        visual: "bolt_pierce",
+        team: "enemy",
+        attacker: en,
+        x: cast.originX,
+        y: height(cast.originX, cast.originZ) + 17,
+        z: cast.originZ,
+        vx: ux * boltSpeed,
+        vz: (uz * boltSpeed) / Math.SQRT1_2,
+        speed: boltSpeed,
+        maxRange: cast.lineLength + 18,
+        ttl: 0.85,
+        radius: Math.max(9, cast.lineHalfWidth * 0.72),
+        damage: specialDmg,
+        isSpecial: true,
+        tintR: 1.0,
+        tintG: 0.42,
+        tintB: 0.34,
+      });
+      return;
+    }
+
+    sfx.play("special_slam", 0.86);
+    const heroInZone =
+      hero.hp > 0 &&
+      distTo(hero, { x: cast.originX, z: cast.originZ }) <= cast.radius;
+    const hitList = heroInZone ? [hero] : [];
+    vfx.spawnWeaponSpecialVfx(cast.ability, hero, hitList, false, en);
+    if (heroInZone) {
+      const dealt = applyDamage(en, hero, specialDmg, t, true, false, { isMelee: true });
+      if (dealt > 0 && hero.hp > 0) {
+        tryProcAttackStatuses(en, hero, dealt, en.equipped.weapon1 || en.equipped.weapon2, t, true);
+      }
+    }
+  }
+
+  /**
+   * Per-enemy Slice 5 combat tick (`O(viewport)`):
+   * - Ticks enemy EP regen + Bleed/Burn/Venom DoT + Slow expiry
+   * - Announces Lucky Treasure Mobs with golden chime + burst on screen entry
+   * - Enforces Stun lockouts (interrupting active ~0.6s weapon special wind-ups!)
+   * - Runs ~0.6s-telegraphed higher-EP NPC weapon specials (`<= 3` concurrent horde cast cap)
+   * - Fires ranged projectiles for Bow-armed Bandits & Venomous/Spitter mutated beasts
+   */
+  function tickEnemyCombat(
+    en: Actor,
+    dHero: number,
+    canAggro: boolean,
+    inAggro: boolean,
+    dt: number,
+    activeTelegraphs: { caster: Actor; cast: NpcSpecialCast }[]
+  ): { blocksMove: boolean; blocksMelee: boolean } {
+    const t = state.time;
+    tickActorStatuses(en, dt, t);
+    if (en.hp <= 0) {
+      en.specialCast = null;
+      return { blocksMove: false, blocksMelee: true };
+    }
+
+    if (en.isTreasureMob && !en.treasureAnnounced) {
+      const inInnerView =
+        Math.abs(en.x - state.lastCamX) <= (camera.orthoRight ?? 180) - 6 &&
+        Math.abs(en.z - state.lastCamZ) * Math.SQRT1_2 <= (camera.orthoTop ?? 340) - 12;
+      if (inInnerView) {
+        en.treasureAnnounced = true;
+        sfx.play("treasure_mob");
+        vfx.spawnBurst(en.x, en.z, new Color4(1, 0.88, 0.28, 1), 22, 16, new Color4(1, 1, 0.86, 1), true);
+        if (t < lastTreasureToastAt || t - lastTreasureToastAt >= 4.0) {
+          lastTreasureToastAt = t;
+          opts.showToast(
+            STRINGS.combat.treasureMobSpotted(en.name),
+            2.2,
+            "./meadow/woodland/73ebaa4f-d3db-4452-b3fe-d9ce727fa243-0.png"
+          );
+        }
+      }
+    }
+
+    if (t < en.stunUntil) {
+      en.specialCast = null;
+      return { blocksMove: true, blocksMelee: true };
+    }
+
+    if (!canAggro) {
+      en.specialCast = null;
+      return { blocksMove: false, blocksMelee: true };
+    }
+
+    // 1) Continue or resolve an active ~0.6s NPC weapon special wind-up
+    if (en.specialCast) {
+      const cast = en.specialCast;
+      if (t >= cast.fireAt) {
+        en.specialCast = null;
+        resolveNpcSpecialCast(en, cast, t);
+        return { blocksMove: true, blocksMelee: true };
+      }
+      en.dir = face(cast.aimX - en.x, cast.aimZ - en.z);
+      spawner.pose(en, "idle", t);
+      if (activeTelegraphs.length < MAX_CONCURRENT_NPC_CASTS) {
+        activeTelegraphs.push({ caster: en, cast });
+      }
+      return { blocksMove: true, blocksMelee: true };
+    }
+
+    if (!inAggro) {
+      return { blocksMove: false, blocksMelee: false };
+    }
+
+    const enStats = en.actorStats;
+    const slowMult = t < en.slowUntil ? en.slowFactor : 1;
+
+    // 2) Try starting a ~0.6s-telegraphed higher-EP NPC weapon special (`1.85x` EP cost, `<= 3` concurrent horde cap)
+    if (en.kind === "human") {
+      const ab = getWeaponAbility(en.equipped.weapon1) ?? getWeaponAbility(en.equipped.weapon2);
+      const capForUnit = en.isLeader || en.isTreasureMob ? MAX_CONCURRENT_NPC_CASTS : MAX_CONCURRENT_NPC_CASTS - 1;
+      if (ab && t >= en.specialReadyAt && activeTelegraphs.length < capForUnit && dHero <= ab.range + 10) {
+        const baseCost = enStats ? effectiveEpCost(ab.epCost, enStats) : ab.epCost;
+        const npcEpCost = Math.round(baseCost * 1.85);
+        if (en.maxEp >= npcEpCost && en.ep >= npcEpCost) {
+          const castSpd = (enStats?.castSpeed ?? 1) * slowMult;
+          const dur = Math.max(0.46, Math.min(0.78, 0.6 / Math.max(0.45, castSpd)));
+          const isLine = ab.kind === "volley";
+          const originX = ab.aoeRadius ? en.x : state.hero.x;
+          const originZ = ab.aoeRadius ? en.z : state.hero.z;
+          const cast: NpcSpecialCast = {
+            ability: ab,
+            epCost: npcEpCost,
+            startedAt: t,
+            fireAt: t + dur,
+            duration: dur,
+            shape: isLine ? "line" : "circle",
+            aimX: state.hero.x,
+            aimZ: state.hero.z,
+            originX: isLine ? en.x : originX,
+            originZ: isLine ? en.z : originZ,
+            radius: ab.aoeRadius ? ab.aoeRadius + 2 : 28,
+            lineLength: ab.range + 30,
+            lineHalfWidth: 15,
+          };
+          en.specialCast = cast;
+          en.dir = face(cast.aimX - en.x, cast.aimZ - en.z);
+          spawner.pose(en, "idle", t);
+          sfx.play("npc_telegraph");
+          activeTelegraphs.push({ caster: en, cast });
+          return { blocksMove: true, blocksMelee: true };
+        }
+      }
+    }
+
+    // 3) Ranged regular attacks for Bow-armed Bandits & Venomous/Spitter mutated beasts
+    const enemyBow = en.kind === "human" && isBow(en.equipped.weapon1);
+    const enemySpitter = en.mutation?.kind === "spitter";
+    if ((enemyBow || enemySpitter) && dHero <= 128) {
+      const holdStandDist = enemyBow ? 96 : 88;
+      if (t >= en.rangedReadyAt && t >= en.next) {
+        const atkSpd = Math.max(0.45, (enStats?.attackSpeed ?? 1) * slowMult);
+        const cd = (enemyBow ? 1.45 : 1.65) / atkSpd;
+        en.rangedReadyAt = t + cd;
+        en.next = t + cd * 0.6;
+        en.dir = face(state.hero.x - en.x, state.hero.z - en.z);
+        en.action = "attack1";
+        en.start = t;
+        const projDmg = Math.max(
+          2,
+          Math.round((enStats ? rollBasicAttackDamage(enStats) : en.baseDmg) * (enemySpitter ? 0.85 : 0.92))
+        );
+        if (enemyBow) {
+          sfx.play("bow_shot", 0.72);
+          projectiles.spawn({
+            visual: "arrow_enemy",
+            team: "enemy",
+            attacker: en,
+            x: en.x,
+            y: height(en.x, en.z) + 17,
+            z: en.z,
+            targetX: state.hero.x,
+            targetZ: state.hero.z,
+            speed: 325,
+            maxRange: 175,
+            ttl: 1.2,
+            radius: 7,
+            damage: projDmg,
+          });
+        } else {
+          sfx.play("beast_slime_atk", 0.75);
+          projectiles.spawn({
+            visual: "venom",
+            team: "enemy",
+            attacker: en,
+            x: en.x,
+            y: height(en.x, en.z) + 14,
+            z: en.z,
+            targetX: state.hero.x,
+            targetZ: state.hero.z,
+            speed: 270,
+            maxRange: 165,
+            ttl: 1.25,
+            radius: 7.5,
+            damage: projDmg,
+          });
+        }
+      }
+      return { blocksMove: dHero <= holdStandDist, blocksMelee: true };
+    }
+
+    return { blocksMove: false, blocksMelee: false };
+  }
 
   function nearestBowThreat(within: number): Actor | null {
     let threat = null as Actor | null;
@@ -460,7 +1040,7 @@ export function createCombatSystem(opts: {
 
   function startBowShot(target: Actor, special?: "w1" | "w2", manual = false): boolean {
     const { hero, time } = state;
-    if (!isBow(hero.equipped.weapon1) || target.hp <= 0) return false;
+    if (!isBow(hero.equipped.weapon1) || target.hp <= 0 || time < hero.stunUntil) return false;
     if (state.bag.snapshot().arrowCount <= 0) return false;
     cancelEatingFood(state);
     if (manual && state.bowKite) {
@@ -512,6 +1092,10 @@ export function createCombatSystem(opts: {
     const { hero, time } = state;
     if (state.flyingArrows.length > 0) state.flyingArrows.length = 0;
     if (!state.bowShot) return;
+    if (time < hero.stunUntil) {
+      state.bowShot = null;
+      return;
+    }
     const shot = state.bowShot;
     const timing = getBowTiming(hero.equipped.weapon1);
     if (
@@ -576,7 +1160,7 @@ export function createCombatSystem(opts: {
 
   function triggerWeaponSpecial(hand: "w1" | "w2", fromRelease = false) {
     const { hero, time } = state;
-    if (hero.hp <= 0 || state.paused || opts.isRunOver()) return;
+    if (hero.hp <= 0 || state.paused || opts.isRunOver() || time < hero.stunUntil) return;
     const ab = handAbility(state, hand);
     if (!ab) return;
     cancelEatingFood(state);
@@ -658,15 +1242,16 @@ export function createCombatSystem(opts: {
       arrowBonus = taken;
     }
     state.ep = Math.max(0, state.ep - abCost);
-    if (hand === "w1") state.w1ReadyAt = time + ab.cooldown;
-    else state.w2ReadyAt = time + ab.cooldown;
+    const cdSec = effectiveCooldown(ab.cooldown, st);
+    if (hand === "w1") state.w1ReadyAt = time + cdSec;
+    else state.w2ReadyAt = time + cdSec;
     state.lastCastHand = hand;
-    state.lastCastTotal = ab.cooldown;
+    state.lastCastTotal = cdSec;
 
     hero.dir = face(mainTarget.x - hero.x, mainTarget.z - hero.z);
     hero.action = "attack1";
     hero.start = time;
-    hero.next = Math.max(hero.next, time + 0.55);
+    hero.next = Math.max(hero.next, time + 0.55 / Math.max(0.5, st.castSpeed));
 
     let dmg = Math.round((rollBasicAttackDamage(st) + arrowBonus) * ab.damageMult);
     const isCrit = Math.random() < st.critChance;
@@ -684,6 +1269,7 @@ export function createCombatSystem(opts: {
       }
     }
 
+    const usedWeaponId = hand === "w1" ? hero.equipped.weapon1 : hero.equipped.weapon2;
     if (ab.kind !== "volley") {
       sfx.play("weapon_swoosh", 0.95);
     }
@@ -695,7 +1281,10 @@ export function createCombatSystem(opts: {
       sfx.play(gsTriggered ? "goldshot_hit" : "special_slam");
       vfx.spawnWeaponSpecialVfx(ab, mainTarget, hitList, gsTriggered);
       for (const en of hitList) {
-        applyDamage(hero, en, dmg, time, true, isCrit);
+        const dealt = applyDamage(hero, en, dmg, time, true, isCrit, { isMelee: true });
+        if (dealt > 0 && en.hp > 0) {
+          tryProcAttackStatuses(hero, en, dealt, usedWeaponId, time, true);
+        }
       }
     } else if (ab.kind === "volley") {
       const targetRef = mainTarget;
@@ -719,7 +1308,7 @@ export function createCombatSystem(opts: {
         maxRange: ab.range + 42,
         ttl: 0.9,
         radius: 14,
-        pierce: 48,
+        pierce: 48 + st.pierceCount,
         damage: dmg,
         arrowBonus,
         empowered: gsTriggered,
@@ -732,7 +1321,10 @@ export function createCombatSystem(opts: {
     } else {
       sfx.play(gsTriggered ? "goldshot_hit" : "special_slam");
       vfx.spawnWeaponSpecialVfx(ab, mainTarget, [mainTarget], gsTriggered);
-      applyDamage(hero, mainTarget, dmg, time, true, isCrit);
+      const dealt = applyDamage(hero, mainTarget, dmg, time, true, isCrit, { isMelee: true });
+      if (dealt > 0 && mainTarget.hp > 0) {
+        tryProcAttackStatuses(hero, mainTarget, dealt, usedWeaponId, time, true);
+      }
       if (ab.kind === "flurry") applyBuff(state, "haste", 3);
     }
     opts.updateRunHud();
@@ -821,7 +1413,7 @@ export function createCombatSystem(opts: {
         vfx.spawnFlashCard(en.x, height(en.x, en.z) + 26, en.z + 0.1, 48, 0.48, "#ffd54a", 1.4, Math.PI / 4, -1.8);
         vfx.spawnBurst(en.x, en.z, new Color4(1, 0.9, 0.35, 1), 26, 22, new Color4(1, 1, 1, 1));
       }
-      applyDamage(state.hero, en, en.hp + 9999, state.time, true);
+      applyDamage(state.hero, en, en.hp + 9999, state.time, true, false, { skipDefense: true });
     }
     opts.showToast(STRINGS.combat.usedRescueStrike(onScreen.length), 2.5, "./hud/rescue-strike.png");
     opts.updateRunHud();
@@ -834,6 +1426,12 @@ export function createCombatSystem(opts: {
     updateShotBar,
     awardXp,
     applyDamage,
+    applyStun,
+    applySlow,
+    applyDot,
+    tickActorStatuses,
+    tickEnemyCombat,
+    triggerParryCounter,
     strike,
     isEnemyOnScreen,
     bowCycleScale,
