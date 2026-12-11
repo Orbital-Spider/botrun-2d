@@ -4,7 +4,10 @@ import { STRINGS } from "./data/strings";
 import {
   FLASK_COST_TIERS,
   FLASK_POTENCY_TIERS,
+  FOOD_EAT_DURATION_SEC,
+  FOOD_REGEN_DURATION_SEC,
   GOLDEN_POTION_MIN_COST,
+  WELL_FED_MAX_HP_MULT,
 } from "./state";
 import type { ComputedStats, CoreStatKey } from "./stats";
 import {
@@ -614,7 +617,7 @@ export function createInventoryUI(options: {
   sheet: ActorSheet;
   onChange: () => void;
   onGoldChange?: (delta: number) => void;
-  onConsume?: (lootId: string) => string | { consumed: boolean; message: string };
+  onConsume?: (lootId: string, slotUid?: number) => string | { consumed: boolean; message: string };
   onDropItem?: (itemId: string, count: number, parcels?: ContainerParcel[]) => void;
   onOverflowDrop?: (itemId: string, count: number) => void;
   onOpenContainer?: (reward: {
@@ -950,8 +953,25 @@ export function createInventoryUI(options: {
       if (loot.arrowBonusDmg !== undefined) {
         chips.push({ text: `+${loot.arrowBonusDmg} Bow DMG`, cls: loot.isMasterwork ? "lck" : "pwr" });
       }
-      if (loot.healHp) chips.push({ text: `+${loot.healHp} HP` });
-      if (loot.restoreEp) chips.push({ text: `+${loot.restoreEp} EP`, cls: "ep" });
+      if (loot.isFood) {
+        const eatSec = loot.eatDurationSec ?? FOOD_EAT_DURATION_SEC;
+        const hpRate =
+          loot.foodRegenHpPerSec ?? (loot.healHp ? Math.round(loot.healHp / FOOD_REGEN_DURATION_SEC) : 0);
+        const epRate =
+          loot.foodRegenEpPerSec ?? (loot.restoreEp ? Math.round(loot.restoreEp / FOOD_REGEN_DURATION_SEC) : 0);
+        chips.push({ text: `${eatSec.toFixed(1)}s Eat` });
+        if (hpRate > 0) chips.push({ text: `+${hpRate} HP/s (${FOOD_REGEN_DURATION_SEC}s)` });
+        if (epRate > 0) chips.push({ text: `+${epRate} EP/s (${FOOD_REGEN_DURATION_SEC}s)`, cls: "ep" });
+        if (loot.grantsWellFed) {
+          chips.push({
+            text: `Well Fed (+${Math.round(WELL_FED_MAX_HP_MULT * 100)}% Max HP & Regen)`,
+            cls: "lck",
+          });
+        }
+      } else {
+        if (loot.healHp) chips.push({ text: `+${loot.healHp} HP` });
+        if (loot.restoreEp) chips.push({ text: `+${loot.restoreEp} EP`, cls: "ep" });
+      }
       const fmtDur = (sec: number) => (sec >= 60 ? `${Math.round(sec / 60)}m` : `${sec}s`);
       if (loot.powerBoostSec) chips.push({ text: `+5 PWR (${fmtDur(loot.powerBoostSec)})`, cls: "pwr" });
       if (loot.speedBoostSec) chips.push({ text: `Haste (${fmtDur(loot.speedBoostSec)})`, cls: "spd" });
@@ -2196,7 +2216,7 @@ export function createInventoryUI(options: {
         const isRelic = Boolean(loot.unlockAbility);
         const isGrace = Boolean(loot.grantGrace);
         const canConsume = Boolean(
-          isRelic || isGrace || loot.healHp || loot.restoreEp || loot.speedBoostSec || loot.powerBoostSec
+          isRelic || isGrace || loot.isFood || loot.isDrink || loot.healHp || loot.restoreEp || loot.speedBoostSec || loot.powerBoostSec
         );
         btn.classList.add("filled");
         if (isRelic) {
@@ -2268,7 +2288,7 @@ export function createInventoryUI(options: {
             return;
           }
           if (!bag.findByUid(entry.uid)) return;
-          const res = onConsume ? onConsume(id) : `Used ${loot.name} (${loot.description})`;
+          const res = onConsume ? onConsume(id, entry.uid) : `Used ${loot.name} (${loot.description})`;
           const consumed = typeof res === "string" ? true : res.consumed;
           note = typeof res === "string" ? res : res.message;
           if (consumed) bag.removeByUid(entry.uid, 1);

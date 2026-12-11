@@ -51,7 +51,7 @@ export interface ItemStats {
 export const DEFAULT_BAG_CAPACITY = 200;
 
 export type ShopCategory = "weapon" | "armor" | "misc";
-export type ItemMaterial = "cloth" | "leather" | "metal" | "rusty-metal" | "wood";
+export type ItemMaterial = "cloth" | "leather" | "metal" | "stone" | "wood";
 export type EquippedMap = Partial<Record<EquipSlot, string>>;
 
 export interface ItemDef {
@@ -225,7 +225,7 @@ const MELEE_LINE_SPECS: readonly MeleeLineSpec[] = [
     key: "shank",
     names: ["Rusty Shank", "Iron Dagger", "Steel Dirk", "Fine Stiletto"],
     grades: ["cloth", "leather", "leather", "metal"],
-    materials: ["rusty-metal", "metal", "metal", "metal"],
+    materials: ["stone", "metal", "metal", "metal"],
     icons: [
       "./equipment/icons/weapon-shank.png",
       "./equipment/icons/weapon-dagger.png",
@@ -651,7 +651,7 @@ export function hasWoodenHaft(itemId: string): boolean {
 export function rollDestroyedScrapId(itemId: string): string {
   const mat = ITEMS[itemId]?.material ?? "cloth";
   if (mat === "metal") return "loot-metal-scraps";
-  if (mat === "rusty-metal") return "loot-rusty-scraps";
+  if (mat === "stone") return "loot-stone";
   if (mat === "leather") return "loot-leather-scraps";
   if (mat === "wood") return "loot-wood-scraps";
   return pick(CLOTH_SCRAP_IDS);

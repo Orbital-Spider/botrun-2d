@@ -63,9 +63,10 @@ const CHOP_CSS = `
   flex:1;min-width:0;text-align:right;padding-right:3px;
   font:700 10px/1.15 system-ui;color:#dfd0b0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
-#chop-status.clean{color:#ffe46b;font-weight:800}
-#chop-status.good{color:#9ef28d;font-weight:800}
-#chop-status.miss{color:#f09386;font-weight:700}
+#chop-status.clean{color:#5bf775;font-weight:800}
+#chop-status.good{color:#f5f7fa;font-weight:800}
+#chop-status.hold{color:#ffe68a;font-weight:800}
+#chop-status.miss{color:#ff554a;font-weight:800}
 .chop-stage-wrap{
   position:relative;height:126px;border-radius:5px;overflow:hidden;border:1.5px solid #594a38;
   background:#141b13;box-shadow:inset 0 2px 8px #000b;touch-action:none;
@@ -81,8 +82,9 @@ const CHOP_CSS = `
   flex:1 1 0;height:9px;max-width:26px;border-radius:2.5px;background:rgba(0,0,0,0.72);border:1px solid #594a38;
   transition:background .12s ease,border-color .12s ease,transform .12s ease;
 }
-.chop-pip.done{background:#7fd858;border-color:#b8f798}
-.chop-pip.clean{background:#f7c948;border-color:#fff0a3;box-shadow:0 0 6px rgba(247,201,72,0.55)}
+.chop-pip.done{background:#dde3ec;border-color:#ffffff}
+.chop-pip.clean{background:#3bd956;border-color:#a8ffba;box-shadow:0 0 6px rgba(62,240,92,0.5)}
+.chop-pip.lost{background:#ff3b30;border-color:#ffb3ad;box-shadow:0 0 7px rgba(255,59,48,0.65);transform:scaleY(1.18)}
 .chop-count{
   font:800 10px/1 system-ui;color:#dfd2b5;letter-spacing:.2px;white-space:nowrap;min-width:34px;text-align:right;
 }
@@ -162,10 +164,27 @@ export function createWoodcuttingUI(opts: {
   const pipsEl = el.querySelector<HTMLElement>("[data-chop-pips]")!;
   const countEl = el.querySelector<HTMLElement>("[data-chop-count]")!;
 
+  const HOLD_DURATION = 0.36; // Hold at end of cut-line (~previous pause duration)
+  const FIRST_BEAT_DURATION = 2.25; // Opening beat window when popup appears
+  const NEXT_BEAT_DURATION = 1.65; // Timed rhythmic window per alternating chop
+  const MAX_SWIPE_TIME = 0.70; // Swipes slower than 0.70s fail the quick-swipe check
+  const CLEAN_SWIPE_TIME = 0.42; // Quick accurate swipes <= 0.42s earn Clean (+2)
+
+  interface HoldState {
+    anchor: SlashPoint;
+    holdCenter: SlashPoint;
+    quality: ChopQuality;
+    elapsed: number;
+    duration: number;
+    pts: SlashPoint[];
+  }
+
   let activeNode: HarvestNodeView | null = null;
   let notchSide: 1 | -1 = -1; // -1 = left side of trunk, +1 = right side
   let barsNeeded = 12;
   let barsDone = 0;
+  let leftBarsDone = 0;
+  let rightBarsDone = 0;
   let cleanBars = 0;
   let cleanStreak = 0;
   let stepIndex = 0;
@@ -173,14 +192,25 @@ export function createWoodcuttingUI(opts: {
   let baseWoodYield = 4;
   let baseScrapYield = 2;
   let barQualities: ChopQuality[] = [];
+  let barSides: (1 | -1)[] = [];
   let cutSchedule: CutPathSpec[] = [];
   let animTime = 0;
   let shakeTime = 0;
   let flashAlpha = 0;
+  let flashSide: 1 | -1 = -1;
+  let nextLinePause = 0;
+  let lineAppearAge = 1;
+  let beatDuration = FIRST_BEAT_DURATION;
+  let beatTimeLeft = FIRST_BEAT_DURATION;
+  let lostPipIndex = -1;
+  let lostPipTimer = 0;
   let closingAt = 0;
   let swipingId: number | null = null;
+  let completedSwipeId: number | null = null;
+  let swipeStartTime = 0;
+  let holdingAtEnd: HoldState | null = null;
   let trail: SlashPoint[] = [];
-  let fadedTrail: { pts: SlashPoint[]; alpha: number; color: string } | null = null;
+  let fadedTrail: { pts: SlashPoint[]; alpha: number; color: string; glow: string } | null = null;
   let cachedCanvasRect: DOMRect | null = null;
   const staticBgCanvas = document.createElement("canvas");
   staticBgCanvas.width = canvasEl.width;
@@ -217,8 +247,7 @@ export function createWoodcuttingUI(opts: {
     staticBgCtx.fillStyle = barkMid;
     staticBgCtx.fillRect(tx + 2, 0, tw - 4, H);
     staticBgCtx.fillStyle = barkLight;
-    const lightX = notchSide < 0 ? tx + 6 : tx + tw - 22;
-    staticBgCtx.fillRect(lightX, 0, 16, H);
+    staticBgCtx.fillRect(tx + 6, 0, 16, H);
     if (shape === "birch") {
       staticBgCtx.fillStyle = "#2c2823";
       for (let y = 8; y < H; y += 16) {
@@ -251,17 +280,14 @@ export function createWoodcuttingUI(opts: {
     return { bars: 12, trunkW: 90, baseWood: 4, baseScraps: 2 };
   }
 
-  function buildCutSchedule(side: 1 | -1): CutPathSpec[] {
-    const s = side < 0 ? 1 : -1;
+  function buildCutSchedule(): CutPathSpec[] {
+    // Very slight natural axe-angle variation (±2.5°..±3° around 13°); side sign is applied in sampleActiveCutPath.
     return [
-      { angleDeg: 26 * s, offsetY: -7 },
-      { angleDeg: -18 * s, offsetY: 6 },
-      { angleDeg: 5 * s, offsetY: 0 },
-      { angleDeg: 32 * s, offsetY: -9 },
-      { angleDeg: -25 * s, offsetY: 8 },
-      { angleDeg: 16 * s, offsetY: -3 },
-      { angleDeg: -12 * s, offsetY: 5 },
-      { angleDeg: 22 * s, offsetY: -5 },
+      { angleDeg: 13, offsetY: -1 },
+      { angleDeg: 15.5, offsetY: 2 },
+      { angleDeg: 10.5, offsetY: -2 },
+      { angleDeg: 14.5, offsetY: 1 },
+      { angleDeg: 11.5, offsetY: 0 },
     ];
   }
 
@@ -281,9 +307,20 @@ export function createWoodcuttingUI(opts: {
     for (let i = 0; i < barsNeeded; i++) {
       const pip = document.createElement("span");
       const q = barQualities[i];
-      pip.className = `chop-pip${q === "clean" ? " done clean" : q ? " done" : ""}`;
+      const isLostFlash = lostPipTimer > 0 && i === lostPipIndex && !q;
+      pip.className = `chop-pip${q === "clean" ? " done clean" : q ? " done" : isLostFlash ? " lost" : ""}`;
       pipsEl.appendChild(pip);
     }
+  }
+
+  function armNextBeat(duration: number, switchSide: boolean) {
+    if (switchSide) {
+      notchSide = (notchSide < 0 ? 1 : -1) as 1 | -1;
+    }
+    beatDuration = duration;
+    beatTimeLeft = duration;
+    holdingAtEnd = null;
+    lineAppearAge = 0;
   }
 
   function openForTree(node: HarvestNodeView, heroX: number) {
@@ -295,16 +332,29 @@ export function createWoodcuttingUI(opts: {
     baseWoodYield = tier.baseWood;
     baseScrapYield = tier.baseScraps;
     barsDone = 0;
+    leftBarsDone = 0;
+    rightBarsDone = 0;
     cleanBars = 0;
     cleanStreak = 0;
     stepIndex = 0;
     barQualities = [];
-    cutSchedule = buildCutSchedule(notchSide);
+    barSides = [];
+    cutSchedule = buildCutSchedule();
     animTime = 0;
     shakeTime = 0;
     flashAlpha = 0;
+    flashSide = notchSide;
+    nextLinePause = 0;
+    lineAppearAge = 1;
+    beatDuration = FIRST_BEAT_DURATION;
+    beatTimeLeft = FIRST_BEAT_DURATION;
+    lostPipIndex = -1;
+    lostPipTimer = 0;
     closingAt = 0;
     swipingId = null;
+    completedSwipeId = null;
+    swipeStartTime = 0;
+    holdingAtEnd = null;
     trail = [];
     fadedTrail = null;
     chips.length = 0;
@@ -322,6 +372,8 @@ export function createWoodcuttingUI(opts: {
   function close() {
     activeNode = null;
     swipingId = null;
+    completedSwipeId = null;
+    holdingAtEnd = null;
     trail = [];
     closingAt = 0;
     popTexts.length = 0;
@@ -331,26 +383,30 @@ export function createWoodcuttingUI(opts: {
     }
   }
 
-  function getNotchCenter(): { x: number; y: number; trunkW: number; trunkX: number } {
+  function getNotchCenter(side: 1 | -1 = notchSide): { x: number; y: number; trunkW: number; trunkX: number } {
     const W = canvasEl.width;
     const H = canvasEl.height;
     const trunkW = trunkWidthPx;
     const trunkX = Math.round((W - trunkW) / 2);
-    const depthFrac = Math.min(0.76, 0.14 + (barsDone / Math.max(1, barsNeeded)) * 0.6);
+    const sideBars = side < 0 ? leftBarsDone : rightBarsDone;
+    const halfCap = Math.max(1, barsNeeded * 0.55);
+    const sideFrac = Math.min(1, sideBars / halfCap);
+    const depthFrac = 0.14 + sideFrac * 0.34;
     const tipInset = Math.round(trunkW * depthFrac);
-    const x = notchSide < 0 ? trunkX + tipInset * 0.65 : trunkX + trunkW - tipInset * 0.65;
-    const y = Math.round(H * 0.52);
+    const x = side < 0 ? trunkX + tipInset * 0.72 : trunkX + trunkW - tipInset * 0.72;
+    const y = Math.round(H * 0.54);
     return { x, y, trunkW, trunkX };
   }
 
   function sampleActiveCutPath(shakeX = 0): SampledPathPoint[] {
     const notch = getNotchCenter();
-    const spec = cutSchedule[stepIndex % Math.max(1, cutSchedule.length)] ?? {
-      angleDeg: 22,
+    const spec = cutSchedule[Math.floor(stepIndex / 2) % Math.max(1, cutSchedule.length)] ?? {
+      angleDeg: 13,
       offsetY: 0,
     };
-    const rad = (spec.angleDeg * Math.PI) / 180;
-    const ux = Math.cos(rad);
+    const rad = (Math.abs(spec.angleDeg) * Math.PI) / 180;
+    // Always oriented outer-bark (pathPts[0]) -> inner-notch hold target (pathPts[last])
+    const ux = (notchSide < 0 ? 1 : -1) * Math.cos(rad);
     const uy = Math.sin(rad);
     const nx = -uy;
     const ny = ux;
@@ -427,30 +483,14 @@ export function createWoodcuttingUI(opts: {
     }
   }
 
-  function evaluateSwipe(pts: SlashPoint[]) {
-    if (!activeNode || closingAt > 0 || pts.length < 2) return;
+  function gradeStrokePath(pts: SlashPoint[], pathPts: SampledPathPoint[]): ChopQuality | "miss" {
+    if (pts.length < 2) return "miss";
     const { samples, arcLen, chordLen } = resamplePolyline(pts, 4);
-    const pathPts = sampleActiveCutPath(0);
-    const midPath = pathPts[Math.floor(pathPts.length / 2)];
     const detourRatio = arcLen / Math.max(1, chordLen);
-
-    const failSwipe = () => {
-      cleanStreak = 0;
-      statusEl.className = "miss";
-      statusEl.textContent = STRINGS.gather.chopMiss;
-      fadedTrail = { pts: [...pts], alpha: 0.78, color: "#c9766b" };
-      const mx = pts[Math.floor(pts.length / 2)].x;
-      const my = pts[Math.floor(pts.length / 2)].y;
-      spawnPopText(mx, my - 4, "MISS", "#f29b90");
-      sfx.playWoodChop("miss", 0);
-    };
-
-    if (arcLen < 34 || chordLen < 28 || detourRatio > 1.52 || arcLen > 210 || samples.length < 3) {
-      failSwipe();
-      return;
+    if (arcLen < 34 || chordLen < 28 || detourRatio > 1.54 || arcLen > 215 || samples.length < 3) {
+      return "miss";
     }
 
-    // 1) Coverage & target-to-stroke RMS error across the full cut path
     let targetDistSqSum = 0;
     let tightHits = 0;
     let looseHits = 0;
@@ -469,8 +509,8 @@ export function createWoodcuttingUI(opts: {
         }
       }
       targetDistSqSum += bestD * bestD;
-      if (bestD <= 9.5) tightHits++;
-      if (bestD <= 17.5) looseHits++;
+      if (bestD <= 10) tightHits++;
+      if (bestD <= 18) looseHits++;
 
       if (bestD <= 20) {
         const i0 = Math.max(0, bestSegIdx - 1);
@@ -479,7 +519,6 @@ export function createWoodcuttingUI(opts: {
         const sdy = samples[i1].y - samples[i0].y;
         const slen = Math.hypot(sdx, sdy);
         if (slen > 0.5) {
-          // Axial dot product (|cos theta|) so tracing along the path in either direction scores identically
           const axialCos = Math.min(1, Math.abs((sdx / slen) * qp.tx + (sdy / slen) * qp.ty));
           angleErrSum += (Math.acos(axialCos) * 180) / Math.PI;
           angleSamples++;
@@ -487,7 +526,6 @@ export function createWoodcuttingUI(opts: {
       }
     }
 
-    // 2) Lateral perpendicular off-track RMS of the user's stroke (rejects swipes offset elsewhere on trunk while forgiving natural follow-through along the line)
     let perpSqSum = 0;
     for (let i = 0; i < samples.length; i++) {
       const sp = samples[i];
@@ -510,19 +548,61 @@ export function createWoodcuttingUI(opts: {
     const looseCov = looseHits / pathPts.length;
     const avgAngleErr = angleSamples > 0 ? angleErrSum / angleSamples : 90;
 
-    if (looseCov < 0.48 || userPerpRms > 16.5 || avgAngleErr > 29) {
-      failSwipe();
-      return;
+    if (looseCov < 0.46 || userPerpRms > 17 || avgAngleErr > 30) {
+      return "miss";
     }
 
     const isClean =
-      userPerpRms <= 8.2 &&
-      targetRms <= 10.5 &&
-      avgAngleErr <= 13.5 &&
-      tightCov >= 0.58 &&
-      detourRatio <= 1.24;
+      userPerpRms <= 8.6 &&
+      targetRms <= 11 &&
+      avgAngleErr <= 14.5 &&
+      tightCov >= 0.56 &&
+      detourRatio <= 1.26;
+    return isClean ? "clean" : "good";
+  }
 
-    const quality: ChopQuality = isClean ? "clean" : "good";
+  function applyChopMiss(popLabel: string, statusText: string, pts?: SlashPoint[]) {
+    if (!activeNode || closingAt > 0) return;
+    cleanStreak = 0;
+    let lostBar = false;
+    if (barsDone > 0) {
+      barsDone -= 1;
+      const lostQ = barQualities.pop();
+      const lostSide = barSides.pop();
+      if (lostQ === "clean") cleanBars = Math.max(0, cleanBars - 1);
+      if (lostSide !== undefined) {
+        if (lostSide < 0) leftBarsDone = Math.max(0, leftBarsDone - 1);
+        else rightBarsDone = Math.max(0, rightBarsDone - 1);
+      }
+      lostPipIndex = barsDone;
+      lostPipTimer = 0.42;
+      lostBar = true;
+    }
+
+    const displayPts = pts && pts.length >= 2 ? [...pts] : sampleActiveCutPath(0).map(p => ({ x: p.x, y: p.y }));
+    fadedTrail = {
+      pts: displayPts,
+      alpha: 0.98,
+      color: "#ff3b30",
+      glow: "rgba(255, 59, 48, 0.38)",
+    };
+    shakeTime = 0.12;
+    const mid = displayPts[Math.floor(displayPts.length / 2)];
+    spawnPopText(mid.x, mid.y - 5, lostBar ? popLabel : "MISS", "#ff554a");
+    sfx.playWoodChop("miss", 0);
+
+    statusEl.className = "miss";
+    statusEl.textContent = `${statusText} (${barsDone}/${barsNeeded})`;
+    stepIndex++;
+    nextLinePause = 0.22;
+    armNextBeat(NEXT_BEAT_DURATION, true);
+    trail = [];
+    syncPipsAndPreview();
+  }
+
+  function commitHeldChop(quality: ChopQuality, pts: SlashPoint[]) {
+    if (!activeNode || closingAt > 0) return;
+    const isClean = quality === "clean";
     const gainedBars = isClean ? 2 : 1;
     if (isClean) {
       sfx.playWoodChop("clean", cleanStreak);
@@ -532,30 +612,40 @@ export function createWoodcuttingUI(opts: {
       sfx.playWoodChop("good", 0);
     }
 
+    const pathPts = sampleActiveCutPath(0);
+    const midPath = pathPts[Math.floor(pathPts.length / 2)];
+    const landedSide = notchSide;
     const actualGain = Math.min(gainedBars, Math.max(0, barsNeeded - barsDone));
     for (let b = 0; b < actualGain; b++) {
       barQualities.push(quality);
+      barSides.push(landedSide);
     }
     barsDone += actualGain;
+    if (landedSide < 0) leftBarsDone += actualGain;
+    else rightBarsDone += actualGain;
     if (isClean) cleanBars += actualGain;
     stepIndex++;
 
-    const dx = pts[pts.length - 1].x - pts[0].x;
-    const dy = pts[pts.length - 1].y - pts[0].y;
+    const dx = pts.length >= 2 ? pts[pts.length - 1].x - pts[0].x : pathPts[pathPts.length - 1].x - pathPts[0].x;
+    const dy = pts.length >= 2 ? pts[pts.length - 1].y - pts[0].y : pathPts[pathPts.length - 1].y - pathPts[0].y;
     const len = Math.max(1, Math.hypot(dx, dy));
 
     shakeTime = isClean ? 0.24 : 0.14;
     flashAlpha = isClean ? 0.9 : 0.45;
-    const slashCol = isClean ? "#ffe678" : "#9ef28d";
-    fadedTrail = { pts: [...pts], alpha: 1, color: slashCol };
+    flashSide = landedSide;
+    const slashCol = isClean ? "#3ef05c" : "#f5f7fa";
+    const slashGlow = isClean ? "rgba(62, 240, 92, 0.38)" : "rgba(255, 255, 255, 0.30)";
+    fadedTrail = { pts: [...pts], alpha: 1, color: slashCol, glow: slashGlow };
     spawnWoodChips(midPath.x, midPath.y, dx / len, dy / len, quality);
     spawnPopText(
       midPath.x,
       midPath.y - 8,
       isClean ? `+${gainedBars} CLEAN!` : "+1",
-      isClean ? "#ffe875" : "#a8f596"
+      isClean ? "#5bf775" : "#ffffff"
     );
 
+    holdingAtEnd = null;
+    trail = [];
     opts.onSwing(activeNode, quality);
     syncPipsAndPreview();
 
@@ -575,14 +665,17 @@ export function createWoodcuttingUI(opts: {
       }
 
       const felledNode = activeNode;
-      const fallDir = dx !== 0 ? (dx > 0 ? 1 : -1) : -notchSide;
+      const fallDir = dx !== 0 ? (dx > 0 ? 1 : -1) : -landedSide;
       close();
       opts.onFelled(felledNode, fallDir, wood, scraps);
     } else {
+      // Rhythmic flip: hold already absorbed the pause, so snap straight to the opposite side!
+      nextLinePause = 0.10;
+      armNextBeat(NEXT_BEAT_DURATION, true);
       statusEl.className = isClean ? "clean" : "good";
       statusEl.textContent = isClean
-        ? `CLEAN CUT! +2 (${barsDone}/${barsNeeded})`
-        : `Good chop +1 (${barsDone}/${barsNeeded})`;
+        ? `CLEAN +2! Switch side (${barsDone}/${barsNeeded})`
+        : `Good +1 · Switch side (${barsDone}/${barsNeeded})`;
     }
   }
 
@@ -596,10 +689,13 @@ export function createWoodcuttingUI(opts: {
 
   canvasEl.addEventListener("pointerdown", e => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    if (!activeNode || closingAt > 0) return;
+    if (!activeNode || closingAt > 0 || nextLinePause > 0.05) return;
     e.preventDefault();
     e.stopPropagation();
     swipingId = e.pointerId;
+    completedSwipeId = null;
+    holdingAtEnd = null;
+    swipeStartTime = animTime;
     cachedCanvasRect = canvasEl.getBoundingClientRect();
     try {
       canvasEl.setPointerCapture(e.pointerId);
@@ -610,18 +706,77 @@ export function createWoodcuttingUI(opts: {
   });
 
   canvasEl.addEventListener("pointermove", e => {
-    if (e.pointerId !== swipingId) return;
+    if (e.pointerId !== swipingId || completedSwipeId === e.pointerId) return;
     e.preventDefault();
     const pt = toCanvasPt(e);
+
+    if (holdingAtEnd) {
+      const distCenter = Math.hypot(pt.x - holdingAtEnd.holdCenter.x, pt.y - holdingAtEnd.holdCenter.y);
+      const distAnchor = Math.hypot(pt.x - holdingAtEnd.anchor.x, pt.y - holdingAtEnd.anchor.y);
+      if (distCenter > 34 && distAnchor > 36) {
+        // Drifted out of the hold zone before hold completed
+        const heldFrac = holdingAtEnd.elapsed / Math.max(0.01, holdingAtEnd.duration);
+        const heldPts = holdingAtEnd.pts;
+        completedSwipeId = e.pointerId;
+        holdingAtEnd = null;
+        if (heldFrac >= 0.75) {
+          commitHeldChop("good", heldPts);
+        } else {
+          applyChopMiss("HOLD END! -1", STRINGS.gather.chopEarly, heldPts);
+        }
+      }
+      return;
+    }
+
     const last = trail[trail.length - 1];
     if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 3) {
       if (trail.length < 96) trail.push(pt);
+    }
+
+    if (!activeNode || closingAt > 0 || trail.length < 3) return;
+    const pathPts = sampleActiveCutPath(0);
+    const startPt = pathPts[0];
+    const endPt = pathPts[pathPts.length - 1];
+    const firstTouch = trail[0];
+    const startedNearEnd =
+      Math.hypot(firstTouch.x - endPt.x, firstTouch.y - endPt.y) + 12 <
+      Math.hypot(firstTouch.x - startPt.x, firstTouch.y - startPt.y);
+    const destPt = startedNearEnd ? startPt : endPt;
+    const chordLen = Math.hypot(pt.x - firstTouch.x, pt.y - firstTouch.y);
+    const distToDest = Math.hypot(pt.x - destPt.x, pt.y - destPt.y);
+
+    if (chordLen >= 38 && distToDest <= 26) {
+      const swipeDur = animTime - swipeStartTime;
+      const grade = gradeStrokePath(trail, pathPts);
+      if (grade === "miss" || swipeDur > MAX_SWIPE_TIME) {
+        completedSwipeId = e.pointerId;
+        applyChopMiss(
+          swipeDur > MAX_SWIPE_TIME ? "TOO SLOW! -1" : "MISS! -1",
+          swipeDur > MAX_SWIPE_TIME ? STRINGS.gather.chopTimeout : STRINGS.gather.chopMiss,
+          trail
+        );
+        return;
+      }
+      const lockedQuality: ChopQuality = grade === "clean" && swipeDur <= CLEAN_SWIPE_TIME ? "clean" : "good";
+      holdingAtEnd = {
+        anchor: { x: destPt.x, y: destPt.y },
+        holdCenter: { x: pt.x, y: pt.y },
+        quality: lockedQuality,
+        elapsed: 0,
+        duration: HOLD_DURATION,
+        pts: [...trail],
+      };
+      statusEl.className = "hold";
+      statusEl.textContent = STRINGS.gather.chopHold;
+      sfx.play("ui_click", 0.38);
     }
   });
 
   const endSwipe = (e: PointerEvent, cancelled: boolean) => {
     if (e.pointerId !== swipingId) return;
+    const wasAlreadyResolved = completedSwipeId === e.pointerId;
     swipingId = null;
+    completedSwipeId = null;
     cachedCanvasRect = null;
     try {
       if (canvasEl.hasPointerCapture(e.pointerId)) canvasEl.releasePointerCapture(e.pointerId);
@@ -630,7 +785,33 @@ export function createWoodcuttingUI(opts: {
     }
     const pts = trail;
     trail = [];
-    if (!cancelled) evaluateSwipe(pts);
+    if (wasAlreadyResolved || cancelled || !activeNode || closingAt > 0) {
+      holdingAtEnd = null;
+      return;
+    }
+
+    if (holdingAtEnd) {
+      const heldFrac = holdingAtEnd.elapsed / Math.max(0.01, holdingAtEnd.duration);
+      const heldPts = holdingAtEnd.pts;
+      holdingAtEnd = null;
+      if (heldFrac >= 0.75) {
+        commitHeldChop("good", heldPts);
+      } else {
+        applyChopMiss("HOLD END! -1", STRINGS.gather.chopEarly, heldPts);
+      }
+      return;
+    }
+
+    const { arcLen } = resamplePolyline(pts, 4);
+    if (arcLen >= 10) {
+      // Swiped and lifted without reaching/holding the end ring
+      const grade = gradeStrokePath(pts, sampleActiveCutPath(0));
+      applyChopMiss(
+        grade === "miss" ? "MISS! -1" : "HOLD END! -1",
+        grade === "miss" ? STRINGS.gather.chopMiss : STRINGS.gather.chopEarly,
+        pts
+      );
+    }
   };
   canvasEl.addEventListener("pointerup", e => endSwipe(e, false));
   canvasEl.addEventListener("pointercancel", e => endSwipe(e, true));
@@ -654,53 +835,60 @@ export function createWoodcuttingUI(opts: {
     }
     ctx.drawImage(staticBgCanvas, shakeX, 0);
 
-    // Carve progressive V-notch wedge into the trunk side
-    const cutFrac = barsDone / Math.max(1, barsNeeded);
-    const activeNotchDepth = Math.round(tw * (0.1 + cutFrac * 0.76));
-    const activeNotchHalfH = Math.round(7 + cutFrac * 21);
+    // Carve progressive V-notch wedges into BOTH sides of the trunk as each side is chopped
     const ny = notch.y;
-    const edgeX = notchSide < 0 ? tx - 3 : tx + tw + 3;
-    const tipX = notchSide < 0 ? tx + activeNotchDepth : tx + tw - activeNotchDepth;
+    const halfCap = Math.max(1, barsNeeded * 0.55);
+    const drawSideNotch = (side: 1 | -1, sideBars: number): number => {
+      if (sideBars <= 0 && side !== notchSide) return side < 0 ? tx : tx + tw;
+      const sideFrac = Math.min(1, sideBars / halfCap);
+      const depthPx = Math.round(tw * (0.06 + sideFrac * 0.41));
+      const halfH = Math.round(5 + sideFrac * 18);
+      const edgeX = side < 0 ? tx - 3 : tx + tw + 3;
+      const tipX = side < 0 ? tx + depthPx : tx + tw - depthPx;
 
-    // Exposed warm amber heartwood inside the notch, then dark background void at outer mouth
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(edgeX, ny - activeNotchHalfH);
-    ctx.lineTo(tipX, ny);
-    ctx.lineTo(edgeX, ny + activeNotchHalfH);
-    ctx.closePath();
-    ctx.fillStyle = "#141b13";
-    ctx.fill();
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(edgeX, ny - halfH);
+      ctx.lineTo(tipX, ny);
+      ctx.lineTo(edgeX, ny + halfH);
+      ctx.closePath();
+      ctx.fillStyle = "#141b13";
+      ctx.fill();
 
-    // Inner heartwood bevel rings
-    ctx.strokeStyle = "#d99e57";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(edgeX, ny - activeNotchHalfH + 1);
-    ctx.lineTo(tipX, ny);
-    ctx.lineTo(edgeX, ny + activeNotchHalfH - 1);
-    ctx.stroke();
+      ctx.strokeStyle = "#d99e57";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(edgeX, ny - halfH + 1);
+      ctx.lineTo(tipX, ny);
+      ctx.lineTo(edgeX, ny + halfH - 1);
+      ctx.stroke();
 
-    ctx.strokeStyle = "#915b26";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(tipX + (notchSide < 0 ? 3 : -3), ny - 3);
-    ctx.lineTo(tipX, ny);
-    ctx.lineTo(tipX + (notchSide < 0 ? 3 : -3), ny + 3);
-    ctx.stroke();
-    ctx.restore();
+      ctx.strokeStyle = "#915b26";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(tipX + (side < 0 ? 3 : -3), ny - 3);
+      ctx.lineTo(tipX, ny);
+      ctx.lineTo(tipX + (side < 0 ? 3 : -3), ny + 3);
+      ctx.stroke();
+      ctx.restore();
+      return tipX;
+    };
+
+    const leftTipX = drawSideNotch(-1, leftBarsDone);
+    const rightTipX = drawSideNotch(1, rightBarsDone);
 
     if (flashAlpha > 0.02) {
+      const flashTipX = flashSide < 0 ? leftTipX : rightTipX;
       ctx.fillStyle = `rgba(255, 244, 180, ${flashAlpha.toFixed(2)})`;
       ctx.beginPath();
-      ctx.arc(tipX, ny, 18, 0, Math.PI * 2);
+      ctx.arc(flashTipX, ny, 18, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Glowing shaped cut path across the V-notch when more chop bars remain
-    if (closingAt <= 0 && barsDone < barsNeeded) {
+    // Glowing shaped cut path across the V-notch after the brief inter-chop pause
+    if (closingAt <= 0 && barsDone < barsNeeded && nextLinePause <= 0) {
       const pathPts = sampleActiveCutPath(shakeX);
-      const pulse = 0.65 + 0.35 * Math.sin(animTime * 7.5);
+      const pulse = (0.65 + 0.35 * Math.sin(animTime * 7.5)) * lineAppearAge;
       const traceCurve = () => {
         ctx.beginPath();
         ctx.moveTo(pathPts[0].x, pathPts[0].y);
@@ -712,59 +900,119 @@ export function createWoodcuttingUI(opts: {
       ctx.save();
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
-      // Precision sweet-spot corridor (~16px wide)
+      // Precision sweet-spot corridor (~30px wide for effortless mobile readability)
       ctx.strokeStyle = `rgba(255, 176, 52, ${(0.24 * pulse).toFixed(2)})`;
-      ctx.lineWidth = 15;
+      ctx.lineWidth = 30;
       traceCurve();
       ctx.stroke();
 
       // Animated golden centerline path
-      ctx.setLineDash([7, 5]);
+      ctx.setLineDash([11, 8]);
       ctx.lineDashOffset = -animTime * 36;
       ctx.strokeStyle = `rgba(255, 238, 136, ${(0.94 * pulse).toFixed(2)})`;
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = 5.2;
       traceCurve();
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Start & end anchor dots on the cut line
+      // Start dot (outer bark) & Hold target ring (inner notch)
       const firstPt = pathPts[0];
       const lastPt = pathPts[pathPts.length - 1];
-      ctx.fillStyle = `rgba(255, 236, 130, ${(0.82 * pulse).toFixed(2)})`;
+      ctx.fillStyle = `rgba(255, 236, 130, ${(0.88 * pulse).toFixed(2)})`;
       ctx.beginPath();
-      ctx.arc(firstPt.x, firstPt.y, 3, 0, Math.PI * 2);
-      ctx.arc(lastPt.x, lastPt.y, 3, 0, Math.PI * 2);
+      ctx.arc(firstPt.x, firstPt.y, 6, 0, Math.PI * 2);
       ctx.fill();
 
-      // Sliding directional chevron following the exact curved/angled path
-      const rawU = (animTime * 1.35) % 1;
-      const u = notchSide < 0 ? rawU : 1 - rawU;
-      const fIdx = u * (pathPts.length - 1);
-      const i0 = Math.max(0, Math.min(pathPts.length - 2, Math.floor(fIdx)));
-      const frac = fIdx - i0;
-      const pA = pathPts[i0];
-      const pB = pathPts[i0 + 1];
-      const ax = pA.x + (pB.x - pA.x) * frac;
-      const ay = pA.y + (pB.y - pA.y) * frac;
-      const dirSign = notchSide < 0 ? 1 : -1;
-      const headAng = Math.atan2(pA.ty * dirSign, pA.tx * dirSign);
-
-      ctx.strokeStyle = `rgba(255, 250, 200, ${(0.96 * pulse).toFixed(2)})`;
-      ctx.lineWidth = 2.4;
+      // Target Hold Ring at the end of the chop line
+      const holdActive = holdingAtEnd !== null;
+      const ringCenter = holdingAtEnd ? holdingAtEnd.anchor : lastPt;
+      ctx.strokeStyle = holdActive
+        ? holdingAtEnd!.quality === "clean"
+          ? "#3ef05c"
+          : "#f5f7fa"
+        : `rgba(255, 236, 130, ${(0.92 * pulse).toFixed(2)})`;
+      ctx.lineWidth = holdActive ? 2.5 : 3;
       ctx.beginPath();
-      ctx.moveTo(ax - Math.cos(headAng - 0.65) * 7.5, ay - Math.sin(headAng - 0.65) * 7.5);
-      ctx.lineTo(ax, ay);
-      ctx.lineTo(ax - Math.cos(headAng + 0.65) * 7.5, ay - Math.sin(headAng + 0.65) * 7.5);
+      ctx.arc(ringCenter.x, ringCenter.y, holdActive ? 16 : 12.5, 0, Math.PI * 2);
       ctx.stroke();
+
+      ctx.fillStyle = holdActive
+        ? holdingAtEnd!.quality === "clean"
+          ? "rgba(62, 240, 92, 0.35)"
+          : "rgba(255, 255, 255, 0.32)"
+        : `rgba(255, 236, 130, ${(0.78 * pulse).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(ringCenter.x, ringCenter.y, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (holdingAtEnd) {
+        const holdFrac = Math.max(0, Math.min(1, holdingAtEnd.elapsed / Math.max(0.01, holdingAtEnd.duration)));
+        ctx.strokeStyle = holdingAtEnd.quality === "clean" ? "#3ef05c" : "#ffffff";
+        ctx.lineWidth = 5.5;
+        ctx.beginPath();
+        ctx.arc(
+          ringCenter.x,
+          ringCenter.y,
+          16,
+          -Math.PI / 2,
+          -Math.PI / 2 + Math.PI * 2 * holdFrac
+        );
+        ctx.stroke();
+
+        ctx.font = "900 9.5px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = "#0f0d09";
+        ctx.strokeText("HOLD!", Math.round(ringCenter.x), Math.round(ringCenter.y - 19));
+        ctx.fillStyle = holdingAtEnd.quality === "clean" ? "#6aff83" : "#ffffff";
+        ctx.fillText("HOLD!", Math.round(ringCenter.x), Math.round(ringCenter.y - 19));
+      } else {
+        // Sliding directional chevron guiding outer-bark -> inner Hold Ring
+        const u = (animTime * 1.55) % 1;
+        const fIdx = u * (pathPts.length - 1);
+        const i0 = Math.max(0, Math.min(pathPts.length - 2, Math.floor(fIdx)));
+        const frac = fIdx - i0;
+        const pA = pathPts[i0];
+        const pB = pathPts[i0 + 1];
+        const ax = pA.x + (pB.x - pA.x) * frac;
+        const ay = pA.y + (pB.y - pA.y) * frac;
+        const headAng = Math.atan2(pA.ty, pA.tx);
+
+        ctx.strokeStyle = `rgba(255, 250, 200, ${(0.96 * pulse).toFixed(2)})`;
+        ctx.lineWidth = 4.8;
+        ctx.beginPath();
+        ctx.moveTo(ax - Math.cos(headAng - 0.65) * 11, ay - Math.sin(headAng - 0.65) * 11);
+        ctx.lineTo(ax, ay);
+        ctx.lineTo(ax - Math.cos(headAng + 0.65) * 11, ay - Math.sin(headAng + 0.65) * 11);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
-    // Fading previous slash trail
+    // Top beat-timer bar (drains per timed chop; locks bright while holding at end)
+    if (closingAt <= 0 && barsDone < barsNeeded) {
+      const barX = 10;
+      const barY = 6;
+      const barW = W - 20;
+      const barH = 5;
+      ctx.fillStyle = "rgba(0, 0, 0, 0.68)";
+      ctx.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
+      if (holdingAtEnd) {
+        const holdFrac = Math.max(0, Math.min(1, holdingAtEnd.elapsed / Math.max(0.01, holdingAtEnd.duration)));
+        ctx.fillStyle = holdingAtEnd.quality === "clean" ? "#3ef05c" : "#f5f7fa";
+        ctx.fillRect(barX, barY, Math.round(barW * holdFrac), barH);
+      } else if (nextLinePause <= 0) {
+        const beatFrac = Math.max(0, Math.min(1, beatTimeLeft / Math.max(0.01, beatDuration)));
+        ctx.fillStyle = beatFrac > 0.48 ? "#ffd866" : beatFrac > 0.24 ? "#ff9838" : "#ff3b30";
+        ctx.fillRect(barX, barY, Math.round(barW * beatFrac), barH);
+      }
+    }
+
+    // Fading previous slash trail (Green = clean/+2, White = half-good/+1, Red = miss)
     if (fadedTrail && fadedTrail.alpha > 0.02 && fadedTrail.pts.length >= 2) {
       ctx.save();
-      ctx.strokeStyle = fadedTrail.color;
       ctx.globalAlpha = fadedTrail.alpha;
-      ctx.lineWidth = 4;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       ctx.beginPath();
@@ -772,6 +1020,11 @@ export function createWoodcuttingUI(opts: {
       for (let i = 1; i < fadedTrail.pts.length; i++) {
         ctx.lineTo(fadedTrail.pts[i].x, fadedTrail.pts[i].y);
       }
+      ctx.strokeStyle = fadedTrail.glow;
+      ctx.lineWidth = 14;
+      ctx.stroke();
+      ctx.strokeStyle = fadedTrail.color;
+      ctx.lineWidth = 6.5;
       ctx.stroke();
       ctx.restore();
     }
@@ -787,10 +1040,10 @@ export function createWoodcuttingUI(opts: {
         ctx.lineTo(trail[i].x, trail[i].y);
       }
       ctx.strokeStyle = "rgba(255, 210, 74, 0.34)";
-      ctx.lineWidth = 9;
+      ctx.lineWidth = 14;
       ctx.stroke();
       ctx.strokeStyle = "#fff5bd";
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 6;
       ctx.stroke();
       ctx.restore();
     }
@@ -833,8 +1086,41 @@ export function createWoodcuttingUI(opts: {
     animTime += dt;
     if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
     if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - dt * 3.4);
+    if (lostPipTimer > 0) {
+      lostPipTimer = Math.max(0, lostPipTimer - dt);
+      if (lostPipTimer <= 0) {
+        lostPipIndex = -1;
+        syncPipsAndPreview();
+      }
+    }
+    if (nextLinePause > 0) {
+      nextLinePause = Math.max(0, nextLinePause - dt);
+    } else {
+      if (lineAppearAge < 1) {
+        lineAppearAge = Math.min(1, lineAppearAge + dt / 0.09);
+      }
+      if (closingAt <= 0 && barsDone < barsNeeded) {
+        if (holdingAtEnd) {
+          holdingAtEnd.elapsed += dt;
+          if (holdingAtEnd.elapsed >= holdingAtEnd.duration) {
+            if (swipingId !== null) completedSwipeId = swipingId;
+            const doneQ = holdingAtEnd.quality;
+            const donePts = holdingAtEnd.pts;
+            commitHeldChop(doneQ, donePts);
+            if (!activeNode) return;
+          }
+        } else {
+          beatTimeLeft -= dt;
+          if (beatTimeLeft <= 0) {
+            if (swipingId !== null) completedSwipeId = swipingId;
+            const activeTrail = trail.length >= 2 ? [...trail] : undefined;
+            applyChopMiss("TIME OUT! -1", STRINGS.gather.chopTimeout, activeTrail);
+          }
+        }
+      }
+    }
     if (fadedTrail) {
-      fadedTrail.alpha = Math.max(0, fadedTrail.alpha - dt * 2.8);
+      fadedTrail.alpha = Math.max(0, fadedTrail.alpha - dt * 1.9);
       if (fadedTrail.alpha <= 0.02) fadedTrail = null;
     }
     for (let i = chips.length - 1; i >= 0; i--) {

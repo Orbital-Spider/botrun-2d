@@ -10,21 +10,30 @@ import {
   type BuffId,
   FLASK_COST_TIERS,
   FLASK_POTENCY_TIERS,
+  FOOD_EAT_DURATION_SEC,
+  FOOD_REGEN_DURATION_SEC,
   type LootPickupMode,
   type RunState,
+  WELL_FED_EP_REGEN,
+  WELL_FED_HP_REGEN,
+  WELL_FED_MAX_HP_MULT,
   applyBuff,
+  cancelEatingFood,
   distTo,
   formatBuffCountdown,
   formatBuffDurLabel,
   formatExactBuffTime,
   getActiveBuff,
+  getEatingProgress,
   getLiveHeroStats,
   goldShotCost,
   goldenPotionCost,
   goldenPotionRestore,
   handAbility,
+  hasBuff,
   recalcHeroCaps,
   spendStatPoint,
+  startEatingFood,
 } from "./state";
 import {
   type ComputedStats,
@@ -46,7 +55,7 @@ const STAT_VFX_COLOR: Record<CoreStatKey, { hex: string; label: string; c4: Colo
   luck: { hex: "#ffd645", label: "LCK", c4: new Color4(1, 0.85, 0.28, 1) },
 };
 
-const BUFF_RENDER_ORDER: readonly BuffId[] = ["haste", "pwr", "invuln"];
+const BUFF_RENDER_ORDER: readonly BuffId[] = ["food_regen", "well_fed", "haste", "pwr", "invuln"];
 
 export interface HudInventoryAdapter {
   isOpen: () => boolean;
@@ -82,6 +91,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   const fpsEl = document.querySelector<HTMLElement>("#fps-readout")!;
 
   const campActionsEl = document.querySelector<HTMLElement>("#camp-actions")!;
+  const campRowTopEl = campActionsEl.querySelector<HTMLElement>(".camp-row-top");
+  const campRowBottomEl = campActionsEl.querySelector<HTMLElement>(".camp-row-bottom");
   const campBtn = document.querySelector<HTMLButtonElement>("#camp-btn")!;
   const equipBtn = document.querySelector<HTMLButtonElement>("#equip-btn")!;
   const cookBtn = document.querySelector<HTMLButtonElement>("#cook-btn")!;
@@ -93,6 +104,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
 
   const foodDrinkRowEl = document.querySelector<HTMLElement>("#food-drink-row")!;
   const foodBtn = document.querySelector<HTMLButtonElement>("#btn-food")!;
+  const foodEatFillEl = foodBtn.querySelector<HTMLElement>("[data-food-eat-fill]")!;
   const foodIconEl = foodBtn.querySelector<HTMLImageElement>("[data-food-icon]")!;
   const foodEmptyEl = foodBtn.querySelector<HTMLElement>("[data-food-empty]")!;
   const foodStarEl = foodBtn.querySelector<HTMLElement>("[data-food-star]")!;
@@ -428,16 +440,10 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     const hudBottom = (hudLowerEl && hudLowerEl.offsetHeight > 0 ? hudLowerEl.offsetHeight : 160) + 8;
 
     if (!campActionsEl.hidden) {
-      const visibleBtns = [campBtn, equipBtn, cookBtn, craftBtn, fireBtn, tradeBtn].filter(b => !b.hidden);
-      campActionsEl.classList.remove("compact", "tight");
-      if (visibleBtns.length >= 2) {
-        // Step down to .compact whenever buttons wrap past 1 row (> 62px), and to .tight if .compact still exceeds 2 rows (> 96px).
-        if (campActionsEl.offsetHeight > 62) {
-          campActionsEl.classList.add("compact");
-          if (campActionsEl.offsetHeight > 96) {
-            campActionsEl.classList.add("tight");
-          }
-        }
+      if (campRowTopEl) campRowTopEl.hidden = campBtn.hidden;
+      if (campRowBottomEl) {
+        campRowBottomEl.hidden =
+          equipBtn.hidden && cookBtn.hidden && craftBtn.hidden && fireBtn.hidden && tradeBtn.hidden;
       }
     }
 
@@ -475,7 +481,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
 
     // Outside Inventory: sit right above #hud-lower by default, and whenever popup buttons (#camp-actions, #sp-choice-ui)
     // or compact bottom popups (#fire-pop, #cook-pop, #craft-pop, #chop-pop) are visible, lift cleanly above them.
-    const maxButtonLiftTop = Math.min(hudBottom + 235, vpRect.height - outH - 52);
+    const maxButtonLiftTop = Math.min(hudBottom + 275, vpRect.height - outH - 52);
     let desiredBottom = hudBottom + 4;
     const craftPopEl = document.getElementById("craft-pop");
     const chopPopEl = document.getElementById("chop-pop");
@@ -767,6 +773,46 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       if (!b) return null;
       const def = BUFF_DEFS[id];
       const timeText = formatExactBuffTime(b.until - state.time);
+      if (id === "food_regen") {
+        const hpRate = state.foodRegenHpRate;
+        const epRate = state.foodRegenEpRate;
+        const fmtRate = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+        const chips: { text: string; cls?: TipChipCls }[] = [];
+        if (hpRate > 0) chips.push({ text: `+${fmtRate(hpRate)} HP/s`, cls: "hp" });
+        if (epRate > 0) chips.push({ text: `+${fmtRate(epRate)} EP/s`, cls: "ep" });
+        const parts: string[] = [];
+        if (hpRate > 0) parts.push(`<b class="tm-hp">+${fmtRate(hpRate)} HP/s</b>`);
+        if (epRate > 0) parts.push(`<b class="tm-ep">+${fmtRate(epRate)} EP/s</b>`);
+        return {
+          accent: "#6ee87a",
+          icon: state.foodRegenIcon || def.icon,
+          title: "Meal Regen",
+          subtitle: "FOOD RECOVERY BUFF",
+          badgeText: timeText,
+          badgeCls: "on",
+          chips,
+          bodyHtml: `Rapidly recovering ${parts.join(" and ") || "vitals"} after finishing a meal.`,
+          footText: `Active for ${FOOD_REGEN_DURATION_SEC}.0s after eating`,
+        };
+      }
+      if (id === "well_fed") {
+        const hpPct = Math.round(WELL_FED_MAX_HP_MULT * 100);
+        return {
+          accent: "#f2c84b",
+          icon: def.icon,
+          title: "Well Fed",
+          subtitle: "3★ GOLDEN FEAST BUFF",
+          badgeText: timeText,
+          badgeCls: "gold",
+          chips: [
+            { text: `+${hpPct}% Max HP`, cls: "hp" },
+            { text: `+${WELL_FED_HP_REGEN.toFixed(1)} HP/s`, cls: "hp" },
+            { text: `+${WELL_FED_EP_REGEN.toFixed(1)} EP/s`, cls: "ep" },
+          ],
+          bodyHtml: `Hearty 3★ meal granting <b class="tm-hp">+${hpPct}% Max HP</b> and <b class="tm-hp">+${WELL_FED_HP_REGEN.toFixed(1)} HP/s</b> · <b class="tm-ep">+${WELL_FED_EP_REGEN.toFixed(1)} EP/s</b> passive regen.`,
+          footText: "Granted by completing any 3★ cooked food",
+        };
+      }
       if (id === "haste") {
         return {
           accent: "#5cb8ff",
@@ -1008,26 +1054,57 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       };
     }
     if (key === "food") {
-      const best = state.bag.snapshot().bestFood;
+      const best = pickBestFoodForHud();
       const def = best ? LOOT[best.id] : null;
+      const eatProg = getEatingProgress(state);
+      const isEatingThis = Boolean(eatProg !== null && best && state.eating?.itemId === best.id);
+      const eatSec = def?.eatDurationSec ?? FOOD_EAT_DURATION_SEC;
+      const hpRate = def ? (def.foodRegenHpPerSec ?? (def.healHp ? Math.round(def.healHp / FOOD_REGEN_DURATION_SEC) : 0)) : 0;
+      const epRate = def ? (def.foodRegenEpPerSec ?? (def.restoreEp ? Math.round(def.restoreEp / FOOD_REGEN_DURATION_SEC) : 0)) : 0;
+      const chips: { text: string; cls?: TipChipCls }[] = def
+        ? [
+            { text: `${eatSec.toFixed(1)}s Eat`, cls: "cd" },
+            ...(hpRate > 0 ? [{ text: `+${hpRate} HP/s (${FOOD_REGEN_DURATION_SEC}s)`, cls: "hp" as const }] : []),
+            ...(epRate > 0 ? [{ text: `+${epRate} EP/s (${FOOD_REGEN_DURATION_SEC}s)`, cls: "ep" as const }] : []),
+            ...(def.grantsWellFed
+              ? [
+                  {
+                    text: `Well Fed (+${Math.round(WELL_FED_MAX_HP_MULT * 100)}% Max HP & Regen)`,
+                    cls: "gold" as const,
+                  },
+                ]
+              : []),
+            { text: "Camp Only", cls: "rng" },
+          ]
+        : [
+            { text: `${FOOD_EAT_DURATION_SEC}.0s Eat`, cls: "cd" },
+            { text: "HP & EP Regen", cls: "hp" },
+            { text: "Camp Only", cls: "rng" },
+          ];
+      const regenParts: string[] = [];
+      if (hpRate > 0) regenParts.push(`<b class="tm-hp">+${hpRate} HP/s</b>`);
+      if (epRate > 0) regenParts.push(`<b class="tm-ep">+${epRate} EP/s</b>`);
+      const wellFedNote = def?.grantsWellFed
+        ? ` Also grants <b class="tm-gold">Well Fed (+${Math.round(WELL_FED_MAX_HP_MULT * 100)}% Max HP &amp; Regen)</b>.`
+        : "";
       return {
-        accent: "#6ad87a",
+        accent: def?.grantsWellFed ? "#f2c84b" : "#6ad87a",
         icon: def?.icon ?? "./equipment/icons/food-roast-3.png",
         title: def ? def.name : "Camp Food Slot",
-        subtitle: def && def.star !== undefined ? `CAMP RATION · ${def.star}★ COOKED` : "CAMP RATION · AUTO-SLOT",
-        badgeText: best ? `×${best.qty} IN BAG` : "EMPTY",
-        badgeCls: best ? "on" : undefined,
-        chips: def
-          ? [
-              ...(def.healHp ? [{ text: `+${def.healHp} HP`, cls: "hp" as const }] : []),
-              ...(def.restoreEp ? [{ text: `+${def.restoreEp} EP`, cls: "ep" as const }] : []),
-              { text: "Camp Only", cls: "rng" as const },
-            ]
-          : [{ text: "Primary HP Recovery", cls: "hp" }, { text: "Camp Only", cls: "rng" }],
+        subtitle: def
+          ? def.star !== undefined
+            ? `CAMP MEAL · ${def.star}★ COOKED`
+            : "CAMP MEAL · RAW FOOD"
+          : "CAMP MEAL · AUTO-SLOT",
+        badgeText: isEatingThis ? "EATING…" : best ? `×${best.qty} IN BAG` : "EMPTY",
+        badgeCls: isEatingThis ? "gold" : best ? "on" : undefined,
+        chips,
         bodyHtml: def
-          ? `Auto-loads your highest-healing food (<b class="tm-hp">+${def.healHp ?? 0} HP</b>). Primary way to recover HP at Camp.`
-          : `Auto-loads your strongest food. Hunt wildlife and <b>Cook</b> at a lit campfire for 0★–3★ meals.`,
-        footText: "Tap at Camp to eat 1 portion",
+          ? `Eat for <b>${eatSec.toFixed(1)}s</b> to gain ${regenParts.join(" and ") || "regen"} for <b>${FOOD_REGEN_DURATION_SEC}s</b>.${wellFedNote}`
+          : `Auto-selects your best meal for missing HP/EP or 3★ <b>Well Fed</b>. Cook wildlife meat at a lit campfire.`,
+        footText: isEatingThis
+          ? "Tap again to cancel eating · Moving or damage cancels free"
+          : "Tap at Camp to eat (works at full HP/EP for Well Fed)",
       };
     }
     if (key === "drink") {
@@ -1329,17 +1406,18 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       if (!b) continue;
       const def = BUFF_DEFS[id];
       const rem = b.until - state.time;
+      const icon = id === "food_regen" && state.foodRegenIcon ? state.foodRegenIcon : def.icon;
       chips.push({
         key: id,
-        icon: def.icon,
+        icon,
         pct: Math.min(100, (rem / Math.max(0.1, b.maxDur)) * 100),
-        gold: def.gold,
+        gold: def.gold || id === "well_fed",
         timeLabel: formatBuffCountdown(rem),
       });
     }
     if (state.atCamp) chips.push({ key: "camp", icon: "./hud/buff-regen.png", pct: 100 });
 
-    const sig = chips.map(c => `${c.key}:${Math.round(c.pct / 5)}:${c.timeLabel ?? ""}`).join("|");
+    const sig = chips.map(c => `${c.key}:${c.icon}:${Math.round(c.pct / 5)}:${c.timeLabel ?? ""}`).join("|");
     if (sig !== lastStatusSig) {
       lastStatusSig = sig;
       statusBarEl.innerHTML = chips
@@ -1537,32 +1615,109 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     closeStatsSheet(true);
   };
 
-  // Food & Drink quick action slots (hidden outside Camp; visible & usable at Camp only)
+  // Food & Drink quick action slots (hidden outside Camp in Play mode; usable at Camp or anytime in Dev)
   function canEatOrDrinkAtCamp(): boolean {
-    if (state.atCamp) return true;
+    if (state.mode === "dev" || state.atCamp) return true;
     if (!campRef) return false;
     const near = campRef.nearestCampfireDist();
     return Boolean(near.spot && near.dist < 110);
   }
 
+  function pickBestFoodForHud(): { uid: number; id: string; qty: number } | null {
+    if (state.eating) {
+      const eatingId = state.eating.itemId;
+      const byUid = state.eating.slotUid !== undefined ? state.bag.findByUid(state.eating.slotUid) : undefined;
+      if (byUid && byUid.id === eatingId && byUid.qty > 0) {
+        return { uid: byUid.uid, id: byUid.id, qty: byUid.qty };
+      }
+      for (const slot of state.bag.slots) {
+        if (slot.id === eatingId && slot.qty > 0) {
+          return { uid: slot.uid, id: slot.id, qty: slot.qty };
+        }
+      }
+    }
+
+    const missHp = Math.max(0, state.hero.maxHp - state.hero.hp);
+    const missEp = Math.max(0, state.maxEp - state.ep);
+    const hpFrac = state.hero.maxHp > 0 ? missHp / state.hero.maxHp : 0;
+    const epFrac = state.maxEp > 0 ? missEp / state.maxEp : 0;
+    const nearFull = hpFrac < 0.12 && epFrac < 0.15;
+    const hasWellFed = hasBuff(state, "well_fed");
+
+    let best: { uid: number; id: string; qty: number } | null = null;
+    let bestScore = -1;
+    for (const slot of state.bag.slots) {
+      if (slot.qty <= 0) continue;
+      const def = LOOT[slot.id];
+      if (!def?.isFood) continue;
+      const hpTotal =
+        def.foodRegenHpPerSec !== undefined
+          ? def.foodRegenHpPerSec * FOOD_REGEN_DURATION_SEC
+          : (def.healHp ?? 0);
+      const epTotal =
+        def.foodRegenEpPerSec !== undefined
+          ? def.foodRegenEpPerSec * FOOD_REGEN_DURATION_SEC
+          : (def.restoreEp ?? 0);
+      const star = def.star ?? -1;
+      let score: number;
+      if (nearFull) {
+        score =
+          (def.grantsWellFed ? (hasWellFed ? 2500 : 10000) : 0) +
+          (star + 1) * 120 +
+          hpTotal +
+          epTotal * 1.15 +
+          (def.cookable ? 0 : 30);
+      } else {
+        const hpWeight = hpFrac > 0.05 ? 1 + hpFrac * 2.5 : 0.2;
+        const epWeight = epFrac > 0.05 ? 1.2 + epFrac * 3.0 : 0.25;
+        const usefulHp = Math.min(hpTotal, Math.max(missHp * 1.15, hpTotal * 0.25));
+        const usefulEp = Math.min(epTotal, Math.max(missEp * 1.15, epTotal * 0.25));
+        score =
+          usefulHp * hpWeight +
+          usefulEp * epWeight +
+          (def.grantsWellFed && !hasWellFed ? 45 : 0) +
+          (star + 1) * 6 +
+          (def.cookable ? 0 : 8);
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = { uid: slot.uid, id: slot.id, qty: slot.qty };
+      }
+    }
+    return best;
+  }
+
   function updateFoodHudSlot(atCamp = canEatOrDrinkAtCamp()) {
     foodDrinkRowEl.hidden = !atCamp;
     foodBtn.hidden = !atCamp;
-    if (!atCamp) return;
-    const best = state.bag.snapshot().bestFood;
+    const eatProg = getEatingProgress(state);
+    if (!atCamp) {
+      foodBtn.classList.remove("eating");
+      foodEatFillEl.hidden = true;
+      return;
+    }
+    const best = pickBestFoodForHud();
     if (!best) {
       foodBtn.classList.add("empty");
+      foodBtn.classList.remove("eating");
       foodBtn.disabled = true;
+      foodEatFillEl.hidden = true;
       foodIconEl.hidden = true;
       foodEmptyEl.hidden = false;
       foodStarEl.hidden = true;
       foodCntEl.hidden = true;
-      foodBtn.title = "Food Slot (empty — hunt pigs/wolves and cook at camp)";
+      foodBtn.title = "Food Slot (empty — hunt wildlife and cook at camp)";
       return;
     }
     const def = LOOT[best.id];
     foodBtn.classList.remove("empty");
     foodBtn.disabled = state.hero.hp <= 0;
+    const isEating = eatProg !== null;
+    foodBtn.classList.toggle("eating", isEating);
+    foodEatFillEl.hidden = !isEating;
+    if (isEating) {
+      foodEatFillEl.style.height = `${Math.round(Math.max(0, Math.min(1, eatProg)) * 100)}%`;
+    }
     foodEmptyEl.hidden = true;
     foodIconEl.hidden = false;
     if (foodIconEl.getAttribute("src") !== def.icon) foodIconEl.src = def.icon;
@@ -1575,7 +1730,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
     foodCntEl.hidden = false;
     foodCntEl.textContent = `×${best.qty}`;
-    foodBtn.title = `Eat ${def.name} (${def.description})`;
+    foodBtn.title = isEating ? `Eating ${def.name}… (tap to cancel)` : `Eat ${def.name} (${def.description})`;
   }
 
   function updateDrinkHudSlot(atCamp = canEatOrDrinkAtCamp()) {
@@ -1605,32 +1760,30 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
 
   foodBtn.onclick = () => {
     if (state.hero.hp <= 0 || state.paused) return;
+    if (state.eating) {
+      if (cancelEatingFood(state)) {
+        sfx.play("ui_click", 0.55);
+        showToast("Stopped Eating", 1.2);
+        updateRunHud();
+      }
+      return;
+    }
     if (!canEatOrDrinkAtCamp()) {
       sfx.play("ui_click", 0.55);
       showToast(STRINGS.camp.eatAtCamp, 1.8);
       return;
     }
-    const best = state.bag.snapshot().bestFood;
+    const near = campRef?.nearestCampfireDist();
+    if (state.mode === "play" && !state.atCamp && near?.spot && near.dist < 110) {
+      campRef?.enterCampRest(true, near.spot);
+    }
+    const best = pickBestFoodForHud();
     if (!best) return;
-    if (state.bag.removeByUid(best.uid, 1) <= 0) return;
+    if (!startEatingFood(state, best.id, best.uid)) return;
     const def = LOOT[best.id];
-    const prevHp = state.hero.hp;
-    const prevEp = state.ep;
-    if (def.healHp) state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + def.healHp);
-    if (def.restoreEp) state.ep = Math.min(state.maxEp, state.ep + def.restoreEp);
-    const healed = Math.round(state.hero.hp - prevHp);
-    const epGained = Math.round(state.ep - prevEp);
-    sfx.play("golden_potion", 0.85);
-    vfx.spawnBurst(state.hero.x, state.hero.z, new Color4(0.45, 1, 0.55, 1), 18, 14, new Color4(1, 0.94, 0.65, 1));
-    vfx.spawnFloatingText(state.hero.x, 42, state.hero.z, `+${healed} HP`, "heal");
-    showToast(
-      `${tm.hp(`+${healed} HP`)}${epGained > 0 ? ` ${tm.ep(`+${epGained} EP`)}` : ""}`,
-      1.5,
-      def.icon
-    );
-    updateBagLabel();
+    const eatSec = def?.eatDurationSec ?? FOOD_EAT_DURATION_SEC;
+    showToast(`Eating ${tm.esc(def.name)} ${tm.sep} ${tm.sp(`${eatSec.toFixed(1)}s`)}`, 1.5, def.icon);
     updateRunHud();
-    invRef?.refresh();
   };
 
   drinkBtn.onclick = () => {
@@ -1719,7 +1872,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
 
     if (!statsSheetEl.hidden) {
-      const sheetSig = `${state.level}|${Math.floor(state.xp)}/${xpNeed}|${st.power}:${st.speed}:${st.energy}:${st.luck}|${st.maxHp}:${st.maxEp}|${st.moveSpeed.toFixed(1)}:${st.attackSpeed.toFixed(2)}`;
+      const sheetSig = `${state.level}|${Math.floor(state.xp)}/${xpNeed}|${st.power}:${st.speed}:${st.energy}:${st.luck}|${st.maxHp}:${st.maxEp}|${st.hpRegen.toFixed(1)}:${st.epRegen.toFixed(1)}|${st.moveSpeed.toFixed(1)}:${st.attackSpeed.toFixed(2)}`;
       if (hudChanged("statsSheetSig", sheetSig)) {
         renderStatsSheet(st);
       }
@@ -1947,8 +2100,16 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
 
     const atCampFood = canEatOrDrinkAtCamp();
-    if (hudChanged("bagSlots", `${bagSnap.version}:${alive}:${atCampFood}`)) {
+    const eatProg = getEatingProgress(state);
+    const eatPctKey = eatProg !== null ? Math.round(eatProg * 100) : -1;
+    const hpBucket = Math.floor((hero.hp / Math.max(1, hero.maxHp)) * 10);
+    const epBucket = Math.floor((state.ep / Math.max(1, state.maxEp)) * 10);
+    const wellFedOn = hasBuff(state, "well_fed");
+    const eatingKey = state.eating ? `${state.eating.itemId}:${eatPctKey}` : "";
+    if (hudChanged("foodSlot", `${bagSnap.version}:${alive}:${atCampFood}:${hpBucket}:${epBucket}:${wellFedOn}:${eatingKey}`)) {
       updateFoodHudSlot(atCampFood);
+    }
+    if (hudChanged("drinkSlot", `${bagSnap.version}:${alive}:${atCampFood}`)) {
       updateDrinkHudSlot(atCampFood);
     }
 
@@ -1956,7 +2117,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     renderHudInfoPop();
   }
 
-  function handleInventoryConsume(lootId: string): string | { consumed: boolean; message: string } {
+  function handleInventoryConsume(lootId: string, slotUid?: number): string | { consumed: boolean; message: string } {
     const loot = LOOT[lootId];
     if (!loot) return "Used item.";
     if (loot.unlockAbility) {
@@ -1992,6 +2153,29 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       sfx.play("ui_click", 0.55);
       showToast(STRINGS.camp.eatAtCamp, 1.5, loot.icon);
       return { consumed: false, message: STRINGS.camp.eatAtCamp };
+    }
+    if (loot.isFood) {
+      if (state.hero.hp <= 0 || state.paused) {
+        return { consumed: false, message: "Cannot eat right now." };
+      }
+      if (state.eating && state.eating.itemId === lootId) {
+        cancelEatingFood(state);
+        sfx.play("ui_click", 0.55);
+        showToast("Stopped Eating", 1.2);
+        updateRunHud();
+        return { consumed: false, message: "Stopped eating." };
+      }
+      const near = campRef?.nearestCampfireDist();
+      if (state.mode === "play" && !state.atCamp && near?.spot && near.dist < 110) {
+        campRef?.enterCampRest(true, near.spot);
+      }
+      if (!startEatingFood(state, lootId, slotUid)) {
+        return { consumed: false, message: "Cannot eat right now." };
+      }
+      const eatSec = loot.eatDurationSec ?? FOOD_EAT_DURATION_SEC;
+      showToast(`Eating ${tm.esc(loot.name)} ${tm.sep} ${tm.sp(`${eatSec.toFixed(1)}s`)}`, 1.5, loot.icon);
+      updateRunHud();
+      return { consumed: false, message: `Eating ${loot.name} (${eatSec.toFixed(1)}s)...` };
     }
     const plainMsgs: string[] = [];
     const richMsgs: string[] = [];
@@ -2255,7 +2439,6 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       { id: "loot-stone", qty: 102 },
       { id: "loot-metal-scraps", qty: 102 },
       { id: "loot-bronze", qty: 40 },
-      { id: "loot-rusty-scraps", qty: 20 },
       { id: "ammo-arrow-0", qty: 15 },
       { id: "ammo-arrow-2", qty: 5 },
       "chest-wooden",

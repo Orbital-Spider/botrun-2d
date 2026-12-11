@@ -17,8 +17,10 @@ import {
   type BowShotState,
   type RunState,
   applyBuff,
+  cancelEatingFood,
   distTo,
   face,
+  getEatingProgress,
   getLiveHeroStats,
   goldShotCost,
   goldenPotionCost,
@@ -66,33 +68,43 @@ export function createCombatSystem(opts: {
   const w1Btn = document.querySelector<HTMLButtonElement>("#btn-w1")!;
   const w2Btn = document.querySelector<HTMLButtonElement>("#btn-w2")!;
 
-  // Thin brown 3D shot bar under the Bot: fills over aim + draw.
+  // Thin brown 3D shot bar under the Bot (aim + draw) + emerald 3D eating progress bar at Camp.
   const shotBarBg = MeshBuilder.CreatePlane("Player shot bar", { width: 26, height: 3 }, scene);
   const shotBarFill = MeshBuilder.CreatePlane("Player shot fill", { width: 24, height: 1.6 }, scene);
+  const eatBarFill = MeshBuilder.CreatePlane("Player eat fill", { width: 24, height: 1.6 }, scene);
   shotBarBg.material = spawner.getHpBarMat("#141611");
   shotBarFill.material = spawner.getHpBarMat("#a86a2e");
-  for (const m of [shotBarBg, shotBarFill]) {
+  eatBarFill.material = spawner.getHpBarMat("#76e86b");
+  for (const m of [shotBarBg, shotBarFill, eatBarFill]) {
     m.isPickable = false;
     m.setEnabled(false);
   }
 
   function updateShotBar() {
     const { bowShot, hero, time } = state;
-    const show = Boolean(bowShot && bowShot.phase !== "recover" && hero.hp > 0);
-    if (shotBarBg.isEnabled() !== show) {
-      shotBarBg.setEnabled(show);
-      shotBarFill.setEnabled(show);
-    }
-    if (!show || !bowShot) return;
-    const p = Math.max(0, Math.min(1, (time - bowShot.start) / Math.max(0.05, bowShot.total)));
+    const showShot = Boolean(bowShot && bowShot.phase !== "recover" && hero.hp > 0);
+    const eatProg = !showShot && hero.hp > 0 ? getEatingProgress(state) : null;
+    const showEat = eatProg !== null;
+    const showBg = showShot || showEat;
+    if (shotBarBg.isEnabled() !== showBg) shotBarBg.setEnabled(showBg);
+    if (shotBarFill.isEnabled() !== showShot) shotBarFill.setEnabled(showShot);
+    if (eatBarFill.isEnabled() !== showEat) eatBarFill.setEnabled(showEat);
+    if (!showBg) return;
     const y = height(hero.x, hero.z);
     shotBarBg.position.set(hero.x, y + 2.2, hero.z - 9);
-    shotBarFill.position.set(hero.x - 12 * (1 - p), y + 2.2, hero.z - 9.1);
-    shotBarFill.scaling.x = Math.max(0.001, p);
+    if (showShot && bowShot) {
+      const p = Math.max(0, Math.min(1, (time - bowShot.start) / Math.max(0.05, bowShot.total)));
+      shotBarFill.position.set(hero.x - 12 * (1 - p), y + 2.2, hero.z - 9.1);
+      shotBarFill.scaling.x = Math.max(0.001, p);
+    } else if (showEat && eatProg !== null) {
+      eatBarFill.position.set(hero.x - 12 * (1 - eatProg), y + 2.2, hero.z - 9.1);
+      eatBarFill.scaling.x = Math.max(0.001, eatProg);
+    }
   }
 
   let lastHeroLevelToastAt = -10;
   let lastHeroHurtSplatterAt = -10;
+  const lastBeastHurtAt = new WeakMap<Actor, number>();
 
   function awardXp(amount: number) {
     if (amount <= 0) return;
@@ -155,12 +167,25 @@ export function createCombatSystem(opts: {
       }
     }
 
+    if (target === hero) {
+      cancelEatingFood(state);
+    }
     target.hitFlashUntil = t + (isCrit ? 0.14 : 0.09);
     if (attacker === hero && target !== hero) target.provokedUntil = t + 8;
     target.hp = Math.max(0, target.hp - finalDamage);
 
     if (target !== hero) {
       if (finalDamage < 5000) {
+        if (target.kind !== "human" && target.hp > 0) {
+          const hurtSfx = CREATURES[target.kind].combat.hurtSfx;
+          if (hurtSfx) {
+            const prevHurt = lastBeastHurtAt.get(target) ?? -10;
+            if (t < prevHurt || t - prevHurt >= 0.22) {
+              lastBeastHurtAt.set(target, t);
+              sfx.play(hurtSfx, CREATURES[target.kind].combat.hurtSfxVol);
+            }
+          }
+        }
         vfx.spawnSplatter(
           target.x,
           target.z,
@@ -223,26 +248,28 @@ export function createCombatSystem(opts: {
     }
   }
 
-  function playWeaponHitSfx(weaponId?: string) {
-    if (!weaponId) sfx.play("hit_punch");
-    else if (weaponId.startsWith("weapon-bow")) sfx.play("bow_shot");
+  function playWeaponHitSfx(weaponId?: string, vol?: number) {
+    if (!weaponId) sfx.play("hit_unarmed", vol);
+    else if (weaponId.startsWith("weapon-bow")) sfx.play("bow_shot", vol);
     else if (
       weaponId.startsWith("weapon-club") ||
       weaponId.startsWith("weapon-hammer") ||
       weaponId.startsWith("weapon-mace")
     ) {
-      sfx.play("hit_club");
+      sfx.play("hit_club", vol);
     } else {
-      sfx.play("hit_blade");
+      sfx.play("hit_blade", vol);
     }
   }
 
   function strike(a: Actor, b: Actor, damage: number, t: number, bow?: { bonus: number }) {
     const { hero } = state;
     if ((!bow && t < a.next) || a.hp <= 0 || b.hp <= 0) return;
+    if (a === hero) cancelEatingFood(state);
     a.dir = face(b.x - a.x, b.z - a.z);
     const heroBowBash = a === hero && !bow && isBow(a.equipped.weapon1);
-    const hasWeapon = Boolean(a.equipped.weapon1 || a.equipped.weapon2);
+    const armedWeaponId = a.equipped.weapon1 || a.equipped.weapon2;
+    const hasWeapon = Boolean(armedWeaponId);
     const attack: Action = a.kind === "human" && !hasWeapon && Math.random() < 0.5 ? "attack2" : "attack1";
     const st = a === hero ? getLiveHeroStats(state) : null;
     const mobCombat = CREATURES[a.kind].combat;
@@ -287,8 +314,13 @@ export function createCombatSystem(opts: {
       const isMelee = !bow;
       const isDual = Boolean(a.equipped.weapon1 && a.equipped.weapon2);
       if (isMelee) {
-        vfx.spawnWeaponSwoosh(hero.x, hero.z, b.x, b.z, isDual, cleaveBasic ? 42 : 30);
-        sfx.play("weapon_swoosh", 0.85);
+        if (hasWeapon) {
+          vfx.spawnWeaponSwoosh(hero.x, hero.z, b.x, b.z, isDual, cleaveBasic ? 42 : 30);
+          sfx.play("weapon_swoosh", 0.85);
+        } else {
+          vfx.spawnWeaponSwoosh(hero.x, hero.z, b.x, b.z, false, 20);
+          sfx.play("unarmed_swing", 0.85);
+        }
       }
       if (Math.random() > st.accuracy) {
         vfx.spawnFloatingText(b.x, 40, b.z, STRINGS.combat.miss, "normal", b);
@@ -313,13 +345,16 @@ export function createCombatSystem(opts: {
       }
       if (!empowered) {
         if (bow) sfx.playArrowHit();
-        else playWeaponHitSfx(heroBowBash ? "weapon-club-0" : a.equipped.weapon1);
+        else playWeaponHitSfx(heroBowBash ? "weapon-club-0" : armedWeaponId);
         if (bow) {
           vfx.spawnBurst(b.x, b.z, new Color4(1, 0.95, 0.65, 1), 8, 8);
         } else if (targets.length > 1) {
           for (const tgt of targets) vfx.spawnBurst(tgt.x, tgt.z, new Color4(1, 0.92, 0.72, 0.9), 7, 10);
         }
       }
+    } else if (a.kind === "human") {
+      if (hasWeapon) playWeaponHitSfx(armedWeaponId, mobCombat.attackSfxVol);
+      else sfx.play("hit_unarmed", mobCombat.attackSfxVol);
     } else {
       sfx.play(mobCombat.attackSfx, mobCombat.attackSfxVol);
     }
@@ -427,6 +462,7 @@ export function createCombatSystem(opts: {
     const { hero, time } = state;
     if (!isBow(hero.equipped.weapon1) || target.hp <= 0) return false;
     if (state.bag.snapshot().arrowCount <= 0) return false;
+    cancelEatingFood(state);
     if (manual && state.bowKite) {
       state.bowKite = null;
       state.bowReadyAt = Math.min(state.bowReadyAt, time);
@@ -543,6 +579,7 @@ export function createCombatSystem(opts: {
     if (hero.hp <= 0 || state.paused || opts.isRunOver()) return;
     const ab = handAbility(state, hand);
     if (!ab) return;
+    cancelEatingFood(state);
     if ((ab.kind === "shot" || ab.kind === "volley") && state.bag.snapshot().arrowCount <= 0) {
       opts.showToast(STRINGS.combat.outOfArrows, 1.6, "./equipment/icons/ammo-arrow-0.png");
       return;

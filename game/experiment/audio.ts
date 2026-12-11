@@ -17,15 +17,28 @@ export type SfxName =
   | "player_death"
   | "grace_revive"
   | "weapon_swoosh"
+  | "unarmed_swing"
   | "hit_club"
   | "hit_blade"
   | "hit_punch"
+  | "hit_unarmed"
   | "bow_shot"
   | "arrow_hit"
   | "special_slam"
   | "slime_splat"
   | "wolf_bite"
   | "wolf_death"
+  | "beast_fowl_atk"
+  | "beast_fowl_hurt"
+  | "beast_hoof_atk"
+  | "beast_hoof_hurt"
+  | "beast_predator_atk"
+  | "beast_predator_hurt"
+  | "beast_spider_atk"
+  | "beast_spider_hurt"
+  | "beast_slime_atk"
+  | "beast_slime_hurt"
+  | "eat_bite"
   | "coin_pickup"
   | "chest_open"
   | "equip_gear"
@@ -76,6 +89,12 @@ const SFX_FILES: Record<SfxName, SfxSpec> = {
     jitter: 0.1,
     combatBus: true,
   },
+  unarmed_swing: {
+    urls: ["./audio/unarmed-swing-1.wav", "./audio/unarmed-swing-2.wav", "./audio/unarmed-swing-3.wav"],
+    volume: 0.25,
+    jitter: 0.08,
+    combatBus: true,
+  },
   hit_club: {
     urls: ["./audio/hit-club.wav", "./audio/hit-club-2.wav", "./audio/hit-club-3.wav"],
     volume: 0.35,
@@ -88,7 +107,18 @@ const SFX_FILES: Record<SfxName, SfxSpec> = {
     jitter: 0.08,
     combatBus: true,
   },
-  hit_punch: { urls: ["./audio/hit-punch.wav"], volume: 0.34, jitter: 0.08, combatBus: true },
+  hit_punch: {
+    urls: ["./audio/hit-unarmed-1.wav", "./audio/hit-unarmed-2.wav", "./audio/hit-unarmed-3.wav"],
+    volume: 0.34,
+    jitter: 0.08,
+    combatBus: true,
+  },
+  hit_unarmed: {
+    urls: ["./audio/hit-unarmed-1.wav", "./audio/hit-unarmed-2.wav", "./audio/hit-unarmed-3.wav"],
+    volume: 0.34,
+    jitter: 0.08,
+    combatBus: true,
+  },
   bow_shot: {
     urls: ["./audio/bow-shot.wav", "./audio/bow-shot-2.wav", "./audio/bow-shot-3.wav"],
     volume: 0.37,
@@ -108,9 +138,84 @@ const SFX_FILES: Record<SfxName, SfxSpec> = {
     combatBus: true,
     combatPriority: true,
   },
-  slime_splat: { urls: ["./audio/slime-splat.wav"], volume: 0.37, jitter: 0.08, combatBus: true },
-  wolf_bite: { urls: ["./audio/wolf-bite.wav"], volume: 0.35, jitter: 0.08, combatBus: true },
+  slime_splat: {
+    urls: ["./audio/slime-splat.wav", "./audio/beast-slime-atk-1.wav", "./audio/beast-slime-hurt-1.wav"],
+    volume: 0.37,
+    jitter: 0.08,
+    combatBus: true,
+  },
+  wolf_bite: {
+    urls: ["./audio/beast-predator-atk-1.wav", "./audio/beast-predator-atk-2.wav", "./audio/beast-predator-atk-3.wav"],
+    volume: 0.35,
+    jitter: 0.08,
+    combatBus: true,
+  },
   wolf_death: { urls: ["./audio/wolf-death.wav"], volume: 0.37, jitter: 0.06, combatBus: true },
+  beast_fowl_atk: {
+    urls: ["./audio/beast-fowl-atk-1.wav", "./audio/beast-fowl-atk-2.wav", "./audio/beast-fowl-atk-3.wav"],
+    volume: 0.32,
+    jitter: 0.08,
+    combatBus: true,
+  },
+  beast_fowl_hurt: {
+    urls: ["./audio/beast-fowl-hurt-1.wav", "./audio/beast-fowl-hurt-2.wav", "./audio/beast-fowl-hurt-3.wav"],
+    volume: 0.30,
+    jitter: 0.08,
+    combatBus: true,
+  },
+  beast_hoof_atk: {
+    urls: ["./audio/beast-hoof-atk-1.wav", "./audio/beast-hoof-atk-2.wav", "./audio/beast-hoof-atk-3.wav"],
+    volume: 0.36,
+    jitter: 0.07,
+    combatBus: true,
+  },
+  beast_hoof_hurt: {
+    urls: ["./audio/beast-hoof-hurt-1.wav", "./audio/beast-hoof-hurt-2.wav", "./audio/beast-hoof-hurt-3.wav"],
+    volume: 0.32,
+    jitter: 0.07,
+    combatBus: true,
+  },
+  beast_predator_atk: {
+    urls: ["./audio/beast-predator-atk-1.wav", "./audio/beast-predator-atk-2.wav", "./audio/beast-predator-atk-3.wav"],
+    volume: 0.36,
+    jitter: 0.07,
+    combatBus: true,
+  },
+  beast_predator_hurt: {
+    urls: ["./audio/beast-predator-hurt-1.wav", "./audio/beast-predator-hurt-2.wav", "./audio/beast-predator-hurt-3.wav"],
+    volume: 0.32,
+    jitter: 0.07,
+    combatBus: true,
+  },
+  beast_spider_atk: {
+    urls: ["./audio/beast-spider-atk-1.wav", "./audio/beast-spider-atk-2.wav", "./audio/beast-spider-atk-3.wav"],
+    volume: 0.34,
+    jitter: 0.08,
+    combatBus: true,
+  },
+  beast_spider_hurt: {
+    urls: ["./audio/beast-spider-hurt-1.wav", "./audio/beast-spider-hurt-2.wav", "./audio/beast-spider-hurt-3.wav"],
+    volume: 0.31,
+    jitter: 0.08,
+    combatBus: true,
+  },
+  beast_slime_atk: {
+    urls: ["./audio/beast-slime-atk-1.wav", "./audio/beast-slime-atk-2.wav", "./audio/beast-slime-atk-3.wav"],
+    volume: 0.35,
+    jitter: 0.08,
+    combatBus: true,
+  },
+  beast_slime_hurt: {
+    urls: ["./audio/beast-slime-hurt-1.wav", "./audio/beast-slime-hurt-2.wav", "./audio/beast-slime-hurt-3.wav"],
+    volume: 0.32,
+    jitter: 0.08,
+    combatBus: true,
+  },
+  eat_bite: {
+    urls: ["./audio/eat-bite-1.wav", "./audio/eat-bite-2.wav"],
+    volume: 0.56,
+    jitter: 0.06,
+  },
   coin_pickup: { urls: ["./audio/coin-pickup.wav"], volume: 0.45, jitter: 0.08 },
   chest_open: { urls: ["./audio/chest-open.wav", "./audio/chest-open-2.wav"], volume: 0.68, jitter: 0.03 },
   equip_gear: { urls: ["./audio/equip-gear.wav"], volume: 0.52, jitter: 0.06 },
@@ -494,50 +599,60 @@ class AudioEngine {
       this.unlocked = true;
       const gen = ++this.unlockGen;
       void this.startAmbience();
-      // Phase 1: Immediately decode core primary [0] WAVs.
+      // Phase 1: Immediately decode core primary [0] WAVs (including starter unarmed swings/hits).
       const priority: SfxName[] = [
         "ui_click",
         "footstep",
+        "unarmed_swing",
+        "hit_unarmed",
         "weapon_swoosh",
         "hit_club",
         "hit_blade",
         "coin_pickup",
         "level_thunder",
       ];
-      for (const name of priority) void this.loadBuffer(SFX_FILES[name].urls[0]);
+      const queuedUrls = new Set<string>();
+      for (const name of priority) {
+        const u = SFX_FILES[name].urls[0];
+        queuedUrls.add(u);
+        void this.loadBuffer(u);
+      }
 
-      // Phase 2: Stagger remaining primary [0] URLs first (combat-ready early), then variant [1..N] URLs by tier.
+      // Phase 2: Stagger remaining primary [0] URLs first (meadow beasts, bows, eating), then variant [1..N] URLs by tier.
       const queued: string[] = [];
-      const prioritySet = new Set<SfxName>(priority);
+      const enqueueUrl = (u: string | undefined) => {
+        if (!u || queuedUrls.has(u)) return;
+        queuedUrls.add(u);
+        queued.push(u);
+      };
       const earlyRest: SfxName[] = [
+        "beast_fowl_atk",
+        "beast_fowl_hurt",
+        "beast_hoof_atk",
+        "beast_hoof_hurt",
+        "eat_bite",
         "bow_shot",
         "arrow_hit",
-        "hit_punch",
+        "beast_slime_atk",
+        "beast_slime_hurt",
+        "beast_predator_atk",
+        "beast_predator_hurt",
+        "beast_spider_atk",
+        "beast_spider_hurt",
         "slime_splat",
-        "wolf_bite",
         "wolf_death",
         "special_slam",
         "goldshot_hit",
         "chest_open",
       ];
-      for (const name of earlyRest) {
-        if (!prioritySet.has(name)) {
-          queued.push(SFX_FILES[name].urls[0]);
-          prioritySet.add(name);
-        }
-      }
-      for (const name of SFX_NAMES) {
-        if (!prioritySet.has(name)) queued.push(SFX_FILES[name].urls[0]);
-      }
+      for (const name of earlyRest) enqueueUrl(SFX_FILES[name].urls[0]);
+      for (const name of SFX_NAMES) enqueueUrl(SFX_FILES[name].urls[0]);
       let maxVariants = 1;
       for (const name of SFX_NAMES) {
         if (SFX_FILES[name].urls.length > maxVariants) maxVariants = SFX_FILES[name].urls.length;
       }
       for (let v = 1; v < maxVariants; v++) {
-        for (const name of SFX_NAMES) {
-          const url = SFX_FILES[name].urls[v];
-          if (url) queued.push(url);
-        }
+        for (const name of SFX_NAMES) enqueueUrl(SFX_FILES[name].urls[v]);
       }
 
       let idx = 0;

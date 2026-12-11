@@ -34,7 +34,7 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 - [x] **Slice 2** — Unified Touch Router, Auto-Spawning Single-Tap World Gathering & Tree Woodcutting Minigame
 - [x] **Slice 3** — `0★–3★` Corpse Chests, Animal Loot Bags & `Wood/Stone/Metal/Bronze` Masterwork Arrows
 - [x] **Slice 4** — `150`-Mob / `600`-Projectile Horde `SpriteBatch` Engine & Mobile Governor `[Experiment]`
-- [ ] **Slice 4.5** — Camp 2-Tier Button Pinning, `3s` Channeled Food Regen & `Well Fed`, Unarmed/Beast Multi-Variant SFX, `2×` Woodcutting Cut-Lines & Craft/Arrow/Scrap Sprite Refresh (`3`-Candidate Gate)
+- [x] **Slice 4.5** — Camp 2-Tier Button Pinning, `3s` Channeled Food Regen & `Well Fed`, Unarmed/Beast Multi-Variant SFX, `2×` Woodcutting Cut-Lines & Craft/Arrow/Scrap Sprite Refresh (`3`-Candidate Gate)
 - [ ] **Slice 5** — Expanded `4-Stat` + CC/Status + Parry `COUNTER!` QTE Engine, `EPB` Mobs & Telegraphed NPC Specials
 - [ ] **Slice 6** — Seamless 3-Chunk Procedural Road Treadmill, Seeded Director, Weird Deck & AFK-Safe Crossroads
 - [ ] **Slice 7** — 3D Floating Weapon Cards (`W1`/`W2` Paper-Doll Arcs) & `+1..+3` Chaos Gem Equipment Enchanting
@@ -93,7 +93,7 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 
 ---
 
-### [ ] Slice 4.5 — Camp Button Pinning, `3s` Food Regen & `Well Fed`, Unarmed/Beast SFX, `2×` Chop Lines & Craft/Scrap Sprite Refresh
+### [x] Slice 4.5 — Camp Button Pinning, `3s` Food Regen & `Well Fed`, Unarmed/Beast SFX, `2×` Chop Lines & Craft/Scrap Sprite Refresh
 - **Files:** `game/index.html`, `game/experiment/{hud,camp,state,stats,combat,audio,woodcutting,crafting,inventory}.ts`, `game/experiment/data/{loot,creatures,strings}.ts`, `game/public/{hud,craft,equipment/icons,audio}/`
 - **Deliverables:**
   1. **2-Tier Camp Popup Button Pinning & Large Skill-Slot Sizing (`index.html`, `hud.ts`):**
@@ -106,13 +106,13 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
   3. **Unarmed Metallic-SFX Removal & Multi-Variant Beast Attack/Hurt Audio (`combat.ts`, `creatures.ts`, `audio.ts`):**
      - Stop playing `weapon_swoosh` when unarmed (`!hasWeapon`); add `3` non-metallic unarmed air/cloth swing WAVs + `3` bare-fist/kick thud WAVs.
      - Add `hurtSfx?: SfxName` to `CreatureDef.combat` (throttled through `audio.ts`'s `45ms` combat voice limiter) and generate **`3`-variant round-robin `attackSfx` & `hurtSfx` pools** via PixelLab `create_sound_effect` for weaponless beast families: **Fowl** (`Chicken`), **Livestock/Boar** (`Pig`, `Boar`, `Cow`), **Predators** (`Wolf`, `Bear`), **Arachnid** (`Spider`), and **Gelatinous/Fungal** (`Slime`, `Toadstool`).
-  4. **`2×` Thicker Woodcutting Mini-Game Cut-Lines (`woodcutting.ts`):** Double the visual thickness of `#chop-pop`'s glowing target cut-lines (`~15 → ~30px` amber corridor, `2.6 → ~5.2px` animated dashed golden centerline, scaled anchor dots & directional chevron) for effortless mobile visibility.
+  4. **Rhythmic Timed Swipe-and-Hold Two-Sided Woodcutting (`woodcutting.ts`):** `2×` target line thickness (`30px` corridor, `5.2px` dashed centerline), gentle `±3°` angle variation, timed beat gauge (`1.65s` beats), **quick swipe → `0.36s` hold at the end ring** alternating trunk sides **every single chop**, and **Green** (`+2` clean) / **White** (`+1` half-good) / **Red** (`-1` chop bar Miss penalty) feedback.
   5. **Cozy Semi-Realistic Crafting Table, Arrow & Scraps Sprite Regeneration (`3`-Candidate Gate First!):**
      - Follow [PIXELLAB_PROMPTING.md](PIXELLAB_PROMPTING.md) (`warm [hue]. semi-realism. slightly desaturated colors. warm lighting.`) and **Guardrail #9**: generate and present **`3` static candidates per sprite** for owner selection **before** replacing any file in `game/public/`:
        - **Crafting Table (`2`):** `hud/craft.png` (`32×32` icon) & `craft/workbench.png` (top-down workbench surface).
        - **Arrows (`8`):** `0★` Wood, `1★` Stone, `2★` Metal, `3★` Bronze (`32×32` `ammo-arrow-0..3.png` icons + horizontal `craft/arrow-long-0..3.png` workbench sprites).
-       - **Scraps & Bronze (`8`):** `32×32` icons for `Linen Rag Scraps`, `Bound Cloth Scraps`, `Burlap Rag Scraps`, `Wood Scraps`, `Rusty Metal Scraps`, `Metal Scraps`, `Leather Scraps`, plus dedicated `Bronze` (`loot-bronze.png`, decoupled from `loot-rusty-scraps.png`).
-- **Eval checklist for owner:** Pick `1` of `3` candidates for each Craft/Arrow/Scrap sprite, test top-row `Rest/Continue` vs large bottom-row camp buttons, eat `0★–3★` foods at Camp (`3s` bar → `3s` HP/EP regen + `3★` `+10% Max HP` `Well Fed`), fight unarmed & against every beast species to verify zero metallic unarmed sounds and varied beast attack/hurt SFX, and chop a tree with `2×` thick cut-lines.
+       - **Scraps & Bronze (`7` — `Rusty Metal Scraps` retired in favor of `Stone`):** `32×32` icons for `Linen Rag` / `Bound Cloth` / `Burlap Rag` (kept), `Wood Scraps` (`A`), `Metal Scraps` (`R2-A`), `Leather Scraps` (`R2-A`), and dedicated `Bronze` (`R3-B` w/ broken armor fragments).
+- **Eval checklist for owner:** Test top-row `Rest/Continue` vs large `56px` bottom-row camp buttons, eat `0★–3★` foods at Camp (`3s` bar → `3s` HP/EP regen + `3★` `+10% Max HP` `Well Fed`), fight unarmed & against every beast species to verify zero metallic unarmed sounds and varied beast attack/hurt SFX, chop a tree with `2×` thick cut-lines, and inspect the picked Craft/Workbench/Arrow/Scrap/Bronze sprites in-game.
 
 ---
 

@@ -31,7 +31,11 @@ import {
   type Actor,
   FLASK_COST_TIERS,
   FLASK_POTENCY_TIERS,
+  FOOD_REGEN_DURATION_SEC,
   STARTER_BAG,
+  WELL_FED_DURATION_SEC,
+  applyBuff,
+  cancelEatingFood,
   clearAllBuffs,
   createRunState,
   distTo,
@@ -39,6 +43,7 @@ import {
   getDiscoveryCtx,
   getLiveHeroStats,
   handAbility,
+  hasBuff,
   isAttack,
   recalcHeroCaps,
   resetActorRuntimeState,
@@ -591,6 +596,7 @@ async function play() {
       return;
     }
     camp.closeNonBusyPopups();
+    cancelEatingFood(state);
     steerCampTarget = null;
     state.steerTarget = null;
     state.devTarget = null;
@@ -675,7 +681,10 @@ async function play() {
   hud.updateBagLabel();
   hud.updateRunHud();
 
+  let wasWellFed = false;
+
   function resetBotRun() {
+    wasWellFed = false;
     hud.hidePermadeathModal();
     hud.clearHordeStress();
     projectiles.clear();
@@ -1111,6 +1120,7 @@ async function play() {
             hero.dir = face(node.x - hero.x, node.z - hero.z);
             if (node.kind === "tree") {
               pendingGather = null;
+              cancelEatingFood(state);
               sfx.play("ui_click", 0.78);
               woodcutting.openForTree(node, hero.x);
             } else {
@@ -1449,6 +1459,109 @@ async function play() {
     }
 
     if (hero.hp > 0 && !state.paused) {
+      const nowWellFed = hasBuff(state, "well_fed");
+      if (nowWellFed !== wasWellFed) {
+        wasWellFed = nowWellFed;
+        recalcHeroCaps(state, true);
+        if (invOpen) inventory.refresh();
+      }
+
+      if (dt > 0 && state.eating) {
+        const eating = state.eating;
+        const movedDist = Math.hypot(
+          hero.x - eating.startX,
+          (hero.z - eating.startZ) * Math.SQRT1_2
+        );
+        const leftCampInPlay =
+          state.mode === "play" &&
+          ((eating.startedAtCamp && !state.atCamp) || (!state.atCamp && campDist > 115));
+        const interrupted =
+          movedDist > 2.5 ||
+          leftCampInPlay ||
+          woodcutting.isOpen() ||
+          camp.isAnyPopupBlockingSpacebar() ||
+          pendingGather !== null ||
+          state.bowShot !== null ||
+          state.pendingSpecial !== null ||
+          isAttack(hero.action);
+        if (interrupted) {
+          cancelEatingFood(state);
+        } else {
+          if (time >= eating.nextBiteAt) {
+            sfx.play("eat_bite", 0.72);
+            eating.nextBiteAt =
+              eating.nextBiteAt <= eating.startedAt + 0.2
+                ? eating.startedAt + 1.45
+                : Number.POSITIVE_INFINITY;
+          }
+          if (time - eating.startedAt >= eating.duration) {
+            const itemId = eating.itemId;
+            const slotUid = eating.slotUid;
+            state.eating = null;
+            const def = LOOT[itemId];
+            let removed = 0;
+            if (slotUid !== undefined && state.bag.findByUid(slotUid)?.id === itemId) {
+              removed = state.bag.removeByUid(slotUid, 1);
+            }
+            if (removed <= 0) {
+              removed = state.bag.removeById(itemId, 1);
+            }
+            if (removed > 0 && def?.isFood) {
+              const hpRate = def.foodRegenHpPerSec ?? 0;
+              const epRate = def.foodRegenEpPerSec ?? 0;
+              state.foodRegenHpRate = hpRate;
+              state.foodRegenEpRate = epRate;
+              state.foodRegenIcon = def.icon;
+              applyBuff(state, "food_regen", FOOD_REGEN_DURATION_SEC);
+              const grantedWellFed = Boolean(def.grantsWellFed);
+              if (grantedWellFed) {
+                applyBuff(state, "well_fed", WELL_FED_DURATION_SEC);
+                wasWellFed = true;
+                recalcHeroCaps(state, true);
+                vfx.spawnBurst(
+                  hero.x,
+                  hero.z,
+                  new Color4(1, 0.86, 0.32, 1),
+                  20,
+                  15,
+                  new Color4(0.55, 1, 0.62, 1)
+                );
+              } else {
+                vfx.spawnBurst(
+                  hero.x,
+                  hero.z,
+                  new Color4(0.46, 0.94, 0.48, 0.95),
+                  12,
+                  11,
+                  new Color4(1, 0.92, 0.55, 0.9)
+                );
+              }
+              hud.showToast(
+                STRINGS.camp.mealRegen(hpRate, epRate, grantedWellFed),
+                grantedWellFed ? 2.4 : 1.8,
+                def.icon
+              );
+              hud.updateBagLabel();
+              if (invOpen) inventory.refresh();
+            }
+          }
+        }
+      } else if (hero.hp <= 0 && state.eating) {
+        cancelEatingFood(state);
+      }
+
+      if (hasBuff(state, "food_regen")) {
+        if (state.foodRegenHpRate > 0) {
+          hero.hp = Math.min(hero.maxHp, hero.hp + state.foodRegenHpRate * dt);
+        }
+        if (state.foodRegenEpRate > 0) {
+          state.ep = Math.min(state.maxEp, state.ep + state.foodRegenEpRate * dt);
+        }
+      } else if (state.foodRegenHpRate !== 0 || state.foodRegenEpRate !== 0) {
+        state.foodRegenHpRate = 0;
+        state.foodRegenEpRate = 0;
+      }
+
       const liveRegen = getLiveHeroStats(state);
       const campFireLit = Boolean(
         state.atCamp && state.activeCampFire && state.activeCampFire.burnRemaining > 0
@@ -1459,6 +1572,8 @@ async function play() {
       if (hero.hp < hero.maxHp && (state.atCamp || time - state.lastCombat >= 4)) {
         hero.hp = Math.min(hero.maxHp, hero.hp + liveRegen.hpRegen * campMult * dt);
       }
+    } else if (hero.hp <= 0 && state.eating) {
+      cancelEatingFood(state);
     }
 
     const heroClip = hero.spec.clips[hero.action];

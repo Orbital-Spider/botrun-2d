@@ -73,6 +73,8 @@ export interface CreatureDef {
     attack2Cd?: number;
     attackSfx: SfxName;
     attackSfxVol?: number;
+    hurtSfx?: SfxName;
+    hurtSfxVol?: number;
     splatter: "blood" | "slime";
     deathVfx: "blood" | "slime" | "feathers";
     deathSplatterCount: number;
@@ -125,8 +127,8 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
     combat: {
       attackCd: 0.85,
       attack2Cd: 0.96,
-      attackSfx: "hit_punch",
-      attackSfxVol: 0.75,
+      attackSfx: "hit_unarmed",
+      attackSfxVol: 0.78,
       splatter: "blood",
       deathVfx: "blood",
       deathSplatterCount: 28,
@@ -161,8 +163,10 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
     stats: { hp: [18, 26], dmg: [1, 3], speed: [40, 46], aggro: 60, xp: [5, 7] },
     combat: {
       attackCd: 0.85,
-      attackSfx: "hit_punch",
-      attackSfxVol: 0.75,
+      attackSfx: "beast_fowl_atk",
+      attackSfxVol: 0.85,
+      hurtSfx: "beast_fowl_hurt",
+      hurtSfxVol: 0.8,
       splatter: "blood",
       deathVfx: "feathers",
       deathSplatterCount: 0,
@@ -200,8 +204,10 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
     stats: { hp: [42, 56], dmg: [4, 6], speed: [42, 48], aggro: 82, xp: [10, 13] },
     combat: {
       attackCd: 0.85,
-      attackSfx: "hit_punch",
-      attackSfxVol: 0.75,
+      attackSfx: "beast_hoof_atk",
+      attackSfxVol: 0.82,
+      hurtSfx: "beast_hoof_hurt",
+      hurtSfxVol: 0.8,
       splatter: "blood",
       deathVfx: "blood",
       deathSplatterCount: 28,
@@ -236,8 +242,10 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
     stats: { hp: [66, 86], dmg: [5, 7], speed: [34, 40], aggro: 78, xp: [13, 17] },
     combat: {
       attackCd: 1.15,
-      attackSfx: "hit_punch",
-      attackSfxVol: 0.75,
+      attackSfx: "beast_hoof_atk",
+      attackSfxVol: 0.9,
+      hurtSfx: "beast_hoof_hurt",
+      hurtSfxVol: 0.82,
       splatter: "blood",
       deathVfx: "blood",
       deathSplatterCount: 28,
@@ -272,8 +280,10 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
     stats: { hp: [74, 98], dmg: [6, 9], speed: [32, 38], aggro: 90, xp: [15, 19] },
     combat: {
       attackCd: 1.15,
-      attackSfx: "slime_splat",
-      attackSfxVol: 0.65,
+      attackSfx: "beast_slime_atk",
+      attackSfxVol: 0.82,
+      hurtSfx: "beast_slime_hurt",
+      hurtSfxVol: 0.8,
       splatter: "slime",
       deathVfx: "slime",
       deathSplatterCount: 30,
@@ -308,7 +318,10 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
     stats: { hp: [72, 96], dmg: [9, 13], speed: [62, 70], aggro: 118, xp: [19, 24] },
     combat: {
       attackCd: 0.85,
-      attackSfx: "wolf_bite",
+      attackSfx: "beast_hoof_atk",
+      attackSfxVol: 0.95,
+      hurtSfx: "beast_hoof_hurt",
+      hurtSfxVol: 0.85,
       splatter: "blood",
       deathVfx: "blood",
       deathSplatterCount: 28,
@@ -343,8 +356,10 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
     stats: { hp: [78, 104], dmg: [8, 12], speed: [38, 46], aggro: 96, xp: [20, 26] },
     combat: {
       attackCd: 0.85,
-      attackSfx: "slime_splat",
-      attackSfxVol: 0.65,
+      attackSfx: "beast_slime_atk",
+      attackSfxVol: 0.85,
+      hurtSfx: "beast_slime_hurt",
+      hurtSfxVol: 0.82,
       splatter: "slime",
       deathVfx: "slime",
       deathSplatterCount: 30,
@@ -381,7 +396,10 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
     stats: { hp: [58, 78], dmg: [10, 14], speed: [66, 74], aggro: 122, xp: [20, 25] },
     combat: {
       attackCd: 0.76,
-      attackSfx: "wolf_bite",
+      attackSfx: "beast_spider_atk",
+      attackSfxVol: 0.9,
+      hurtSfx: "beast_spider_hurt",
+      hurtSfxVol: 0.85,
       splatter: "blood",
       deathVfx: "blood",
       deathSplatterCount: 28,
@@ -415,7 +433,10 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
     stats: { hp: [62, 84], dmg: [10, 14], speed: [70, 78], aggro: 128, xp: [20, 26] },
     combat: {
       attackCd: 0.76,
-      attackSfx: "wolf_bite",
+      attackSfx: "beast_predator_atk",
+      attackSfxVol: 0.92,
+      hurtSfx: "beast_predator_hurt",
+      hurtSfxVol: 0.85,
       splatter: "blood",
       deathVfx: "blood",
       deathSplatterCount: 28,
@@ -450,7 +471,10 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
     stats: { hp: [420, 640], dmg: [32, 48], speed: [50, 58], aggro: 118, xp: [105, 145] },
     combat: {
       attackCd: 1.05,
-      attackSfx: "wolf_bite",
+      attackSfx: "beast_predator_atk",
+      attackSfxVol: 1.0,
+      hurtSfx: "beast_predator_hurt",
+      hurtSfxVol: 0.9,
       splatter: "blood",
       deathVfx: "blood",
       deathSplatterCount: 36,
@@ -486,7 +510,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       },
     },
     stats: { hp: [100, 100], dmg: [0, 0], speed: [36, 36], aggro: 0, xp: [0, 0] },
-    combat: { attackCd: 1, attackSfx: "hit_punch", splatter: "blood", deathVfx: "blood", deathSplatterCount: 0 },
+    combat: { attackCd: 1, attackSfx: "hit_unarmed", splatter: "blood", deathVfx: "blood", deathSplatterCount: 0 },
     loot: { discoveryTier: "weak", characteristic: [], woodChance: 0, grassChance: 0, bonusFeatherChance: 0 },
   },
   trader_mule: {
@@ -509,7 +533,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       },
     },
     stats: { hp: [100, 100], dmg: [0, 0], speed: [36, 36], aggro: 0, xp: [0, 0] },
-    combat: { attackCd: 1, attackSfx: "hit_punch", splatter: "blood", deathVfx: "blood", deathSplatterCount: 0 },
+    combat: { attackCd: 1, attackSfx: "hit_unarmed", splatter: "blood", deathVfx: "blood", deathSplatterCount: 0 },
     loot: { discoveryTier: "weak", characteristic: [], woodChance: 0, grassChance: 0, bonusFeatherChance: 0 },
   },
 };

@@ -40,9 +40,10 @@ export interface HeroStatInput {
   equipStats: Required<ItemStats>;
   hasWeapon: boolean;
   isDualWield: boolean;
-  /** Active temporary buffs (e.g. Boar Tusk / Shroom Cap / Flurry Haste). */
+  /** Active temporary buffs (e.g. Boar Tusk / Shroom Cap / Flurry Haste / 3★ Well Fed). */
   powerBuff?: number;
   hasteActive?: boolean;
+  wellFedActive?: boolean;
 }
 
 /**
@@ -96,6 +97,10 @@ export interface ComputedStats {
 }
 
 export const SP_PER_LEVEL = 3;
+
+export const WELL_FED_MAX_HP_MULT = 0.1;
+export const WELL_FED_HP_REGEN = 1.8;
+export const WELL_FED_EP_REGEN = 1.2;
 
 export const BASE_CORE_STATS: Readonly<CoreStatAllocation> = {
   power: 1,
@@ -185,17 +190,22 @@ export function computeHeroStats(input: HeroStatInput, extraMods?: StatModifiers
     3.2
   );
 
-  // Energy children (armor HP/EP bonuses add directly as child AddMods)
+  // Energy children (armor HP/EP bonuses add directly as child AddMods; 3★ Well Fed adds +10% MaxHP, +1.8 HPregen, +1.2 EPregen)
+  const wellFedHpMult = input.wellFedActive ? WELL_FED_MAX_HP_MULT : 0;
+  const wellFedHpRegen = input.wellFedActive ? WELL_FED_HP_REGEN : 0;
+  const wellFedEpRegen = input.wellFedActive ? WELL_FED_EP_REGEN : 0;
   const maxHp = Math.max(
     20,
-    Math.round(evalChild(90, energy, 10, (level - 1) * 8 + equipStats.hp + (add.maxHp ?? 0), mult.maxHp ?? 0))
+    Math.round(
+      evalChild(90, energy, 10, (level - 1) * 8 + equipStats.hp + (add.maxHp ?? 0), wellFedHpMult + (mult.maxHp ?? 0))
+    )
   );
   const maxEp = Math.max(
     10,
     Math.round(evalChild(44, energy, 6, (level - 1) * 3 + equipStats.ep + (add.maxEp ?? 0), mult.maxEp ?? 0))
   );
-  const hpRegen = Math.max(0, evalChild(1.2, energy, 0.55, add.hpRegen ?? 0, mult.hpRegen ?? 0));
-  const epRegen = Math.max(0, evalChild(3.0, energy, 0.65, add.epRegen ?? 0, mult.epRegen ?? 0));
+  const hpRegen = Math.max(0, evalChild(1.2, energy, 0.55, wellFedHpRegen + (add.hpRegen ?? 0), mult.hpRegen ?? 0));
+  const epRegen = Math.max(0, evalChild(3.0, energy, 0.65, wellFedEpRegen + (add.epRegen ?? 0), mult.epRegen ?? 0));
 
   // Luck children
   const dropRateMult = clamp(
