@@ -108,6 +108,46 @@ function makeDivinePillarTexture(name: string, innerCore: boolean): DynamicTextu
   return tex;
 }
 
+function makeDivineBeamTexture(name: string): DynamicTexture {
+  const tex = new DynamicTexture(name, { width: 64, height: 256 }, scene, false, Texture.BILINEAR_SAMPLINGMODE);
+  tex.hasAlpha = true;
+  const g = tex.getContext() as unknown as CanvasRenderingContext2D;
+  g.clearRect(0, 0, 64, 256);
+
+  // Horizontal golden-aura + soft warm-ivory inner core (~35% softer alpha to avoid additive whiteout)
+  const hGrad = g.createLinearGradient(0, 0, 64, 0);
+  hGrad.addColorStop(0.0, "rgba(255,205,70,0)");
+  hGrad.addColorStop(0.18, "rgba(255,212,88,0.22)");
+  hGrad.addColorStop(0.37, "rgba(255,232,145,0.50)");
+  hGrad.addColorStop(0.5, "rgba(255,252,226,0.68)");
+  hGrad.addColorStop(0.63, "rgba(255,232,145,0.50)");
+  hGrad.addColorStop(0.82, "rgba(255,212,88,0.22)");
+  hGrad.addColorStop(1.0, "rgba(255,205,70,0)");
+  g.fillStyle = hGrad;
+  g.fillRect(0, 0, 64, 256);
+
+  // Subtle vertical light shafts inside the beam core
+  g.fillStyle = "rgba(255,250,215,0.12)";
+  g.fillRect(20, 0, 4, 256);
+  g.fillRect(30, 0, 5, 256);
+  g.fillRect(41, 0, 3, 256);
+
+  // Smooth vertical feathering (zero hard top cutoff, warm base bloom meeting ground ring)
+  g.globalCompositeOperation = "destination-in";
+  const vGrad = g.createLinearGradient(0, 0, 0, 256);
+  vGrad.addColorStop(0.0, "rgba(255,255,255,0)");
+  vGrad.addColorStop(0.32, "rgba(255,255,255,0.20)");
+  vGrad.addColorStop(0.68, "rgba(255,255,255,0.74)");
+  vGrad.addColorStop(0.9, "rgba(255,255,255,1.0)");
+  vGrad.addColorStop(1.0, "rgba(255,255,255,0)");
+  g.fillStyle = vGrad;
+  g.fillRect(0, 0, 64, 256);
+  g.globalCompositeOperation = "source-over";
+
+  tex.update(true);
+  return tex;
+}
+
 function makeVolumetricMat(name: string, tex: DynamicTexture, hex: string, cullBackFaces = false): StandardMaterial {
   const mat = new StandardMaterial(name, scene);
   mat.diffuseTexture = tex;
@@ -158,13 +198,43 @@ export function createVfxSystem(state: RunState) {
   const burstPool: ParticleSystem[] = [];
   const splatterPool: ParticleSystem[] = [];
   const PARTICLE_POOL_CAP = 40;
-  const PARTICLE_POOL_MAX_IDLE = 14;
+  const PARTICLE_POOL_MAX_IDLE = 26;
+  let activeOneShotParticles = 0;
+  let crowdVisibleMobs = 0;
+
+  function setCrowdCount(visibleMobs: number) {
+    crowdVisibleMobs = visibleMobs > 0 ? visibleMobs | 0 : 0;
+  }
+
+  function getCrowdCount(): number {
+    return crowdVisibleMobs;
+  }
+
+  function getCrowdParticleScale(): number {
+    if (crowdVisibleMobs <= 18) return 1.0;
+    if (crowdVisibleMobs <= 60) return 0.6;
+    return 0.32;
+  }
+
+  function shouldSkipFodderParticles(rawCount: number, priority: boolean): boolean {
+    if (crowdVisibleMobs < 60) return false;
+    if (activeOneShotParticles < PARTICLE_POOL_MAX_IDLE) return false;
+    if (!priority && rawCount < 16) return true;
+    // Hard safety valve during 150-mob AoE frames so overflow ParticleSystems never spike allocation/GC
+    if (!priority && activeOneShotParticles >= PARTICLE_POOL_MAX_IDLE + 12) return true;
+    return false;
+  }
 
   function startOneShotParticles(ps: ParticleSystem, count: number, returnPool?: ParticleSystem[]) {
     ps.updateSpeed = 1 / 60;
     ps.manualEmitCount = count;
     ps.targetStopDuration = 0.04;
+    let ended = false;
+    activeOneShotParticles++;
     ps.onAnimationEnd = () => {
+      if (ended) return;
+      ended = true;
+      if (activeOneShotParticles > 0) activeOneShotParticles--;
       if (returnPool && returnPool.length < PARTICLE_POOL_MAX_IDLE) {
         returnPool.push(ps);
       } else {
@@ -247,10 +317,24 @@ export function createVfxSystem(state: RunState) {
     activeFlashes.push({ mesh, mat, born: state.time + delay, dur, baseSize: size, maxScale, rotSpeed });
   }
 
+  type FloatingTextKind = "normal" | "gold" | "crit" | "heal" | "hurt";
+
   interface CombatText3D {
     mesh: Mesh;
     mat: StandardMaterial;
     tex: DynamicTexture;
+    kind: FloatingTextKind;
+    mergeTarget: object | null;
+    calloutText: string | null;
+    cellKey: number;
+    originX: number;
+    originZ: number;
+    accumAmount: number;
+    lastMergeAt: number;
+    firstBorn: number;
+    mergeCount: number;
+    blockedPrefix: boolean;
+    dirty: boolean;
     born: number;
     dur: number;
     x: number;
@@ -266,10 +350,146 @@ export function createVfxSystem(state: RunState) {
   }
   const activeCombatTexts: CombatText3D[] = [];
   const combatTextPool: { mesh: Mesh; mat: StandardMaterial; tex: DynamicTexture }[] = [];
-  const TEXT_TEX_W = 320;
-  const TEXT_TEX_H = 112;
+  const MAX_ACTIVE_COMBAT_TEXTS = 24;
+  const TEXT_MERGE_WINDOW_CALM = 0.15;
+  const TEXT_MERGE_WINDOW_CROWD = 0.28;
+  const CALLOUT_MERGE_WINDOW = 0.38;
+  const MAX_TEXT_UPLOADS_PER_FRAME_HORDE = 3;
+  const TEXT_TEX_W = 192;
+  const TEXT_TEX_H = 64;
   const TEXT_BASE_W = 108;
   const TEXT_BASE_H = TEXT_BASE_W * (TEXT_TEX_H / TEXT_TEX_W);
+
+  let textUploadsThisFrame = 0;
+  let lastTextUploadFrameTime = -1;
+
+  function syncTextUploadFrameBudget() {
+    if (state.time !== lastTextUploadFrameTime) {
+      lastTextUploadFrameTime = state.time;
+      textUploadsThisFrame = 0;
+    }
+  }
+
+  function canUploadDynamicText(): boolean {
+    syncTextUploadFrameBudget();
+    return crowdVisibleMobs <= 30 || textUploadsThisFrame < MAX_TEXT_UPLOADS_PER_FRAME_HORDE;
+  }
+
+  const RE_NEG_DMG = /^-(\d+)$/;
+  const RE_BANG_DMG = /^(\d+)!$/;
+  const RE_BLK_DMG = /^BLK\s+-(\d+)$/;
+
+  function getActiveTextCount(): number {
+    return activeCombatTexts.length;
+  }
+
+  function combatTextKindRank(kind: FloatingTextKind): number {
+    if (kind === "crit") return 3;
+    if (kind === "gold") return 2;
+    return 1;
+  }
+
+  function xzCellKey(wx: number, wz: number): number {
+    const cx = Math.floor(wx / 16);
+    const cz = Math.floor(wz / 16);
+    return ((cx + 32768) & 0xffff) | (((cz + 32768) & 0xffff) << 16);
+  }
+
+  function parseDamageAmount(
+    text: string,
+    kind: FloatingTextKind,
+    rawAmount?: number
+  ): { amount: number; blocked: boolean } | null {
+    if (kind === "heal") return null;
+    if (rawAmount !== undefined) {
+      if (!Number.isFinite(rawAmount) || rawAmount <= 0) return null;
+      return { amount: Math.max(1, Math.round(rawAmount)), blocked: text.startsWith("BLK ") };
+    }
+    let m = RE_NEG_DMG.exec(text);
+    if (m) return { amount: Number(m[1]), blocked: false };
+    m = RE_BANG_DMG.exec(text);
+    if (m) return { amount: Number(m[1]), blocked: false };
+    m = RE_BLK_DMG.exec(text);
+    if (m) return { amount: Number(m[1]), blocked: true };
+    return null;
+  }
+
+  function formatMergedDamageText(ct: CombatText3D): string {
+    return ct.kind === "crit" || ct.kind === "gold"
+      ? `${ct.accumAmount}!`
+      : ct.kind === "hurt" && ct.blockedPrefix
+        ? `BLK -${ct.accumAmount}`
+        : `-${ct.accumAmount}`;
+  }
+
+  function drawCombatTextTexture(tex: DynamicTexture, text: string, kind: FloatingTextKind, countBudget = true) {
+    if (countBudget) {
+      syncTextUploadFrameBudget();
+      textUploadsThisFrame++;
+    }
+    const g = tex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(0, 0, TEXT_TEX_W, TEXT_TEX_H);
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.lineJoin = "round";
+
+    // Proportional 0.6x font & stroke sizes for 192x64 upload texture (identical rendered size at TEXT_BASE_W = 108)
+    const fontSize = kind === "crit" ? 41 : kind === "gold" ? 35 : kind === "heal" || kind === "hurt" ? 31 : 30;
+    g.font = `600 ${fontSize}px system-ui, sans-serif`;
+
+    if (kind === "crit") {
+      g.strokeStyle = "rgba(255,90,31,0.42)";
+      g.lineWidth = 9;
+      g.strokeText(text, TEXT_TEX_W / 2, TEXT_TEX_H / 2);
+      g.strokeStyle = "#4a0a00";
+      g.lineWidth = 5.5;
+      g.fillStyle = "#ffbe3b";
+    } else if (kind === "gold") {
+      g.strokeStyle = "rgba(255,210,63,0.38)";
+      g.lineWidth = 8;
+      g.strokeText(text, TEXT_TEX_W / 2, TEXT_TEX_H / 2);
+      g.strokeStyle = "#4d2800";
+      g.lineWidth = 5;
+      g.fillStyle = "#ffea66";
+    } else if (kind === "heal") {
+      g.strokeStyle = "#08290e";
+      g.lineWidth = 4.2;
+      g.fillStyle = "#74f788";
+    } else if (kind === "hurt") {
+      g.strokeStyle = "#2b0704";
+      g.lineWidth = 4.2;
+      g.fillStyle = "#ff7b6b";
+    } else {
+      g.strokeStyle = "#000000";
+      g.lineWidth = 4.2;
+      g.fillStyle = "#fff8e6";
+    }
+    g.strokeText(text, TEXT_TEX_W / 2, TEXT_TEX_H / 2);
+    g.fillText(text, TEXT_TEX_W / 2, TEXT_TEX_H / 2);
+    tex.update(true);
+  }
+
+  // Pre-baked static callout textures for high-frequency "DODGE" & "MISS" (zero gl.texImage2D per hit!)
+  const staticCalloutTextures: Record<string, DynamicTexture> = {};
+  for (const label of ["DODGE", "MISS"]) {
+    const tex = new DynamicTexture(
+      `StaticCallout_${label}`,
+      { width: TEXT_TEX_W, height: TEXT_TEX_H },
+      scene,
+      false,
+      Texture.BILINEAR_SAMPLINGMODE
+    );
+    tex.hasAlpha = true;
+    drawCombatTextTexture(tex, label, "normal", false);
+    staticCalloutTextures[label] = tex;
+  }
+
+  function bindCombatTextTex(mat: StandardMaterial, tex: DynamicTexture) {
+    if (mat.diffuseTexture !== tex) {
+      mat.diffuseTexture = tex;
+      mat.opacityTexture = tex;
+    }
+  }
 
   function acquireCombatText(): { mesh: Mesh; mat: StandardMaterial; tex: DynamicTexture } {
     const recycled = combatTextPool.pop();
@@ -303,53 +523,169 @@ export function createVfxSystem(state: RunState) {
     wy: number,
     wz: number,
     text: string,
-    kind: "normal" | "gold" | "crit" | "heal" | "hurt" = "normal"
+    kind: FloatingTextKind = "normal",
+    mergeTarget?: object,
+    rawAmount?: number
   ) {
-    if (activeCombatTexts.length >= 14) {
+    const now = state.time;
+    const targetRef = mergeTarget ?? null;
+    const staticTex = kind === "normal" ? staticCalloutTextures[text] : undefined;
+
+    // 0.38s in-place coalescing for static "DODGE" / "MISS" callouts (zero gl.texImage2D upload & zero stacking)
+    if (staticTex) {
+      const cellKey = xzCellKey(wx, wz);
+      for (let i = activeCombatTexts.length - 1; i >= 0; i--) {
+        const ct = activeCombatTexts[i];
+        if (ct.calloutText !== text) continue;
+        if (now < ct.lastMergeAt || now - ct.lastMergeAt > CALLOUT_MERGE_WINDOW) continue;
+        const matched =
+          targetRef && ct.mergeTarget
+            ? ct.mergeTarget === targetRef
+            : ct.cellKey === cellKey || (Math.abs(wx - ct.originX) <= 20 && Math.abs(wz - ct.originZ) <= 20);
+        if (!matched) continue;
+
+        if (!ct.mergeTarget && targetRef) ct.mergeTarget = targetRef;
+        const elapsedSinceFirst = Math.max(0, now - ct.firstBorn);
+        ct.born = now;
+        ct.lastMergeAt = now;
+        ct.mergeCount++;
+        ct.dur = Math.max(0.42, 0.85 - Math.min(0.4, elapsedSinceFirst * 0.35));
+        ct.peakScale = Math.min(1.38, ct.peakScale + 0.05);
+        ct.x = ct.x * 0.6 + (wx + (Math.random() - 0.5) * 6) * 0.4;
+        ct.z = ct.z * 0.6 + (wz - 8) * 0.4;
+        ct.vy = Math.max(ct.vy, 48);
+        ct.originX = wx;
+        ct.originZ = wz;
+        ct.cellKey = cellKey;
+        ct.mesh.position.set(ct.x, ct.y, ct.z);
+        ct.mat.alpha = 1;
+        return;
+      }
+
+      if (activeCombatTexts.length >= MAX_ACTIVE_COMBAT_TEXTS) {
+        const oldest = activeCombatTexts.shift()!;
+        oldest.mergeTarget = null;
+        oldest.calloutText = null;
+        oldest.dirty = false;
+        oldest.mesh.isVisible = false;
+        combatTextPool.push({ mesh: oldest.mesh, mat: oldest.mat, tex: oldest.tex });
+      }
+      const { mesh, mat, tex } = acquireCombatText();
+      bindCombatTextTex(mat, staticTex);
+      mat.alpha = 1;
+
+      textArcSide = -textArcSide;
+      const side = textArcSide;
+      const vx = side * (32 + Math.random() * 24);
+      const vz = (Math.random() - 0.35) * 24;
+      const vy = 98 + Math.random() * 16;
+      const startX = wx + side * 8;
+      const startY = height(wx, wz) + Math.max(24, wy * 0.62);
+      const startZ = wz - 8;
+      mesh.position.set(startX, startY, startZ);
+      mesh.scaling.set(0.4, 0.4, 1);
+
+      activeCombatTexts.push({
+        mesh,
+        mat,
+        tex,
+        kind: "normal",
+        mergeTarget: targetRef,
+        calloutText: text,
+        cellKey,
+        originX: wx,
+        originZ: wz,
+        accumAmount: 0,
+        lastMergeAt: now,
+        firstBorn: now,
+        mergeCount: 0,
+        blockedPrefix: false,
+        dirty: false,
+        born: now,
+        dur: 0.85,
+        x: startX,
+        y: startY,
+        z: startZ,
+        vx,
+        vy,
+        vz,
+        gravity: -215,
+        sizeMult: 1,
+        peakScale: 1.15,
+        tilt: side * -0.07,
+      });
+      return;
+    }
+
+    const parsed = parseDamageAmount(text, kind, rawAmount);
+    const cellKey = parsed ? xzCellKey(wx, wz) : 0;
+    const mergeWindow = crowdVisibleMobs > 18 ? TEXT_MERGE_WINDOW_CROWD : TEXT_MERGE_WINDOW_CALM;
+
+    // 0.15s (0.28s in crowds) per-target multi-hit merge (in-place redraw, zero new plane allocation)
+    if (parsed) {
+      const isHurt = kind === "hurt";
+      for (let i = activeCombatTexts.length - 1; i >= 0; i--) {
+        const ct = activeCombatTexts[i];
+        if (ct.accumAmount <= 0) continue;
+        if ((ct.kind === "hurt") !== isHurt) continue;
+        if (now < ct.lastMergeAt || now - ct.lastMergeAt > mergeWindow) continue;
+        const matched =
+          targetRef && ct.mergeTarget
+            ? ct.mergeTarget === targetRef
+            : ct.cellKey === cellKey;
+        if (!matched) continue;
+
+        if (!ct.mergeTarget && targetRef) ct.mergeTarget = targetRef;
+        ct.accumAmount += parsed.amount;
+        if (isHurt) {
+          ct.blockedPrefix = ct.blockedPrefix && parsed.blocked;
+        } else if (combatTextKindRank(kind) > combatTextKindRank(ct.kind)) {
+          ct.kind = kind;
+        }
+        bindCombatTextTex(ct.mat, ct.tex);
+        if (canUploadDynamicText()) {
+          drawCombatTextTexture(ct.tex, formatMergedDamageText(ct), ct.kind);
+          ct.dirty = false;
+        } else {
+          // Defer redraw to next frame so gl.texImage2D stays <= 3/frame during 30+ hordes
+          ct.dirty = true;
+        }
+
+        ct.sizeMult = ct.kind === "crit" ? 138 / TEXT_BASE_W : ct.kind === "gold" ? 123 / TEXT_BASE_W : 1;
+        const baseDur = ct.kind === "crit" ? 1.05 : 0.9;
+        const elapsedSinceFirst = Math.max(0, now - ct.firstBorn);
+        ct.born = now;
+        ct.lastMergeAt = now;
+        ct.mergeCount++;
+        ct.dur = Math.max(0.42, baseDur - Math.min(0.45, elapsedSinceFirst * 0.4));
+        const basePeak = ct.kind === "crit" ? 1.48 : ct.kind === "gold" ? 1.24 : 1.15;
+        ct.peakScale = Math.min(1.8, Math.max(ct.peakScale, basePeak) + 0.08);
+        ct.x = ct.x * 0.65 + (wx + (Math.random() - 0.5) * 6) * 0.35;
+        ct.z = ct.z * 0.65 + (wz - 8) * 0.35;
+        ct.vy = Math.max(ct.vy, 54);
+        ct.originX = wx;
+        ct.originZ = wz;
+        ct.cellKey = cellKey;
+        ct.mesh.position.set(ct.x, ct.y, ct.z);
+        ct.mat.alpha = 1;
+        return;
+      }
+    }
+
+    // Cap gl.texImage2D dynamic text uploads to <= 3 per frame during 30+ mob crowds
+    if (!canUploadDynamicText()) return;
+
+    if (activeCombatTexts.length >= MAX_ACTIVE_COMBAT_TEXTS) {
       const oldest = activeCombatTexts.shift()!;
+      oldest.mergeTarget = null;
+      oldest.calloutText = null;
+      oldest.dirty = false;
       oldest.mesh.isVisible = false;
       combatTextPool.push({ mesh: oldest.mesh, mat: oldest.mat, tex: oldest.tex });
     }
     const { mesh, mat, tex } = acquireCombatText();
-    const g = tex.getContext() as unknown as CanvasRenderingContext2D;
-    g.clearRect(0, 0, TEXT_TEX_W, TEXT_TEX_H);
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.lineJoin = "round";
-
-    const fontSize = kind === "crit" ? 68 : kind === "gold" ? 58 : kind === "heal" || kind === "hurt" ? 52 : 50;
-    g.font = `600 ${fontSize}px system-ui, sans-serif`;
-
-    if (kind === "crit") {
-      g.strokeStyle = "rgba(255,90,31,0.42)";
-      g.lineWidth = 15;
-      g.strokeText(text, TEXT_TEX_W / 2, TEXT_TEX_H / 2);
-      g.strokeStyle = "#4a0a00";
-      g.lineWidth = 9;
-      g.fillStyle = "#ffbe3b";
-    } else if (kind === "gold") {
-      g.strokeStyle = "rgba(255,210,63,0.38)";
-      g.lineWidth = 13;
-      g.strokeText(text, TEXT_TEX_W / 2, TEXT_TEX_H / 2);
-      g.strokeStyle = "#4d2800";
-      g.lineWidth = 8;
-      g.fillStyle = "#ffea66";
-    } else if (kind === "heal") {
-      g.strokeStyle = "#08290e";
-      g.lineWidth = 7;
-      g.fillStyle = "#74f788";
-    } else if (kind === "hurt") {
-      g.strokeStyle = "#2b0704";
-      g.lineWidth = 7;
-      g.fillStyle = "#ff7b6b";
-    } else {
-      g.strokeStyle = "#000000";
-      g.lineWidth = 7;
-      g.fillStyle = "#fff8e6";
-    }
-    g.strokeText(text, TEXT_TEX_W / 2, TEXT_TEX_H / 2);
-    g.fillText(text, TEXT_TEX_W / 2, TEXT_TEX_H / 2);
-    tex.update(true);
+    bindCombatTextTex(mat, tex);
+    drawCombatTextTexture(tex, text, kind);
 
     const sizeMult = kind === "crit" ? 138 / TEXT_BASE_W : kind === "gold" ? 123 / TEXT_BASE_W : 1;
     mat.alpha = 1;
@@ -369,7 +705,19 @@ export function createVfxSystem(state: RunState) {
       mesh,
       mat,
       tex,
-      born: state.time,
+      kind,
+      mergeTarget: parsed ? targetRef : null,
+      calloutText: null,
+      cellKey,
+      originX: wx,
+      originZ: wz,
+      accumAmount: parsed ? parsed.amount : 0,
+      lastMergeAt: now,
+      firstBorn: now,
+      mergeCount: 0,
+      blockedPrefix: parsed ? parsed.blocked : false,
+      dirty: false,
+      born: now,
       dur: kind === "crit" ? 1.05 : 0.9,
       x: startX,
       y: startY,
@@ -665,7 +1013,9 @@ export function createVfxSystem(state: RunState) {
     activeSwooshes.push({ mesh, mat, born: state.time + delay, dur, spinSpeed: spin, baseScale: s, flipY: 1 });
   }
 
-  function spawnBurst(x: number, z: number, color: Color4, count = 18, radius = 16, secondary?: Color4) {
+  function spawnBurst(x: number, z: number, color: Color4, count = 18, radius = 16, secondary?: Color4, priority = false) {
+    if (shouldSkipFodderParticles(count, priority)) return;
+    const scaledCount = Math.min(PARTICLE_POOL_CAP, Math.max(2, Math.round(count * getCrowdParticleScale())));
     const ps = acquirePooledParticles("Burst", glint, burstPool);
     (ps.emitter as InstanceType<typeof V>).set(x, height(x, z) + 16, z - 2);
     ps.minEmitBox.set(-radius * 0.35, -3, -2);
@@ -684,10 +1034,12 @@ export function createVfxSystem(state: RunState) {
     else ps.color2.set(1, 1, 0.92, 1);
     ps.colorDead.set(color.r, color.g, color.b, 0);
     ps.blendMode = ParticleSystem.BLENDMODE_ADD;
-    startOneShotParticles(ps, Math.min(PARTICLE_POOL_CAP, count), burstPool);
+    startOneShotParticles(ps, scaledCount, burstPool);
   }
 
-  function spawnSplatter(x: number, z: number, kind: "blood" | "slime", count = 24, power = 1) {
+  function spawnSplatter(x: number, z: number, kind: "blood" | "slime", count = 24, power = 1, priority = false) {
+    if (shouldSkipFodderParticles(count, priority)) return;
+    const scaledCount = Math.min(PARTICLE_POOL_CAP, Math.max(2, Math.round(count * getCrowdParticleScale())));
     const ps = acquirePooledParticles("Splatter", dropTex, splatterPool);
     (ps.emitter as InstanceType<typeof V>).set(x, height(x, z) + 14, z - 1.5);
     ps.minEmitBox.set(-5, -2, -2);
@@ -711,7 +1063,7 @@ export function createVfxSystem(state: RunState) {
       ps.colorDead.set(0.32, 0.02, 0.02, 0);
     }
     ps.blendMode = ParticleSystem.BLENDMODE_STANDARD;
-    startOneShotParticles(ps, Math.min(PARTICLE_POOL_CAP, count), splatterPool);
+    startOneShotParticles(ps, scaledCount, splatterPool);
   }
 
   function spawnGoldShotChargeVfx(x: number, z: number) {
@@ -746,7 +1098,7 @@ export function createVfxSystem(state: RunState) {
     spawnFlashCard(x, y + 20, z + 0.1, 25, 0.25, "#fff275", 1.22, Math.PI / 4, -2.4);
     spawnFlashCard(x, y + 20, z + 0.2, 31, 0.32, "#f7b529", 1.28, Math.PI / 8, 1.5);
     spawnFlashCard(x, y + 1.2, z, 24, 0.26, "#ffe46b", 1.45, 0, -1.8, true);
-    spawnBurst(x, z, new Color4(1, 0.85, 0.16, 1), 32, 16, new Color4(1, 1, 1, 1));
+    spawnBurst(x, z, new Color4(1, 0.85, 0.16, 1), 32, 16, new Color4(1, 1, 1, 1), true);
     state.shakeMag = Math.max(state.shakeMag, 2.2);
   }
 
@@ -919,6 +1271,7 @@ export function createVfxSystem(state: RunState) {
     state.shakeMag = Math.max(state.shakeMag, gsTriggered ? 3.6 : 2.6);
   }
 
+  // Full 3D volumetric cylinder pillars for normal level-ups + single lightweight 2D quad fallback ONLY during rapid multi-leveling
   const lvlOuterTex = makeDivinePillarTexture("LvlOuterPillarTex", false);
   const lvlCoreTex = makeDivinePillarTexture("LvlCorePillarTex", true);
   const sharedLvlOuterMat = makeVolumetricMat("LvlOuterPillarMat", lvlOuterTex, "#ffcf4a", true);
@@ -927,6 +1280,12 @@ export function createVfxSystem(state: RunState) {
 
   const LVL_PILLAR_H = 380;
   const MAX_CONCURRENT_LVL_PILLARS = 4;
+
+  const lvlBeamTex = makeDivineBeamTexture("LvlBeamTex");
+  const sharedLvlBeamMat = makeVolumetricMat("LvlBeamMat", lvlBeamTex, "#ffe28a", false);
+  const LVL_BEAM_W = 18;
+  const LVL_BEAM_H = 220;
+  const LVL_BEAM_INV_SLOPE = 1 / Math.SQRT1_2;
 
   interface LvlPillarMeshSet {
     outerCyl: Mesh;
@@ -947,7 +1306,59 @@ export function createVfxSystem(state: RunState) {
   const activeLvlPillars: LvlPillarAnim[] = [];
   const lvlPillarPool: LvlPillarMeshSet[] = [];
   const scheduledLvlCasts: { at: number; index: number; total: number; ox: number; oz: number }[] = [];
+
+  // Single lightweight 2D quad + ring enabled ONLY when rapid multi-leveling is detected
+  const fastBeamMesh = MeshBuilder.CreatePlane("FastLevelUpBeam", { width: LVL_BEAM_W, height: LVL_BEAM_H }, scene);
+  fastBeamMesh.material = sharedLvlBeamMat;
+  fastBeamMesh.isPickable = false;
+  fastBeamMesh.isVisible = false;
+  fastBeamMesh.setEnabled(false);
+  const fastRingMesh = makeGroundRing("FastLevelUpRing", "#ffe87a", 7.2);
+  fastRingMesh.setEnabled(false);
+  let fastLvlAnim: { born: number; dur: number } | null = null;
+
   let graceAnim: { born: number; dur: number; landed: boolean; wx: number; wz: number } | null = null;
+
+  // Non-reflowing rAF screen overlay pulse (replaces synchronous `offsetHeight` layout thrash)
+  let smiteFlashRaf1 = 0;
+  let smiteFlashRaf2 = 0;
+  let lastSmiteFlashAt = -10;
+  let graceFlashRaf1 = 0;
+  let graceFlashRaf2 = 0;
+
+  function pulseScreenOverlay(el: HTMLElement, peakOpacity: number, fadeSec: number, isSmite: boolean) {
+    if (isSmite) {
+      if (smiteFlashRaf1) { cancelAnimationFrame(smiteFlashRaf1); smiteFlashRaf1 = 0; }
+      if (smiteFlashRaf2) { cancelAnimationFrame(smiteFlashRaf2); smiteFlashRaf2 = 0; }
+    } else {
+      if (graceFlashRaf1) { cancelAnimationFrame(graceFlashRaf1); graceFlashRaf1 = 0; }
+      if (graceFlashRaf2) { cancelAnimationFrame(graceFlashRaf2); graceFlashRaf2 = 0; }
+    }
+    el.style.transition = "none";
+    el.style.opacity = String(peakOpacity);
+    const r1 = requestAnimationFrame(() => {
+      if (isSmite) smiteFlashRaf1 = 0;
+      else graceFlashRaf1 = 0;
+      const r2 = requestAnimationFrame(() => {
+        if (isSmite) smiteFlashRaf2 = 0;
+        else graceFlashRaf2 = 0;
+        el.style.transition = `opacity ${fadeSec}s ease-out`;
+        el.style.opacity = "0";
+      });
+      if (isSmite) smiteFlashRaf2 = r2;
+      else graceFlashRaf2 = r2;
+    });
+    if (isSmite) smiteFlashRaf1 = r1;
+    else graceFlashRaf1 = r1;
+  }
+
+  function triggerSmiteOverlayPulse(peakOpacity: number, fadeSec: number) {
+    if (crowdVisibleMobs > 24) return;
+    if (state.time < lastSmiteFlashAt) lastSmiteFlashAt = -10;
+    if (state.time - lastSmiteFlashAt < 1.0) return;
+    lastSmiteFlashAt = state.time;
+    pulseScreenOverlay(smiteFlashEl, peakOpacity, fadeSec, true);
+  }
 
   function acquireLvlPillarSet(): LvlPillarMeshSet {
     const recycled = lvlPillarPool.pop();
@@ -1014,15 +1425,40 @@ export function createVfxSystem(state: RunState) {
     });
   }
 
+  function hideFastLvlQuad() {
+    fastLvlAnim = null;
+    fastBeamMesh.isVisible = false;
+    fastRingMesh.isVisible = false;
+    fastBeamMesh.setEnabled(false);
+    fastRingMesh.setEnabled(false);
+  }
+
+  let lastLevelUpAt = -20;
+  let fastLevelStreak = 0;
+  let lastFastLevelSfxAt = -20;
+
   function clearLevelUpVfx() {
     scheduledLvlCasts.length = 0;
     while (activeLvlPillars.length) releaseLvlPillar(activeLvlPillars.pop()!);
+    hideFastLvlQuad();
+    if (smiteFlashRaf1) { cancelAnimationFrame(smiteFlashRaf1); smiteFlashRaf1 = 0; }
+    if (smiteFlashRaf2) { cancelAnimationFrame(smiteFlashRaf2); smiteFlashRaf2 = 0; }
+    lastSmiteFlashAt = -10;
+    lastLevelUpAt = -20;
+    fastLevelStreak = 0;
+    lastFastLevelSfxAt = -20;
+    smiteFlashEl.style.transition = "none";
+    smiteFlashEl.style.opacity = "0";
   }
 
   function clearGraceReviveVfx() {
     graceAnim = null;
     graceRedRing.isVisible = false;
     graceFeatherEl.hidden = true;
+    if (graceFlashRaf1) { cancelAnimationFrame(graceFlashRaf1); graceFlashRaf1 = 0; }
+    if (graceFlashRaf2) { cancelAnimationFrame(graceFlashRaf2); graceFlashRaf2 = 0; }
+    graceFlashEl.style.transition = "none";
+    graceFlashEl.style.opacity = "0";
   }
 
   function spawnOneLevelUpPillar(ox: number, oz: number, castIndex: number) {
@@ -1044,23 +1480,59 @@ export function createVfxSystem(state: RunState) {
     if (castIndex === 0) {
       sfx.play("level_holy");
       sfx.play("level_choir");
-      smiteFlashEl.style.transition = "none";
-      smiteFlashEl.style.opacity = "0.22";
-      void smiteFlashEl.offsetHeight;
-      smiteFlashEl.style.transition = "opacity 0.7s ease-out";
-      smiteFlashEl.style.opacity = "0";
+      triggerSmiteOverlayPulse(0.22, 0.7);
       spawnFloatingText(state.hero.x, 54, state.hero.z, `LEVEL ${state.level}!`, "crit");
     }
     state.shakeMag = Math.max(state.shakeMag, 1.8);
   }
 
-  function triggerLevelUpVfx(reachedLevel: number) {
-    const count = Math.max(1, Math.min(6, reachedLevel));
+  function triggerFastLevelQuad() {
+    // Cancel/recycle full 3D cylinders when switching into rapid multi-leveling single-quad mode
+    scheduledLvlCasts.length = 0;
+    while (activeLvlPillars.length) releaseLvlPillar(activeLvlPillars.pop()!);
+
+    fastBeamMesh.setEnabled(true);
+    fastBeamMesh.isVisible = true;
+    fastRingMesh.setEnabled(true);
+    fastRingMesh.isVisible = true;
+    fastLvlAnim = { born: state.time, dur: 0.68 };
+
+    if (state.time - lastFastLevelSfxAt >= 0.36) {
+      lastFastLevelSfxAt = state.time;
+      sfx.play("level_holy", 0.85);
+      sfx.play("equip_gear", 0.62);
+    }
+    spawnFloatingText(state.hero.x, 54, state.hero.z, `LEVEL ${state.level}!`, "crit");
+  }
+
+  function triggerLevelUpVfx(levelsGained = 1) {
+    const now = state.time;
+    if (now < lastLevelUpAt) {
+      lastLevelUpAt = -20;
+      fastLevelStreak = 0;
+    }
+    const dtSinceLast = now - lastLevelUpAt;
+    if (dtSinceLast <= 4.5) {
+      fastLevelStreak += Math.max(1, levelsGained | 0);
+    } else {
+      fastLevelStreak = Math.max(0, (levelsGained | 0) - 1);
+    }
+    lastLevelUpAt = now;
+
+    // Fast-Leveling Detector: ONLY switch to the single lightweight 2D quad when rapid multi-leveling occurs
+    // (multiple level-ups within 4.5s or gaining 2+ levels in a single burst). Normal level-ups keep the full 3D cylinders!
+    if (fastLevelStreak >= 2 || levelsGained >= 2) {
+      triggerFastLevelQuad();
+      return;
+    }
+
+    hideFastLvlQuad();
+    const count = Math.max(1, Math.min(6, state.level));
     for (let i = 0; i < count; i++) {
       const ang = (i / Math.max(1, count - 1)) * Math.PI * 2 + Math.random() * 0.4;
       const dist = i === 0 ? 0 : 4 + (i % 3) * 2.5;
       scheduledLvlCasts.push({
-        at: state.time + i * 0.22,
+        at: now + i * 0.22,
         index: i,
         total: count,
         ox: Math.cos(ang) * dist,
@@ -1074,25 +1546,17 @@ export function createVfxSystem(state: RunState) {
     graceRedRing.isVisible = true;
     graceFeatherEl.hidden = false;
     state.shakeMag = Math.max(state.shakeMag, 4.0);
-    graceFlashEl.style.transition = "none";
-    graceFlashEl.style.opacity = "0.86";
-    void graceFlashEl.offsetHeight;
-    graceFlashEl.style.transition = "opacity 0.9s ease-out";
-    graceFlashEl.style.opacity = "0";
+    pulseScreenOverlay(graceFlashEl, 0.86, 0.9, false);
     const y = height(state.hero.x, state.hero.z);
     spawnFlashCard(state.hero.x, y + 22, state.hero.z, 26, 0.42, "#ff3636", 1.5, 0, 2.2);
     spawnFlashCard(state.hero.x, y + 22, state.hero.z + 0.1, 34, 0.52, "#ff7878", 1.6, Math.PI / 4, -1.7);
     spawnFlashCard(state.hero.x, y + 1.2, state.hero.z, 32, 0.55, "#e61919", 1.75, 0, 1.4, true);
-    spawnBurst(state.hero.x, state.hero.z, new Color4(1, 0.16, 0.16, 1), 40, 24, new Color4(1, 0.52, 0.42, 1));
+    spawnBurst(state.hero.x, state.hero.z, new Color4(1, 0.16, 0.16, 1), 40, 24, new Color4(1, 0.52, 0.42, 1), true);
     spawnFloatingText(state.hero.x, 48, state.hero.z, "GRACE!", "hurt");
   }
 
   function triggerSmiteScreenFlash() {
-    smiteFlashEl.style.transition = "none";
-    smiteFlashEl.style.opacity = "0.92";
-    void smiteFlashEl.offsetHeight;
-    smiteFlashEl.style.transition = "opacity 0.55s ease-out";
-    smiteFlashEl.style.opacity = "0";
+    triggerSmiteOverlayPulse(0.92, 0.55);
   }
 
   function prewarmVfx(): () => void {
@@ -1113,6 +1577,11 @@ export function createVfxSystem(state: RunState) {
     warmPillar.outerCyl.visibility = 0.01;
     warmPillar.coreCyl.visibility = 0.01;
     warmPillar.flareCone.visibility = 0.01;
+    fastBeamMesh.setEnabled(true);
+    fastBeamMesh.isVisible = true;
+    fastBeamMesh.position.set(state.hero.x, LVL_BEAM_H * LVL_BEAM_INV_SLOPE * 0.5, state.hero.z);
+    fastBeamMesh.scaling.set(1, LVL_BEAM_INV_SLOPE, 1);
+    fastBeamMesh.visibility = 0.01;
     return () => {
       warmText.mesh.isVisible = false;
       combatTextPool.push(warmText);
@@ -1121,6 +1590,7 @@ export function createVfxSystem(state: RunState) {
       warmSwoosh.mesh.isVisible = false;
       swooshPool.push(warmSwoosh);
       releaseLvlPillar(warmPillar);
+      hideFastLvlQuad();
     };
   }
 
@@ -1224,19 +1694,28 @@ export function createVfxSystem(state: RunState) {
       const ct = activeCombatTexts[i];
       const age = (time - ct.born) / ct.dur;
       if (age >= 1) {
+        ct.mergeTarget = null;
+        ct.calloutText = null;
+        ct.dirty = false;
         ct.mesh.isVisible = false;
         combatTextPool.push({ mesh: ct.mesh, mat: ct.mat, tex: ct.tex });
         activeCombatTexts.splice(i, 1);
       } else {
+        if (ct.dirty && canUploadDynamicText()) {
+          bindCombatTextTex(ct.mat, ct.tex);
+          drawCombatTextTexture(ct.tex, formatMergedDamageText(ct), ct.kind);
+          ct.dirty = false;
+        }
         ct.vy += ct.gravity * dt;
         ct.x += ct.vx * dt;
         ct.y += ct.vy * dt;
         ct.z += ct.vz * dt;
         ct.mesh.position.set(ct.x, ct.y, ct.z);
         let s = 1;
+        const startScale = ct.mergeCount > 0 ? 0.88 : 0.4;
         if (age < 0.16) {
           const k = age / 0.16;
-          s = 0.4 + k * (ct.peakScale - 0.4);
+          s = startScale + k * (ct.peakScale - startScale);
         } else if (age < 0.34) {
           const k = (age - 0.16) / 0.18;
           s = ct.peakScale - k * (ct.peakScale - 1.0);
@@ -1246,7 +1725,7 @@ export function createVfxSystem(state: RunState) {
         const scaled = s * ct.sizeMult;
         ct.mesh.scaling.set(scaled, scaled, 1);
         ct.mesh.rotation.z = ct.tilt * Math.max(0, 1 - age * 1.4);
-        ct.mat.alpha = age > 0.7 ? Math.max(0, 1 - (age - 0.7) / 0.3) : Math.min(1, age * 10);
+        ct.mat.alpha = age > 0.7 ? Math.max(0, 1 - (age - 0.7) / 0.3) : ct.mergeCount > 0 ? 1 : Math.min(1, age * 10);
       }
     }
 
@@ -1307,7 +1786,7 @@ export function createVfxSystem(state: RunState) {
               spawnFlashCard(px, hy + 1.2, pz, 14, 0.48, "#ffd54a", 2.0, 0, 1.4, true);
             }
             if (p.castIndex === 0) {
-              spawnBurst(px, pz, new Color4(1, 0.88, 0.32, 0.7), 16, 12, new Color4(1, 1, 1, 0.7));
+              spawnBurst(px, pz, new Color4(1, 0.88, 0.32, 0.7), 16, 12, new Color4(1, 1, 1, 0.7), true);
             }
           }
           const expK = (age - impactT) / (1 - impactT);
@@ -1347,6 +1826,25 @@ export function createVfxSystem(state: RunState) {
       }
     }
 
+    if (fastLvlAnim) {
+      const fAge = (time - fastLvlAnim.born) / fastLvlAnim.dur;
+      if (fAge >= 1) {
+        hideFastLvlQuad();
+      } else {
+        const hy = height(hero.x, hero.z);
+        const halfBeamH = LVL_BEAM_H * LVL_BEAM_INV_SLOPE * 0.5;
+        const easeOut = 1 - Math.pow(1 - fAge, 2);
+        const fade = Math.max(0, 1 - fAge * fAge);
+        fastBeamMesh.position.set(hero.x, hy + halfBeamH, hero.z - 1.0);
+        fastBeamMesh.scaling.set(1.0 + easeOut * 1.15, LVL_BEAM_INV_SLOPE, 1);
+        fastBeamMesh.visibility = fade * 0.48;
+        fastRingMesh.position.set(hero.x, hy + 1.0, hero.z);
+        const rS = 0.6 + easeOut * 2.4;
+        fastRingMesh.scaling.set(rS, rS, rS);
+        fastRingMesh.visibility = fade * 0.58;
+      }
+    }
+
     if (graceAnim) {
       const age = (time - graceAnim.born) / graceAnim.dur;
       const hy = height(hero.x, hero.z);
@@ -1377,7 +1875,7 @@ export function createVfxSystem(state: RunState) {
 
         if (fallK >= 1 && !graceAnim.landed) {
           graceAnim.landed = true;
-          spawnBurst(hero.x, hero.z, new Color4(1, 0.2, 0.2, 1), 28, 18, new Color4(1, 0.65, 0.55, 1));
+          spawnBurst(hero.x, hero.z, new Color4(1, 0.2, 0.2, 1), 28, 18, new Color4(1, 0.65, 0.55, 1), true);
         }
       }
     }
@@ -1412,6 +1910,9 @@ export function createVfxSystem(state: RunState) {
     };
     for (const p of activeLvlPillars) {
       considerFlash(hero.x + p.ox, hero.z + p.oz, 220, p.outerCyl.visibility * 1.9);
+    }
+    if (fastLvlAnim) {
+      considerFlash(hero.x, hero.z, 180, fastBeamMesh.visibility * 1.4);
     }
     if (graceAnim) {
       const gAge = (time - graceAnim.born) / graceAnim.dur;
@@ -1453,6 +1954,9 @@ export function createVfxSystem(state: RunState) {
     prewarmVfx,
     tickVfx,
     getBrightestFlash,
+    setCrowdCount,
+    getCrowdCount,
+    getActiveTextCount,
   };
 }
 

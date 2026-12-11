@@ -20,6 +20,7 @@ import { campfire } from "./fire";
 import { road } from "./ground";
 import { createHudSystem } from "./hud";
 import { createInventoryUI } from "./inventory";
+import { createProjectileSystem } from "./projectile";
 import {
   TRADER_WALK_SPEED,
   createActorFactory,
@@ -268,6 +269,7 @@ async function play() {
   const state = createRunState(hero, goblinTrader, traderMule);
   const vfx = createVfxSystem(state);
   const spawner = createSpawnerSystem(state, vfx, actorFactory, entityTextures);
+  const projectiles = createProjectileSystem({ state, spawner });
   spawner.spawnGoblinTrader(0);
   spawner.spawnInitialEnemies();
 
@@ -378,6 +380,7 @@ async function play() {
     state,
     vfx,
     spawner,
+    projectiles,
     inventory,
     setGold: hud.setGold,
     updateBagLabel: hud.updateBagLabel,
@@ -662,7 +665,7 @@ async function play() {
     }
   }
 
-  hud.bindInteractiveSystems({ inventory, camp });
+  hud.bindInteractiveSystems({ inventory, camp, spawner, projectiles });
   hud.setGold(25);
   inventory.setLevel(state.level);
   inventory.setCanEquip(false);
@@ -674,6 +677,8 @@ async function play() {
 
   function resetBotRun() {
     hud.hidePermadeathModal();
+    hud.clearHordeStress();
+    projectiles.clear();
     spawner.clearDrops();
     state.stretch = 1;
     state.distanceMeters = 0;
@@ -950,10 +955,12 @@ async function play() {
     followCamera(initCx, initCz);
     trackSun(initCx, initCz);
     animateScenery(0, initCx, initCz, hero.x, hero.z);
+    spawner.beginActorFrame();
     spawner.draw(hero, 0, state);
     spawner.draw(goblinTrader, 0, state);
     spawner.draw(traderMule, 0, state);
     for (const en of state.enemies) spawner.draw(en, 0, state);
+    spawner.commitActorFrame(state);
     const initSky = fire.getSkyState();
     const initWeather = weather.update({
       dt: 0,
@@ -1025,7 +1032,15 @@ async function play() {
       state.pendingSpecial = null;
     }
     if (state.pendingSpecial && !handAbility(state, state.pendingSpecial.hand)) state.pendingSpecial = null;
-    if (!state.paused && dt > 0) combat.tickBowShot();
+    if (!state.paused && dt > 0) {
+      combat.tickBowShot();
+      projectiles.tick(dt);
+      hud.tickHordeStress(dt);
+      if (hud.isHordeStressActive() && hero.hp > 0 && hero.hp < hero.maxHp * 0.35) {
+        hero.hp = Math.round(hero.maxHp * 0.65);
+        state.ep = Math.max(state.ep, Math.round(state.maxEp * 0.6));
+      }
+    }
 
     let heroThreatNearby = false;
     if (hero.hp > 0 && !state.atCamp) {
@@ -1298,6 +1313,8 @@ async function play() {
               const curRow = 3648 - hero.z * Math.SQRT1_2;
               if (curRow <= MAP_MIN_ROW + 220) {
                 state.stretch++;
+                hud.clearHordeStress();
+                projectiles.clear();
                 spawner.clearDrops();
                 woodcutting.close();
                 cancelGathering();
@@ -1332,6 +1349,7 @@ async function play() {
     }
 
     const { dist: campDist, spot: nearestFireSpot } = camp.nearestCampfireDist();
+    spawner.beginActorFrame();
     const nearTrader = spawner.tickGoblinTrader(dt, invOpen);
     if (nearTrader && !state.paused && hero.hp > 0) {
       inventory.tryAutoSellNearTrader();
@@ -1339,6 +1357,7 @@ async function play() {
     camp.syncCampBar(campDist, nearestFireSpot, nearTrader, invOpen, hud.hudChanged);
 
     const inColdCampMenu = camp.isInColdCampMenu(campDist, invOpen);
+    const crowdSpreadActive = spawner.getHordeStats().visibleMobs > 12;
     let nearestInRange = null as Actor | null;
     let nearestDist = Infinity;
     spawner.tickActiveEnemies(en => {
@@ -1350,14 +1369,25 @@ async function play() {
       const mobSprintSpeed = en.baseSpeed + en.equipStats.speed * 2;
       const mobJogSpeed = mobSprintSpeed * 0.6;
       const canAggro = en.hp > 0 && hero.hp > 0 && !state.paused && !state.atCamp;
+      const provokeRange = en.isStressMob ? 640 : 320;
       const inAggro =
-        canAggro && ((!inColdCampMenu && d <= en.aggro) || (time < en.provokedUntil && d <= 320));
+        canAggro && ((!inColdCampMenu && d <= en.aggro) || (time < en.provokedUntil && d <= provokeRange));
       let moving = false;
       if (inAggro) {
         en.sprinting = true;
         en.wandering = false;
         en.animScale = Math.min(1.4, mobSprintSpeed / Math.max(24, en.baseSpeed));
-        moving = d > 22 && spawner.move(en, hero.x, hero.z, mobSprintSpeed, dt);
+        if (crowdSpreadActive && (en.uid & 7) !== 0) {
+          const slotAng = (en.uid * 2.39996323) % (Math.PI * 2);
+          const slotRad = 22 + (en.uid % 13) * 6.5;
+          const goalX = Math.max(28, Math.min(612, hero.x + Math.cos(slotAng) * slotRad));
+          const goalZ = Math.max(28, Math.min(maxWorldZ - 28, hero.z + Math.sin(slotAng) * slotRad * Math.SQRT2));
+          const dGoal = Math.hypot(en.x - goalX, (en.z - goalZ) * Math.SQRT1_2);
+          moving = dGoal > 5 && spawner.move(en, goalX, goalZ, mobSprintSpeed, dt);
+          if (!moving) en.dir = face(hero.x - en.x, hero.z - en.z);
+        } else {
+          moving = d > 22 && spawner.move(en, hero.x, hero.z, mobSprintSpeed, dt);
+        }
       } else {
         en.sprinting = false;
         en.animScale = 0.72 * Math.min(1.35, mobSprintSpeed / Math.max(24, en.baseSpeed));
@@ -1437,6 +1467,9 @@ async function play() {
       spawner.pose(hero, heroRunning ? "move" : "idle", time);
     }
     spawner.draw(hero, time, state, dt);
+    spawner.commitActorFrame(state);
+    const hordeStats = spawner.getHordeStats();
+    vfx.setCrowdCount(hordeStats.visibleMobs);
     combat.updateShotBar();
     vfx.tickVfx(dt);
 
@@ -1586,7 +1619,8 @@ async function play() {
     scene.render();
     vfx.flushDisposedParticles();
     const tEnd = performance.now();
-    hud.updateFpsReadout(tEnd, Math.round(engine.getFps()));
+    const activeProjectiles = projectiles.getActiveCount();
+    hud.updateFpsReadout(tEnd, Math.round(engine.getFps()), hordeStats.visibleMobs, activeProjectiles);
 
     if (import.meta.env.DEV) {
       const frameMs = tEnd - t0;
@@ -1614,6 +1648,13 @@ async function play() {
           hudMs: +(perfHud / perfFrames).toFixed(2),
           fireMs: +(perfFire / perfFrames).toFixed(2),
           renderMs: +(perfRender / perfFrames).toFixed(2),
+          visibleMobs: hordeStats.visibleMobs,
+          visibleHumans: hordeStats.visibleHumans,
+          sunShadowActors: hordeStats.sunShadowCasters,
+          contactShadowActors: hordeStats.contactShadows,
+          hpBars: hordeStats.hpBars,
+          activeProjectiles,
+          floatingTexts: vfx.getActiveTextCount(),
           activeMeshes: scene.getActiveMeshes().length,
           totalMeshes: scene.meshes.length,
           totalMaterials: scene.materials.length,

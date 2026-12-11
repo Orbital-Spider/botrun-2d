@@ -44,10 +44,11 @@ Every upgradeable armor piece or weapon should read its star tier on both its `3
 
 ## 4. Per-Asset Tool & Canvas Checklist
 
+- **MANDATORY 3-Candidate Owner Selection Gate (ALL Sprites):** Whenever any plan or task calls for generating a new sprite (icons, weapons, craft/UI sprites, props/veins, creatures/Skeletons, or worn armor), **always generate `3` static/standing sprite candidates first and pause for the owner to pick `1`** before running any animation (`animate_*`, `dress_animation`) or putting the sprite in the game.
 - **Inventory & HUD Icons (`32×32`):** `create_map_object` / `1 direction`, `32×32`, transparent background, rendered `1:1` in UI slots (zero fractional scaling).
 - **Workbench Craft Sprites (`game/public/craft/`):** One wide horizontal `1-direction` item sprite oriented left-to-right (e.g., fletching left → shaft center → tip right) so `54px` timing rings land cleanly on distinct parts.
 - **Weapons & Shields *(Hand-Socket Sprites — NEVER `character_equipment`)*:** Standalone `32×32` (or `48×48` for oversized 2H blades/mauls/staffs) sprites stamped onto per-frame hand sockets in `ActorSheet.compose()`.
-- **Worn Human/Skeleton Armor (`character_equipment`):** Must target base body `e4c8a309-ec5d-464e-a370-4436361e1f7d` (`64px` figure on `96×96` cell, `8 directions`, `low top-down`, `lineless`, `low detail`, `flat shaded`). Slot name mapping: game `chest/gloves/pants/boots` → PixelLab `top/hands/bottoms/shoes`.
+- **Worn Human/Skeleton Armor (`character_equipment`):** Target base body `e4c8a309-ec5d-464e-a370-4436361e1f7d` (`64px` figure on `96×96` cell, `8 directions`, `low top-down`, `lineless`, `low detail`, `flat shaded`; game `chest/gloves/pants/boots` → PixelLab `top/hands/bottoms/shoes`). Generate **`3` standing `make_item` (`6`-gen) candidates** first and show all 8 angles for owner pick before calling `dress_animation` (`24` gens/clip).
 - **Creatures & NPCs (`create_character`):** `low top-down`, `48–80px` canvas; `8 directions` for humanoids, big beasts, and Goblin Trader; `4 directions` for small critters (e.g., `48×48` Chicken). Always add `no face` on humanoids.
 - **Environment Props & Directional Objects:**
   - *1-dir props (`top-down`, transparent):* coins `16`, logs/twigs/bushes `32`, grass `48`, rocks `64`, trees `168` or `256` (`no ground under tree`).

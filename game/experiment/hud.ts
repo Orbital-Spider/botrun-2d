@@ -3,7 +3,8 @@ import { sfx } from "./audio";
 import { type CampSystem, FOOD_STAR_COLORS } from "./camp";
 import { STRINGS, tm } from "./data/strings";
 import { ARROW_DMG_BONUS, ITEMS, LOOT, type LootDef, type WeaponAbility, getBowTiming, isBow } from "./equipment";
-import { TRADER_INTERACT_DIST } from "./spawner";
+import { MAX_PROJECTILES, type ProjectileSystem } from "./projectile";
+import { TRADER_INTERACT_DIST, type SpawnerSystem } from "./spawner";
 import {
   BUFF_DEFS,
   type BuffId,
@@ -32,7 +33,7 @@ import {
   getNextLevelExp,
 } from "./stats";
 import type { VfxSystem } from "./vfx";
-import { camera } from "./world";
+import { MAP_MIN_ROW, camera, depth } from "./world";
 
 const FOG_MODES = ["Off", "Low", "Mid", "High"] as const;
 const SOUND_ON_SVG = `<svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>`;
@@ -70,6 +71,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   const menuPop = document.querySelector<HTMLElement>("#menu-pop")!;
   const modeBtn = document.querySelector<HTMLButtonElement>("#mode")!;
   const devGearBtn = document.querySelector<HTMLButtonElement>("#dev-gear")!;
+  const devHordeBtn = document.querySelector<HTMLButtonElement>("#dev-horde")!;
+  const devBulletsBtn = document.querySelector<HTMLButtonElement>("#dev-bullets")!;
   const lootPickupBtn = document.querySelector<HTMLButtonElement>("#loot-pickup-mode")!;
   const fogBtn = document.querySelector<HTMLButtonElement>("#fog")!;
   const muteBtn = document.querySelector<HTMLButtonElement>("#mute")!;
@@ -346,6 +349,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
 
   let invRef: HudInventoryAdapter | null = null;
   let campRef: CampSystem | null = null;
+  let spawnerRef: SpawnerSystem | null = null;
+  let projectilesRef: ProjectileSystem | null = null;
 
   const LOOT_PICKUP_ORDER: readonly LootPickupMode[] = ["both", "swipe", "tap"];
   const LOOT_PICKUP_LABEL: Record<LootPickupMode, string> = {
@@ -2060,14 +2065,160 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     requestAnimationFrame(() => syncSmartUI());
   }
 
+  const maxWorldZ = depth(MAP_MIN_ROW) - 36;
+  const STRESS_PATTERNS: readonly ("spiral" | "ring" | "volley")[] = ["spiral", "ring", "volley"];
+  let hordeStressTier: 0 | 60 | 150 = 0;
+  let hordeMobRefillTimer = 0;
+  let hordeBulletWaveTimer = 0;
+  let hordeWaveStep = 0;
+
+  function syncDevHordeButton() {
+    devHordeBtn.textContent =
+      hordeStressTier === 0
+        ? "Horde Test: Off"
+        : hordeStressTier === 60
+          ? "Horde: 60 Mobs + Wave"
+          : "Horde: 150 Mobs + 600P";
+    devHordeBtn.classList.toggle("active", hordeStressTier > 0);
+  }
+
+  function clearHordeStress() {
+    hordeStressTier = 0;
+    hordeMobRefillTimer = 0;
+    hordeBulletWaveTimer = 0;
+    hordeWaveStep = 0;
+    syncDevHordeButton();
+    spawnerRef?.clearStressMobs();
+    projectilesRef?.clear();
+  }
+
+  function isHordeStressActive(): boolean {
+    return hordeStressTier > 0;
+  }
+
+  function stressEnemyOriginZ(aheadOffset: number): number {
+    const hz = state.hero.z;
+    if (hz + aheadOffset <= maxWorldZ) return hz + aheadOffset;
+    return Math.max(48, Math.min(maxWorldZ, hz - aheadOffset));
+  }
+
+  function cycleHordeStress() {
+    const next: 0 | 60 | 150 = hordeStressTier === 0 ? 60 : hordeStressTier === 60 ? 150 : 0;
+    if (next === 0) {
+      clearHordeStress();
+      menuPop.hidden = true;
+      sfx.play("ui_click");
+      showToast(`Horde Test ${tm.sep} Off`, 1.4);
+      return;
+    }
+
+    hordeStressTier = next;
+    hordeMobRefillTimer = 0;
+    hordeBulletWaveTimer = 0;
+    hordeWaveStep = 0;
+    syncDevHordeButton();
+
+    const { hero } = state;
+    const enemyZ = stressEnemyOriginZ(190);
+    if (next === 60) {
+      spawnerRef?.spawnHordeStressWave(60);
+      projectilesRef?.spawnStressBulletWave(hero.x, hero.z, "ring", 140, "hero");
+      projectilesRef?.spawnStressBulletWave(hero.x, enemyZ, "volley", 80, "enemy", 2);
+      showToast(`Horde Stress ${tm.sep} ${tm.pwr("60 Mobs")} + Wave`, 1.9);
+    } else {
+      spawnerRef?.spawnHordeStressWave(150);
+      projectilesRef?.spawnStressBulletWave(hero.x, hero.z, "spiral", 320, "hero");
+      projectilesRef?.spawnStressBulletWave(hero.x, enemyZ, "ring", 150, "enemy", 1);
+      projectilesRef?.spawnStressBulletWave(hero.x, enemyZ, "volley", 110, "enemy", 2);
+      showToast(`Horde Stress ${tm.sep} ${tm.pwr("150 Mobs")} + ${tm.sp("600P")}`, 2.1);
+    }
+    menuPop.hidden = true;
+    sfx.play("bow_shot");
+  }
+
+  function fireDevBulletWave() {
+    if (!projectilesRef) return;
+    const { hero } = state;
+    const enemyZ = stressEnemyOriginZ(180);
+    projectilesRef.spawnStressBulletWave(hero.x, hero.z, "spiral", 340, "hero");
+    projectilesRef.spawnStressBulletWave(hero.x, enemyZ, "ring", 130, "enemy", 1);
+    projectilesRef.spawnStressBulletWave(hero.x, enemyZ, "volley", 130, "enemy", 2);
+    menuPop.hidden = true;
+    sfx.play("bow_shot");
+    showToast(`Bullet Wave ${tm.sep} ${tm.sp(`${projectilesRef.getActiveCount()}P`)}`, 1.6);
+  }
+
+  function tickHordeStress(dt: number) {
+    if (hordeStressTier === 0 || state.mode !== "dev" || !spawnerRef || !projectilesRef) return;
+    if (state.hero.hp <= 0 || isRunOver()) return;
+
+    hordeMobRefillTimer += dt;
+    hordeBulletWaveTimer += dt;
+
+    const { hero } = state;
+    const enemyZ = stressEnemyOriginZ(190);
+
+    if (hordeStressTier === 60) {
+      if (hordeMobRefillTimer >= 1.1) {
+        hordeMobRefillTimer %= 1.1;
+        spawnerRef.spawnHordeStressWave(60);
+      }
+      if (hordeBulletWaveTimer >= 1.6) {
+        hordeBulletWaveTimer %= 1.6;
+        const patA = STRESS_PATTERNS[hordeWaveStep % 3];
+        const patB = STRESS_PATTERNS[(hordeWaveStep + 1) % 3];
+        hordeWaveStep++;
+        projectilesRef.spawnStressBulletWave(hero.x, hero.z, patA, 110, "hero");
+        projectilesRef.spawnStressBulletWave(hero.x, enemyZ, patB, 70, "enemy", 2);
+      }
+      return;
+    }
+
+    if (hordeMobRefillTimer >= 0.9) {
+      hordeMobRefillTimer %= 0.9;
+      spawnerRef.spawnHordeStressWave(150);
+    }
+    if (hordeBulletWaveTimer >= 0.75) {
+      hordeBulletWaveTimer %= 0.75;
+      const deficit = Math.max(0, MAX_PROJECTILES - projectilesRef.getActiveCount());
+      const patA = STRESS_PATTERNS[hordeWaveStep % 3];
+      const patB = STRESS_PATTERNS[(hordeWaveStep + 1) % 3];
+      const enemyDmg = (hordeWaveStep & 1) === 0 ? 1 : 2;
+      hordeWaveStep++;
+      if (deficit >= 40) {
+        const heroCount = Math.max(1, Math.round(deficit * 0.56));
+        const enemyCount = Math.max(0, deficit - heroCount);
+        projectilesRef.spawnStressBulletWave(hero.x, hero.z, patA, heroCount, "hero");
+        if (enemyCount > 0) {
+          projectilesRef.spawnStressBulletWave(hero.x, enemyZ, patB, enemyCount, "enemy", enemyDmg);
+        }
+      } else {
+        const team: "hero" | "enemy" = (hordeWaveStep & 1) === 0 ? "hero" : "enemy";
+        projectilesRef.spawnStressBulletWave(
+          hero.x,
+          team === "hero" ? hero.z : enemyZ,
+          patA,
+          90,
+          team,
+          team === "enemy" ? enemyDmg : undefined
+        );
+      }
+    }
+  }
+
   function setMode(next: "play" | "dev") {
     state.mode = next;
     modeBtn.textContent = next === "play" ? "Mode: Play" : "Mode: Dev";
-    devGearBtn.hidden = next !== "dev";
+    const isDev = next === "dev";
+    devGearBtn.hidden = !isDev;
+    devHordeBtn.hidden = !isDev;
+    devBulletsBtn.hidden = !isDev;
     state.devTarget = null;
     state.steerTarget = null;
-    if (next === "dev") {
+    if (isDev) {
       campRef?.leaveCampForAction();
+    } else {
+      clearHordeStress();
     }
     menuPop.hidden = true;
     sfx.play("ui_click");
@@ -2137,10 +2288,19 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
 
   modeBtn.onclick = () => setMode(state.mode === "play" ? "dev" : "play");
   devGearBtn.onclick = loadDevTestGear;
+  devHordeBtn.onclick = cycleHordeStress;
+  devBulletsBtn.onclick = fireDevBulletWave;
 
-  function bindInteractiveSystems(refs: { inventory: HudInventoryAdapter; camp: CampSystem }) {
+  function bindInteractiveSystems(refs: {
+    inventory: HudInventoryAdapter;
+    camp: CampSystem;
+    spawner: SpawnerSystem;
+    projectiles: ProjectileSystem;
+  }) {
     invRef = refs.inventory;
     campRef = refs.camp;
+    spawnerRef = refs.spawner;
+    projectilesRef = refs.projectiles;
 
     bagBtn.onclick = () => {
       sfx.play("ui_click");
@@ -2170,10 +2330,13 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   }
 
   let lastFpsUpdate = 0;
-  function updateFpsReadout(nowMs: number, curFps: number) {
+  function updateFpsReadout(nowMs: number, curFps: number, visibleMobs = 0, activeProjectiles = 0) {
     if (nowMs - lastFpsUpdate >= 450) {
       lastFpsUpdate = nowMs;
-      if (hudChanged("fps", curFps)) fpsEl.textContent = `${curFps} FPS`;
+      const showHorde =
+        state.mode === "dev" && (hordeStressTier > 0 || visibleMobs > 24 || activeProjectiles > 16);
+      const label = showHorde ? `${curFps} FPS · ${visibleMobs}M · ${activeProjectiles}P` : `${curFps} FPS`;
+      if (hudChanged("fps", label)) fpsEl.textContent = label;
     }
   }
 
@@ -2240,6 +2403,9 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     onNewBotClick,
     toggleBagWithContext,
     bindInteractiveSystems,
+    tickHordeStress,
+    clearHordeStress,
+    isHordeStressActive,
     updateFpsReadout,
     handleEscapeKey,
     handleCanvasTapDismiss,

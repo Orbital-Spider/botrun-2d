@@ -138,6 +138,7 @@ main.inv-open #top-left *{pointer-events:none}
   color:#fff4d8;font:700 12px/1.1 system-ui;text-shadow:none;
 }
 #menu-pop button:active{background:#3a4036}
+#menu-pop button.active{background:#3e2f1c;border-color:#d4b66a;color:#ffe694}
 
 /* Toast + Harmonized Camp Actions & Popups (collision-aware adaptive positioning via syncSmartUI) */
 main{--hud-bottom:168px}
@@ -1054,6 +1055,8 @@ output .loot-chip small{
 <div id="menu-pop" hidden>
   <button id="mode" type="button">Mode: Play</button>
   <button id="dev-gear" type="button" hidden>Load 3★ Test Gear</button>
+  <button id="dev-horde" type="button" hidden>Horde Test: Off</button>
+  <button id="dev-bullets" type="button" hidden>Bullet Wave (600)</button>
   <button id="loot-pickup-mode" type="button">Loot: Both</button>
   <button id="res" type="button">Res</button>
   <button id="fullscreen" type="button">Full screen</button>

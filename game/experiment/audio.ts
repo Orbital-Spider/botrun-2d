@@ -21,6 +21,7 @@ export type SfxName =
   | "hit_blade"
   | "hit_punch"
   | "bow_shot"
+  | "arrow_hit"
   | "special_slam"
   | "slime_splat"
   | "wolf_bite"
@@ -41,38 +42,99 @@ import { GOBLIN_QUIPS } from "./data/strings";
 
 export { GOBLIN_QUIPS };
 
-const SFX_FILES: Record<SfxName, { url: string; volume: number; jitter?: number; bassBoost?: number; lowpassHz?: number }> = {
-  goldshot_charge: { url: "./audio/goldshot-charge.wav", volume: 0.46, jitter: 0.03, bassBoost: 4.5 },
-  goldshot_hit: { url: "./audio/goldshot-hit.wav", volume: 0.50, jitter: 0.05, bassBoost: 4.5 },
-  golden_potion: { url: "./audio/golden-potion.wav", volume: 0.72, jitter: 0.03 },
-  rescue_strike: { url: "./audio/rescue-strike.wav", volume: 0.58, jitter: 0.01 },
-  level_up: { url: "./audio/level-up.wav", volume: 0.72, jitter: 0.01, bassBoost: 3.5 },
-  level_holy: { url: "./audio/level-holy.wav", volume: 0.07, jitter: 0.02, bassBoost: 1 },
-  level_choir: { url: "./audio/level-choir.wav", volume: 0.52, jitter: 0.01 },
-  level_thunder: { url: "./audio/level-thunder.wav", volume: 0.78, jitter: 0.05, bassBoost: 4, lowpassHz: 480 },
-  player_death: { url: "./audio/player-death.wav", volume: 0.85, jitter: 0.01 },
-  grace_revive: { url: "./audio/grace-revive.wav", volume: 0.85, jitter: 0.01 },
-  weapon_swoosh: { url: "./audio/weapon-swoosh.wav", volume: 0.27, jitter: 0.1 },
-  hit_club: { url: "./audio/hit-club.wav", volume: 0.35, jitter: 0.08 },
-  hit_blade: { url: "./audio/hit-blade.wav", volume: 0.35, jitter: 0.08 },
-  hit_punch: { url: "./audio/hit-punch.wav", volume: 0.34, jitter: 0.08 },
-  bow_shot: { url: "./audio/bow-shot.wav", volume: 0.37, jitter: 0.06 },
-  special_slam: { url: "./audio/special-slam.wav", volume: 0.46, jitter: 0.05 },
-  slime_splat: { url: "./audio/slime-splat.wav", volume: 0.37, jitter: 0.08 },
-  wolf_bite: { url: "./audio/wolf-bite.wav", volume: 0.35, jitter: 0.08 },
-  wolf_death: { url: "./audio/wolf-death.wav", volume: 0.37, jitter: 0.06 },
-  coin_pickup: { url: "./audio/coin-pickup.wav", volume: 0.45, jitter: 0.08 },
-  chest_open: { url: "./audio/chest-open.wav", volume: 0.68, jitter: 0.03 },
-  equip_gear: { url: "./audio/equip-gear.wav", volume: 0.52, jitter: 0.06 },
-  combine_upgrade: { url: "./audio/combine-upgrade.wav", volume: 0.74, jitter: 0.02 },
-  ui_click: { url: "./audio/ui-click.wav", volume: 0.38, jitter: 0.05 },
-  footstep: { url: "./audio/footstep.wav", volume: 0.22, jitter: 0.1 },
-  goblin_quip_1: { url: "./audio/goblin-quip-1.wav", volume: 0.78, jitter: 0.02 },
-  goblin_quip_2: { url: "./audio/goblin-quip-2.wav", volume: 0.78, jitter: 0.02 },
-  goblin_quip_3: { url: "./audio/goblin-quip-3.wav", volume: 0.78, jitter: 0.02 },
-  goblin_quip_4: { url: "./audio/goblin-quip-4.wav", volume: 0.78, jitter: 0.02 },
-  goblin_quip_5: { url: "./audio/goblin-quip-5.wav", volume: 0.78, jitter: 0.02 },
+interface SfxSpec {
+  urls: readonly string[];
+  volume: number;
+  jitter?: number;
+  bassBoost?: number;
+  lowpassHz?: number;
+  combatBus?: boolean;
+  combatPriority?: boolean;
+}
+
+const SFX_FILES: Record<SfxName, SfxSpec> = {
+  goldshot_charge: { urls: ["./audio/goldshot-charge.wav"], volume: 0.46, jitter: 0.03, bassBoost: 4.5 },
+  goldshot_hit: {
+    urls: ["./audio/goldshot-hit.wav"],
+    volume: 0.50,
+    jitter: 0.05,
+    bassBoost: 4.5,
+    combatBus: true,
+    combatPriority: true,
+  },
+  golden_potion: { urls: ["./audio/golden-potion.wav"], volume: 0.72, jitter: 0.03 },
+  rescue_strike: { urls: ["./audio/rescue-strike.wav"], volume: 0.58, jitter: 0.01 },
+  level_up: { urls: ["./audio/level-up.wav"], volume: 0.72, jitter: 0.01, bassBoost: 3.5 },
+  level_holy: { urls: ["./audio/level-holy.wav"], volume: 0.07, jitter: 0.02, bassBoost: 1 },
+  level_choir: { urls: ["./audio/level-choir.wav"], volume: 0.52, jitter: 0.01 },
+  level_thunder: { urls: ["./audio/level-thunder.wav"], volume: 0.78, jitter: 0.05, bassBoost: 4, lowpassHz: 480 },
+  player_death: { urls: ["./audio/player-death.wav"], volume: 0.85, jitter: 0.01 },
+  grace_revive: { urls: ["./audio/grace-revive.wav"], volume: 0.85, jitter: 0.01 },
+  weapon_swoosh: {
+    urls: ["./audio/weapon-swoosh.wav", "./audio/weapon-swoosh-2.wav", "./audio/weapon-swoosh-3.wav"],
+    volume: 0.27,
+    jitter: 0.1,
+    combatBus: true,
+  },
+  hit_club: {
+    urls: ["./audio/hit-club.wav", "./audio/hit-club-2.wav", "./audio/hit-club-3.wav"],
+    volume: 0.35,
+    jitter: 0.08,
+    combatBus: true,
+  },
+  hit_blade: {
+    urls: ["./audio/hit-blade.wav", "./audio/hit-blade-2.wav", "./audio/hit-blade-3.wav"],
+    volume: 0.35,
+    jitter: 0.08,
+    combatBus: true,
+  },
+  hit_punch: { urls: ["./audio/hit-punch.wav"], volume: 0.34, jitter: 0.08, combatBus: true },
+  bow_shot: {
+    urls: ["./audio/bow-shot.wav", "./audio/bow-shot-2.wav", "./audio/bow-shot-3.wav"],
+    volume: 0.37,
+    jitter: 0.06,
+    combatBus: true,
+  },
+  arrow_hit: {
+    urls: ["./audio/arrow-hit-1.wav", "./audio/arrow-hit-2.wav", "./audio/arrow-hit-3.wav"],
+    volume: 0.36,
+    jitter: 0.06,
+    combatBus: true,
+  },
+  special_slam: {
+    urls: ["./audio/special-slam.wav"],
+    volume: 0.46,
+    jitter: 0.05,
+    combatBus: true,
+    combatPriority: true,
+  },
+  slime_splat: { urls: ["./audio/slime-splat.wav"], volume: 0.37, jitter: 0.08, combatBus: true },
+  wolf_bite: { urls: ["./audio/wolf-bite.wav"], volume: 0.35, jitter: 0.08, combatBus: true },
+  wolf_death: { urls: ["./audio/wolf-death.wav"], volume: 0.37, jitter: 0.06, combatBus: true },
+  coin_pickup: { urls: ["./audio/coin-pickup.wav"], volume: 0.45, jitter: 0.08 },
+  chest_open: { urls: ["./audio/chest-open.wav", "./audio/chest-open-2.wav"], volume: 0.68, jitter: 0.03 },
+  equip_gear: { urls: ["./audio/equip-gear.wav"], volume: 0.52, jitter: 0.06 },
+  combine_upgrade: { urls: ["./audio/combine-upgrade.wav"], volume: 0.74, jitter: 0.02 },
+  ui_click: { urls: ["./audio/ui-click.wav"], volume: 0.38, jitter: 0.05 },
+  footstep: {
+    urls: ["./audio/footstep.wav", "./audio/footstep-2.wav", "./audio/footstep-3.wav"],
+    volume: 0.22,
+    jitter: 0.1,
+  },
+  goblin_quip_1: { urls: ["./audio/goblin-quip-1.wav"], volume: 0.78, jitter: 0.02 },
+  goblin_quip_2: { urls: ["./audio/goblin-quip-2.wav"], volume: 0.78, jitter: 0.02 },
+  goblin_quip_3: { urls: ["./audio/goblin-quip-3.wav"], volume: 0.78, jitter: 0.02 },
+  goblin_quip_4: { urls: ["./audio/goblin-quip-4.wav"], volume: 0.78, jitter: 0.02 },
+  goblin_quip_5: { urls: ["./audio/goblin-quip-5.wav"], volume: 0.78, jitter: 0.02 },
 };
+
+const SFX_NAMES = Object.keys(SFX_FILES) as SfxName[];
+const SFX_ID_MAP = new Map<SfxName, number>(SFX_NAMES.map((name, idx) => [name, idx]));
+
+// Zero-GC combat SFX voice limiter: <= 3 total combat voices per 45 ms, <= 2 per SfxName.
+const COMBAT_WINDOW_MS = 45;
+const MAX_COMBAT_VOICES_WINDOW = 3;
+const MAX_COMBAT_PER_SFX_WINDOW = 2;
 
 const AMBIENCE_FILES = {
   day: "./audio/ambience-day.wav",
@@ -120,6 +182,20 @@ class AudioEngine {
   private elapsed = 0;
   private stepTimer = 0;
   private lastGoblinQuip = -1;
+  private preloadTimer: number | null = null;
+  private unlockGen = 0;
+
+  // Multi-variant SfxPool round-robin + anti-repeat state (indexed by SFX_ID_MAP, zero-GC)
+  private readonly sfxCursor = new Int16Array(SFX_NAMES.length).fill(-1);
+  private readonly sfxLastIdx = new Int16Array(SFX_NAMES.length).fill(-1);
+  private lastSelectedUrl = "";
+
+  // Zero-GC fixed ring buffer for combat SFX voice limiter (<= 3 total / 45 ms, <= 2 per SfxName)
+  private readonly combatVoiceTimes = new Float64Array(MAX_COMBAT_VOICES_WINDOW).fill(-1e9);
+  private readonly combatVoiceIds = new Int16Array(MAX_COMBAT_VOICES_WINDOW).fill(-1);
+  private readonly combatVoicePriority = new Uint8Array(MAX_COMBAT_VOICES_WINDOW);
+  private readonly combatVoiceSrcs: (AudioBufferSourceNode | null)[] = new Array(MAX_COMBAT_VOICES_WINDOW).fill(null);
+  private readonly combatVoiceGains: (GainNode | null)[] = new Array(MAX_COMBAT_VOICES_WINDOW).fill(null);
 
   constructor() {
     const unlock = () => {
@@ -241,10 +317,170 @@ class AudioEngine {
     this.ctx = null;
     this.master = null;
     this.unlocked = false;
+    this.unlockGen++;
+    if (this.preloadTimer !== null) {
+      window.clearTimeout(this.preloadTimer);
+      this.preloadTimer = null;
+    }
+    this.resetCombatVoiceLimiter();
     this.buffers.clear();
     this.loading.clear();
     this.thunderBuffers = null;
     this.thunderCrackBuf = null;
+  }
+
+  private resetCombatVoiceLimiter() {
+    this.combatVoiceTimes.fill(-1e9);
+    this.combatVoiceIds.fill(-1);
+    this.combatVoicePriority.fill(0);
+    for (let i = 0; i < MAX_COMBAT_VOICES_WINDOW; i++) {
+      this.combatVoiceSrcs[i] = null;
+      this.combatVoiceGains[i] = null;
+    }
+  }
+
+  /**
+   * Zero-GC combat voice gate:
+   * - Allows at most MAX_COMBAT_VOICES_WINDOW (3) combat triggers within COMBAT_WINDOW_MS (45 ms),
+   *   and at most MAX_COMBAT_PER_SFX_WINDOW (2) of the same SfxName within 45 ms.
+   * - Priority triggers (special_slam / goldshot_hit) may cleanly duck-replace the oldest active
+   *   non-priority combat voice so total voices never exceed 3 in 45 ms.
+   */
+  private tryAcquireCombatVoice(name: SfxName, isPriority: boolean, nowMs: number): number {
+    const id = SFX_ID_MAP.get(name) ?? -1;
+    let activeTotal = 0;
+    let activeSame = 0;
+    let expiredSlot = -1;
+    let expiredOldest = Infinity;
+    let nonPrioSlot = -1;
+    let nonPrioOldest = Infinity;
+
+    for (let i = 0; i < MAX_COMBAT_VOICES_WINDOW; i++) {
+      const ts = this.combatVoiceTimes[i];
+      if (nowMs - ts < COMBAT_WINDOW_MS) {
+        activeTotal++;
+        if (this.combatVoiceIds[i] === id) activeSame++;
+        if (this.combatVoicePriority[i] === 0 && ts < nonPrioOldest) {
+          nonPrioOldest = ts;
+          nonPrioSlot = i;
+        }
+      } else if (ts < expiredOldest) {
+        expiredOldest = ts;
+        expiredSlot = i;
+      }
+    }
+
+    if (activeSame >= MAX_COMBAT_PER_SFX_WINDOW) return -1;
+
+    let slot = -1;
+    if (activeTotal < MAX_COMBAT_VOICES_WINDOW && expiredSlot !== -1) {
+      slot = expiredSlot;
+    } else if (isPriority && nonPrioSlot !== -1) {
+      // Smoothly duck & stop the oldest non-priority combat voice so total stays <= 3 in 45 ms
+      const prevSrc = this.combatVoiceSrcs[nonPrioSlot];
+      const prevGain = this.combatVoiceGains[nonPrioSlot];
+      if (prevSrc && this.ctx && this.ctx.state === "running") {
+        try {
+          const t = this.ctx.currentTime;
+          if (prevGain) {
+            prevGain.gain.cancelScheduledValues(t);
+            prevGain.gain.setValueAtTime(prevGain.gain.value, t);
+            prevGain.gain.linearRampToValueAtTime(0.0001, t + 0.005);
+          }
+          prevSrc.stop(t + 0.006);
+        } catch {
+          // ignore if already stopped
+        }
+      }
+      slot = nonPrioSlot;
+    } else {
+      return -1;
+    }
+
+    this.combatVoiceTimes[slot] = nowMs;
+    this.combatVoiceIds[slot] = id;
+    this.combatVoicePriority[slot] = isPriority ? 1 : 0;
+    this.combatVoiceSrcs[slot] = null;
+    this.combatVoiceGains[slot] = null;
+    return slot;
+  }
+
+  /** Read-only check to short-circuit dropped combat triggers with zero work/cursor churn. */
+  private canAcceptCombatVoice(name: SfxName, isPriority: boolean, nowMs: number): boolean {
+    const id = SFX_ID_MAP.get(name) ?? -1;
+    let activeTotal = 0;
+    let activeSame = 0;
+    let hasNonPrio = false;
+    for (let i = 0; i < MAX_COMBAT_VOICES_WINDOW; i++) {
+      const ts = this.combatVoiceTimes[i];
+      if (nowMs - ts < COMBAT_WINDOW_MS) {
+        activeTotal++;
+        if (this.combatVoiceIds[i] === id) activeSame++;
+        if (this.combatVoicePriority[i] === 0) hasNonPrio = true;
+      }
+    }
+    if (activeSame >= MAX_COMBAT_PER_SFX_WINDOW) return false;
+    if (activeTotal < MAX_COMBAT_VOICES_WINDOW) return true;
+    return isPriority && hasNonPrio;
+  }
+
+  /** Round-robin + anti-repeat variant selector for multi-sample SfxPool entries (zero-GC: sets this.lastSelectedUrl). */
+  private selectVariantBuffer(name: SfxName): AudioBuffer | null {
+    const urls = SFX_FILES[name].urls;
+    const n = urls.length;
+    if (n <= 1) {
+      const url = urls[0];
+      this.lastSelectedUrl = url;
+      return this.buffers.get(url) ?? null;
+    }
+
+    const sfxId = SFX_ID_MAP.get(name) ?? 0;
+    const prevCursor = this.sfxCursor[sfxId];
+    const lastIdx = this.sfxLastIdx[sfxId];
+
+    let idx: number;
+    if (n === 2) {
+      idx = lastIdx === 0 ? 1 : 0;
+    } else {
+      // Round-robin with slight randomization when >= 3 variants, guaranteed non-repeating consecutively
+      const step = prevCursor < 0 ? 0 : Math.random() < 0.35 ? 2 : 1;
+      idx = ((prevCursor < 0 ? 0 : prevCursor) + step) % n;
+      if (idx === lastIdx) idx = (idx + 1) % n;
+    }
+    this.sfxCursor[sfxId] = idx;
+
+    const chosenUrl = urls[idx];
+    const chosenBuf = this.buffers.get(chosenUrl);
+    if (chosenBuf) {
+      this.sfxLastIdx[sfxId] = idx;
+      this.lastSelectedUrl = chosenUrl;
+      return chosenBuf;
+    }
+
+    // Selected variant is still preloading: kick off its decode and play any already-cached variant (prefer non-repeat)
+    void this.loadBuffer(chosenUrl);
+    for (let offset = 1; offset < n; offset++) {
+      const altIdx = (idx + offset) % n;
+      if (altIdx === lastIdx) continue;
+      const altBuf = this.buffers.get(urls[altIdx]);
+      if (altBuf) {
+        this.sfxLastIdx[sfxId] = altIdx;
+        this.lastSelectedUrl = urls[altIdx];
+        return altBuf;
+      }
+    }
+    if (lastIdx >= 0 && lastIdx < n) {
+      const lastBuf = this.buffers.get(urls[lastIdx]);
+      if (lastBuf) {
+        this.lastSelectedUrl = urls[lastIdx];
+        return lastBuf;
+      }
+    }
+
+    // No variant cached yet — load primary [0] first
+    this.sfxLastIdx[sfxId] = 0;
+    this.lastSelectedUrl = urls[0];
+    return null;
   }
 
   unlock() {
@@ -256,22 +492,67 @@ class AudioEngine {
     }
     if (!this.unlocked) {
       this.unlocked = true;
+      const gen = ++this.unlockGen;
       void this.startAmbience();
-      // Preload core SFX first, then stagger remaining WAV decodes in tiny batches so the first tap never hitches.
-      const priority: SfxName[] = ["ui_click", "footstep", "weapon_swoosh", "hit_club", "coin_pickup", "level_thunder"];
-      const rest = (Object.keys(SFX_FILES) as SfxName[]).filter(n => !priority.includes(n));
-      for (const name of priority) void this.loadBuffer(SFX_FILES[name].url);
+      // Phase 1: Immediately decode core primary [0] WAVs.
+      const priority: SfxName[] = [
+        "ui_click",
+        "footstep",
+        "weapon_swoosh",
+        "hit_club",
+        "hit_blade",
+        "coin_pickup",
+        "level_thunder",
+      ];
+      for (const name of priority) void this.loadBuffer(SFX_FILES[name].urls[0]);
+
+      // Phase 2: Stagger remaining primary [0] URLs first (combat-ready early), then variant [1..N] URLs by tier.
+      const queued: string[] = [];
+      const prioritySet = new Set<SfxName>(priority);
+      const earlyRest: SfxName[] = [
+        "bow_shot",
+        "arrow_hit",
+        "hit_punch",
+        "slime_splat",
+        "wolf_bite",
+        "wolf_death",
+        "special_slam",
+        "goldshot_hit",
+        "chest_open",
+      ];
+      for (const name of earlyRest) {
+        if (!prioritySet.has(name)) {
+          queued.push(SFX_FILES[name].urls[0]);
+          prioritySet.add(name);
+        }
+      }
+      for (const name of SFX_NAMES) {
+        if (!prioritySet.has(name)) queued.push(SFX_FILES[name].urls[0]);
+      }
+      let maxVariants = 1;
+      for (const name of SFX_NAMES) {
+        if (SFX_FILES[name].urls.length > maxVariants) maxVariants = SFX_FILES[name].urls.length;
+      }
+      for (let v = 1; v < maxVariants; v++) {
+        for (const name of SFX_NAMES) {
+          const url = SFX_FILES[name].urls[v];
+          if (url) queued.push(url);
+        }
+      }
+
       let idx = 0;
       const loadNextBatch = () => {
-        if (!this.unlocked || this.backgrounded || !this.ctx) {
-          if (idx < rest.length) window.setTimeout(loadNextBatch, 400);
+        this.preloadTimer = null;
+        if (gen !== this.unlockGen || !this.unlocked || !this.ctx) return;
+        if (this.backgrounded) {
+          if (idx < queued.length) this.preloadTimer = window.setTimeout(loadNextBatch, 400);
           return;
         }
-        const end = Math.min(rest.length, idx + 3);
-        for (; idx < end; idx++) void this.loadBuffer(SFX_FILES[rest[idx]].url);
-        if (idx < rest.length) window.setTimeout(loadNextBatch, 140);
+        const end = Math.min(queued.length, idx + 3);
+        for (; idx < end; idx++) void this.loadBuffer(queued[idx]);
+        if (idx < queued.length) this.preloadTimer = window.setTimeout(loadNextBatch, 140);
       };
-      window.setTimeout(loadNextBatch, 220);
+      this.preloadTimer = window.setTimeout(loadNextBatch, 220);
     }
   }
 
@@ -579,11 +860,21 @@ class AudioEngine {
   }
 
   /** Distinct escalating RPG SFX for each campfire cooking outcome: burned, 0★, 1★, 2★, 3★. */
-  /** Arrow impact: short dull thunk + tiny shaft rattle (no blade ring). */
+  /** Arrow impact: plays multi-variant PixelLab arrow_hit WAV when decoded, falling back to crisp synth thunk while loading. */
   playArrowHit() {
     if (this.muted || this.backgrounded || document.hidden) return;
+    const arrowUrls = SFX_FILES.arrow_hit.urls;
+    for (let i = 0; i < arrowUrls.length; i++) {
+      if (this.buffers.has(arrowUrls[i])) {
+        this.play("arrow_hit");
+        return;
+      }
+    }
+    // Kick off primary WAV decode for subsequent hits while using instant synth fallback right now
+    void this.loadBuffer(arrowUrls[0]);
     const ctx = this.ensureContext();
     if (!ctx || !this.master) return;
+    if (this.tryAcquireCombatVoice("arrow_hit", false, performance.now()) < 0) return;
     if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -920,26 +1211,50 @@ class AudioEngine {
     if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
 
     const spec = SFX_FILES[name];
-    const cached = this.buffers.get(spec.url);
+    const nowMs = spec.combatBus ? performance.now() : 0;
+    if (spec.combatBus && !this.canAcceptCombatVoice(name, Boolean(spec.combatPriority), nowMs)) {
+      return;
+    }
+    const cached = this.selectVariantBuffer(name);
     if (!cached) {
-      const requestedAt = performance.now();
-      void this.loadBuffer(spec.url).then(buf => {
+      const url = this.lastSelectedUrl;
+      const requestedAt = spec.combatBus ? nowMs : performance.now();
+      void this.loadBuffer(url).then(buf => {
+        const doneMs = performance.now();
         if (
           buf &&
-          performance.now() - requestedAt <= 140 &&
+          doneMs - requestedAt <= 140 &&
           !this.muted &&
           !this.backgrounded &&
           !document.hidden
         ) {
-          this.fireBuffer(buf, spec.volume * volumeScale, spec.jitter ?? 0, spec.bassBoost ?? 0, spec.lowpassHz);
+          let voiceSlot = -1;
+          if (spec.combatBus) {
+            voiceSlot = this.tryAcquireCombatVoice(name, Boolean(spec.combatPriority), doneMs);
+            if (voiceSlot < 0) return;
+          }
+          this.fireBuffer(buf, spec.volume * volumeScale, spec.jitter ?? 0, spec.bassBoost ?? 0, spec.lowpassHz, voiceSlot);
         }
       });
       return;
     }
-    this.fireBuffer(cached, spec.volume * volumeScale, spec.jitter ?? 0, spec.bassBoost ?? 0, spec.lowpassHz);
+
+    let voiceSlot = -1;
+    if (spec.combatBus) {
+      voiceSlot = this.tryAcquireCombatVoice(name, Boolean(spec.combatPriority), nowMs);
+      if (voiceSlot < 0) return;
+    }
+    this.fireBuffer(cached, spec.volume * volumeScale, spec.jitter ?? 0, spec.bassBoost ?? 0, spec.lowpassHz, voiceSlot);
   }
 
-  private fireBuffer(buf: AudioBuffer, volume: number, jitter: number, bassBoost = 0, lowpassHz?: number) {
+  private fireBuffer(
+    buf: AudioBuffer,
+    volume: number,
+    jitter: number,
+    bassBoost = 0,
+    lowpassHz?: number,
+    combatVoiceSlot = -1
+  ) {
     if (!this.ctx || !this.master || this.backgrounded || document.hidden) return;
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
@@ -966,6 +1281,16 @@ class AudioEngine {
     }
     tail.connect(gain);
     gain.connect(this.master);
+    if (combatVoiceSlot >= 0) {
+      this.combatVoiceSrcs[combatVoiceSlot] = src;
+      this.combatVoiceGains[combatVoiceSlot] = gain;
+      src.onended = () => {
+        if (this.combatVoiceSrcs[combatVoiceSlot] === src) {
+          this.combatVoiceSrcs[combatVoiceSlot] = null;
+          this.combatVoiceGains[combatVoiceSlot] = null;
+        }
+      };
+    }
     src.start();
   }
 
@@ -1046,7 +1371,8 @@ class AudioEngine {
     const now = ctx.currentTime;
 
     // Layer 1: Pitched-down natural thunder sample (if decoded) for organic thunder crack & rumble on small speakers
-    const thunderBuf = this.buffers.get(SFX_FILES.level_thunder.url);
+    const thunderUrl = SFX_FILES.level_thunder.urls[0];
+    const thunderBuf = this.buffers.get(thunderUrl);
     if (thunderBuf) {
       const sampleSrc = ctx.createBufferSource();
       sampleSrc.buffer = thunderBuf;
@@ -1064,7 +1390,7 @@ class AudioEngine {
       sampleGain.connect(this.master);
       sampleSrc.start(now);
     } else {
-      void this.loadBuffer(SFX_FILES.level_thunder.url);
+      void this.loadBuffer(thunderUrl);
     }
 
     // Layer 2: Cached stereo rolling canyon thunder rumble pitched & filtered dynamically per strike
