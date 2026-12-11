@@ -183,27 +183,23 @@ output .loot-chip small{
 }
 #camp-actions{
   position:absolute;bottom:var(--hud-bottom);left:50%;transform:translateX(-50%);
-  display:flex;align-items:center;justify-content:center;gap:5px;flex-wrap:wrap;
+  display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:5px;
   width:min(352px,calc(100% - 10px));max-width:min(352px,calc(100% - 10px));z-index:23;
   pointer-events:none;transition:bottom .15s ease-out;
 }
-#camp-actions>button{pointer-events:auto}
-#camp-actions.compact{gap:4px}
-#camp-actions.compact #camp-btn,#camp-actions.compact #equip-btn,#camp-actions.compact #cook-btn,#camp-actions.compact #craft-btn,#camp-actions.compact #fire-btn,#camp-actions.compact #trade-btn{
-  height:44px;padding:0 8px 0 6px;font-size:11px;gap:4px;
-}
-#camp-actions.compact .camp-ico{width:22px;height:22px}
-#camp-actions.tight{gap:3px}
-#camp-actions.tight #camp-btn,#camp-actions.tight #equip-btn,#camp-actions.tight #cook-btn,#camp-actions.tight #craft-btn,#camp-actions.tight #fire-btn,#camp-actions.tight #trade-btn{
-  height:40px;padding:0 6px 0 4px;font-size:10.5px;gap:3px;
-}
-#camp-actions.tight .camp-ico{width:19px;height:19px}
 #camp-actions[hidden]{display:none}
+.camp-row-top,.camp-row-bottom{
+  display:flex;align-items:center;justify-content:center;gap:5px;width:100%;pointer-events:none;
+}
+.camp-row-bottom{flex-wrap:wrap}
+.camp-row-top[hidden],.camp-row-bottom[hidden]{display:none}
+.camp-row-top:has(#camp-btn[hidden]){display:none}
+#camp-actions button{pointer-events:auto}
 #camp-btn,#equip-btn,#cook-btn,#craft-btn,#fire-btn,#trade-btn{
   background:rgba(0,0,0,0.7);border:1.5px solid #6b5a42;color:#fff4d8;
-  height:56px;padding:0 10px 0 7px;border-radius:6px;font:800 12px/1.15 system-ui;letter-spacing:.25px;
+  min-width:56px;height:56px;padding:0 11px 0 8px;border-radius:6px;font:800 12px/1.15 system-ui;letter-spacing:.25px;
   box-shadow:0 3px 10px #0009;text-shadow:1px 1px 0 #000;white-space:nowrap;
-  display:inline-flex;align-items:center;gap:5px;flex:0 1 auto;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:0 0 auto;
 }
 .camp-ico{
   width:32px;height:32px;image-rendering:pixelated;object-fit:contain;flex-shrink:0;pointer-events:none;
@@ -358,14 +354,24 @@ output .loot-chip small{
 #btn-food:disabled:not(.empty) .food-star,#btn-drink:disabled:not(.empty) .food-star,
 #btn-food:disabled:not(.empty) .food-cnt,#btn-drink:disabled:not(.empty) .food-cnt{opacity:.38;filter:grayscale(.35)}
 #btn-food.empty,#btn-drink.empty{background:rgba(0,0,0,0.7);border-color:#46392a;cursor:default}
-#btn-food img,#btn-drink img{width:82%;height:82%;image-rendering:pixelated;object-fit:contain;pointer-events:none;display:block}
+#btn-food.eating{
+  border-color:#74f088;
+  box-shadow:0 0 10px rgba(116,240,136,0.55),0 0 4px rgba(247,201,72,0.55),inset 0 0 0 1.5px #100e0b;
+}
+#btn-food .food-eat-fill{
+  position:absolute;left:0;right:0;bottom:0;height:0%;pointer-events:none;z-index:0;
+  background:linear-gradient(180deg,rgba(247,214,88,0.4) 0%,rgba(82,226,116,0.52) 100%);
+  border-top:1.5px solid rgba(255,244,176,0.85);
+}
+#btn-food .food-eat-fill[hidden]{display:none}
+#btn-food img,#btn-drink img{position:relative;z-index:1;width:82%;height:82%;image-rendering:pixelated;object-fit:contain;pointer-events:none;display:block}
 #btn-food img[hidden],#btn-drink img[hidden]{display:none}
 #btn-food .food-star,#btn-drink .food-star{
-  position:absolute;left:2px;bottom:1px;font:800 9px/1 system-ui;
+  position:absolute;left:2px;bottom:1px;z-index:2;font:800 9px/1 system-ui;
   text-shadow:1px 1px 0 #000,-1px 0 0 #000,0 -1px 0 #000;pointer-events:none;
 }
 #btn-food .food-cnt,#btn-drink .food-cnt{
-  position:absolute;right:3px;top:2px;font:800 9.5px/1 system-ui;color:#fff6de;
+  position:absolute;right:3px;top:2px;z-index:2;font:800 9.5px/1 system-ui;color:#fff6de;
   text-shadow:1px 1px 0 #000,-1px 0 0 #000;pointer-events:none;
 }
 #btn-w2 .w2-cnt{position:absolute;right:6px;top:5px;font:800 10px/1 system-ui;color:#fff6de;text-shadow:1px 1px 0 #000,-1px 0 0 #000;pointer-events:none}
@@ -1067,12 +1073,16 @@ output .loot-chip small{
 </div>
 
 <div id="camp-actions" hidden>
-  <button id="camp-btn" type="button"><img class="camp-ico" src="./meadow/woodland/846b006e-c814-4aeb-8f68-7455509a826b.png" alt=""><span>Rest</span></button>
-  <button id="equip-btn" type="button" hidden><img class="camp-ico" src="./equipment/icons/cloth-chest-1.png" alt=""><span>Equip</span></button>
-  <button id="cook-btn" type="button"><img class="camp-ico" src="./equipment/icons/food-roast-3.png" alt=""><span>Cook</span></button>
-  <button id="craft-btn" type="button" hidden><img class="camp-ico" src="./hud/craft.png" alt=""><span>Craft</span></button>
-  <button id="fire-btn" type="button" hidden><img class="camp-ico" src="./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png" alt=""><span>Light Fire</span></button>
-  <button id="trade-btn" type="button" hidden><img class="camp-ico" src="./hud/goblin-trader.png" alt=""><span>Trade</span></button>
+  <div class="camp-row-top">
+    <button id="camp-btn" type="button"><img class="camp-ico" src="./meadow/woodland/846b006e-c814-4aeb-8f68-7455509a826b.png" alt=""><span>Rest</span></button>
+  </div>
+  <div class="camp-row-bottom">
+    <button id="equip-btn" type="button" hidden><img class="camp-ico" src="./equipment/icons/cloth-chest-1.png" alt=""><span>Equip</span></button>
+    <button id="cook-btn" type="button"><img class="camp-ico" src="./equipment/icons/food-roast-3.png" alt=""><span>Cook</span></button>
+    <button id="craft-btn" type="button" hidden><img class="camp-ico" src="./hud/craft.png" alt=""><span>Craft</span></button>
+    <button id="fire-btn" type="button" hidden><img class="camp-ico" src="./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png" alt=""><span>Light Fire</span></button>
+    <button id="trade-btn" type="button" hidden><img class="camp-ico" src="./hud/goblin-trader.png" alt=""><span>Trade</span></button>
+  </div>
 </div>
 <div id="fire-pop" hidden>
   <div class="cook-head">
@@ -1114,7 +1124,8 @@ output .loot-chip small{
       </button>
       <div class="hud-mid-col">
         <div class="hud-grp-row" id="food-drink-row" hidden>
-          <button id="btn-food" class="empty" type="button" title="Food Action Slot (uses highest-HP food in bag)" hidden>
+          <button id="btn-food" class="empty" type="button" title="Food Action Slot (auto-selects best food in bag)" hidden>
+            <span class="food-eat-fill" data-food-eat-fill hidden></span>
             <img data-food-icon src="" alt="Food" hidden>
             <span class="food-empty-lbl" data-food-empty>FOOD</span>
             <span class="food-star" data-food-star hidden></span>

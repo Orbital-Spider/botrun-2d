@@ -64,11 +64,21 @@ export const STRINGS = {
     traderQuip: (quip: string) => `${esc(quip)}`,
     autoSold: (units: number, gold: number) => `Sold ×${units} ${tm.sep} ${tm.gold(`+${gold}G`)}`,
     protectedFromSell: "Protected Item",
+    eatInterrupted: "Meal Interrupted",
+    mealRegen: (hpRate: number, epRate: number, wellFed: boolean) => {
+      const regen = `${tm.hp(`+${hpRate} HP/s`)}${epRate > 0 ? ` ${tm.ep(`+${epRate} EP/s`)}` : ""}`;
+      return wellFed
+        ? `${regen} ${tm.sep} ${tm.sp("Well Fed 10m")}`
+        : `${regen} ${tm.sep} 3s`;
+    },
   },
   gather: {
     inCombat: "In Combat",
-    chopPrompt: "Slash straight along the line! (Clean = +2)",
-    chopMiss: "Missed line — slash straight across the guide!",
+    chopPrompt: "Swipe quick & hold end! (Clean +2 · Miss -1)",
+    chopHold: "HOLD END...",
+    chopMiss: "Missed beat — -1 chop bar!",
+    chopEarly: "Lifted early — hold at end! (-1 bar)",
+    chopTimeout: "Too slow — -1 chop bar!",
   },
   run: {
     newBot: "New Run",

@@ -4,7 +4,7 @@ import { createCraftingUI } from "./crafting";
 import { STRINGS, tm } from "./data/strings";
 import { LOOT, isCampKindling } from "./equipment";
 import { TRADER_INTERACT_DIST } from "./spawner";
-import { type RunState, distTo } from "./state";
+import { type RunState, cancelEatingFood, distTo } from "./state";
 import type { VfxSystem } from "./vfx";
 import {
   FIRE_MAX_BURN_SEC,
@@ -357,11 +357,14 @@ export function createCampSystem(opts: {
       const { spilled } = state.bag.addOrSpill(outcomeId, 1, opts.spillOverflowToGround);
       const outDef = LOOT[outcomeId];
       const color = FOOD_STAR_COLORS[outDef.star ?? 0];
-      cookResultEl.innerHTML = `<img src="${outDef.icon}" alt=""><span style="color:${color}">${tierLabel}</span> <span>+${outDef.healHp} HP</span>`;
+      const hpRate = outDef.foodRegenHpPerSec ?? 0;
+      const epRate = outDef.foodRegenEpPerSec ?? 0;
+      const rateLbl = `+${hpRate} HP/s${epRate > 0 ? ` · +${epRate} EP/s` : ""}${outDef.grantsWellFed ? " · Well Fed" : ""}`;
+      cookResultEl.innerHTML = `<img src="${outDef.icon}" alt=""><span style="color:${color}">${tierLabel}</span> <span>${rateLbl}</span>`;
       opts.showToast(
         spilled > 0
           ? `${tm.sp(`${outDef.star}★`)} ${tm.esc(outDef.name)} ${tm.sep} ${tm.cost("Dropped")}`
-          : `${tm.sp(`${outDef.star}★`)} ${tm.hp(`+${outDef.healHp} HP`)}${outDef.restoreEp ? ` ${tm.ep(`+${outDef.restoreEp} EP`)}` : ""}`,
+          : `${tm.sp(`${outDef.star}★`)} ${tm.hp(`+${hpRate} HP/s`)}${epRate > 0 ? ` ${tm.ep(`+${epRate} EP/s`)}` : ""}${outDef.grantsWellFed ? ` ${tm.sep} ${tm.sp("Well Fed")}` : ""}`,
         1.7,
         outDef.icon
       );
@@ -399,6 +402,7 @@ export function createCampSystem(opts: {
   }
 
   function leaveCampForAction() {
+    cancelEatingFood(state);
     state.atCamp = false;
     state.campTarget = null;
     state.activeCampFire = null;
@@ -408,6 +412,7 @@ export function createCampSystem(opts: {
   }
 
   function closeAllPopupsForce() {
+    cancelEatingFood(state);
     state.atCamp = false;
     state.campTarget = null;
     state.activeCampFire = null;
@@ -438,6 +443,7 @@ export function createCampSystem(opts: {
   function openFireUI(chosenSpot?: FireSpot) {
     const spot = chosenSpot ?? nearestCampfireDist().spot;
     if (!spot || spot.burnRemaining > 0) return;
+    cancelEatingFood(state);
     closeCookingUI();
     if (crafting.isOpen() && !crafting.isBusy()) crafting.close();
     opts.closeStatPopups();
@@ -539,6 +545,7 @@ export function createCampSystem(opts: {
     if (crafting.isOpen()) {
       crafting.close();
     } else {
+      cancelEatingFood(state);
       if (state.mode === "play" && !state.atCamp) enterCampRest(true);
       crafting.open();
     }
@@ -559,6 +566,7 @@ export function createCampSystem(opts: {
     if (cookOpen) {
       closeCookingUI();
     } else {
+      cancelEatingFood(state);
       if (state.mode === "play" && !state.atCamp) {
         enterCampRest(true, fireSpot);
       }

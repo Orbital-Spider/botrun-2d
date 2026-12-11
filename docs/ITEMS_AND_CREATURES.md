@@ -33,8 +33,7 @@ At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact 
 | :--- | :--- | :--- |
 | **Cloth** | `Battle Scraps` (`Linen Rag`, `Bound Cloth`, `Burlap Rag`) | Campfire kindling (`5` kindling lights a cold fire) |
 | **Wood** *(tree woodcutting minigame, wooden weapons, axe/hammer hafts, humanoids, wood mobs)* | `Wood Scraps` *(+ `Firewood` from trees & firewood stacks)* | `0★` Wooden Arrow tip; campfire kindling |
-| **Stone** *(tap-and-hold loose roadside rocks, low-tier mobs/animals, chests, stone hammers)* | `Stone` (`loot-stone`, replaces rusty tip) | `1★` Stone-Tipped Arrow tip |
-| **Rusty Metal** *(e.g., `Rusty Shank`)* | `Rusty Metal Scraps` | Trade / scrap recycle |
+| **Stone** *(roadside small stone clusters, low-tier mobs/animals, chests, broken `0★` shanks/stone hammers — replaces retired `Rusty Metal Scraps`)* | `Stone` (`loot-stone`) | `1★` Stone-Tipped Arrow tip |
 | **Clean Iron / Metal** | `Metal Scraps` | `2★` Metal-Tipped Arrow tip |
 | **Bronze** *(low-chance drop from Bandits, Bears, Toadstools & Red/Prismatic chests; Bronze gear `[Deferred]`)* | `Bronze` (`loot-bronze`) | `3★` Bronze-Tipped Arrow tip |
 | **Leather** | `Leather Scraps` | Future leather crafting / repairs |

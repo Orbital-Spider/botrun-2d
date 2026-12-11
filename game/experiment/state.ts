@@ -8,6 +8,7 @@ import {
   type EquippedMap,
   type HudArtifactKey,
   type ItemStats,
+  LOOT,
   getWeaponAbility,
   isBow,
   sumEquipmentStats,
@@ -16,10 +17,18 @@ import {
   type ComputedStats,
   type CoreStatAllocation,
   type CoreStatKey,
+  WELL_FED_EP_REGEN,
+  WELL_FED_HP_REGEN,
+  WELL_FED_MAX_HP_MULT,
   computeHeroStats,
   createEmptyAllocation,
 } from "./stats";
 import { type FireSpot, depth } from "./world";
+
+export const FOOD_EAT_DURATION_SEC = 3;
+export const FOOD_REGEN_DURATION_SEC = 3;
+export const WELL_FED_DURATION_SEC = 600;
+export { WELL_FED_EP_REGEN, WELL_FED_HP_REGEN, WELL_FED_MAX_HP_MULT };
 
 export const FLASK_POTENCY_TIERS = [
   { hp: 75, ep: 35, upgradeCost: 35 },
@@ -114,7 +123,7 @@ export interface Actor {
   disposed?: boolean;
 }
 
-export type BuffId = "haste" | "pwr" | "invuln";
+export type BuffId = "haste" | "pwr" | "invuln" | "food_regen" | "well_fed";
 
 export interface BuffDef {
   id: BuffId;
@@ -147,7 +156,31 @@ export const BUFF_DEFS: Record<BuffId, BuffDef> = {
     desc: "Briefly immune to all damage after revival.",
     gold: true,
   },
+  food_regen: {
+    id: "food_regen",
+    title: "Meal Regen",
+    icon: "./equipment/icons/food-roast-2.png",
+    desc: "Rapidly restoring HP & EP from a camp meal.",
+  },
+  well_fed: {
+    id: "well_fed",
+    title: "Well Fed",
+    icon: "./equipment/icons/food-roast-3.png",
+    desc: "+10% Max HP, +1.8 HP/s & +1.2 EP/s from a 3★ Master Meal.",
+    gold: true,
+  },
 };
+
+export interface EatingState {
+  itemId: string;
+  slotUid?: number;
+  startedAt: number;
+  duration: number;
+  nextBiteAt: number;
+  startX: number;
+  startZ: number;
+  startedAtCamp: boolean;
+}
 
 export interface ActiveBuff {
   id: BuffId;
@@ -206,6 +239,10 @@ export interface RunState {
   lastCastHand: "w1" | "w2";
   lastCastTotal: number;
   buffs: Map<BuffId, ActiveBuff>;
+  eating: EatingState | null;
+  foodRegenHpRate: number;
+  foodRegenEpRate: number;
+  foodRegenIcon: string;
   atCamp: boolean;
   activeCampFire: FireSpot | null;
   campTarget: { x: number; z: number } | null;
@@ -271,6 +308,10 @@ export function createRunState(hero: Actor, goblinTrader: Actor, traderMule: Act
     lastCastHand: "w1",
     lastCastTotal: 1,
     buffs: new Map<BuffId, ActiveBuff>(),
+    eating: null,
+    foodRegenHpRate: 0,
+    foodRegenEpRate: 0,
+    foodRegenIcon: "./equipment/icons/food-roast-2.png",
     atCamp: false,
     activeCampFire: null,
     campTarget: null,
@@ -324,6 +365,48 @@ export function hasBuff(state: RunState, id: BuffId): boolean {
 
 export function clearAllBuffs(state: RunState): void {
   state.buffs.clear();
+  state.eating = null;
+  state.foodRegenHpRate = 0;
+  state.foodRegenEpRate = 0;
+}
+
+export function startEatingFood(state: RunState, itemId: string, slotUid?: number): boolean {
+  if (state.hero.hp <= 0) return false;
+  const def = LOOT[itemId];
+  if (!def?.isFood) return false;
+  const slotMatch =
+    slotUid !== undefined ? state.bag.findByUid(slotUid) : undefined;
+  const hasItem =
+    (slotMatch !== undefined && slotMatch.id === itemId && slotMatch.qty > 0) ||
+    state.bag.has(itemId);
+  if (!hasItem) return false;
+  const resolvedUid =
+    slotMatch !== undefined && slotMatch.id === itemId && slotMatch.qty > 0
+      ? slotMatch.uid
+      : slotUid;
+  state.eating = {
+    itemId,
+    slotUid: resolvedUid,
+    startedAt: state.time,
+    duration: def.eatDurationSec ?? FOOD_EAT_DURATION_SEC,
+    nextBiteAt: state.time,
+    startX: state.hero.x,
+    startZ: state.hero.z,
+    startedAtCamp: state.atCamp,
+  };
+  return true;
+}
+
+export function cancelEatingFood(state: RunState): boolean {
+  if (!state.eating) return false;
+  state.eating = null;
+  return true;
+}
+
+export function getEatingProgress(state: RunState): number | null {
+  const eating = state.eating;
+  if (!eating) return null;
+  return Math.max(0, Math.min(1, (state.time - eating.startedAt) / Math.max(0.05, eating.duration)));
 }
 
 export function formatBuffDurLabel(sec: number): string {
@@ -375,6 +458,7 @@ function getActivePowerBonus(state: RunState): number {
 export function refreshHeroStats(state: RunState): ComputedStats {
   const powerBonus = getActivePowerBonus(state);
   const hasteActive = hasBuff(state, "haste");
+  const wellFedActive = hasBuff(state, "well_fed");
   const stats = computeHeroStats({
     level: state.level,
     exp: state.xp,
@@ -385,14 +469,15 @@ export function refreshHeroStats(state: RunState): ComputedStats {
     isDualWield: Boolean(state.hero.equipped.weapon1 && state.hero.equipped.weapon2),
     powerBuff: powerBonus,
     hasteActive,
+    wellFedActive,
   });
   state.heroStats = stats;
-  state.lastBuffSig = `${powerBonus}:${hasteActive ? 1 : 0}`;
+  state.lastBuffSig = `${powerBonus}:${hasteActive ? 1 : 0}:${wellFedActive ? 1 : 0}`;
   return stats;
 }
 
 export function getLiveHeroStats(state: RunState): ComputedStats {
-  const sig = `${getActivePowerBonus(state)}:${hasBuff(state, "haste") ? 1 : 0}`;
+  const sig = `${getActivePowerBonus(state)}:${hasBuff(state, "haste") ? 1 : 0}:${hasBuff(state, "well_fed") ? 1 : 0}`;
   if (!state.heroStats || sig !== state.lastBuffSig) {
     return refreshHeroStats(state);
   }
@@ -451,6 +536,7 @@ export function resetActorRuntimeState(state: RunState, e: Actor): void {
 
 export function resetHeroCombatTransientState(state: RunState): void {
   state.flyingArrows.length = 0;
+  state.eating = null;
   state.bowShot = null;
   state.bowKite = null;
   state.bowReadyAt = 0;

@@ -274,6 +274,14 @@ export interface LootDef {
   cookedTiers?: readonly [string, string, string, string];
   healHp?: number;
   restoreEp?: number;
+  /** Rapid post-meal HP regeneration rate (HP/s) granted for 3s after finishing eating. */
+  foodRegenHpPerSec?: number;
+  /** Rapid post-meal EP regeneration rate (EP/s) granted for 3s after finishing eating. */
+  foodRegenEpPerSec?: number;
+  /** Channel duration in seconds required to eat this meal at Camp (default 3s). */
+  eatDurationSec?: number;
+  /** True on 3★ Master Meals: grants the 10-minute Well Fed buff (+10% MaxHP, +1.8 HP/s, +1.2 EP/s). */
+  grantsWellFed?: boolean;
   speedBoostSec?: number;
   powerBoostSec?: number;
   isFuel?: boolean;
@@ -351,17 +359,28 @@ function buildArrowLoot(): Record<string, LootDef> {
   return map;
 }
 
+function formatFoodDesc(hpRate: number, epRate: number, star?: 0 | 1 | 2 | 3, cookHint?: string): string {
+  const rates = epRate > 0 ? `+${hpRate} HP/s · +${epRate} EP/s` : `+${hpRate} HP/s`;
+  const tier =
+    star === 3 ? ` · 10m Well Fed (3★)` : star !== undefined ? ` (${star}★)` : "";
+  const suffix = cookHint ? ` · ${cookHint}` : "";
+  return `Eat 3s · ${rates} (3s)${tier}${suffix}`;
+}
+
 function buildCookedTiers(
   prefix: string,
   names: readonly string[],
   icons: readonly string[],
-  heal: readonly number[],
+  hpRates: readonly [number, number, number, number],
+  epRates: readonly [number, number, number, number],
   price: readonly number[],
   sell: readonly number[]
 ): Record<string, LootDef> {
   const map: Record<string, LootDef> = {};
   for (const star of [0, 1, 2, 3] as const) {
     const id = `${prefix}-${star}`;
+    const hpRate = hpRates[star];
+    const epRate = epRates[star];
     map[id] = {
       id,
       name: names[star],
@@ -370,9 +389,13 @@ function buildCookedTiers(
       sellPrice: sell[star],
       star,
       isFood: true,
-      healHp: heal[star],
-      restoreEp: star === 3 ? 8 : undefined,
-      description: `+${heal[star]} HP${star === 3 ? " · +8 EP" : ""} (${star}★)`,
+      eatDurationSec: 3,
+      foodRegenHpPerSec: hpRate,
+      foodRegenEpPerSec: epRate > 0 ? epRate : undefined,
+      grantsWellFed: star === 3 ? true : undefined,
+      healHp: Math.round(hpRate * 3),
+      restoreEp: epRate > 0 ? Math.round(epRate * 3) : undefined,
+      description: formatFoodDesc(hpRate, epRate, star),
     };
   }
   return map;
@@ -480,14 +503,6 @@ export const LOOT: Record<string, LootDef> = {
     sellPrice: 4,
     description: "Bent forged iron & steel shards · Raw material (Sell 4G)",
   },
-  "loot-rusty-scraps": {
-    id: "loot-rusty-scraps",
-    name: "Rusty Metal Scraps",
-    icon: "./equipment/icons/loot-rusty-scraps.png",
-    price: 5,
-    sellPrice: 2,
-    description: "Corroded rusty iron shards · Raw material (Sell 2G)",
-  },
   "loot-leather-scraps": {
     id: "loot-leather-scraps",
     name: "Leather Scraps",
@@ -517,7 +532,7 @@ export const LOOT: Record<string, LootDef> = {
   "loot-bronze": {
     id: "loot-bronze",
     name: "Bronze",
-    icon: "./equipment/icons/loot-rusty-scraps.png",
+    icon: "./equipment/icons/loot-bronze.png",
     price: 16,
     sellPrice: 7,
     isCraftMat: true,
@@ -542,15 +557,20 @@ export const LOOT: Record<string, LootDef> = {
     sellPrice: 5,
     isFood: true,
     cookable: true,
-    healHp: 30,
+    eatDurationSec: 3,
+    foodRegenHpPerSec: 8,
+    foodRegenEpPerSec: 2,
+    healHp: 24,
+    restoreEp: 6,
     cookedTiers: ["loot-wolf-cooked-0", "loot-wolf-cooked-1", "loot-wolf-cooked-2", "loot-wolf-cooked-3"],
-    description: "+30 HP raw · Cook at Camp for 0★–3★ Steak",
+    description: formatFoodDesc(8, 2, undefined, "Cook at Camp for 0★–3★ Steak"),
   },
   ...buildCookedTiers(
     "loot-wolf-cooked",
     ["Lukewarm Wolf Strip", "Charred Wolf Steak", "Savory Wolf Steak", "Golden Wolf Feast"],
     ["./equipment/icons/food-roast-1.png", "./equipment/icons/food-roast-1.png", "./equipment/icons/food-roast-2.png", "./equipment/icons/food-roast-3.png"],
-    [42, 55, 85, 120],
+    [12, 17, 26, 37],
+    [4, 6, 9, 13],
     [13, 15, 22, 34],
     [5, 6, 10, 16]
   ),
@@ -580,15 +600,18 @@ export const LOOT: Record<string, LootDef> = {
     sellPrice: 5,
     isFood: true,
     cookable: true,
-    healHp: 35,
+    eatDurationSec: 3,
+    foodRegenHpPerSec: 12,
+    healHp: 36,
     cookedTiers: ["loot-pork-cooked-0", "loot-pork-cooked-1", "loot-pork-cooked-2", "loot-pork-cooked-3"],
-    description: "+35 HP raw · Cook at Camp for 0★–3★ Roast",
+    description: formatFoodDesc(12, 0, undefined, "Cook at Camp for 0★–3★ Roast"),
   },
   ...buildCookedTiers(
     "loot-pork-cooked",
     ["Lukewarm Pork Chop", "Charred Pork Chop", "Savory Pork Chop", "Golden Feast Chop"],
     ["./equipment/icons/food-roast-1.png", "./equipment/icons/food-roast-1.png", "./equipment/icons/food-roast-2.png", "./equipment/icons/food-roast-3.png"],
-    [48, 65, 100, 145],
+    [16, 22, 34, 48],
+    [0, 0, 2, 4],
     [14, 16, 25, 38],
     [6, 7, 11, 18]
   ),
@@ -628,15 +651,20 @@ export const LOOT: Record<string, LootDef> = {
     sellPrice: 4,
     isFood: true,
     cookable: true,
-    healHp: 26,
+    eatDurationSec: 3,
+    foodRegenHpPerSec: 7,
+    foodRegenEpPerSec: 3,
+    healHp: 21,
+    restoreEp: 9,
     cookedTiers: ["loot-chicken-cooked-0", "loot-chicken-cooked-1", "loot-chicken-cooked-2", "loot-chicken-cooked-3"],
-    description: "+26 HP raw · Cook at Camp for 0★–3★ Roast Chicken",
+    description: formatFoodDesc(7, 3, undefined, "Cook at Camp for 0★–3★ Roast Chicken"),
   },
   ...buildCookedTiers(
     "loot-chicken-cooked",
     ["Lukewarm Chicken", "Charred Chicken", "Savory Roast Chicken", "Golden Roast Chicken"],
     ["./equipment/icons/food-roast-1.png", "./equipment/icons/food-roast-1.png", "./equipment/icons/food-roast-2.png", "./equipment/icons/food-roast-3.png"],
-    [38, 52, 80, 112],
+    [10, 14, 22, 31],
+    [5, 8, 12, 17],
     [12, 14, 21, 32],
     [5, 6, 9, 15]
   ),
@@ -648,15 +676,20 @@ export const LOOT: Record<string, LootDef> = {
     sellPrice: 2,
     isFood: true,
     cookable: true,
-    healHp: 12,
+    eatDurationSec: 3,
+    foodRegenHpPerSec: 3,
+    foodRegenEpPerSec: 4,
+    healHp: 9,
+    restoreEp: 12,
     cookedTiers: ["loot-scrambled-0", "loot-scrambled-1", "loot-scrambled-2", "loot-scrambled-3"],
-    description: "+12 HP raw · Cook at Camp for 0★–3★ Scrambled Eggs",
+    description: formatFoodDesc(3, 4, undefined, "Cook at Camp for 0★–3★ Scrambled Eggs"),
   },
   ...buildCookedTiers(
     "loot-scrambled",
     ["Runny Scrambled Eggs", "Scrambled Eggs", "Fluffy Scrambled Eggs", "Golden Scrambled Eggs"],
     ["./equipment/icons/food-scrambled.png", "./equipment/icons/food-scrambled.png", "./equipment/icons/food-scrambled.png", "./equipment/icons/food-scrambled.png"],
-    [20, 28, 42, 60],
+    [5, 7, 11, 16],
+    [8, 12, 18, 26],
     [7, 8, 12, 18],
     [3, 3, 5, 8]
   ),
@@ -671,12 +704,6 @@ export const LOOT: Record<string, LootDef> = {
     description: "10m Frenzy (+5 PWR & Haste)",
   },
 };
-
-// Preserve exact +10 EP on 3★ Wolf & Pork master roasts
-LOOT["loot-wolf-cooked-3"].restoreEp = 10;
-LOOT["loot-wolf-cooked-3"].description = "+120 HP · +10 EP (3★ Master Roast)";
-LOOT["loot-pork-cooked-3"].restoreEp = 10;
-LOOT["loot-pork-cooked-3"].description = "+145 HP · +10 EP (3★ Master Roast)";
 
 export function isLoot(id: string): boolean {
   return id in LOOT;
