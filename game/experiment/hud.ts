@@ -38,6 +38,7 @@ import {
 import {
   type ComputedStats,
   type CoreStatKey,
+  effectiveCooldown,
   effectiveEpCost,
   getNextLevelExp,
 } from "./stats";
@@ -99,6 +100,10 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   const craftBtn = document.querySelector<HTMLButtonElement>("#craft-btn")!;
   const fireBtn = document.querySelector<HTMLButtonElement>("#fire-btn")!;
   const tradeBtn = document.querySelector<HTMLButtonElement>("#trade-btn")!;
+  const PARRY_RING_CIRC = 2 * Math.PI * 28; // r=28 => 175.93
+  const parryQteBtn = document.querySelector<HTMLButtonElement>("#parry-qte-btn")!;
+  const parryQteArcEl = parryQteBtn.querySelector<SVGCircleElement>("[data-pq-arc]")!;
+  const charFrameEl = document.querySelector<HTMLElement>("#char-frame");
   const firePopEl = document.querySelector<HTMLElement>("#fire-pop")!;
   const cookPopEl = document.querySelector<HTMLElement>("#cook-pop")!;
 
@@ -169,14 +174,20 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     expTxt: document.querySelector<HTMLElement>("#st-exp-txt")!,
     expFill: document.querySelector<HTMLElement>("#st-exp-fill")!,
     acc: document.querySelector<HTMLElement>("#st-acc")!,
+    ccCh: document.querySelector<HTMLElement>("#st-cc-ch")!,
     atkEp: document.querySelector<HTMLElement>("#st-atk-ep")!,
     pwr: document.querySelector<HTMLElement>("#st-pwr")!,
     dmgAmp: document.querySelector<HTMLElement>("#st-dmg-amp")!,
     crit: document.querySelector<HTMLElement>("#st-crit")!,
     epMult: document.querySelector<HTMLElement>("#st-ep-mult")!,
+    pierce: document.querySelector<HTMLElement>("#st-pierce")!,
+    ccDur: document.querySelector<HTMLElement>("#st-cc-dur")!,
+    efctCh: document.querySelector<HTMLElement>("#st-efct-ch")!,
+    ccBrk: document.querySelector<HTMLElement>("#st-cc-brk")!,
     spd: document.querySelector<HTMLElement>("#st-spd")!,
     move: document.querySelector<HTMLElement>("#st-move")!,
     aspd: document.querySelector<HTMLElement>("#st-aspd")!,
+    castSpd: document.querySelector<HTMLElement>("#st-cast-spd")!,
     blk: document.querySelector<HTMLElement>("#st-blk")!,
     ddg: document.querySelector<HTMLElement>("#st-ddg")!,
     enr: document.querySelector<HTMLElement>("#st-enr")!,
@@ -184,13 +195,17 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     hpreg: document.querySelector<HTMLElement>("#st-hpreg")!,
     maxep: document.querySelector<HTMLElement>("#st-maxep")!,
     epreg: document.querySelector<HTMLElement>("#st-epreg")!,
+    efctDur: document.querySelector<HTMLElement>("#st-efct-dur")!,
+    abilReg: document.querySelector<HTMLElement>("#st-abil-reg")!,
     lck: document.querySelector<HTMLElement>("#st-lck")!,
     drop: document.querySelector<HTMLElement>("#st-drop")!,
     rare: document.querySelector<HTMLElement>("#st-rare")!,
     lckCrit: document.querySelector<HTMLElement>("#st-lck-crit")!,
     lckDdg: document.querySelector<HTMLElement>("#st-lck-ddg")!,
+    lckProc: document.querySelector<HTMLElement>("#st-lck-proc")!,
     baseAtk: document.querySelector<HTMLElement>("#st-base-atk")!,
     critDmg: document.querySelector<HTMLElement>("#st-crit-dmg")!,
+    parry: document.querySelector<HTMLElement>("#st-parry")!,
     blkRed: document.querySelector<HTMLElement>("#st-blk-red")!,
   };
 
@@ -447,55 +462,64 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       }
     }
 
+    if (!parryQteBtn.hidden) {
+      const campOffset = !campActionsEl.hidden && campActionsEl.offsetHeight > 0 ? campActionsEl.offsetHeight + 10 : 8;
+      parryQteBtn.style.bottom = `${Math.round(hudBottom + campOffset)}px`;
+    }
+
     if (output.hidden) return;
     const outW = output.offsetWidth || 120;
-    const outH = output.offsetHeight || 38;
+    const outH = output.offsetHeight || 36;
     const invOpen = viewport.classList.contains("inv-open");
+    const craftPopEl = document.getElementById("craft-pop");
+    const chopPopEl = document.getElementById("chop-pop");
 
-    // Keep system & loot-sprite messages anchored dynamically in the lower band right above #hud-lower
-    // (never jumping up to the top of the viewport when Inventory or multiple loot chips open).
-    if (invOpen) {
-      const leftStack = viewport.querySelector<HTMLElement>(".inv-left-stack");
-      const shopDrawer = viewport.querySelector<HTMLElement>(".shop-drawer:not([hidden])");
-      const stackRect = leftStack?.getBoundingClientRect();
-      output.style.bottom = `${Math.round(hudBottom + 6)}px`;
-      if (stackRect && stackRect.height > 0) {
-        const freeRight = vpRect.right - stackRect.right;
-        const shopCoversRight = Boolean(shopDrawer && shopDrawer.getBoundingClientRect().height > 20);
-        if (!shopCoversRight && freeRight >= outW + 8) {
-          const rightCenter = stackRect.right - vpRect.left + freeRight / 2;
-          const clampedX = Math.max(outW / 2 + 6, Math.min(vpRect.width - outW / 2 - 6, rightCenter));
-          output.style.left = `${Math.round(clampedX)}px`;
-          return;
-        }
-        if (!shopCoversRight && freeRight > 24) {
-          // Multi-sprite loot strip wider than the right meadow margin: anchor right edge inward at the same HUD height.
-          const rightAlignedX = Math.max(outW / 2 + 8, vpRect.width - outW / 2 - 8);
-          output.style.left = `${Math.round(rightAlignedX)}px`;
-          return;
-        }
-      }
+    const normalZoneBlocked = [
+      campActionsEl,
+      parryQteBtn,
+      spChoiceEl,
+      statsSheetEl,
+      firePopEl,
+      cookPopEl,
+      craftPopEl,
+      chopPopEl,
+    ].some(panel => Boolean(panel && !panel.hidden && panel.offsetHeight > 0));
+
+    const charRect = charFrameEl?.getBoundingClientRect();
+    const bottomRoom = charRect && charRect.height > 0 ? vpRect.bottom - charRect.bottom : 0;
+    const cantFitNormal = invOpen || normalZoneBlocked || outW > vpRect.width - 14;
+
+    // When Inventory is open or when above-HUD popups occupy the normal toast slot, display cleanly below the main HUD
+    // in the open bottom margin beneath #char-frame.
+    if (cantFitNormal && bottomRoom >= 26) {
+      output.classList.add("below-hud");
+      const effH = output.offsetHeight || outH;
+      const belowBottom = Math.max(3, Math.round((bottomRoom - effH) * 0.5));
       output.style.left = "50%";
+      output.style.bottom = `${belowBottom}px`;
       return;
     }
 
-    // Outside Inventory: sit right above #hud-lower by default, and whenever popup buttons (#camp-actions, #sp-choice-ui)
-    // or compact bottom popups (#fire-pop, #cook-pop, #craft-pop, #chop-pop) are visible, lift cleanly above them.
-    const maxButtonLiftTop = Math.min(hudBottom + 275, vpRect.height - outH - 52);
-    let desiredBottom = hudBottom + 4;
-    const craftPopEl = document.getElementById("craft-pop");
-    const chopPopEl = document.getElementById("chop-pop");
-    for (const panel of [campActionsEl, spChoiceEl, firePopEl, cookPopEl, craftPopEl, chopPopEl]) {
-      if (!panel || panel.hidden || panel.offsetHeight <= 0) continue;
-      const pr = panel.getBoundingClientRect();
-      const topFromBottom = vpRect.bottom - pr.top;
-      if (topFromBottom <= maxButtonLiftTop && topFromBottom + 6 > desiredBottom) {
-        desiredBottom = topFromBottom + 6;
+    output.classList.remove("below-hud");
+    if (cantFitNormal) {
+      // Fallback for ultra-short desktop windows (< 580px tall) with zero bottom HUD margin: lift above active panel.
+      const maxButtonLiftTop = Math.min(hudBottom + 275, vpRect.height - outH - 52);
+      let desiredBottom = hudBottom + 4;
+      for (const panel of [campActionsEl, parryQteBtn, spChoiceEl, firePopEl, cookPopEl, craftPopEl, chopPopEl]) {
+        if (!panel || panel.hidden || panel.offsetHeight <= 0) continue;
+        const pr = panel.getBoundingClientRect();
+        const topFromBottom = vpRect.bottom - pr.top;
+        if (topFromBottom <= maxButtonLiftTop && topFromBottom + 6 > desiredBottom) {
+          desiredBottom = topFromBottom + 6;
+        }
       }
+      output.style.left = "50%";
+      output.style.bottom = `${Math.round(Math.max(hudBottom + 4, Math.min(maxButtonLiftTop + 6, desiredBottom)))}px`;
+      return;
     }
 
     output.style.left = "50%";
-    output.style.bottom = `${Math.round(Math.max(hudBottom + 4, Math.min(maxButtonLiftTop + 6, desiredBottom)))}px`;
+    output.style.bottom = `${Math.round(hudBottom + 4)}px`;
   }
 
   let toastUntil = 0;
@@ -767,6 +791,58 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
         footText: "Equip gear, Craft, or tap Continue ▶ to resume",
       };
     }
+    if (key === "debuff_stun" && state.time < state.hero.stunUntil) {
+      const rem = state.hero.stunUntil - state.time;
+      return {
+        accent: "#e8544a",
+        icon: "./hud/ab-slam.png",
+        title: "Stunned",
+        subtitle: "CROWD CONTROL · DEBUFF",
+        badgeText: formatExactBuffTime(rem),
+        badgeCls: "lock",
+        chips: [{ text: "Cannot Move or Attack", cls: "dmg" }],
+        bodyHtml: `Dazed by a heavy strike, briefly unable to move or attack.`,
+        footText: `PWR CC Break (-${Math.round(st.ccBreak * 100)}%) shortens incoming stuns`,
+      };
+    }
+    if (key === "debuff_slow" && state.time < state.hero.slowUntil) {
+      const rem = state.hero.slowUntil - state.time;
+      const slowPct = Math.round((1 - state.hero.slowFactor) * 100);
+      return {
+        accent: "#6ec8ff",
+        icon: "./equipment/icons/loot-slime-gel.png",
+        title: "Chilled",
+        subtitle: "SLOW DEBUFF",
+        badgeText: formatExactBuffTime(rem),
+        badgeCls: "lock",
+        chips: [{ text: `-${slowPct}% Move & Atk Speed`, cls: "spd" }],
+        bodyHtml: `Slowed by frost or venom, reducing Move &amp; Attack Speed by <b class="tm-spd">-${slowPct}%</b>.`,
+        footText: `PWR CC Break (-${Math.round(st.ccBreak * 100)}%) shortens incoming slows`,
+      };
+    }
+    if (key === "debuff_dot" && state.time < state.hero.dotUntil && state.hero.dotKind) {
+      const rem = state.hero.dotUntil - state.time;
+      const kind = state.hero.dotKind;
+      const title = kind === "bleed" ? "Bleeding" : kind === "burn" ? "Burning" : "Poisoned";
+      const icon =
+        kind === "bleed"
+          ? "./hud/ab-flurry.png"
+          : kind === "burn"
+            ? "./hud/ab-cleave.png"
+            : "./equipment/icons/loot-shroom-cap.png";
+      const accent = kind === "bleed" ? "#e84a4a" : kind === "burn" ? "#ff8838" : "#6ed85a";
+      const dps = Math.round(state.hero.dotDps);
+      return {
+        accent,
+        icon,
+        title,
+        subtitle: "DAMAGE OVER TIME · DEBUFF",
+        badgeText: formatExactBuffTime(rem),
+        badgeCls: "lock",
+        chips: [{ text: `${dps} DMG/s`, cls: "dmg" }],
+        bodyHtml: `Taking <b class="tm-pwr">${dps} DMG/s</b> while ${title.toLowerCase()}.`,
+      };
+    }
     if (key in BUFF_DEFS) {
       const id = key as BuffId;
       const b = getActiveBuff(state, id);
@@ -945,10 +1021,11 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
             ? "#f0c850"
             : "#ff984a";
 
+    const effCd = effectiveCooldown(ab.cooldown, st);
     const chips: { text: string; cls?: TipChipCls }[] = [
       { text: `${minSkill}–${maxSkill} DMG (${ab.damageMult}×)`, cls: "dmg" },
       { text: `${epCost} EP`, cls: "ep" },
-      { text: `${ab.cooldown}s CD`, cls: "cd" },
+      { text: `${effCd.toFixed(1)}s CD`, cls: "cd" },
       { text: areaLabel, cls: "rng" },
     ];
     if (ab.kind === "flurry") chips.push({ text: "+3s Haste", cls: "spd" });
@@ -974,7 +1051,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       badgeCls: ready ? "on" : cd > 0.05 ? undefined : "ep",
       chips,
       bodyHtml,
-      footText: `${hand === "w1" ? "Spacebar or tap to cast · " : "Tap to cast · "}EP scales with PWR (×${st.epCostMult.toFixed(2)})`,
+      footText: `${hand === "w1" ? "Spacebar or tap · " : "Tap to cast · "}EP ×${st.epCostMult.toFixed(2)} · Abil Regen ×${st.abilityRegen.toFixed(2)}`,
     };
   }
 
@@ -1176,8 +1253,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
         { text: `ENR ${st.energy}`, cls: "hp" },
         { text: `LCK ${st.luck}`, cls: "gold" },
       ],
-      bodyHtml: `Each level awards <b class="tm-sp">+3 Stat Points</b> and raises base <b>Accuracy</b> (${Math.round(st.accuracy * 100)}%).`,
-      footText: state.unspentSP > 0 ? "Tap badge to allocate Stat Points" : "Tap badge to open full Stats Sheet",
+      bodyHtml: `Each level awards <b class="tm-sp">+3 SP</b>, raising <b>Accuracy</b> (${Math.round(st.accuracy * 100)}%) &amp; <b>CC</b> (${Math.round(st.ccChance * 100)}%). Parry: <b class="tm-gold">${Math.round(st.parryChance * 100)}%</b>.`,
+      footText: state.unspentSP > 0 ? "Tap badge to allocate Stat Points" : "Tap badge to inspect full expanded Stats Sheet",
     };
   }
 
@@ -1399,7 +1476,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   });
 
   function renderStatusChips() {
-    const chips: { key: string; icon: string; pct: number; gold?: boolean; timeLabel?: string }[] = [];
+    const chips: { key: string; icon: string; pct: number; gold?: boolean; debuff?: boolean; timeLabel?: string }[] = [];
     if (state.goldShotsOn) chips.push({ key: "gs", icon: "./hud/gold-shot.png", pct: 100, gold: true });
     for (const id of BUFF_RENDER_ORDER) {
       const b = getActiveBuff(state, id);
@@ -1417,13 +1494,55 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
     if (state.atCamp) chips.push({ key: "camp", icon: "./hud/buff-regen.png", pct: 100 });
 
-    const sig = chips.map(c => `${c.key}:${c.icon}:${Math.round(c.pct / 5)}:${c.timeLabel ?? ""}`).join("|");
+    const hero = state.hero;
+    if (hero.hp > 0) {
+      if (state.time < hero.stunUntil) {
+        const rem = hero.stunUntil - state.time;
+        chips.push({
+          key: "debuff_stun",
+          icon: "./hud/ab-slam.png",
+          pct: Math.min(100, (rem / 2.2) * 100),
+          debuff: true,
+          timeLabel: formatBuffCountdown(rem),
+        });
+      }
+      if (state.time < hero.slowUntil) {
+        const rem = hero.slowUntil - state.time;
+        chips.push({
+          key: "debuff_slow",
+          icon: "./equipment/icons/loot-slime-gel.png",
+          pct: Math.min(100, (rem / 3.5) * 100),
+          debuff: true,
+          timeLabel: formatBuffCountdown(rem),
+        });
+      }
+      if (state.time < hero.dotUntil && hero.dotKind) {
+        const rem = hero.dotUntil - state.time;
+        const dotIcon =
+          hero.dotKind === "bleed"
+            ? "./hud/ab-flurry.png"
+            : hero.dotKind === "burn"
+              ? "./hud/ab-cleave.png"
+              : "./equipment/icons/loot-shroom-cap.png";
+        chips.push({
+          key: "debuff_dot",
+          icon: dotIcon,
+          pct: Math.min(100, (rem / 5.0) * 100),
+          debuff: true,
+          timeLabel: formatBuffCountdown(rem),
+        });
+      }
+    }
+
+    const sig = chips
+      .map(c => `${c.key}:${c.icon}:${c.debuff ? "d" : c.gold ? "g" : ""}:${Math.round(c.pct / 5)}:${c.timeLabel ?? ""}`)
+      .join("|");
     if (sig !== lastStatusSig) {
       lastStatusSig = sig;
       statusBarEl.innerHTML = chips
         .map(
           c =>
-            `<div class="status-item" data-status-key="${c.key}"><div class="status-chip${c.gold ? " gold" : ""}"><img src="${c.icon}" alt=""><i><b style="width:${c.pct}%"></b></i></div>${c.timeLabel ? `<span class="status-time">${c.timeLabel}</span>` : ""}</div>`
+            `<div class="status-item" data-status-key="${c.key}"><div class="status-chip${c.debuff ? " debuff" : c.gold ? " gold" : ""}"><img src="${c.icon}" alt=""><i><b style="width:${c.pct}%"></b></i></div>${c.timeLabel ? `<span class="status-time">${c.timeLabel}</span>` : ""}</div>`
         )
         .join("");
     }
@@ -1528,16 +1647,22 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     stEl.expTxt.textContent = `EXP ${Math.floor(state.xp)} / ${xpNeed}`;
     stEl.expFill.style.width = `${pct.toFixed(1)}%`;
     stEl.acc.textContent = `${(st.accuracy * 100).toFixed(1)}%`;
+    stEl.ccCh.textContent = `${Math.round(st.ccChance * 100)}%`;
     stEl.atkEp.textContent = `${effectiveEpCost(st.attackEpCost, st)} EP`;
 
     stEl.pwr.textContent = String(st.power);
     stEl.dmgAmp.textContent = `×${st.damageAmp.toFixed(2)}`;
     stEl.crit.textContent = `${Math.round(st.critChance * 100)}%`;
     stEl.epMult.textContent = `×${st.epCostMult.toFixed(2)}`;
+    stEl.pierce.textContent = `+${st.pierceCount}`;
+    stEl.ccDur.textContent = `${st.ccDuration.toFixed(2)}s`;
+    stEl.efctCh.textContent = `${Math.round(st.efctChance * 100)}%`;
+    stEl.ccBrk.textContent = `-${Math.round(st.ccBreak * 100)}%`;
 
     stEl.spd.textContent = String(st.speed);
     stEl.move.textContent = `${Math.round(st.moveSpeed)}`;
     stEl.aspd.textContent = `${st.attackSpeed.toFixed(2)}/s`;
+    stEl.castSpd.textContent = `×${st.castSpeed.toFixed(2)}`;
     stEl.blk.textContent = `${Math.round(st.blockChance * 100)}%`;
     stEl.ddg.textContent = `${Math.round(st.dodgeChance * 100)}%`;
 
@@ -1546,15 +1671,19 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     stEl.hpreg.textContent = `${st.hpRegen.toFixed(1)}/s`;
     stEl.maxep.textContent = String(st.maxEp);
     stEl.epreg.textContent = `${st.epRegen.toFixed(1)}/s`;
+    stEl.efctDur.textContent = `${st.efctDuration.toFixed(1)}s`;
+    stEl.abilReg.textContent = `×${st.abilityRegen.toFixed(2)}`;
 
     stEl.lck.textContent = String(st.luck);
     stEl.drop.textContent = `×${st.dropRateMult.toFixed(2)}`;
     stEl.rare.textContent = `×${st.rareFindMult.toFixed(2)}`;
     stEl.lckCrit.textContent = `+${(st.luck * 0.8).toFixed(1)}%`;
     stEl.lckDdg.textContent = `+${(st.luck * 0.5).toFixed(1)}%`;
+    stEl.lckProc.textContent = `+${(st.luck * 0.6).toFixed(1)}%`;
 
     stEl.baseAtk.textContent = `${st.minBasicAtkDmg}–${st.maxBasicAtkDmg}`;
     stEl.critDmg.textContent = `×${st.critDmgMult.toFixed(2)}`;
+    stEl.parry.textContent = st.parryChance > 0 ? `${(st.parryChance * 100).toFixed(1)}%` : "0%";
     stEl.blkRed.textContent = `${Math.round(st.blockDmgRdct * 100)}%`;
   }
 
@@ -1614,6 +1743,22 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     e.stopPropagation();
     closeStatsSheet(true);
   };
+
+  parryQteBtn.addEventListener("pointerdown", e => e.stopPropagation());
+  parryQteBtn.onclick = e => {
+    e.stopPropagation();
+    if (state.paused || state.hero.hp <= 0 || !state.parryQte || state.time >= state.parryQte.until) return;
+    state.onTriggerParryCounter?.();
+  };
+  window.addEventListener("keydown", e => {
+    if (e.code !== "KeyC" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    if (state.paused || state.hero.hp <= 0 || isRunOver()) return;
+    if (!state.parryQte || state.time >= state.parryQte.until) return;
+    e.preventDefault();
+    state.onTriggerParryCounter?.();
+  });
 
   // Food & Drink quick action slots (hidden outside Camp in Play mode; usable at Camp or anytime in Dev)
   function canEatOrDrinkAtCamp(): boolean {
@@ -1872,7 +2017,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
 
     if (!statsSheetEl.hidden) {
-      const sheetSig = `${state.level}|${Math.floor(state.xp)}/${xpNeed}|${st.power}:${st.speed}:${st.energy}:${st.luck}|${st.maxHp}:${st.maxEp}|${st.hpRegen.toFixed(1)}:${st.epRegen.toFixed(1)}|${st.moveSpeed.toFixed(1)}:${st.attackSpeed.toFixed(2)}`;
+      const sheetSig = `${state.level}|${Math.floor(state.xp)}/${xpNeed}|${st.power}:${st.speed}:${st.energy}:${st.luck}|${st.maxHp}:${st.maxEp}|${st.hpRegen.toFixed(1)}:${st.epRegen.toFixed(1)}|${st.moveSpeed.toFixed(1)}:${st.attackSpeed.toFixed(2)}:${st.castSpeed.toFixed(2)}:${st.parryChance.toFixed(3)}:${st.abilityRegen.toFixed(2)}`;
       if (hudChanged("statsSheetSig", sheetSig)) {
         renderStatsSheet(st);
       }
@@ -2057,7 +2202,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
         pct = Math.round(Math.max(0, Math.min(100, ((time - shot.start) / Math.max(0.05, shot.total)) * 100)));
       } else if (cd > 0.05) {
         mode = "cd";
-        pct = Math.round(Math.max(0, Math.min(100, (cd / Math.max(0.1, ab.cooldown)) * 100)));
+        const effCd = effectiveCooldown(ab.cooldown, st);
+        pct = Math.round(Math.max(0, Math.min(100, (cd / Math.max(0.1, effCd)) * 100)));
       } else {
         const cost = effectiveEpCost(ab.epCost, st);
         const needArrow = (ab.kind === "shot" || ab.kind === "volley") && hudArrows <= 0;
@@ -2111,6 +2257,21 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
     if (hudChanged("drinkSlot", `${bagSnap.version}:${alive}:${atCampFood}`)) {
       updateDrinkHudSlot(atCampFood);
+    }
+
+    const pq = state.parryQte;
+    const pqActive = Boolean(pq && time < pq.until && alive && !state.paused);
+    const pqFrac =
+      pqActive && pq
+        ? Math.max(0, Math.min(1, (pq.until - time) / Math.max(0.05, pq.duration)))
+        : 0;
+    const pqDash = (PARRY_RING_CIRC * (1 - pqFrac)).toFixed(1);
+    if (hudChanged("pqShow", pqActive)) {
+      parryQteBtn.hidden = !pqActive;
+      syncSmartUI();
+    }
+    if (pqActive && hudChanged("pqDash", pqDash)) {
+      parryQteArcEl.style.strokeDashoffset = pqDash;
     }
 
     renderStatusChips();

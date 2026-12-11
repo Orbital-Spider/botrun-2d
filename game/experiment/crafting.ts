@@ -81,11 +81,13 @@ interface Mark {
   result: TapQuality | null;
 }
 
-const PERFECT_FROM = 0.8;
+const PERFECT_FROM = 0.78;
 /** 3-2-1 countdown before the first mark appears. */
 const COUNTDOWN = 2.1;
-const GOOD_FROM = 0.45;
-const LATE_GRACE = 0.15;
+const GOOD_FROM = 0.42;
+/** Post-alignment reaction grace (p = 1.0 is exact visual ring alignment; 0..0.16s stays Perfect, ..0.26s Good). */
+const PERFECT_LATE_SEC = 0.16;
+const LATE_GRACE = 0.26;
 
 const CSS = `
 #craft-pop{
@@ -368,8 +370,8 @@ export function createCraftingUI(opts: {
     let at = COUNTDOWN + 0.25;
     const dur = recipe.ring[tierStar];
     const placed: Mark[] = [];
-    // Marks that are on screen at the same time never overlap: keep them at least one mark-width apart.
-    const MIN_DX = 20; // % of bench width (a 54px mark is ~17%)
+    // Marks that are on screen at the same time never overlap: keep them well apart for thumb clarity.
+    const MIN_DX = 24; // % of bench width (a 54px mark is ~17%)
     const pickX = (part: CraftPart, spawnAt: number): number => {
       const live = placed.filter(o => o.spawnAt + o.dur + LATE_GRACE > spawnAt);
       const toBench = (p: number) => 4 + (p * 92) / 100;
@@ -400,7 +402,8 @@ export function createCraftingUI(opts: {
       at += gMin + Math.random() * (gMax - gMin);
       return m;
     });
-    sfx.play("ui_click", 0.7);
+    sfx.preloadCraftSfx();
+    sfx.play("craft_wood", 0.72);
     render();
   }
 
@@ -436,6 +439,63 @@ export function createCraftingUI(opts: {
     sfx.playCraftTap(q, m.part.key);
   }
 
+  function evaluateAndResolveMark(m: Mark) {
+    if (m.result) return;
+    const p = (t - m.spawnAt) / m.dur;
+    if (p < GOOD_FROM) {
+      resolveMark(m, "miss", "TOO EARLY");
+    } else if (p < PERFECT_FROM || p > 1 + PERFECT_LATE_SEC / m.dur) {
+      resolveMark(m, "good");
+    } else {
+      resolveMark(m, "perfect");
+    }
+  }
+
+  /**
+   * Pick the best active mark near `(clientX, clientY)` on `.craft-bench`, always preferring a ripe closing mark
+   * (`p >= GOOD_FROM`) within thumb reach (`<= 52px`) over a newly-spawned unripe mark so multi-mark batches never
+   * misfire `"TOO EARLY"` when tapping a neighbouring perfect ring!
+   */
+  function pickBestMarkAtPointer(clientX: number, clientY: number, fallbackMark?: Mark): Mark | null {
+    const rect = benchEl.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return fallbackMark ?? null;
+    let bestRipe: Mark | null = null;
+    let bestRipeScore = -Infinity;
+    let bestUnripe: Mark | null = null;
+    let bestUnripeDist = 46;
+
+    for (const cand of marks) {
+      if (cand.result || !cand.el) continue;
+      const cx = rect.left + (cand.x / 100) * rect.width;
+      const cy = rect.top + (cand.y / 100) * rect.height;
+      const dist = Math.hypot(clientX - cx, clientY - cy);
+      const p = (t - cand.spawnAt) / cand.dur;
+      if (p >= GOOD_FROM && dist <= 52) {
+        // Prefer marks closest to exact alignment (p ~ 1.0) and closest to thumb center.
+        const alignScore = 100 - Math.abs(1 - p) * 45 - dist * 0.65;
+        if (alignScore > bestRipeScore) {
+          bestRipeScore = alignScore;
+          bestRipe = cand;
+        }
+      } else if (dist <= bestUnripeDist) {
+        bestUnripeDist = dist;
+        bestUnripe = cand;
+      }
+    }
+    if (bestRipe) return bestRipe;
+    if (fallbackMark && !fallbackMark.result) return fallbackMark;
+    return bestUnripe;
+  }
+
+  benchEl.addEventListener("pointerdown", e => {
+    if (!playing) return;
+    const hit = pickBestMarkAtPointer(e.clientX, e.clientY);
+    if (!hit) return;
+    e.preventDefault();
+    e.stopPropagation();
+    evaluateAndResolveMark(hit);
+  });
+
   function spawnMark(m: Mark) {
     const b = document.createElement("button");
     b.type = "button";
@@ -448,10 +508,8 @@ export function createCraftingUI(opts: {
     b.addEventListener("pointerdown", e => {
       e.preventDefault();
       e.stopPropagation();
-      const p = (t - m.spawnAt) / m.dur;
-      if (p < GOOD_FROM) resolveMark(m, "miss", "TOO EARLY");
-      else if (p < PERFECT_FROM) resolveMark(m, "good");
-      else resolveMark(m, "perfect");
+      const best = pickBestMarkAtPointer(e.clientX, e.clientY, m) ?? m;
+      evaluateAndResolveMark(best);
     });
     benchEl.appendChild(b);
     m.el = b;
@@ -483,7 +541,7 @@ export function createCraftingUI(opts: {
       const bonusTag = bonusQty > 0 ? ` <span style="color:#9ef28d">(+${bonusQty} bonus)</span>` : "";
       resultEl.innerHTML = `<img src="${def.icon}" alt=""><span style="color:${nameCol};font-weight:${allPerfect ? "800" : "700"}">${qty}× ${def.name} (${outStar}★)</span>${bonusTag}${spilled > 0 ? ` <span style="color:#ffb894">(${added} bag, ${spilled} ground)</span>` : ""}`;
       if (spilled > 0) opts.toast(`Bag Full · +${spilled} Ground`, 1.7, def.icon);
-      sfx.playCombine(Math.max(1, outStar + (allPerfect ? 1 : 0)));
+      sfx.playCraftFinish(allPerfect);
     }
     resultEl.dataset.keep = "1";
     opts.onBagChanged();
@@ -514,6 +572,7 @@ export function createCraftingUI(opts: {
 
   function open() {
     el.hidden = false;
+    sfx.preloadCraftSfx();
     delete resultEl.dataset.keep;
     pickDefaultTier();
     pickMaxAffordableBatch();

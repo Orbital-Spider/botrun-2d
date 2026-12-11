@@ -35,7 +35,7 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 - [x] **Slice 3** — `0★–3★` Corpse Chests, Animal Loot Bags & `Wood/Stone/Metal/Bronze` Masterwork Arrows
 - [x] **Slice 4** — `150`-Mob / `600`-Projectile Horde `SpriteBatch` Engine & Mobile Governor `[Experiment]`
 - [x] **Slice 4.5** — Camp 2-Tier Button Pinning, `3s` Channeled Food Regen & `Well Fed`, Unarmed/Beast Multi-Variant SFX, `2×` Woodcutting Cut-Lines & Craft/Arrow/Scrap Sprite Refresh (`3`-Candidate Gate)
-- [ ] **Slice 5** — Expanded `4-Stat` + CC/Status + Parry `COUNTER!` QTE Engine, `EPB` Mobs & Telegraphed NPC Specials
+- [x] **Slice 5** — Expanded `4-Stat` + CC/Status + Parry `COUNTER!` QTE Engine, `EPB` Mobs & Telegraphed NPC Specials
 - [ ] **Slice 6** — Seamless 3-Chunk Procedural Road Treadmill, Seeded Director, Weird Deck & AFK-Safe Crossroads
 - [ ] **Slice 7** — 3D Floating Weapon Cards (`W1`/`W2` Paper-Doll Arcs) & `+1..+3` Chaos Gem Equipment Enchanting
 - [ ] **Slice 8** — Dual-Atlas Multi-Biome Streamer (Desert, Snow, Undead), `8`-Dir Modular Skeletons (`Lead Jab`), `0★–3★` Leather/Metal Armor & Peck-the-Vein Ore Mining
@@ -106,7 +106,7 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
   3. **Unarmed Metallic-SFX Removal & Multi-Variant Beast Attack/Hurt Audio (`combat.ts`, `creatures.ts`, `audio.ts`):**
      - Stop playing `weapon_swoosh` when unarmed (`!hasWeapon`); add `3` non-metallic unarmed air/cloth swing WAVs + `3` bare-fist/kick thud WAVs.
      - Add `hurtSfx?: SfxName` to `CreatureDef.combat` (throttled through `audio.ts`'s `45ms` combat voice limiter) and generate **`3`-variant round-robin `attackSfx` & `hurtSfx` pools** via PixelLab `create_sound_effect` for weaponless beast families: **Fowl** (`Chicken`), **Livestock/Boar** (`Pig`, `Boar`, `Cow`), **Predators** (`Wolf`, `Bear`), **Arachnid** (`Spider`), and **Gelatinous/Fungal** (`Slime`, `Toadstool`).
-  4. **Rhythmic Timed Swipe-and-Hold Two-Sided Woodcutting (`woodcutting.ts`):** `2×` target line thickness (`30px` corridor, `5.2px` dashed centerline), gentle `±3°` angle variation, timed beat gauge (`1.65s` beats), **quick swipe → `0.36s` hold at the end ring** alternating trunk sides **every single chop**, and **Green** (`+2` clean) / **White** (`+1` half-good) / **Red** (`-1` chop bar Miss penalty) feedback.
+  4. **Rhythmic Timed Swipe-and-Hold Two-Sided Woodcutting (`woodcutting.ts`):** `2×` target line thickness (`30px` corridor, `5.2px` dashed centerline), gentle `±3°` angle variation, timed beat gauge (`1.65s` beats), **quick swipe → `0.36s` hold at the end ring** repeating strikes on one side and switching sides at most **`1 / 2 / 3` times** (`8 / 12 / 18`-bar trees), and **Green** (`+2` clean) / **White** (`+1` half-good) / **Red** (`-1` chop bar Miss penalty) feedback.
   5. **Cozy Semi-Realistic Crafting Table, Arrow & Scraps Sprite Regeneration (`3`-Candidate Gate First!):**
      - Follow [PIXELLAB_PROMPTING.md](PIXELLAB_PROMPTING.md) (`warm [hue]. semi-realism. slightly desaturated colors. warm lighting.`) and **Guardrail #9**: generate and present **`3` static candidates per sprite** for owner selection **before** replacing any file in `game/public/`:
        - **Crafting Table (`2`):** `hud/craft.png` (`32×32` icon) & `craft/workbench.png` (top-down workbench surface).
@@ -116,11 +116,11 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 
 ---
 
-### [ ] Slice 5 — Expanded `4-Stat` + CC/Status + Parry QTE, `EPB` Mobs & Telegraphed NPC Specials
+### [x] Slice 5 — Expanded `4-Stat` + CC/Status + Parry QTE, `EPB` Mobs & Telegraphed NPC Specials
 - **Files:** `game/experiment/data/{progression,creatures,items,strings}.ts`, `game/experiment/{stats,state,combat,spawner,vfx,hud}.ts`
 - **Deliverables:**
   1. **Expanded `4-Stat` Children + CC/Status Runtime + Parry QTE:** Add `CCchance` (`Level`), `PierceCount` / `CCduration` / `EfctChance` / `CCbreak` (`PWR`), `CastSpeed` + nerfed reflex `BlockChance` (`SPD`), `EfctDuration` / `AbilityRegen` (`ENR`), subtle `LCK` proc nudges, and separate `ParryChance`.
-     - Wire runtime `stun`, `slow/frost`, and `bleed/burn/venom DoT`, update `#stats-sheet`, and add the **`0`-dmg Parry → `~1.0s` `⚔ COUNTER!` `100%`-Crit QTE** above `#hud-lower` (`~3s` horde CD, zero AFK penalty; *Guardrail #7*) with **bespoke satisfying steel-ring Parry deflect + lethal `COUNTER!` riposte SFX** (plus CC/status & NPC `0.6s` wind-up telegraph SFX via PixelLab `create_sound_effect`).
+     - Wire runtime `stun`, `slow/frost`, and `bleed/burn/venom DoT`, update `#stats-sheet`, and add the **`0`-dmg Parry (`SPD > Level`, rare early) → circular `~1.05s` `COUNTER` `100%`-Crit QTE** above `#hud-lower` (`6.5s` horde CD, zero AFK penalty; *Guardrail #7*) with **bespoke satisfying steel-ring Parry deflect + lethal `COUNTER!` riposte SFX** (plus CC/status & NPC `0.6s` wind-up telegraph SFX via PixelLab `create_sound_effect`).
   2. **Unified `EPB` Spawner, Mutations & Lucky Treasure Mobs:** Put every NPC & animal on `computeActorStats()` and scale encounters via $\text{EPB} = \text{Count}^{0.75} \times (\text{BaseCost} + \text{Level} + \text{GearOrAffix})$ + Encounter Profile weights (*Duelist*, *Elite Pack*, *Loot Squad*, *Swarm*, *Bullet-Hell*).
      - Includes Humanoid Virtual Shopper (weapon priority, star combines, shared squad kits), `0★–3★` **Beast Mutations** (*Alpha*, *Rabid*, *Hardened*, *Venomous/Spitter*), shimmering **Lucky Treasure Mobs** on high-`LCK` rolls, and consolidated pack drops.
   3. **Telegraphed Higher-EP NPC Weapon Specials:** Armed NPCs with sufficient `MaxEP` cast their weapon's Special Ability (`1.75×–2.5×` EP cost) with a **`~0.6s` red ground telegraph + cast bar** (scaled by `CastSpeed`) and a **`≤ 2–3` concurrent horde cast cap**.

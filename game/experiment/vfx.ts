@@ -8,7 +8,7 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { sfx } from "./audio";
 import type { getWeaponAbility } from "./equipment";
-import type { Actor, RunState } from "./state";
+import type { Actor, NpcSpecialCast, RunState } from "./state";
 import { V, camera, height, scene } from "./world";
 
 const sharedRingMatCache = new Map<string, StandardMaterial>();
@@ -478,9 +478,15 @@ export function createVfxSystem(state: RunState) {
     tex.update(true);
   }
 
-  // Pre-baked static callout textures for high-frequency "DODGE" & "MISS" (zero gl.texImage2D per hit!)
+  // Pre-baked static callout textures for high-frequency "DODGE", "MISS", "PARRY", "COUNTER!" & "STUN!" (zero gl.texImage2D per hit!)
   const staticCalloutTextures: Record<string, DynamicTexture> = {};
-  for (const label of ["DODGE", "MISS"]) {
+  for (const [label, kind] of [
+    ["DODGE", "normal"],
+    ["MISS", "normal"],
+    ["PARRY", "gold"],
+    ["COUNTER!", "crit"],
+    ["STUN!", "gold"],
+  ] as const) {
     const tex = new DynamicTexture(
       `StaticCallout_${label}`,
       { width: TEXT_TEX_W, height: TEXT_TEX_H },
@@ -489,7 +495,7 @@ export function createVfxSystem(state: RunState) {
       Texture.BILINEAR_SAMPLINGMODE
     );
     tex.hasAlpha = true;
-    drawCombatTextTexture(tex, label, "normal", false);
+    drawCombatTextTexture(tex, label, kind, false);
     staticCalloutTextures[label] = tex;
   }
 
@@ -538,7 +544,7 @@ export function createVfxSystem(state: RunState) {
   ) {
     const now = state.time;
     const targetRef = mergeTarget ?? null;
-    const staticTex = kind === "normal" ? staticCalloutTextures[text] : undefined;
+    const staticTex = staticCalloutTextures[text];
 
     // 0.38s in-place coalescing for static "DODGE" / "MISS" callouts (zero gl.texImage2D upload & zero stacking)
     if (staticTex) {
@@ -1114,14 +1120,207 @@ export function createVfxSystem(state: RunState) {
     state.shakeMag = Math.max(state.shakeMag, 2.2);
   }
 
+  function spawnParryDeflectVfx(defenderX: number, defenderZ: number, attackerX: number, attackerZ: number) {
+    const cx = defenderX + (attackerX - defenderX) * 0.38;
+    const cz = defenderZ + (attackerZ - defenderZ) * 0.38;
+    const cy = height(cx, cz);
+    spawnFlashCard(cx, cy + 19, cz, 22, 0.2, "#ffffff", 1.25, 0.35, 4.2);
+    spawnFlashCard(cx, cy + 19, cz + 0.1, 30, 0.26, "#a6ecff", 1.35, -0.5, -3.4);
+    spawnAbilityRing(defenderX, defenderZ, 8, 34, 0.24, "#b8f2ff", 4.5, 0, 0.92, 1.4);
+    spawnBurst(cx, cz, new Color4(0.76, 0.95, 1, 1), 16, 13, new Color4(1, 1, 1, 1), true);
+  }
+
+  function spawnParryCounterVfx(heroX: number, heroZ: number, targetX: number, targetZ: number) {
+    const ty = height(targetX, targetZ);
+    spawnWeaponSwoosh(heroX, heroZ, targetX, targetZ, true, 50, "#ffe46b");
+    spawnAbilityStreak({
+      x0: targetX,
+      y0: ty + 19,
+      z0: targetZ - 3,
+      length: 58,
+      thickness: 11,
+      angleZ: -0.68,
+      dur: 0.22,
+      colorHex: "#ffe66d",
+      growLength: 0.45,
+    });
+    spawnAbilityStreak({
+      x0: targetX,
+      y0: ty + 19,
+      z0: targetZ - 3.1,
+      length: 54,
+      thickness: 9,
+      angleZ: 0.68,
+      dur: 0.22,
+      colorHex: "#ffffff",
+      delay: 0.03,
+      growLength: 0.45,
+    });
+    spawnFlashCard(targetX, ty + 20, targetZ, 38, 0.26, "#ffffff", 1.35, 0, 3.6);
+    spawnFlashCard(targetX, ty + 20, targetZ + 0.1, 48, 0.34, "#ffc83b", 1.45, Math.PI / 4, -2.8);
+    spawnAbilityRing(targetX, targetZ, 12, 54, 0.28, "#ffd44d", 6, 0, 0.96, 1.5);
+    spawnBurst(targetX, targetZ, new Color4(1, 0.84, 0.22, 1), 28, 18, new Color4(1, 1, 0.95, 1), true);
+  }
+
+  // Resident pooled ~0.6s NPC Special Danger-Zone Telegraphs (<= 4 simultaneous per Horde Cast Cap, zero runtime alloc)
+  const MAX_TELEGRAPH_SLOTS = 4;
+  const telegraphCircleRimTex = new DynamicTexture("TeleCircleRim", { width: 64, height: 64 }, scene, false, Texture.BILINEAR_SAMPLINGMODE);
+  {
+    telegraphCircleRimTex.hasAlpha = true;
+    const g = telegraphCircleRimTex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(0, 0, 64, 64);
+    g.fillStyle = "rgba(255, 48, 36, 0.18)";
+    g.beginPath();
+    g.arc(32, 32, 29.5, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = "rgba(255, 86, 66, 0.96)";
+    g.lineWidth = 3.2;
+    g.setLineDash([7, 4]);
+    g.beginPath();
+    g.arc(32, 32, 29.5, 0, Math.PI * 2);
+    g.stroke();
+    telegraphCircleRimTex.update(true);
+  }
+  const telegraphCircleFillTex = new DynamicTexture("TeleCircleFill", { width: 64, height: 64 }, scene, false, Texture.BILINEAR_SAMPLINGMODE);
+  {
+    telegraphCircleFillTex.hasAlpha = true;
+    const g = telegraphCircleFillTex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(0, 0, 64, 64);
+    const grad = g.createRadialGradient(32, 32, 4, 32, 32, 30);
+    grad.addColorStop(0, "rgba(255, 70, 48, 0.26)");
+    grad.addColorStop(0.8, "rgba(255, 52, 36, 0.52)");
+    grad.addColorStop(1, "rgba(255, 160, 120, 0.85)");
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(32, 32, 30, 0, Math.PI * 2);
+    g.fill();
+    telegraphCircleFillTex.update(true);
+  }
+  const telegraphLineTex = new DynamicTexture("TeleLineTex", { width: 64, height: 32 }, scene, false, Texture.BILINEAR_SAMPLINGMODE);
+  {
+    telegraphLineTex.hasAlpha = true;
+    const g = telegraphLineTex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(0, 0, 64, 32);
+    g.fillStyle = "rgba(255, 48, 36, 0.28)";
+    g.fillRect(1, 3, 62, 26);
+    g.strokeStyle = "rgba(255, 110, 84, 0.96)";
+    g.lineWidth = 2.6;
+    g.strokeRect(1.5, 3.5, 61, 25);
+    telegraphLineTex.update(true);
+  }
+
+  function makeTeleMat(name: string, tex: DynamicTexture): StandardMaterial {
+    const m = new StandardMaterial(name, scene);
+    m.diffuseTexture = tex;
+    m.diffuseTexture.hasAlpha = true;
+    m.useAlphaFromDiffuseTexture = true;
+    m.opacityTexture = tex;
+    m.emissiveColor = new Color3(1, 0.34, 0.24);
+    m.disableLighting = true;
+    m.disableDepthWrite = true;
+    m.backFaceCulling = false;
+    return m;
+  }
+  const teleRimMat = makeTeleMat("TeleRimMat", telegraphCircleRimTex);
+  const teleFillMat = makeTeleMat("TeleFillMat", telegraphCircleFillTex);
+  const teleLineMat = makeTeleMat("TeleLineMat", telegraphLineTex);
+
+  const teleSlots = Array.from({ length: MAX_TELEGRAPH_SLOTS }, (_, idx) => {
+    const outer = MeshBuilder.CreatePlane(`NpcTeleRim_${idx}`, { size: 1 }, scene);
+    outer.rotation.x = Math.PI / 2;
+    outer.material = teleRimMat;
+    outer.isPickable = false;
+    outer.isVisible = false;
+
+    const inner = MeshBuilder.CreatePlane(`NpcTeleFill_${idx}`, { size: 1 }, scene);
+    inner.rotation.x = Math.PI / 2;
+    inner.material = teleFillMat;
+    inner.isPickable = false;
+    inner.isVisible = false;
+
+    const lineOuter = MeshBuilder.CreatePlane(`NpcTeleLine_${idx}`, { size: 1 }, scene);
+    lineOuter.rotation.x = Math.PI / 2;
+    lineOuter.material = teleLineMat;
+    lineOuter.isPickable = false;
+    lineOuter.isVisible = false;
+
+    const lineFill = MeshBuilder.CreatePlane(`NpcTeleLineFill_${idx}`, { size: 1 }, scene);
+    lineFill.rotation.x = Math.PI / 2;
+    lineFill.material = teleLineMat;
+    lineFill.isPickable = false;
+    lineFill.isVisible = false;
+
+    return { outer, inner, lineOuter, lineFill };
+  });
+
+  function syncNpcTelegraphs(casts: readonly { caster: Actor; cast: NpcSpecialCast }[]) {
+    const now = state.time;
+    const count = Math.min(MAX_TELEGRAPH_SLOTS, casts.length);
+    for (let i = 0; i < MAX_TELEGRAPH_SLOTS; i++) {
+      const slot = teleSlots[i];
+      if (i >= count) {
+        slot.outer.isVisible = false;
+        slot.inner.isVisible = false;
+        slot.lineOuter.isVisible = false;
+        slot.lineFill.isVisible = false;
+        continue;
+      }
+      const { cast } = casts[i];
+      const prog = Math.max(0.05, Math.min(1, (now - cast.startedAt) / Math.max(0.1, cast.duration)));
+      const y = height(cast.originX, cast.originZ) + 0.55 + i * 0.04;
+      if (cast.shape === "circle") {
+        slot.lineOuter.isVisible = false;
+        slot.lineFill.isVisible = false;
+        const diam = cast.radius * 2;
+        // Stretch Z by sqrt(2) so flat ground circles match `distTo` ortho-projected screen circles 1:1
+        slot.outer.position.set(cast.originX, y, cast.originZ);
+        slot.outer.scaling.set(diam, diam * Math.SQRT2, 1);
+        slot.outer.rotation.y = now * 1.4;
+        slot.outer.visibility = 0.82 + 0.18 * Math.sin(now * 20);
+        slot.outer.isVisible = true;
+
+        slot.inner.position.set(cast.originX, y + 0.02, cast.originZ);
+        slot.inner.scaling.set(diam * prog, diam * Math.SQRT2 * prog, 1);
+        slot.inner.visibility = 0.45 + prog * 0.5;
+        slot.inner.isVisible = true;
+      } else {
+        slot.outer.isVisible = false;
+        slot.inner.isVisible = false;
+        const dx = cast.aimX - cast.originX;
+        const dz = cast.aimZ - cast.originZ;
+        const worldLen = Math.max(24, cast.lineLength);
+        const worldAng = Math.atan2(dz, dx);
+        const ux = Math.cos(worldAng);
+        const uz = Math.sin(worldAng);
+        const cx = cast.originX + ux * (worldLen * 0.5);
+        const cz = cast.originZ + uz * (worldLen * 0.5);
+        const w = cast.lineHalfWidth * 2;
+
+        slot.lineOuter.position.set(cx, y, cz);
+        slot.lineOuter.rotation.y = -worldAng;
+        slot.lineOuter.scaling.set(worldLen, w, 1);
+        slot.lineOuter.visibility = 0.72;
+        slot.lineOuter.isVisible = true;
+
+        const fillLen = worldLen * prog;
+        slot.lineFill.position.set(cast.originX + ux * (fillLen * 0.5), y + 0.02, cast.originZ + uz * (fillLen * 0.5));
+        slot.lineFill.rotation.y = -worldAng;
+        slot.lineFill.scaling.set(Math.max(2, fillLen), w * 0.86, 1);
+        slot.lineFill.visibility = 0.55 + prog * 0.42;
+        slot.lineFill.isVisible = true;
+      }
+    }
+  }
+
   function spawnWeaponSpecialVfx(
     ab: NonNullable<ReturnType<typeof getWeaponAbility>>,
     target: Actor,
     hitList: Actor[],
-    gsTriggered: boolean
+    gsTriggered: boolean,
+    caster: Actor = state.hero
   ) {
-    const hx = state.hero.x;
-    const hz = state.hero.z;
+    const hx = caster.x;
+    const hz = caster.z;
     const hy = height(hx, hz);
     const tx = target.x;
     const tz = target.z;
@@ -1955,6 +2154,9 @@ export function createVfxSystem(state: RunState) {
     spawnWhirlwindArc,
     spawnAbilityRing,
     spawnAbilityStreak,
+    spawnParryDeflectVfx,
+    spawnParryCounterVfx,
+    syncNpcTelegraphs,
     spawnWeaponSpecialVfx,
     spawnBurst,
     spawnSplatter,

@@ -38,6 +38,18 @@ export type SfxName =
   | "beast_spider_hurt"
   | "beast_slime_atk"
   | "beast_slime_hurt"
+  | "parry_clang"
+  | "parry_counter"
+  | "npc_telegraph"
+  | "treasure_mob"
+  | "cc_stun"
+  | "status_bleed"
+  | "status_frost"
+  | "craft_wood"
+  | "craft_fletch"
+  | "craft_tip"
+  | "craft_finish"
+  | "craft_miss"
   | "eat_bite"
   | "coin_pickup"
   | "chest_open"
@@ -210,6 +222,77 @@ const SFX_FILES: Record<SfxName, SfxSpec> = {
     volume: 0.32,
     jitter: 0.08,
     combatBus: true,
+  },
+  parry_clang: {
+    urls: ["./audio/parry-clang-1.wav", "./audio/parry-clang-2.wav", "./audio/parry-clang-3.wav"],
+    volume: 0.58,
+    jitter: 0.05,
+    combatBus: true,
+    combatPriority: true,
+  },
+  parry_counter: {
+    urls: ["./audio/parry-counter-1.wav", "./audio/parry-counter-2.wav"],
+    volume: 0.68,
+    jitter: 0.04,
+    bassBoost: 3.5,
+    combatBus: true,
+    combatPriority: true,
+  },
+  npc_telegraph: {
+    urls: ["./audio/npc-telegraph-1.wav", "./audio/npc-telegraph-2.wav"],
+    volume: 0.50,
+    jitter: 0.05,
+    combatBus: true,
+    combatPriority: true,
+  },
+  treasure_mob: {
+    urls: ["./audio/treasure-mob-1.wav"],
+    volume: 0.66,
+    jitter: 0.03,
+  },
+  cc_stun: {
+    urls: ["./audio/cc-stun-1.wav", "./audio/cc-stun-2.wav"],
+    volume: 0.48,
+    jitter: 0.06,
+    bassBoost: 2.5,
+    combatBus: true,
+  },
+  status_bleed: {
+    urls: ["./audio/status-bleed-1.wav"],
+    volume: 0.38,
+    jitter: 0.07,
+    combatBus: true,
+  },
+  status_frost: {
+    urls: ["./audio/status-frost-1.wav"],
+    volume: 0.40,
+    jitter: 0.07,
+    combatBus: true,
+  },
+  craft_wood: {
+    urls: ["./audio/craft-wood-1.wav", "./audio/craft-wood-2.wav"],
+    volume: 0.72,
+    jitter: 0.04,
+  },
+  craft_fletch: {
+    urls: ["./audio/craft-fletch-1.wav", "./audio/craft-fletch-2.wav"],
+    volume: 0.74,
+    jitter: 0.04,
+  },
+  craft_tip: {
+    urls: ["./audio/craft-tip-1.wav", "./audio/craft-tip-2.wav"],
+    volume: 0.74,
+    jitter: 0.04,
+  },
+  craft_finish: {
+    urls: ["./audio/craft-finish-1.wav", "./audio/craft-finish-2.wav"],
+    volume: 0.80,
+    jitter: 0.03,
+  },
+  craft_miss: {
+    urls: ["./audio/craft-miss-1.wav"],
+    volume: 0.68,
+    jitter: 0.04,
   },
   eat_bite: {
     urls: ["./audio/eat-bite-1.wav", "./audio/eat-bite-2.wav"],
@@ -1077,42 +1160,81 @@ class AudioEngine {
     lfo.stop(now + d + 0.02);
   }
 
-  /** Workbench mini-game tap: knock (shaft), tink (tip), soft puff (fletching), pitched by quality. */
+  /** Pre-decode all workbench physical crafting WAVs when `#craft-pop` opens so rhythm taps fire with 0ms lag. */
+  preloadCraftSfx() {
+    if (this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const craftNames: readonly SfxName[] = ["craft_wood", "craft_fletch", "craft_tip", "craft_finish", "craft_miss"];
+    for (const name of craftNames) {
+      for (const url of SFX_FILES[name].urls) {
+        void this.loadBuffer(url);
+      }
+    }
+  }
+
+  /** Workbench physical crafting tap: wood shave/knock (shaft), feather/cord cinch (fletching), flint/smith seat (tip), wood slip (miss). */
   playCraftTap(quality: "perfect" | "good" | "miss", part: string) {
     if (this.muted || this.backgrounded || document.hidden) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.master) return;
     if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
-    const now = ctx.currentTime;
-    const tone = (freq: number, endFreq: number, dur: number, delay: number, type: OscillatorType, vol: number) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, now + delay);
-      if (endFreq !== freq) osc.frequency.exponentialRampToValueAtTime(Math.max(30, endFreq), now + delay + dur);
-      gain.gain.setValueAtTime(0.0001, now + delay);
-      gain.gain.linearRampToValueAtTime(vol, now + delay + 0.006);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
-      osc.connect(gain);
-      gain.connect(this.master!);
-      osc.start(now + delay);
-      osc.stop(now + delay + dur + 0.02);
-    };
+
     if (quality === "miss") {
-      tone(180, 110, 0.16, 0, "sawtooth", 0.12);
+      this.play("craft_miss", 0.95);
       return;
     }
-    const lift = quality === "perfect" ? 1.5 : 1;
-    if (part === "tip") {
-      tone(1760 * lift, 1700 * lift, 0.12, 0, "triangle", 0.16);
-      tone(2640 * lift, 2600 * lift, 0.08, 0.01, "sine", 0.07);
-    } else if (part === "shaft") {
-      tone(320 * lift, 180 * lift, 0.09, 0, "square", 0.1);
-      tone(640 * lift, 420 * lift, 0.06, 0.005, "triangle", 0.08);
+
+    const sfxName: SfxName =
+      part === "tip" ? "craft_tip" : part === "shaft" ? "craft_wood" : "craft_fletch";
+    const spec = SFX_FILES[sfxName];
+    const cached = this.selectVariantBuffer(sfxName);
+    const rate = quality === "perfect" ? 1.05 : 0.97;
+    const volScale = quality === "perfect" ? 1.05 : 0.85;
+
+    if (cached) {
+      const src = ctx.createBufferSource();
+      src.buffer = cached;
+      const jitter = (Math.random() * 2 - 1) * (spec.jitter ?? 0.03);
+      src.playbackRate.value = Math.max(0.75, rate + jitter);
+      const gain = ctx.createGain();
+      gain.gain.value = Math.max(0, Math.min(1, spec.volume * volScale));
+      src.connect(gain);
+      gain.connect(this.master);
+      src.start();
     } else {
-      tone(900 * lift, 1300 * lift, 0.1, 0, "sine", 0.1);
+      this.play(sfxName, volScale);
     }
-    if (quality === "perfect") tone(1568, 1568, 0.16, 0.05, "sine", 0.08);
+
+    // Add a subtle tactile timber-workbench thud on Perfect taps (physical weight, zero musical bell chime).
+    if (quality === "perfect") {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(148, now);
+      osc.frequency.exponentialRampToValueAtTime(76, now + 0.075);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.18, now + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(now);
+      osc.stop(now + 0.095);
+    }
+  }
+
+  /** Finished workbench arrow batch: leather strap cinch + bundled wooden arrows settling onto the bench. */
+  playCraftFinish(masterwork = false) {
+    if (this.muted || this.backgrounded || document.hidden) return;
+    this.play("craft_finish", masterwork ? 1.06 : 0.95);
+    if (masterwork) {
+      window.setTimeout(() => {
+        if (!this.muted && !this.backgrounded && !document.hidden) {
+          this.play("craft_tip", 0.72);
+        }
+      }, 95);
+    }
   }
 
   private lastLootDropAt = 0;

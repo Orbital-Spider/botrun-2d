@@ -570,38 +570,23 @@ export function rollCreatureStats(kind: MobKind, zoneHint = 0.5) {
   };
 }
 
-/** Base 3-chunk northern road encounters (south meadow -> woodland edge -> deep northern forest). */
+/**
+ * Sparse short-road 3-chunk test stretch encounters (south meadow -> woodland edge -> deep northern forest).
+ * Kept intentionally sparse (~1 encounter per ~950px, well clear of all 5 campfires at rows 2805, 1757, 690, -1840, -5420);
+ * bandits + their Boss/Chieftain garrison one overrun camp per stretch via `spawner.ts`.
+ */
 export const ENCOUNTER_SLOTS: readonly { row: number; kind: MobKind; offsetX: number }[] = [
-  { row: 3080, kind: "pig", offsetX: -14 },
-  { row: 2620, kind: "chicken", offsetX: 22 },
-  { row: 2595, kind: "chicken", offsetX: 38 },
-  { row: 2240, kind: "chicken", offsetX: -20 },
-  { row: 1580, kind: "chicken", offsetX: 18 },
-  { row: 1555, kind: "chicken", offsetX: -16 },
-  { row: 900, kind: "chicken", offsetX: -22 },
-  { row: 3045, kind: "pig", offsetX: 16 },
-  { row: 2480, kind: "cow", offsetX: 12 },
-  { row: 1860, kind: "slime", offsetX: -14 },
-  { row: 1825, kind: "slime", offsetX: 16 },
-  { row: 1220, kind: "cow", offsetX: -14 },
-  { row: 1185, kind: "pig", offsetX: 16 },
-  { row: 560, kind: "human", offsetX: 0 },
-  { row: -140, kind: "boar", offsetX: -14 },
-  { row: -175, kind: "boar", offsetX: 16 },
-  { row: -840, kind: "shroom", offsetX: 6 },
-  { row: -1440, kind: "wolf", offsetX: -14 },
-  { row: -1475, kind: "wolf", offsetX: 16 },
-  { row: -2420, kind: "spider", offsetX: -14 },
-  { row: -2455, kind: "spider", offsetX: 16 },
-  { row: -3160, kind: "human", offsetX: -10 },
-  { row: -3200, kind: "human", offsetX: 14 },
-  { row: -3960, kind: "shroom", offsetX: -14 },
-  { row: -3995, kind: "shroom", offsetX: 16 },
-  { row: -4720, kind: "bear", offsetX: 0 },
-  { row: -5880, kind: "spider", offsetX: -14 },
-  { row: -5915, kind: "wolf", offsetX: 16 },
-  { row: -6460, kind: "bear", offsetX: -8 },
-  { row: -6880, kind: "human", offsetX: 0 },
+  { row: 3100, kind: "chicken", offsetX: 20 },
+  { row: 2320, kind: "pig", offsetX: -14 },
+  { row: 1360, kind: "chicken", offsetX: 18 },
+  { row: 1010, kind: "cow", offsetX: -12 },
+  { row: 210, kind: "slime", offsetX: 10 },
+  { row: -620, kind: "boar", offsetX: -12 },
+  { row: -1280, kind: "shroom", offsetX: 10 },
+  { row: -2640, kind: "wolf", offsetX: -10 },
+  { row: -3580, kind: "spider", offsetX: 14 },
+  { row: -4540, kind: "bear", offsetX: 0 },
+  { row: -6420, kind: "wolf", offsetX: 8 },
 ];
 
 export const BIOME_SPAWN_POOLS: readonly { kinds: readonly MobKind[]; minRow: number; maxRow: number }[] = [

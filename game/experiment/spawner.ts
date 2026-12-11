@@ -1,14 +1,20 @@
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
+import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { Material } from "@babylonjs/core/Materials/material";
+import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase";
+import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import type { UniformBuffer } from "@babylonjs/core/Materials/uniformBuffer";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
+import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
+import type { Scene } from "@babylonjs/core/scene";
 import { sfx } from "./audio";
 import type { ContainerParcel } from "./bag";
 import {
@@ -24,6 +30,15 @@ import {
   SHARED_MOB_KINDS,
   rollCreatureStats,
 } from "./data/creatures";
+import {
+  type RolledUnitSpec,
+  allocateNpcStatPoints,
+  computeNpcOrBeastStats,
+  getPackItemDropScale,
+  rollBeastMutation,
+  rollEpbEncounterGroup,
+  rollOverrunCampGarrison,
+} from "./data/progression";
 import { STRINGS } from "./data/strings";
 import {
   ActorSheet,
@@ -56,7 +71,7 @@ import {
   resetActorRuntimeState,
 } from "./state";
 import type { VfxSystem } from "./vfx";
-import { attachWorldFog } from "./weather";
+import { attachWorldFog, worldFogState } from "./weather";
 import {
   type FireSpot,
   MAP_MIN_ROW,
@@ -67,7 +82,9 @@ import {
   depth,
   fires,
   height,
+  lightCampfire,
   scene,
+  setCampfireCold,
   spriteMaterial,
   texture,
   upright,
@@ -500,6 +517,102 @@ function createActorQuadBatch(
   };
 }
 
+/**
+ * Mu Online-style 24k Metallic Golden Monster shader plugin for batched `StandardMaterial` sprites.
+ * - Strictly respects transparent sprite pixels (`baseColor.a < alphaCutOff` hardware discard + `gmRawAlpha < 0.45` guard).
+ * - Activated per-quad inside shared `ActorQuadBatch`es via `vColor.r > 3.0` (`litR = vColor.r - 4.0`), zero extra draw calls!
+ */
+class GoldenMobPlugin extends MaterialPluginBase {
+  static readonly Name = "GoldenMob24k";
+
+  constructor(material: StandardMaterial) {
+    super(material, GoldenMobPlugin.Name, 170, undefined, true, false);
+    this.registerForExtraEvents = true;
+    this.doNotSerialize = true;
+    this._enable(true);
+  }
+
+  override isCompatible(shaderLanguage: ShaderLanguage): boolean {
+    return shaderLanguage === ShaderLanguage.GLSL;
+  }
+
+  override getClassName(): string {
+    return "GoldenMobPlugin";
+  }
+
+  override getUniforms() {
+    return {
+      externalUniforms: ["uGoldenTime"],
+    };
+  }
+
+  private bindUniforms(subMesh: SubMesh): void {
+    subMesh.effect?.setFloat("uGoldenTime", worldFogState.time);
+  }
+
+  override bindForSubMesh(
+    _uniformBuffer: UniformBuffer,
+    _scene: Scene,
+    _engine: AbstractEngine,
+    subMesh: SubMesh
+  ): void {
+    this.bindUniforms(subMesh);
+  }
+
+  override hardBindForSubMesh(
+    _uniformBuffer: UniformBuffer,
+    _scene: Scene,
+    _engine: AbstractEngine,
+    subMesh: SubMesh
+  ): void {
+    this.bindUniforms(subMesh);
+  }
+
+  override getCustomCode(shaderType: string, shaderLanguage = ShaderLanguage.GLSL) {
+    if (shaderType !== "fragment" || shaderLanguage !== ShaderLanguage.GLSL) return null;
+    return {
+      CUSTOM_FRAGMENT_DEFINITIONS: `
+uniform float uGoldenTime;
+`,
+      CUSTOM_FRAGMENT_MAIN_BEGIN: `
+vec3 gmRawRgb = vec3(0.0);
+float gmRawAlpha = 0.0;
+`,
+      CUSTOM_FRAGMENT_UPDATE_ALPHA: `
+gmRawRgb = baseColor.rgb;
+gmRawAlpha = baseColor.a;
+`,
+      CUSTOM_FRAGMENT_UPDATE_DIFFUSE: `
+#if defined(DIFFUSE) && defined(VERTEXCOLOR)
+if (vColor.r > 3.0) {
+  if (gmRawAlpha < 0.45) discard;
+  vec3 gmLight = vec3(max(0.0, vColor.r - 4.0), vColor.g, vColor.b);
+  float gmLum = clamp(dot(gmRawRgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+  float gmMetal = smoothstep(0.03, 0.93, gmLum);
+  vec3 gmShadow = vec3(0.24, 0.12, 0.015);
+  vec3 gmMid    = vec3(0.96, 0.70, 0.10);
+  vec3 gmHigh   = vec3(1.00, 0.96, 0.62);
+  vec3 gmGold = gmMetal < 0.46
+    ? mix(gmShadow, gmMid, gmMetal / 0.46)
+    : mix(gmMid, gmHigh, (gmMetal - 0.46) / 0.54);
+  float gmPhase = (vPositionW.x * 0.09 + vPositionW.y * 0.11) - uGoldenTime * 3.5;
+  float gmWave = 0.5 + 0.5 * sin(gmPhase);
+  float gmSpec = pow(gmWave, 8.0) * (0.30 + 0.70 * gmMetal);
+  float gmSpark = pow(0.5 + 0.5 * sin(gmPhase * 2.3 + 1.1), 16.0) * gmMetal;
+  float gmPulse = 0.95 + 0.09 * sin(uGoldenTime * 6.0 + vPositionW.z * 0.04);
+  baseColor.rgb = (gmGold * gmPulse + vec3(1.0, 0.97, 0.78) * (gmSpec * 0.55 + gmSpark * 0.35)) * gmLight;
+}
+#endif
+`,
+    };
+  }
+}
+
+function attachGoldenMobShader(mat: StandardMaterial): void {
+  if (mat.pluginManager?.getPlugin(GoldenMobPlugin.Name)) return;
+  new GoldenMobPlugin(mat);
+}
+
 export function createActorFactory(
   textures: PreloadedEntityTextures,
   fireTint: (color: Color3, x: number, z: number) => void
@@ -524,6 +637,7 @@ export function createActorFactory(
     m.specularColor = Color3.Black();
     m.backFaceCulling = false;
     m.twoSidedLighting = true;
+    attachGoldenMobShader(m);
     attachWorldFog(m);
     return m;
   }
@@ -765,6 +879,13 @@ export function createActorFactory(
     registerBucket?: boolean;
     isLeader?: boolean;
     isStressMob?: boolean;
+    level?: number;
+    allocatedStats?: Actor["allocatedStats"];
+    actorStats?: Actor["actorStats"];
+    mutation?: Actor["mutation"];
+    visualScale?: number;
+    isTreasureMob?: boolean;
+    packCount?: number;
   }): Actor {
     const def = CREATURES[options.kind];
     const spec = def.sheet;
@@ -777,7 +898,21 @@ export function createActorFactory(
     }
     const equipped = options.equipped ?? {};
     const equipStats = sumEquipmentStats(equipped);
-    const maxHp = (options.baseHp ?? 100) + equipStats.hp;
+    const level = Math.max(1, options.level ?? 1);
+    const allocatedStats = options.allocatedStats ?? allocateNpcStatPoints(options.kind, level);
+    const computed =
+      options.actorStats ??
+      (isPlayer
+        ? undefined
+        : computeNpcOrBeastStats({
+            kind: options.kind,
+            level,
+            strength01: options.danger ?? 0.35,
+            equipped,
+            allocated: allocatedStats,
+          }));
+    const maxHp = computed ? computed.maxHp : (options.baseHp ?? 100) + equipStats.hp;
+    const maxEp = computed ? computed.maxEp : 50 + equipStats.ep;
     const x = Math.max(40, Math.min(600, road(options.row) + (options.offsetX ?? 0)));
     const actor: Actor = {
       uid: nextActorUid++,
@@ -792,15 +927,38 @@ export function createActorFactory(
       provokedUntil: 0,
       offsetX: options.offsetX ?? 0,
       danger: options.danger ?? 0,
-      baseHp: options.baseHp ?? 100,
-      baseDmg: options.baseDmg ?? 10,
-      baseSpeed: options.speed ?? 48,
+      baseHp: options.baseHp ?? Math.max(10, maxHp - equipStats.hp),
+      baseDmg:
+        options.baseDmg ??
+        (computed ? Math.round((computed.minBasicAtkDmg + computed.maxBasicAtkDmg) * 0.5) : 10),
+      baseSpeed: options.speed ?? (computed ? Math.round(computed.moveSpeed) : 48),
       aggro: options.aggro ?? 105,
       xpReward: options.xp ?? 20,
       x,
       z: depth(options.row),
       hp: maxHp,
       maxHp,
+      level,
+      ep: maxEp,
+      maxEp,
+      allocatedStats,
+      actorStats: computed,
+      stunUntil: 0,
+      slowUntil: 0,
+      slowFactor: 1,
+      dotUntil: 0,
+      dotDps: 0,
+      dotKind: null,
+      dotNextTickAt: 0,
+      dotSource: null,
+      specialReadyAt: 1.4 + Math.random() * 2.4,
+      rangedReadyAt: 0.5 + Math.random() * 0.9,
+      specialCast: null,
+      mutation: options.mutation ?? null,
+      visualScale: options.visualScale ?? 1,
+      isTreasureMob: Boolean(options.isTreasureMob),
+      treasureAnnounced: false,
+      packCount: options.packCount ?? 1,
       dir: "south",
       action: "idle",
       start: 0,
@@ -973,9 +1131,10 @@ export function createActorFactory(
           dressedHumans++;
           // Reserve unique 8 MB Leader slots 4..5 strictly for actual Leaders or the hero's priorityTarget
           // so dying fodder grunts never trigger 2592x768 gl.texImage2D re-uploads in 60-mob hordes.
-          if (a === priorityTarget || a.isLeader) {
+          if (a === priorityTarget || a.isLeader || a.isTreasureMob) {
             const score =
               (a === priorityTarget ? 1000 : 0) +
+              (a.isTreasureMob ? 750 : 0) +
               (a.isLeader ? 500 : 0) +
               a.danger -
               a.uid * 1e-6;
@@ -1040,11 +1199,12 @@ export function createActorFactory(
 
       const tie01 = (a.uid * 0.6180339) % 1;
       const zTie = z + tie01 * 0.04;
-      const halfW = spec.cardSize * 0.5;
+      const vScale = a.visualScale ?? 1;
+      const halfW = spec.cardSize * 0.5 * vScale;
       const halfH = halfW * Math.SQRT2;
       const extraLift =
-        a.action === "death" ? (spec.deathLiftY ?? 0) : a.action === "attack2" ? (spec.atk2LiftY ?? 0) : 0;
-      const centerY = y + spec.footY + extraLift;
+        (a.action === "death" ? (spec.deathLiftY ?? 0) : a.action === "attack2" ? (spec.atk2LiftY ?? 0) : 0) * vScale;
+      const centerY = y + spec.footY * vScale + extraLift;
       const x0 = x - halfW;
       const x1 = x + halfW;
       const y0 = centerY - halfH;
@@ -1060,6 +1220,45 @@ export function createActorFactory(
       let r = scratchTint.r;
       let g = scratchTint.g;
       let b = scratchTint.b;
+      if (a.hp > 0) {
+        if (!a.isTreasureMob && a.mutation) {
+          if (a.mutation.kind === "rabid") {
+            r = Math.min(1.25, r + 0.09);
+            g *= 0.94;
+            b *= 0.92;
+          } else if (a.mutation.kind === "hardened") {
+            r *= 0.94;
+            g *= 0.97;
+            b = Math.min(1.22, b + 0.08);
+          } else if (a.mutation.kind === "spitter") {
+            r *= 0.9;
+            g = Math.min(1.28, g + 0.11);
+            b *= 0.88;
+          }
+        }
+        if (t < a.stunUntil) {
+          const daze = 0.18 + 0.14 * Math.sin(t * 26);
+          r = Math.min(1.4, r + daze);
+          g = Math.min(1.36, g + daze * 0.95);
+          b = Math.min(1.3, b + daze * 0.7);
+        } else if (t < a.slowUntil) {
+          r *= 0.72;
+          g = Math.min(1.24, g * 0.96 + 0.08);
+          b = Math.min(1.38, b + 0.34);
+        }
+        if (t < a.dotUntil && a.dotKind) {
+          const dotPulse = 0.1 + 0.08 * Math.sin(t * 14);
+          if (a.dotKind === "venom") {
+            r *= 0.84;
+            g = Math.min(1.34, g + dotPulse * 1.4);
+            b *= 0.82;
+          } else {
+            r = Math.min(1.38, r + dotPulse * 1.45);
+            g *= 0.84;
+            b *= 0.8;
+          }
+        }
+      }
       if (t < a.hitFlashUntil) {
         r = Math.min(1.35, r + 0.55);
         g *= 0.45;
@@ -1070,6 +1269,15 @@ export function createActorFactory(
         r = Math.min(1.35, r + shimmer);
         g = Math.min(1.25, g + shimmer * 0.92);
         b = Math.min(1.15, b + shimmer * 0.65);
+      }
+      if (a.isTreasureMob) {
+        if (a.hp <= 0) {
+          r *= 0.82;
+          g *= 0.82;
+          b *= 0.82;
+        }
+        // Encode per-quad Mu Online 24k Golden Shader flag (`vColor.r > 3.0`) while preserving dynamic lighting/flash tint.
+        r = Math.min(1.8, Math.max(0, r)) + 4.0;
       }
 
       let pair: BatchPair;
@@ -1089,8 +1297,8 @@ export function createActorFactory(
         pair.shad.pushShadowUpright(x0, x1, y0, y1, zTie, u0, u1, vBot, vTop);
         sunShadowCasters++;
       } else {
-        const csHalfW = spec.cardSize * 0.22;
-        const csHalfZ = spec.cardSize * 0.11 * Math.SQRT2;
+        const csHalfW = spec.cardSize * 0.22 * vScale;
+        const csHalfZ = spec.cardSize * 0.11 * Math.SQRT2 * vScale;
         const csCenterZ = z + csHalfZ * 0.22;
         const csY = y + 0.08 + tie01 * 0.015;
         contactShadowBatch.pushFlatOval(
@@ -1104,12 +1312,19 @@ export function createActorFactory(
       }
 
       const isHero = a === hero;
+      const isCastingSpecial = Boolean(a.specialCast && t < a.specialCast.fireAt);
       const showBar =
         a.hp > 0 &&
-        (isHero || (!a.friendly && (a.hp < a.maxHp || a === priorityTarget || Boolean(a.isLeader))));
+        (isHero ||
+          (!a.friendly &&
+            (a.hp < a.maxHp ||
+              a === priorityTarget ||
+              Boolean(a.isLeader) ||
+              Boolean(a.isTreasureMob) ||
+              isCastingSpecial)));
       if (showBar) {
         hpBars++;
-        const barCenterY = y + spec.barY;
+        const barCenterY = y + spec.barY * vScale;
         // Disjoint depth buckets (step 0.14 > 0.09 gap) prevent fill/bg Z-fighting even on 16-bit mobile depth buffers.
         const barBucketOff = (a.uid & 15) * 0.14;
         const zBar = z - 0.8 - barBucketOff;
@@ -1126,7 +1341,11 @@ export function createActorFactory(
         );
         const ratio = Math.max(0, Math.min(1, a.hp / Math.max(1, a.maxHp)));
         if (ratio > 0) {
-          const fillRgb = isHero ? HERO_BAR_RGB : MOB_BAR_RGB[a.kind];
+          const fillRgb = isHero
+            ? HERO_BAR_RGB
+            : a.isTreasureMob
+              ? { r: 1.0, g: 0.85, b: 0.22 }
+              : MOB_BAR_RGB[a.kind];
           hpBarBatch.pushColorRect(
             x - 12,
             x - 12 + 24 * ratio,
@@ -1136,6 +1355,24 @@ export function createActorFactory(
             fillRgb.r,
             fillRgb.g,
             fillRgb.b
+          );
+        }
+        if (isCastingSpecial && a.specialCast) {
+          const castProg = Math.max(
+            0.03,
+            Math.min(1, (t - a.specialCast.startedAt) / Math.max(0.1, a.specialCast.duration))
+          );
+          const cBarY = barCenterY - 5.2;
+          hpBarBatch.pushColorRect(x - 13, x + 13, cBarY - 1.6, cBarY + 1.6, zBar, 0.08, 0.04, 0.04);
+          hpBarBatch.pushColorRect(
+            x - 12,
+            x - 12 + 24 * castProg,
+            cBarY - 0.9,
+            cBarY + 0.9,
+            zFill,
+            1.0,
+            0.34 + castProg * 0.42,
+            0.22
           );
         }
       }
@@ -1328,11 +1565,25 @@ export function createSpawnerSystem(
     return pts;
   }
 
+  function pickSafeTraderCampIdx(excludeIdx = -1): number {
+    if (fires.length === 0) return 0;
+    const candidates: number[] = [];
+    for (let i = 0; i < fires.length; i++) {
+      if (i === excludeIdx) continue;
+      if (!state.overrunCampCleared && state.overrunCampFire === fires[i]) continue;
+      candidates.push(i);
+    }
+    if (candidates.length === 0) {
+      return excludeIdx >= 0 && fires.length > 1 ? (excludeIdx + 1) % fires.length : 0;
+    }
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+
   function spawnGoblinTrader(nowSec = 0) {
     if (fires.length === 0) return;
     const { goblinTrader, traderMule } = state;
     if (Math.random() < 0.75) {
-      traderCampIdx = Math.floor(Math.random() * fires.length);
+      traderCampIdx = pickSafeTraderCampIdx();
       const pos = campStandPos(fires[traderCampIdx]);
       goblinTrader.x = pos.gx;
       goblinTrader.z = pos.gz;
@@ -1344,7 +1595,7 @@ export function createSpawnerSystem(
       traderWaypoints = [];
       traderStayUntil = nowSec + TRADER_STAY_MIN + Math.random() * (TRADER_STAY_MAX - TRADER_STAY_MIN);
     } else {
-      traderCampIdx = Math.floor(Math.random() * fires.length);
+      traderCampIdx = pickSafeTraderCampIdx();
       const startRow = Math.max(
         MAP_MIN_ROW + 400,
         Math.min(3100, fires[traderCampIdx].row + (Math.random() < 0.5 ? 420 : -420))
@@ -1385,9 +1636,7 @@ export function createSpawnerSystem(
           goblinTrader.dir = face(hero.x - goblinTrader.x, hero.z - goblinTrader.z);
         }
         if (time >= traderStayUntil && fires.length > 1) {
-          let nextIdx = Math.floor(Math.random() * fires.length);
-          if (nextIdx === traderCampIdx) nextIdx = (nextIdx + 1) % fires.length;
-          traderCampIdx = nextIdx;
+          traderCampIdx = pickSafeTraderCampIdx(traderCampIdx);
           traderWaypoints = buildTraderPath(goblinTrader.x, goblinTrader.z, traderCampIdx);
           traderState = "travel";
         }
@@ -1433,24 +1682,143 @@ export function createSpawnerSystem(
     return Math.round((minRow + maxRow) * 0.5);
   }
 
+  function applyRolledUnitToActor(en: Actor, u: RolledUnitSpec, row: number, offsetX: number) {
+    en.name = u.name;
+    en.level = u.level;
+    en.danger = u.danger;
+    en.baseHp = u.baseHp;
+    en.baseDmg = u.baseDmg;
+    en.baseSpeed = u.speed;
+    en.aggro = u.aggro;
+    en.xpReward = u.xp;
+    en.equipped = u.equipped;
+    en.equipStats = sumEquipmentStats(u.equipped);
+    en.allocatedStats = u.allocatedStats;
+    en.actorStats = u.actorStats;
+    en.maxHp = u.actorStats.maxHp;
+    en.hp = en.maxHp;
+    en.maxEp = u.actorStats.maxEp;
+    en.ep = en.maxEp;
+    en.isLeader = u.isLeader;
+    en.isTreasureMob = u.isTreasureMob;
+    en.treasureAnnounced = false;
+    en.mutation = u.mutation;
+    en.visualScale = u.visualScale;
+    en.packCount = u.packCount;
+    en.isStressMob = false;
+    en.isCampGuard = false;
+    en.spawnRow = row;
+    en.offsetX = offsetX;
+    en.x = Math.max(40, Math.min(600, road(row) + offsetX));
+    en.z = depth(row);
+    syncEnemyBucket(en);
+    en.dir = "south";
+    en.action = "idle";
+    en.start = state.time;
+    en.next = state.time;
+    en.respawnAt = 0;
+    resetActorRuntimeState(state, en);
+  }
+
+  function makeActorFromRolledUnit(u: RolledUnitSpec, baseRow: number, baseOffsetX: number): Actor {
+    const clampedRow = Math.max(MAP_MIN_ROW + 240, Math.min(3340, baseRow + u.rowDelta));
+    const offsetX = baseOffsetX + u.offsetXDelta;
+    return makeActor({
+      name: u.name,
+      kind: u.kind,
+      row: clampedRow,
+      offsetX,
+      equipped: u.equipped,
+      danger: u.danger,
+      baseHp: u.baseHp,
+      baseDmg: u.baseDmg,
+      speed: u.speed,
+      aggro: u.aggro,
+      xp: u.xp,
+      registerBucket: true,
+      isLeader: u.isLeader,
+      level: u.level,
+      allocatedStats: u.allocatedStats,
+      actorStats: u.actorStats,
+      mutation: u.mutation,
+      visualScale: u.visualScale,
+      isTreasureMob: u.isTreasureMob,
+      packCount: u.packCount,
+    });
+  }
+
+  /**
+   * Pick one mid-stretch roadside camp (never the first south-meadow starter camp at row ~2805),
+   * extinguish its campfire, and garrison it with a Bandit Chieftain Boss + Bandit Raiders.
+   */
+  function spawnOverrunCampGarrison(currentStretch: number): Actor[] {
+    state.overrunCampFire = null;
+    state.overrunCampCleared = false;
+    if (fires.length === 0) return [];
+
+    // Prefer mid-road camps (row 690 north meadow or row -1840 mid-forest) so every test run encounters it naturally
+    // after passing safe starter camp(s) first.
+    const preferred = fires.filter(f => f.row <= 1000 && f.row >= -2400);
+    const fallback = fires.filter(f => f.row <= 2000);
+    const pool = preferred.length > 0 ? preferred : fallback.length > 0 ? fallback : fires;
+    const spot = pool[Math.floor(Math.random() * pool.length)];
+    state.overrunCampFire = spot;
+    setCampfireCold(spot);
+
+    // Guarantee at least one safe non-overrun camp stays lit (preferring the south meadow starter camp).
+    const safeFires = fires.filter(f => f !== spot);
+    if (safeFires.length > 0 && !safeFires.some(f => f.burnRemaining > 0)) {
+      const southFirst = [...safeFires].sort((a, b) => b.row - a.row)[0];
+      lightCampfire(southFirst, 2);
+    }
+    // If Goblin Trader happened to pick this camp before garrison setup, relocate him to a safe camp.
+    if (fires[traderCampIdx] === spot && safeFires.length > 0) {
+      spawnGoblinTrader(state.time);
+    }
+
+    const units = rollOverrunCampGarrison({
+      campRow: spot.row,
+      campX: spot.x,
+      roadAtCampX: road(spot.row),
+      stretch: currentStretch,
+    });
+    const out: Actor[] = [];
+    for (let i = 0; i < units.length; i++) {
+      const actor = makeActorFromRolledUnit(units[i], spot.row, 0);
+      actor.isCampGuard = true;
+      actor.start = state.time;
+      actor.next = state.time;
+      out.push(actor);
+    }
+    return out;
+  }
+
   function spawnInitialEnemies() {
+    const packExtras: Actor[] = [];
+    let stretchHasTreasure = false;
     for (let i = 0; i < ENCOUNTER_SLOTS.length; i++) {
       const slot = ENCOUNTER_SLOTS[i];
       const zoneHint = i / (ENCOUNTER_SLOTS.length - 1);
-      const st = rollCreatureStats(slot.kind, zoneHint);
-      const label = `${MOB_NAMES[slot.kind]} ${i + 1}`;
-      state.enemies.push(
-        makeActor({
-          name: label,
-          kind: slot.kind,
-          row: slot.row,
-          offsetX: slot.offsetX,
-          equipped: slot.kind === "human" ? rollNpcEquipment(st.strength) : {},
-          danger: st.strength,
-          registerBucket: true,
-          ...st,
-        })
-      );
+      const group = rollEpbEncounterGroup({
+        kind: slot.kind,
+        zoneProgress01: zoneHint,
+        stretch: 1,
+        heroLuckMult: 1,
+        allowTreasure: !stretchHasTreasure,
+      });
+      if (group.some(u => u.isTreasureMob)) stretchHasTreasure = true;
+      const primary = group[0];
+      state.enemies.push(makeActorFromRolledUnit({ ...primary, offsetXDelta: 0, rowDelta: 0 }, slot.row, slot.offsetX));
+      for (let j = 1; j < group.length; j++) {
+        packExtras.push(makeActorFromRolledUnit(group[j], slot.row, slot.offsetX));
+      }
+    }
+    for (let k = 0; k < packExtras.length; k++) {
+      state.enemies.push(packExtras[k]);
+    }
+    const garrison = spawnOverrunCampGarrison(1);
+    for (let g = 0; g < garrison.length; g++) {
+      state.enemies.push(garrison[g]);
     }
   }
 
@@ -1467,26 +1835,17 @@ export function createSpawnerSystem(
 
   function respawnDormantEnemy(en: Actor) {
     const zoneHint = Math.max(0, Math.min(1, (3100 - en.spawnRow) / 10000));
-    const st = rollCreatureStats(en.kind, zoneHint);
-    en.danger = st.strength;
-    en.baseHp = st.baseHp;
-    en.baseDmg = st.baseDmg;
-    en.baseSpeed = st.speed;
-    en.aggro = st.aggro;
-    en.xpReward = st.xp;
-    en.equipped = en.kind === "human" ? rollNpcEquipment(st.strength) : {};
-    en.equipStats = sumEquipmentStats(en.equipped);
-    en.maxHp = st.baseHp + en.equipStats.hp;
-    en.hp = en.maxHp;
-    en.x = Math.max(40, Math.min(600, road(en.spawnRow) + en.offsetX));
-    en.z = depth(en.spawnRow);
-    syncEnemyBucket(en);
-    en.dir = "south";
-    en.action = "idle";
-    en.start = state.time;
-    en.next = state.time;
-    en.respawnAt = 0;
-    resetActorRuntimeState(state, en);
+    const heroLuckMult = getLiveHeroStats(state).rareFindMult;
+    const anyTreasureAlive = state.enemies.some(e => e.hp > 0 && e.isTreasureMob);
+    const [u] = rollEpbEncounterGroup({
+      kind: en.kind,
+      zoneProgress01: zoneHint,
+      stretch: state.stretch,
+      heroLuckMult,
+      forceSingle: true,
+      allowTreasure: !anyTreasureAlive,
+    });
+    applyRolledUnitToActor(en, u, en.spawnRow, en.offsetX);
     if (en.sheet) void en.sheet.compose(en.equipped);
     else if (en.kind === "human") npcSheetPool.refreshIfOwned(en);
   }
@@ -1656,6 +2015,8 @@ export function createSpawnerSystem(
 
       const spawnRow = Math.round(3648 - wz * Math.SQRT1_2);
       const offsetX = Math.round(wx - road(spawnRow));
+      const stressLevel = isLeader ? Math.max(4, state.level + 2) : Math.max(1, Math.round(1 + tierHint * Math.max(2, state.level)));
+      const mutRoll = kind !== "human" && !isLeader && tierHint > 0.55 ? rollBeastMutation(kind, tierHint * 7) : null;
       const baseHp = isLeader ? Math.round(st.baseHp * (kind === "bear" ? 1.35 : 2.1)) : st.baseHp;
       const label = isLeader
         ? kind === "bear"
@@ -1663,7 +2024,9 @@ export function createSpawnerSystem(
           : leadersSpawned === 1
             ? "Bandit Warlord"
             : "Bandit Captain"
-        : `${MOB_NAMES[kind]} ${enemies.length + 1}`;
+        : mutRoll?.mutation
+          ? `${mutRoll.mutation.prefix} ${MOB_NAMES[kind]}`
+          : `${MOB_NAMES[kind]} ${enemies.length + 1}`;
 
       const actor = makeActor({
         name: label,
@@ -1680,6 +2043,9 @@ export function createSpawnerSystem(
         registerBucket: true,
         isLeader,
         isStressMob: true,
+        level: stressLevel,
+        mutation: isLeader && kind === "bear" ? { kind: "alpha", star: 3, prefix: "Alpha" } : (mutRoll?.mutation ?? null),
+        visualScale: isLeader && kind === "bear" ? 1.24 : (mutRoll?.visualScale ?? 1),
       });
       actor.x = wx;
       actor.z = wz;
@@ -1708,73 +2074,58 @@ export function createSpawnerSystem(
       disposeActor(extra);
     }
 
+    const heroLuckMult = getLiveHeroStats(state).rareFindMult;
+    const packExtras: Actor[] = [];
+    let stretchHasTreasure = false;
     enemies.forEach((e, i) => {
-      const zoneHint = i / (ENCOUNTER_SLOTS.length - 1);
-      const st = rollCreatureStats(e.kind, zoneHint);
-      e.isLeader = false;
-      e.isStressMob = false;
-      e.danger = st.strength;
-      e.baseHp = st.baseHp;
-      e.baseDmg = st.baseDmg;
-      e.baseSpeed = st.speed;
-      e.aggro = st.aggro;
-      e.xpReward = st.xp;
-      e.equipped = e.kind === "human" ? rollNpcEquipment(st.strength) : {};
-      e.equipStats = sumEquipmentStats(e.equipped);
-      e.maxHp = e.baseHp + e.equipStats.hp;
-      e.hp = e.maxHp;
-      e.x = Math.max(40, Math.min(600, road(e.spawnRow) + e.offsetX));
-      e.z = depth(e.spawnRow);
-      syncEnemyBucket(e);
-      e.dir = "south";
-      e.action = "idle";
-      e.start = state.time;
-      e.next = state.time;
-      e.respawnAt = 0;
-      resetActorRuntimeState(state, e);
+      const slot = ENCOUNTER_SLOTS[i] ?? { row: e.spawnRow, kind: e.kind, offsetX: e.offsetX };
+      const zoneHint = i / Math.max(1, ENCOUNTER_SLOTS.length - 1);
+      const group = rollEpbEncounterGroup({
+        kind: slot.kind,
+        zoneProgress01: zoneHint,
+        stretch: currentStretch,
+        heroLuckMult,
+        allowTreasure: !stretchHasTreasure,
+      });
+      if (group.some(u => u.isTreasureMob)) stretchHasTreasure = true;
+      applyRolledUnitToActor(e, { ...group[0], offsetXDelta: 0, rowDelta: 0 }, slot.row, slot.offsetX);
       if (e.sheet) void e.sheet.compose(e.equipped);
       else if (e.kind === "human") npcSheetPool.release(e);
+      for (let j = 1; j < group.length; j++) {
+        packExtras.push(makeActorFromRolledUnit(group[j], slot.row, slot.offsetX));
+      }
     });
+    for (let k = 0; k < packExtras.length; k++) {
+      enemies.push(packExtras[k]);
+    }
 
+    const garrison = spawnOverrunCampGarrison(currentStretch);
+    for (let g = 0; g < garrison.length; g++) {
+      enemies.push(garrison[g]);
+    }
+
+    // Keep the 3-chunk test stretch sparse even on subsequent loops (at most 1-2 extra solo roamers).
     if (currentStretch > 1) {
-      const extraTier = currentStretch - 1;
-      const extraBears = Math.min(8, extraTier * 2);
-      const extraBandits = Math.min(BANDIT_CONFIG.maxExtra, extraTier * BANDIT_CONFIG.extraPerStretch);
-      const extraWildlife = Math.min(28, extraTier * 5);
-
-      const spawnExtra = (kind: MobKind, minRow: number, maxRow: number) => {
-        const row = pickSafeSpawnRow(minRow, maxRow);
+      const extraRoamers = Math.min(2, currentStretch - 1);
+      for (let i = 0; i < extraRoamers; i++) {
+        const pool = BIOME_SPAWN_POOLS[(currentStretch + i) % BIOME_SPAWN_POOLS.length];
+        const kind = pool.kinds[Math.floor(Math.random() * pool.kinds.length)];
+        const row = pickSafeSpawnRow(pool.minRow, pool.maxRow);
         const zoneHint = Math.max(0, Math.min(1, (3100 - row) / 10000));
-        const st = rollCreatureStats(kind, zoneHint);
-        const offsetX = Math.round((Math.random() - 0.5) * 44);
-        const actor = makeActor({
-          name: `${MOB_NAMES[kind]} ${enemies.length + 1}`,
+        const baseOffsetX = Math.round((Math.random() - 0.5) * 36);
+        const [unit] = rollEpbEncounterGroup({
           kind,
-          row,
-          offsetX,
-          equipped: kind === "human" ? rollNpcEquipment(st.strength) : {},
-          danger: st.strength,
-          registerBucket: true,
-          ...st,
+          zoneProgress01: zoneHint,
+          stretch: currentStretch,
+          heroLuckMult,
+          forceSingle: true,
+          allowTreasure: !stretchHasTreasure,
         });
+        if (unit.isTreasureMob) stretchHasTreasure = true;
+        const actor = makeActorFromRolledUnit(unit, row, baseOffsetX);
         actor.start = state.time;
         actor.next = state.time;
         enemies.push(actor);
-      };
-
-      for (let i = 0; i < extraBears; i++) {
-        const southAllowed = currentStretch >= 3 && i % 3 === 2;
-        spawnExtra("bear", -6820, southAllowed ? 1600 : -450);
-      }
-
-      for (let i = 0; i < extraBandits; i++) {
-        spawnExtra("human", -6820, 2200);
-      }
-
-      for (let i = 0; i < extraWildlife; i++) {
-        const pool = BIOME_SPAWN_POOLS[i % BIOME_SPAWN_POOLS.length];
-        const kind = pool.kinds[Math.floor(Math.random() * pool.kinds.length)];
-        spawnExtra(kind, pool.minRow, pool.maxRow);
       }
     }
   }
@@ -1857,7 +2208,7 @@ export function createSpawnerSystem(
     false
   );
 
-  // Shared 1-draw-call LootAuraBatch (golden/yellow bubble + vertical shimmer aura, capped to <= 10 nearest containers).
+  // Shared 1-draw-call LootAuraBatch (crisp white bubble + vertical shimmer aura, capped to <= 10 nearest containers).
   const lootAuraTex = new DynamicTexture(
     "LootBubbleAuraTex",
     { width: 64, height: 80 },
@@ -1870,11 +2221,11 @@ export function createSpawnerSystem(
     const g = lootAuraTex.getContext() as unknown as CanvasRenderingContext2D;
     g.clearRect(0, 0, 64, 80);
 
-    // 1) Soft upward golden light beacon rising behind the container
+    // 1) Soft upward white light beacon rising behind the container
     const beam = g.createLinearGradient(0, 66, 0, 2);
-    beam.addColorStop(0, "rgba(255, 206, 56, 0.38)");
-    beam.addColorStop(0.55, "rgba(255, 224, 96, 0.18)");
-    beam.addColorStop(1, "rgba(255, 240, 140, 0)");
+    beam.addColorStop(0, "rgba(255, 255, 255, 0.34)");
+    beam.addColorStop(0.55, "rgba(246, 250, 255, 0.16)");
+    beam.addColorStop(1, "rgba(255, 255, 255, 0)");
     g.fillStyle = beam;
     g.beginPath();
     g.moveTo(11, 66);
@@ -1884,29 +2235,29 @@ export function createSpawnerSystem(
     g.closePath();
     g.fill();
 
-    // 2) Warm golden radial halo around the container (soft center so pixel art stays crisp inside the bubble)
+    // 2) Clean white radial halo around the container (soft center so pixel art stays crisp inside the bubble)
     const cx = 32;
     const cy = 50;
     const halo = g.createRadialGradient(cx, cy, 8, cx, cy, 31);
-    halo.addColorStop(0, "rgba(255, 232, 118, 0.16)");
-    halo.addColorStop(0.58, "rgba(255, 208, 56, 0.27)");
-    halo.addColorStop(0.84, "rgba(255, 192, 42, 0.14)");
-    halo.addColorStop(1, "rgba(255, 176, 24, 0)");
+    halo.addColorStop(0, "rgba(255, 255, 255, 0.14)");
+    halo.addColorStop(0.58, "rgba(248, 251, 255, 0.24)");
+    halo.addColorStop(0.84, "rgba(240, 246, 255, 0.12)");
+    halo.addColorStop(1, "rgba(255, 255, 255, 0)");
     g.fillStyle = halo;
     g.fillRect(0, 18, 64, 62);
 
-    // 3) Translucent golden bubble rim + glossy top-left specular arc
+    // 3) Translucent white bubble rim + glossy top-left specular arc
     const rim = g.createRadialGradient(cx, cy, 18, cx, cy, 26.8);
-    rim.addColorStop(0, "rgba(255, 226, 92, 0)");
-    rim.addColorStop(0.68, "rgba(255, 234, 108, 0.74)");
-    rim.addColorStop(0.87, "rgba(255, 248, 178, 0.94)");
-    rim.addColorStop(1, "rgba(255, 212, 64, 0)");
+    rim.addColorStop(0, "rgba(255, 255, 255, 0)");
+    rim.addColorStop(0.68, "rgba(244, 248, 255, 0.72)");
+    rim.addColorStop(0.87, "rgba(255, 255, 255, 0.96)");
+    rim.addColorStop(1, "rgba(255, 255, 255, 0)");
     g.fillStyle = rim;
     g.beginPath();
     g.arc(cx, cy, 27, 0, Math.PI * 2);
     g.fill();
 
-    g.strokeStyle = "rgba(255, 254, 224, 0.84)";
+    g.strokeStyle = "rgba(255, 255, 255, 0.92)";
     g.lineWidth = 2.2;
     g.lineCap = "round";
     g.beginPath();
@@ -2596,8 +2947,8 @@ export function createSpawnerSystem(
       const crowdDim =
         visChestCount > 4 ? Math.max(0.45, 1 - (visChestCount - 4) * 0.08) : 1;
       const auraR = 1.0 * crowdDim;
-      const auraG = 0.9 * crowdDim;
-      const auraB = 0.38 * crowdDim;
+      const auraG = 1.0 * crowdDim;
+      const auraB = 1.0 * crowdDim;
       const chestSpin = Math.floor(time * 5.5);
 
       for (let i = 0; i < visChestCount; i++) {
@@ -2718,10 +3069,22 @@ export function createSpawnerSystem(
   let dropVfxWindowStart = -1;
   let dropVfxWindowCount = 0;
 
-  function handleEnemyDeath(b: Actor, t: number, onAwardXp: (xp: number) => void) {
+  function handleEnemyDeath(
+    b: Actor,
+    t: number,
+    onAwardXp: (xp: number) => void,
+    onCampLiberated?: () => void
+  ) {
     state.kills++;
     if (b.xpReward > 0) onAwardXp(b.xpReward);
     if (state.priorityTarget === b) state.priorityTarget = null;
+    if (b.isCampGuard && !state.overrunCampCleared) {
+      const stillGuarded = state.enemies.some(e => e !== b && e.isCampGuard && e.hp > 0);
+      if (!stillGuarded) {
+        state.overrunCampCleared = true;
+        onCampLiberated?.();
+      }
+    }
 
     const def = CREATURES[b.kind];
     if (def.combat.deathSfx) sfx.play(def.combat.deathSfx);
@@ -2751,21 +3114,44 @@ export function createSpawnerSystem(
     }
 
     const st = getLiveHeroStats(state);
-    const baseGold = def.loot.baseGold ? def.loot.baseGold(b.danger) : 0;
-    const goldVal = baseGold > 0 ? Math.max(1, Math.round(baseGold * (1 + (st.rareFindMult - 1) * 0.35))) : 0;
+    const mobStats = b.actorStats;
+    const mobDropMult = mobStats ? mobStats.dropRateMult : 1;
+    const mobRareMult = mobStats ? mobStats.rareFindMult : 1;
+    const isTreasure = Boolean(b.isTreasureMob);
+    const packCount = Math.max(1, b.packCount ?? 1);
+    const packScale = isTreasure || b.isLeader ? 1 : getPackItemDropScale(packCount);
+    const effDropMult = st.dropRateMult * (isTreasure ? 1.85 : 1) * (1 + (mobDropMult - 1) * 0.35);
+    const effRareMult = st.rareFindMult * (isTreasure ? 2.25 : 1) * (1 + (mobRareMult - 1) * 0.45);
+
+    const rawBaseGold = def.loot.baseGold ? def.loot.baseGold(b.danger) : 0;
+    const packBonusGold = !isTreasure && packCount >= 3 && rawBaseGold === 0 && b.isLeader ? Math.min(12, packCount * 2) : 0;
+    const treasureBaseGold = isTreasure ? Math.max(24, (rawBaseGold || 10) * 3.5) : rawBaseGold + packBonusGold;
+    const goldVal =
+      treasureBaseGold > 0
+        ? Math.max(1, Math.round(treasureBaseGold * (1 + (effRareMult - 1) * 0.38)))
+        : 0;
+
+    // Consolidated pack drops: large non-leader swarm minions sometimes skip dropping extra empty bags so 200-slot bags stay clean.
+    if (!isTreasure && !b.isLeader && packCount >= 4 && b.kind !== "human" && goldVal <= 0 && Math.random() > Math.max(0.35, packScale)) {
+      pose(b, "death", t);
+      return;
+    }
+
     const parcelItems: string[] = [];
     let wornGoldValue = 0;
 
     if (b.kind === "human") {
       const worn = Object.entries(b.equipped).filter(([, id]) => Boolean(id)) as [keyof EquippedMap, string][];
-      const intactOdds = Math.min(0.55, 0.3 * st.dropRateMult);
+      const intactOdds = Math.min(isTreasure ? 0.72 : 0.55, (0.3 * effDropMult + (isTreasure ? 0.2 : 0)) * packScale);
       for (let i = 0; i < worn.length; i++) {
         const [slot, id] = worn[i];
         wornGoldValue += ITEMS[id]?.price ?? 0;
         const intact = Math.random() < intactOdds;
         const dropId = intact ? id : rollDestroyedScrapId(id);
-        parcelItems.push(dropId);
-        if (!intact && hasWoodenHaft(id) && dropId !== "loot-wood-scraps" && Math.random() < 0.65) {
+        if (intact || isTreasure || packCount <= 2 || Math.random() < packScale * 1.25) {
+          parcelItems.push(dropId);
+        }
+        if (!intact && hasWoodenHaft(id) && dropId !== "loot-wood-scraps" && Math.random() < 0.65 * packScale) {
           parcelItems.push("loot-wood-scraps");
         }
         delete b.equipped[slot];
@@ -2781,10 +3167,11 @@ export function createSpawnerSystem(
       if (spec.chance === "always") {
         const lo = spec.minQty ?? 1;
         const hi = Math.max(lo, spec.maxQty ?? lo);
-        const qty = lo + Math.floor(Math.random() * (hi - lo + 1));
+        const rawQty = lo + Math.floor(Math.random() * (hi - lo + 1));
+        const qty = Math.max(1, Math.round(rawQty * (packCount >= 3 && !isTreasure ? Math.max(0.5, packScale) : 1)));
         for (let i = 0; i < qty; i++) parcelItems.push(spec.id);
         rolledCharacteristic = true;
-      } else if (Math.random() < Math.min(0.95, spec.chance * st.dropRateMult)) {
+      } else if (Math.random() < Math.min(0.95, spec.chance * effDropMult * packScale)) {
         parcelItems.push(spec.id);
         rolledCharacteristic = true;
       }
@@ -2794,28 +3181,46 @@ export function createSpawnerSystem(
       parcelItems.push(def.loot.characteristic[0].id);
     }
 
-    const woodChance = def.loot.woodChance * st.dropRateMult;
-    const grassChance = def.loot.grassChance * st.dropRateMult;
+    const woodChance = def.loot.woodChance * effDropMult * packScale;
+    const grassChance = def.loot.grassChance * effDropMult * packScale;
     if (woodChance > 0 && Math.random() < Math.min(0.85, woodChance)) {
       parcelItems.push("loot-firewood");
     } else if (grassChance > 0 && Math.random() < Math.min(0.85, grassChance)) {
       parcelItems.push("loot-dry-grass");
     }
 
-    if (def.loot.bonusFeatherChance > 0 && Math.random() < Math.min(0.6, def.loot.bonusFeatherChance * st.dropRateMult)) {
+    if (def.loot.bonusFeatherChance > 0 && Math.random() < Math.min(0.6, def.loot.bonusFeatherChance * effDropMult * packScale)) {
       const n = 1 + Math.floor(Math.random() * 2);
       for (let i = 0; i < n; i++) parcelItems.push("loot-feather");
     }
-    if (Math.random() < Math.min(0.28, 0.1 * st.dropRateMult)) {
+    if (Math.random() < Math.min(0.32, 0.1 * effDropMult * packScale)) {
       parcelItems.push("loot-stone");
     }
-    if ((b.kind === "human" || b.kind === "bear" || b.kind === "shroom") && Math.random() < Math.min(0.25, 0.07 * st.rareFindMult)) {
+    if (
+      (isTreasure || b.kind === "human" || b.kind === "bear" || b.kind === "shroom") &&
+      Math.random() < Math.min(isTreasure ? 0.65 : 0.25, (isTreasure ? 0.35 : 0.07) * effRareMult * packScale)
+    ) {
       parcelItems.push("loot-bronze");
     }
 
+    const discoveryCtx = getDiscoveryCtx(state, getGroundItemIds());
+    if (isTreasure) {
+      discoveryCtx.luckMult = (discoveryCtx.luckMult ?? 1) * 3.2;
+      // Mu Online Golden Monster bonus: guarantee rare wearable equipment / high-tier crafting loot!
+      const goldenGearIds = Object.keys(ITEMS).filter(id => {
+        const it = ITEMS[id];
+        return it && (it.star === 2 || (it.star === 1 && Math.random() < 0.6) || (it.star === 3 && Math.random() < 0.28));
+      });
+      if (goldenGearIds.length > 0) {
+        parcelItems.push(goldenGearIds[Math.floor(Math.random() * goldenGearIds.length)]);
+      }
+      if (!parcelItems.includes("loot-bronze")) {
+        parcelItems.push(Math.random() < 0.65 ? "loot-bronze" : "loot-metal-scraps");
+      }
+    }
     const discoveryDrop = rollEnemyDiscoveryDrop(
-      def.loot.discoveryTier,
-      getDiscoveryCtx(state, getGroundItemIds())
+      isTreasure && def.loot.discoveryTier === "weak" ? "bandit" : def.loot.discoveryTier,
+      discoveryCtx
     );
     if (discoveryDrop) {
       parcelItems.push(discoveryDrop);
@@ -2827,17 +3232,20 @@ export function createSpawnerSystem(
 
     const cleanSource = b.name.replace(/\s+\d+$/, "");
     const distinctTypes = new Set(parcelItems).size;
-    const containerId =
+    let containerId =
       b.kind === "human"
-        ? pickArmedCorpseChestId(wornGoldValue, Boolean(discoveryDrop), st.rareFindMult)
+        ? pickArmedCorpseChestId(wornGoldValue + (isTreasure ? 75 : 0), Boolean(discoveryDrop), effRareMult)
         : pickWildlifePackId(
-            def.loot.discoveryTier,
+            isTreasure ? "boss" : def.loot.discoveryTier,
             b.danger,
             distinctTypes,
             goldVal,
             Boolean(discoveryDrop),
-            st.rareFindMult
+            effRareMult
           );
+    if (isTreasure && containerId === "chest-wooden") containerId = "chest-red";
+    if (isTreasure && containerId === "chest-iron") containerId = "chest-red";
+    if (isTreasure && (containerId === "pack-0" || containerId === "pack-1")) containerId = "pack-2";
     const botAutoCollect = Math.random() < 0.5;
     const dropZ = Math.max(24, b.z - 6);
     const { merged } = dropChestWithMerge(
@@ -2863,7 +3271,7 @@ export function createSpawnerSystem(
           10,
           cStar >= 2 ? 46 : 36,
           0.36,
-          cStar >= 3 ? "#9ef4ff" : "#ffd84a",
+          cStar >= 3 ? "#e8fbff" : "#ffffff",
           0,
           0,
           0.9,
@@ -2872,10 +3280,10 @@ export function createSpawnerSystem(
         vfx.spawnBurst(
           b.x,
           dropZ,
-          cStar >= 3 ? new Color4(0.68, 0.92, 1, 1) : new Color4(1, 0.86, 0.24, 1),
+          cStar >= 3 ? new Color4(0.86, 0.96, 1, 1) : new Color4(1, 1, 1, 1),
           cStar >= 2 ? 16 : 11,
           13,
-          new Color4(1, 0.98, 0.8, 1)
+          new Color4(1, 1, 1, 1)
         );
       }
     } else if (cStar >= 2) {

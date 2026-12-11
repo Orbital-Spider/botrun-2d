@@ -556,6 +556,12 @@ export function tickCampfires(dt:number):FireSpot[]{
   }
   return burnedOut;
 }
+/** Force a campfire cold/unlit (e.g. when overrun by a Bandit Chieftain garrison). */
+export function setCampfireCold(spot:FireSpot){
+  spot.burnRemaining=0;
+  spot.visualState="cold";
+  spot.key=FIRE_COLD_KEY;
+}
 /** Light a cold campfire with 1–3 firewood bundles (more wood = longer burn time). */
 export function lightCampfire(spot:FireSpot,woodCount:number){
   if(spot.burnRemaining>0)return;

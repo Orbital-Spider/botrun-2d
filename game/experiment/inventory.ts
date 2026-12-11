@@ -2051,13 +2051,13 @@ export function createInventoryUI(options: {
         if (!cur) return;
         const key = row.dataset.statInfo as CoreStatKey;
         if (key === "power") {
-          note = `Power ${cur.power}: ×${cur.damageAmp.toFixed(2)} DMG · ${Math.round(cur.critChance * 100)}% Crit · ×${cur.epCostMult.toFixed(2)} EP`;
+          note = `PWR ${cur.power}: ×${cur.damageAmp.toFixed(2)} DMG · ${Math.round(cur.critChance * 100)}% Crit · +${cur.pierceCount} Prc`;
         } else if (key === "speed") {
-          note = `Speed ${cur.speed}: ${Math.round(cur.moveSpeed)} Move · ${cur.attackSpeed.toFixed(2)}/s · ${Math.round(cur.blockChance * 100)}% Blk · ${Math.round(cur.dodgeChance * 100)}% Ddg`;
+          note = `SPD ${cur.speed}: ${Math.round(cur.moveSpeed)} Spd · ${cur.attackSpeed.toFixed(2)}/s · ${(cur.parryChance * 100).toFixed(1)}% Parry`;
         } else if (key === "energy") {
-          note = `Energy ${cur.energy}: ${cur.maxHp} HP (${cur.hpRegen.toFixed(1)}/s) · ${cur.maxEp} EP (${cur.epRegen.toFixed(1)}/s)`;
+          note = `ENR ${cur.energy}: ${cur.maxHp} HP · ${cur.maxEp} EP · ×${cur.abilityRegen.toFixed(2)} CD`;
         } else {
-          note = `Luck ${cur.luck}: ×${cur.dropRateMult.toFixed(2)} Drops · ×${cur.rareFindMult.toFixed(2)} Rare · ${Math.round(cur.accuracy * 100)}% Acc`;
+          note = `LCK ${cur.luck}: ×${cur.dropRateMult.toFixed(2)} Drop · ×${cur.rareFindMult.toFixed(2)} Rare`;
         }
         onBlockedAction?.(note);
       });
