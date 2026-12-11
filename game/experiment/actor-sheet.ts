@@ -1,6 +1,6 @@
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
-import { type EquipSlot, type EquippedMap, ITEMS } from "./data/items";
+import { type EquipSlot, type EquippedMap, ITEMS, type ItemDef, drawPrototypeIcon } from "./data/items";
 import { scene } from "./world";
 
 const SHEET_COLS = 27;
@@ -33,6 +33,31 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
   return imageCache.get(url)!;
 }
 
+const fallbackWeaponCache = new Map<string, Promise<HTMLImageElement | null>>();
+
+function getFallbackWeaponImage(item: ItemDef): Promise<HTMLImageElement | null> {
+  let cached = fallbackWeaponCache.get(item.id);
+  if (!cached) {
+    const c = document.createElement("canvas");
+    c.width = 32;
+    c.height = 32;
+    const ctx = c.getContext("2d");
+    if (ctx) drawPrototypeIcon(ctx, item);
+    cached = loadImage(c.toDataURL());
+    fallbackWeaponCache.set(item.id, cached);
+  }
+  return cached;
+}
+
+async function loadWeaponImage(item?: ItemDef): Promise<HTMLImageElement | null> {
+  if (!item) return null;
+  if (item.icon) {
+    const loaded = await loadImage(item.icon);
+    if (loaded) return loaded;
+  }
+  return getFallbackWeaponImage(item);
+}
+
 type HandSocket = { x: number; y: number; angle: number; dx: number; dy: number; behind: boolean };
 const HAND_SOCKETS: readonly HandSocket[] = [
   { x: 51, y: 53, angle: 34, dx: 1, dy: 0, behind: false },
@@ -56,7 +81,13 @@ const OFFHAND_SOCKETS: readonly HandSocket[] = [
   { x: 48, y: 52, angle: -54, dx: 0.7, dy: -0.6, behind: true },
 ];
 
-function stampWeaponRow(ctx: CanvasRenderingContext2D, weaponImg: HTMLImageElement, row: number, isOffhand = false) {
+function stampWeaponRow(
+  ctx: CanvasRenderingContext2D,
+  weaponImg: HTMLImageElement,
+  row: number,
+  isOffhand = false,
+  isTwoHandMelee = false
+) {
   const s = isOffhand ? OFFHAND_SOCKETS[row] : HAND_SOCKETS[row];
   const sy = row * CELL;
   const phaseSign = isOffhand ? -1 : 1;
@@ -66,9 +97,9 @@ function stampWeaponRow(ctx: CanvasRenderingContext2D, weaponImg: HTMLImageEleme
     ctx.save();
     ctx.translate(Math.round(cx), Math.round(cy));
     ctx.rotate(((s.angle + extraDeg + 45) * Math.PI) / 180);
-    const size = 23;
-    const gripX = (7 / 32) * size;
-    const gripY = (25 / 32) * size;
+    const size = isTwoHandMelee ? 27 : 23;
+    const gripX = ((isTwoHandMelee ? 8 : 7) / 32) * size;
+    const gripY = ((isTwoHandMelee ? 23 : 25) / 32) * size;
     ctx.drawImage(weaponImg, -gripX, -gripY, size, size);
     ctx.restore();
   };
@@ -144,8 +175,8 @@ export class ActorSheet {
     const weapon1Item = equipped.weapon1 ? ITEMS[equipped.weapon1] : undefined;
     const weapon2Item = equipped.weapon2 ? ITEMS[equipped.weapon2] : undefined;
     const [weapon1Img, weapon2Img, ...layerEntries] = await Promise.all([
-      weapon1Item?.icon ? loadImage(weapon1Item.icon) : Promise.resolve(null),
-      weapon2Item?.icon ? loadImage(weapon2Item.icon) : Promise.resolve(null),
+      loadWeaponImage(weapon1Item),
+      loadWeaponImage(weapon2Item),
       ...(Object.entries(equipped) as [EquipSlot, string | undefined][]).map(async ([slot, id]) => {
         const sheetUrl = id ? ITEMS[id]?.sheet : undefined;
         if (!sheetUrl) return [slot, null] as const;
@@ -163,12 +194,13 @@ export class ActorSheet {
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, SHEET_W, SHEET_H);
 
+    const w1TwoHandMelee = Boolean(weapon1Item?.twoHanded && !weapon1Item.id.startsWith("weapon-bow"));
     for (let row = 0; row < 8; row++) {
       const sy = row * CELL;
       const order = NORTH_ROWS.has(row) ? BACK_ORDER : FRONT_ORDER;
       const behindBase = NORTH_ROWS.has(row) ? [] : ["wings", "back"];
 
-      if (weapon1Img && HAND_SOCKETS[row].behind) stampWeaponRow(ctx, weapon1Img, row, false);
+      if (weapon1Img && HAND_SOCKETS[row].behind) stampWeaponRow(ctx, weapon1Img, row, false, w1TwoHandMelee);
       if (weapon2Img && OFFHAND_SOCKETS[row].behind) stampWeaponRow(ctx, weapon2Img, row, true);
 
       for (const slot of behindBase) {
@@ -184,7 +216,7 @@ export class ActorSheet {
         if (img) ctx.drawImage(img, 0, sy, SHEET_W, CELL, 0, sy, SHEET_W, CELL);
       }
 
-      if (weapon1Img && !HAND_SOCKETS[row].behind) stampWeaponRow(ctx, weapon1Img, row, false);
+      if (weapon1Img && !HAND_SOCKETS[row].behind) stampWeaponRow(ctx, weapon1Img, row, false, w1TwoHandMelee);
       if (weapon2Img && !OFFHAND_SOCKETS[row].behind) stampWeaponRow(ctx, weapon2Img, row, true);
     }
 

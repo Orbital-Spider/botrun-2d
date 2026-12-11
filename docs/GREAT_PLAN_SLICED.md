@@ -17,7 +17,7 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 ## Cross-Slice Continuity Guardrails (Mandatory)
 
 1. **`ActorSheet` Weapon Icon Fallback (Slice 1 → `actor-sheet.ts`):** `ActorSheet.compose()` loads `weaponItem.icon` via `new Image()` with no fallback. Every new `0★–3★` melee weapon tier must reuse a valid PNG or render a cached `32×32` canvas data-URL fallback in `actor-sheet.ts` so upgraded weapons never turn invisible in the Bot's hands.
-2. **Unified Canvas Pointer Router (Slice 2 ↔ Slice 3 → `main.ts`):** Live `main.ts` triggers ground-steer and cancels Bow draw on `pointerdown`. Build **one unified router** in Slice 2 (`short tap on pointerup < 12 px` = target-lock or ground-steer; `drag ≥ 12 px` = Slice 3 Loot Swipe; `hold ≥ 220 ms out of combat` = Slice 2 Hold-to-Gather / Woodcutting) so Tap, Swipe, Bow Aim, and Hold never conflict.
+2. **Unified Canvas Pointer Router (Slice 2 ↔ Slice 3 → `main.ts`):** Live `main.ts` triggers ground-steer and cancels Bow draw on `pointerdown`. Build **one unified router** in Slice 2 (`short tap on pointerup < 16 px` = target-lock or ground-steer with auto-Camp Rest on arrival; `drag ≥ 16 px` = Slice 3 Loot Swipe preserving Bow draw; single-tap floating `.gather-pop` badges = walk-to-gather / Woodcutting) so Tap, Swipe, Bow Aim, and Gathering never conflict.
 3. **Chunk-Local Harvest Node IDs (Slice 2 → Slice 6 → `world.ts`):** Key harvestable trees, rocks, grass, and firewood stacks by `(chunkId, localNodeIdx)` — never by global array index or raw world `Z` — so Slice 6's rolling 3-chunk recycling and `Z` rebasing need zero Slice 2 rewrite.
 4. **External FIFO Container Queues & Auto-Sell Guard (Slice 1 ↔ Slice 3 → `bag.ts`):** Any `BagSlot` with `meta` stops stacking in `bag.ts`! Store `0★–3★` Chest & Material Pack drop queues in a typed map *outside* `BagSlot.meta` (`≤ 8` total stacked slots), and **exclude unopened Chests/Material Packs from `Mark for Sale` Auto-Sell**.
 5. **Preserve Loose `ItemDrop` for Overflow & Manual Drops (Slice 3 → `spawner.ts`):** Route *enemy death loot* into `0★–3★` Chests & Material Packs, **but keep `spawner.ts`'s loose `ItemDrop` path intact** for `200/200` full-bag overflow spills and drag-to-drop onto the meadow. Add `Stone` & `Bronze` test stock to `Dev → Load 3★ Test Gear`.
@@ -29,9 +29,9 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 
 ## Live Slice Progress
 
-- [ ] **Slice 1** — HUD, `0★–3★` Melee Weapon Combines, Gold Shots, Unlimited Divine Rescue, Trader Flask & Auto-Sell
-- [ ] **Slice 2** — Unified Touch Router, Tap-and-Hold World Gathering & Tree Woodcutting Minigame
-- [ ] **Slice 3** — `0★–3★` Corpse Chests, Animal Material Packs & `Wood/Stone/Metal/Bronze` Masterwork Arrows
+- [x] **Slice 1** — HUD, `0★–3★` Melee Weapon Combines, Gold Shots, Unlimited Divine Rescue, Trader Flask & Auto-Sell
+- [x] **Slice 2** — Unified Touch Router, Auto-Spawning Single-Tap World Gathering & Tree Woodcutting Minigame
+- [x] **Slice 3** — `0★–3★` Corpse Chests, Animal Loot Bags & `Wood/Stone/Metal/Bronze` Masterwork Arrows
 - [ ] **Slice 4** — `150`-Mob / `600`-Projectile Horde `SpriteBatch` Engine & Mobile Governor `[Experiment]`
 - [ ] **Slice 5** — Expanded `4-Stat` + CC/Status + Parry `COUNTER!` QTE Engine, `EPB` Mobs & Telegraphed NPC Specials
 - [ ] **Slice 6** — Seamless 3-Chunk Procedural Road Treadmill, Seeded Director, Weird Deck & AFK-Safe Crossroads
@@ -41,14 +41,14 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 
 ## Detailed Slice Specifications
 
-### [ ] Slice 1 — HUD, `0★–3★` Melee Combines, Gold Shots, Divine Rescue, Trader Flask & Auto-Sell
+### [x] Slice 1 — HUD, `0★–3★` Melee Combines, Gold Shots, Divine Rescue, Trader Flask & Auto-Sell
 - **Files:** `game/index.html`, `game/experiment/{hud,inventory,actor-sheet,state,combat,spawner}.ts`, `game/experiment/data/{items,loot,strings}.ts`
 - **Deliverables:**
   1. **Inventory on top of `#top-left`:** Remove `main.inv-open #top-left { z-index: 21 }` in `index.html` so open Inventory / Camp Equipment UI (`z-index: 20`) renders above top-left distance, FPS, and buffs (`z-index: 6`).
   2. **Hide Food & Drink HUD Outside Camp + Center Gold:** Hide `#btn-food` & `#btn-drink` completely when outside Camp (visible & usable at Camp only); lock `#gold.res-pill` min-width (`~86 px`) so neighbor buttons never shift, and center the Gold count text inside `#gold`.
   3. **One Cast/Name Bar Per Ability (`W1` & `W2`):** Convert the two stacked bars under `[W1] [W2]` so **Top Bar** = `W1` cast/cooldown/EP fill + `W1` ability name, and **Bottom Bar** = `W2` cast/cooldown/EP fill + `W2` ability name (dimmed/blank when `W2` has no skill).
   4. **`~3×` Brighter Soft Consumable Gradients:** Keep neutral `#5e5344` borders while brightening interior slot gradients by item type: **Emerald Green** (Cooked HP Food), **Warm Amber-Red** (Raw Uncooked Food), **Mana Sky-Blue** (EP Drinks), **Arcane Purple** (`10m` Buffs).
-  5. **Full `0★ → 3★` Melee Weapon Combines & Multi-Set Highlighting:** Give all 7 1H melee weapon lines (`Club`, `Shank/Dagger`, `Hammer`, `Mace`, `Hatchet/Axe`, `Shortsword`, `Trident`) full `0★ → 1★ → 2★ → 3★` upgrade chains, wire `ActorSheet` canvas-icon fallback *(Guardrail #1)*, and update `findCombinableGroups` to highlight **every** full `3×` group (`3, 6, 9…`) in the Bag.
+  5. **Full `0★ → 3★` Melee Weapon Combines & Multi-Set Highlighting:** Give all 6 1H melee lines (`Club`, `Shank/Dagger`, `Hammer`, `Mace`, `Hatchet/Axe`, `Shortsword`) plus the 2H `Trident` polearm line full `0★ → 1★ → 2★ → 3★` upgrade chains, wire `ActorSheet` canvas-icon fallback *(Guardrail #1)*, and update `findCombinableGroups` to highlight **every** full `3×` group (`3, 6, 9…`) in the Bag.
   6. **Affordable Gold Shots:** Change `goldShotCost` from `1 + Level` to **`1 + floor((Level - 1) / 5)` G/hit** (`1G` at `Lv. 1–5`, `2G` at `Lv. 6–10`, `3G` at `Lv. 11–15`, …).
   7. **Unlimited `Grace`-Gated Divine Rescue:** Remove `rescueUsedStretch === state.stretch` (`"USED"` lockout) and remove the `onScreen.length === 0` block — castable as many times as the player has `Grace` (`1 Grace`/cast), even with `0` enemies on screen.
   8. **Goblin Trader Golden Potion Upgrades:** Replace the `15%` wallet tax with a steep flat Gold sip cost + flat HP/EP restore, and add **separate Goblin Trader Flask Upgrades** (**Restore Amount** upgrades & **Use-Cost** reductions) with a high minimum sip-cost floor and escalating upgrade prices so it remains an expensive emergency heal.
@@ -57,26 +57,25 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 
 ---
 
-### [ ] Slice 2 — Unified Touch Router, Tap-and-Hold Gathering & Tree Woodcutting Minigame
+### [x] Slice 2 — Unified Touch Router, Auto-Spawning Single-Tap Gathering & Tree Woodcutting Minigame
 - **Files:** `game/experiment/{main,world,camp,hud,woodcutting}.ts`, `game/experiment/data/{loot,strings}.ts`
 - **Deliverables:**
-  1. **Unified Canvas Gesture Router:** Implement Guardrail #2 (`short tap < 12 px` on `pointerup` = enemy target-lock or ground-steer; `drag ≥ 12 px` = Loot Swipe hook; `long-press ≥ 220 ms out of combat` = Hold-to-Gather / Tree Woodcutting without canceling Bow draw on accidental drag).
-  2. **Tap-and-Hold Hand Gathering (No Minigame):** Using chunk-local `(chunkId, localNodeIdx)` IDs *(Guardrail #3)*, long-pressing harvestable props out of combat walks the Bot in and fills a smooth radial hold-ring (longer hold for rarer materials; releasing early cancels):
-     - **Dry Grass & Wild Herbs** → `Dry Grass` kindling (+ herb hooks).
+  1. **Unified Canvas Gesture Router & Auto-Rest on Camp Arrival:** Implement Guardrail #2 (`short tap < 16 px` on `pointerup` = enemy target-lock or ground-steer; `drag ≥ 16 px` = Loot Swipe hook without canceling Bow draw). Driving/steering the Bot into any camp (lit or unlit) automatically turns on **Rest at Camp** without force-opening `Light Fire`.
+  2. **Sparse Auto-Spawning Pop-ups + Single-Tap Walk-to-Gather (No Minigame):** Using chunk-local `(chunkId, localNodeIdx)` IDs *(Guardrail #3)*, the game automatically displays sparse category-varied floating gather & woodcutting pop-ups (`≤ 3` nearby out of combat); simply **tapping** a pop-up walks the Bot over to harvest:
+     - **Yellow / Dry Grass Tufts only** → `Dry Grass` kindling (green grass tufts & wildflowers excluded).
      - **Camp / Roadside Firewood Stacks** → `1–3 Firewood` (visibly depletes stack).
-     - **Loose Roadside Rocks** → `Stone` (feeds `1★` Stone-Tipped Arrows; preps Slice 7 Ore Veins).
-  3. **Tree Woodcutting Minigame ("Slash-the-Notch") (`woodcutting.ts`):** Only Trees open a minigame — compact `70%` black trunk popup with a glowing bark V-notch; player swipes thumb across the notch (`3–4` cuts; clean angle alignment + wielded Axe grant bonus `Firewood` + `Wood Scraps`); final cut topples the 3D tree with leaf burst.
-- **Eval checklist for owner:** Test normal tap-steer & target-lock feel, tap-and-hold hand-picking Grass / Firewood Stacks / Rocks, and swiping to chop down Trees.
+     - **Small Loose Stones (`32×32` small stone clusters only)** → `Stone` (feeds `1★` Stone-Tipped Arrows; `48px`/`64px` boulders & outcrops are non-gatherable and reserved for Slice 7 Ore Mining).
+  3. **Axe-Gated Tree Woodcutting Minigame ("Slash-the-Notch") (`woodcutting.ts`):** Available **only when owning an Axe** (equipped or in Bag); tapping a Tree's axe pop-up walks the Bot to the trunk and opens the `70%` black bark-notch popup (`8 / 12 / 18` Chop Bars by tree size; grades stroke position & angle along **straight** angled cut lines: `+2` bars + chime SFX on Clean Cut, `+1` on Good, `0` on Miss; Axe bonus yield) → 3D topple + `34×34` loot chips.
+- **Eval checklist for owner:** Test driving Bot to camp (auto-Rest), tapping Grass / Firewood / Rock / Tree pop-ups so the Bot walks over, and swiping the glowing bark notch to chop down Trees.
 
 ---
 
-### [ ] Slice 3 — `0★–3★` Corpse Chests, Animal Material Packs & Masterwork Arrows
-- **Files:** `game/experiment/data/{loot,items,strings}.ts`, `game/experiment/{bag,spawner,inventory,crafting,main,hud}.ts`
+### [x] Slice 3 — `0★–3★` Corpse Chests, Animal Loot Bags & Masterwork Arrows
+- **Files:** `game/experiment/data/{loot,items,creatures,strings}.ts`, `game/experiment/{bag,spawner,inventory,crafting,main,hud,vfx,audio}.ts`
 - **Deliverables:**
-  1. **Corpse Chests vs. Animal Material Packs:** Armed enemies drop **`0★–3★` Chests** (`0★ Wooden`, `1★ Iron/Reinforced`, `2★ Red & Gold`, `3★ Prismatic` by worn gear gold value); animals drop **`0★–3★` Material Packs / Boxes** guaranteed to hold that exact killed animal's materials/food (e.g. Chicken → `Feathers`/`Egg`/`Raw Chicken`). Keep loose `ItemDrop` active for bag-full overflow & manual drops *(Guardrail #5)*.
+  1. **Corpse Chests vs. Animal Loot Bags (+ Golden Bubble Aura & SFX):** Armed enemies drop **`0★–3★` Chests** (`0★ Wooden`, `1★ Ironbound`, `2★ Red & Gold`, `3★ Prismatic` by worn gear value); animals drop **`0★–3★` Loot Bags** (`LOOT` tag in Bag) holding guaranteed creature drops (Chicken → `10–20 Feathers` + rolled `Egg`/`Raw Chicken`), with a golden bubble aura + chime SFX & starburst VFX. Loose `ItemDrop` stays for overflow & manual drops *(Guardrail #5)*.
   2. **External FIFO Bag Stacking + Pickup Switch `[Experiment]`:** Store drop-parcel queues outside `BagSlot.meta` *(Guardrail #4)* so containers stack into `≤ 8` Bag slots and **open inside Inventory**. Left alone, the Bot randomly auto-collects **`50%`** of passed containers; active players collect `100%` via a `MENU` **`Loot Pickup: Both / Swipe / Tap`** switch.
-  3. **Arrows (`Wood / Stone / Metal / Bronze`), Handle Scraps & Masterwork:** Update arrow tips & workbench inputs to `0★` Wood (`Wood Scraps` + broken wooden weapon hafts) → `1★` Stone (`Stone`) → `2★` Metal (`Metal Scraps`) → `3★` Bronze (`Bronze` rare drop; add `Stone` & `Bronze` to `Dev` test gear).
-     - `0 Miss` grants **bonus extra arrows**; **All Perfect** crafts same-star **Masterwork** arrows (colored name + extra flat bow damage, star unchanged).
+  3. **Arrows (`Wood / Stone / Metal / Bronze`), Handle Scraps & Masterwork *(shipped early with Slice 2 evaluation)*:** Arrow tips & workbench inputs run `0★` Wood (`Wood Scraps` + broken wooden weapon hafts) → `1★` Stone (`Stone`) → `2★` Metal (`Metal Scraps`) → `3★` Bronze (`Bronze` rare drop; `Stone` & `Bronze` in `Dev` test gear); `0 Miss` grants bonus extra arrows and **All Perfect** crafts same-star **Masterwork** arrows (`ammo-arrow-mw-0..3`).
 - **Eval checklist for owner:** Kill Chickens/Wolves vs Bandits, test `50%` idle Bot pickup vs `Both/Swipe/Tap` pickup, open stacked Chests & Material Packs in Inventory, and craft bonus + Masterwork `0★–3★` arrows at Camp.
 
 ---
@@ -86,7 +85,7 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 - **Deliverables:**
   1. **Pooled `ProjectileSystem` (`projectile.ts`):** Zero-GC `600`-slot SoA projectile pool rendered in `1` `SpriteBatch` draw call with `BUCKET_Z` / 2D spatial cell collision (shared by player arrows, enemy bows, spitters, and spells).
   2. **Batched Mobs, Adaptive `ActorSheetPool` & Damaged-Only HP Bars:** `SharedMobBatch` per active creature sheet; per-quad UV `HumanoidSquadBatch` *(Guardrail #6)* using adaptive `ActorSheetPool ≤ 6` (unique random outfits when `≤ 6` visible → `4` squad templates + `2` unique Leader/Treasure slots in hordes); `1`-draw-call `HpBarBatch` (hidden on undamaged grunts).
-  3. **Horde Governor + `Dev` Stress Test:** Floating damage text cap (`≤ 24` with `0.15s` per-target multi-hit merge), crowd-scaled hit particles, nearest-`40` crisp sun-shadow actor casters (+ batched contact shadows for overflow fodder), combat SFX voice limiter (`≤ 3 voices / 45 ms`), and a `Dev` Menu **Horde Stress Test** (`60 / 150 Mobs + Bullet Wave`).
+  3. **Horde Governor, Multi-Variant SFX Router + `Dev` Stress Test:** Floating damage text cap (`≤ 24` with `0.15s` per-target multi-hit merge), crowd-scaled hit particles, nearest-`40` crisp sun-shadow actor casters (+ batched contact shadows for overflow fodder), round-robin multi-sample `SfxPool` + combat SFX voice limiter (`≤ 3 voices / 45 ms`) with remade/varied hit & swing samples, and a `Dev` Menu **Horde Stress Test** (`60 / 150 Mobs + Bullet Wave`).
 - **Eval checklist for owner:** Run `Dev` Horde Stress Test on PC & phone (`npm run phone`) to verify FPS, modular equipment visibility, independent animations, audio clarity, and screen readability at `150` mobs + `600` projectiles.
 
 ---
@@ -95,7 +94,7 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 - **Files:** `game/experiment/data/{progression,creatures,items,strings}.ts`, `game/experiment/{stats,state,combat,spawner,vfx,hud}.ts`
 - **Deliverables:**
   1. **Expanded `4-Stat` Children + CC/Status Runtime + Parry QTE:** Add `CCchance` (`Level`), `PierceCount` / `CCduration` / `EfctChance` / `CCbreak` (`PWR`), `CastSpeed` + nerfed reflex `BlockChance` (`SPD`), `EfctDuration` / `AbilityRegen` (`ENR`), subtle `LCK` proc nudges, and separate `ParryChance`.
-     - Wire runtime `stun`, `slow/frost`, and `bleed/burn/venom DoT`, update `#stats-sheet`, and add the **`0`-dmg Parry → `~1.0s` `⚔ COUNTER!` `100%`-Crit QTE** above `#hud-lower` (`~3s` horde CD, zero AFK penalty; *Guardrail #7*).
+     - Wire runtime `stun`, `slow/frost`, and `bleed/burn/venom DoT`, update `#stats-sheet`, and add the **`0`-dmg Parry → `~1.0s` `⚔ COUNTER!` `100%`-Crit QTE** above `#hud-lower` (`~3s` horde CD, zero AFK penalty; *Guardrail #7*) with **bespoke satisfying steel-ring Parry deflect + lethal `COUNTER!` riposte SFX** (plus CC/status & NPC `0.6s` wind-up telegraph SFX via PixelLab `create_sound_effect`).
   2. **Unified `EPB` Spawner, Mutations & Lucky Treasure Mobs:** Put every NPC & animal on `computeActorStats()` and scale encounters via $\text{EPB} = \text{Count}^{0.75} \times (\text{BaseCost} + \text{Level} + \text{GearOrAffix})$ + Encounter Profile weights (*Duelist*, *Elite Pack*, *Loot Squad*, *Swarm*, *Bullet-Hell*).
      - Includes Humanoid Virtual Shopper (weapon priority, star combines, shared squad kits), `0★–3★` **Beast Mutations** (*Alpha*, *Rabid*, *Hardened*, *Venomous/Spitter*), shimmering **Lucky Treasure Mobs** on high-`LCK` rolls, and consolidated pack drops.
   3. **Telegraphed Higher-EP NPC Weapon Specials:** Armed NPCs with sufficient `MaxEP` cast their weapon's Special Ability (`1.75×–2.5×` EP cost) with a **`~0.6s` red ground telegraph + cast bar** (scaled by `CastSpeed`) and a **`≤ 2–3` concurrent horde cast cap**.

@@ -1,11 +1,15 @@
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
+import { Engine } from "@babylonjs/core/Engines/engine";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
+import { Matrix } from "@babylonjs/core/Maths/math.vector";
+import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { sfx } from "./audio";
+import type { ContainerParcel } from "./bag";
 import {
   type Action,
   BANDIT_CONFIG,
@@ -29,7 +33,9 @@ import {
   LOOT,
   drawPrototypeIcon,
   getItemIcon,
-  rollChestId,
+  hasWoodenHaft,
+  initContainerSprites,
+  isMaterialPack,
   rollDestroyedScrapId,
   rollEnemyDiscoveryDrop,
   rollNpcEquipment,
@@ -89,8 +95,9 @@ export interface PreloadedEntityTextures {
   chestTextures: Record<string, Texture[]>;
 }
 
-/** Queue and initialize base human atlas, shared mob sprite sheets, and chest spin frames before `waitForWorldReady`. */
+/** Queue and initialize base human atlas, shared mob sprite sheets, and 0★–3★ chest/pack frames before `waitForWorldReady`. */
 export async function preloadActorAndDropTextures(): Promise<PreloadedEntityTextures> {
+  await initContainerSprites();
   const baseHumanTex = texture(HUMAN_ATLAS_URL);
   baseHumanTex.anisotropicFilteringLevel = 1;
   if (!baseHumanTex.isReady()) {
@@ -377,14 +384,16 @@ export function createActorFactory(
       a.mat.emissiveColor.r = Math.min(1, a.mat.emissiveColor.r + 0.55);
       a.mat.emissiveColor.g *= 0.45;
       a.mat.emissiveColor.b *= 0.42;
-    } else if (a === state.hero && state.goldShotsOn && a.hp > 0) {
-      const glow = 0.18 + Math.sin(t * 10) * 0.08;
-      a.mat.emissiveColor.r = Math.min(1, a.mat.emissiveColor.r + glow);
-      a.mat.emissiveColor.g = Math.min(1, a.mat.emissiveColor.g + glow * 0.65);
-      a.mat.emissiveColor.b = Math.max(0, a.mat.emissiveColor.b - glow * 0.45);
     }
-    a.mesh.visibility =
-      a === state.hero && hasBuff(state, "invuln") ? (Math.floor(t * 14) % 2 === 0 ? 0.55 : 1) : 1;
+    // Never set mesh.visibility < 1 on alpha-cutout actor cards (Babylon switches visibility < 1 into alpha-blend without
+    // alphaCutOff, flashing the transparent 96x96 quad background as a semi-transparent black square). Use emissive shimmer instead.
+    if (a.mesh.visibility !== 1) a.mesh.visibility = 1;
+    if (a === state.hero && hasBuff(state, "invuln")) {
+      const shimmer = 0.22 + 0.22 * Math.sin(t * 18);
+      a.mat.emissiveColor.r = Math.min(1, a.mat.emissiveColor.r + shimmer);
+      a.mat.emissiveColor.g = Math.min(1, a.mat.emissiveColor.g + shimmer * 0.92);
+      a.mat.emissiveColor.b = Math.min(1, a.mat.emissiveColor.b + shimmer * 0.65);
+    }
     const extraLift =
       a.action === "death" ? (a.spec.deathLiftY ?? 0) : a.action === "attack2" ? (a.spec.atk2LiftY ?? 0) : 0;
     a.mesh.position.set(x, y + a.spec.footY + extraLift, z);
@@ -849,10 +858,90 @@ export function createSpawnerSystem(
     if (!m) {
       m = spriteMaterial("Dropped " + chestId, CHESTS[chestId].frames[0]);
       m.diffuseTexture = textures.chestTextures[chestId][0];
+      m.disableLighting = true;
+      m.emissiveColor = new Color3(1, 0.98, 0.9);
       chestDropMatCache.set(chestId, m);
     }
     return m;
   }
+
+  // Shared 1-draw-call instanced golden/yellow bubble + vertical shimmer aura for dropped Chests & Loot Bags.
+  const lootAuraTex = new DynamicTexture(
+    "LootBubbleAuraTex",
+    { width: 64, height: 80 },
+    scene,
+    false,
+    Texture.BILINEAR_SAMPLINGMODE
+  );
+  {
+    lootAuraTex.hasAlpha = true;
+    const g = lootAuraTex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(0, 0, 64, 80);
+
+    // 1) Soft upward golden light beacon rising behind the container
+    const beam = g.createLinearGradient(0, 66, 0, 2);
+    beam.addColorStop(0, "rgba(255, 206, 56, 0.38)");
+    beam.addColorStop(0.55, "rgba(255, 224, 96, 0.18)");
+    beam.addColorStop(1, "rgba(255, 240, 140, 0)");
+    g.fillStyle = beam;
+    g.beginPath();
+    g.moveTo(11, 66);
+    g.lineTo(20, 4);
+    g.lineTo(44, 4);
+    g.lineTo(53, 66);
+    g.closePath();
+    g.fill();
+
+    // 2) Warm golden radial halo around the container (soft center so pixel art stays crisp inside the bubble)
+    const cx = 32;
+    const cy = 50;
+    const halo = g.createRadialGradient(cx, cy, 8, cx, cy, 31);
+    halo.addColorStop(0, "rgba(255, 232, 118, 0.16)");
+    halo.addColorStop(0.58, "rgba(255, 208, 56, 0.27)");
+    halo.addColorStop(0.84, "rgba(255, 192, 42, 0.14)");
+    halo.addColorStop(1, "rgba(255, 176, 24, 0)");
+    g.fillStyle = halo;
+    g.fillRect(0, 18, 64, 62);
+
+    // 3) Translucent golden bubble rim + glossy top-left specular arc
+    const rim = g.createRadialGradient(cx, cy, 18, cx, cy, 26.8);
+    rim.addColorStop(0, "rgba(255, 226, 92, 0)");
+    rim.addColorStop(0.68, "rgba(255, 234, 108, 0.74)");
+    rim.addColorStop(0.87, "rgba(255, 248, 178, 0.94)");
+    rim.addColorStop(1, "rgba(255, 212, 64, 0)");
+    g.fillStyle = rim;
+    g.beginPath();
+    g.arc(cx, cy, 27, 0, Math.PI * 2);
+    g.fill();
+
+    g.strokeStyle = "rgba(255, 254, 224, 0.84)";
+    g.lineWidth = 2.2;
+    g.lineCap = "round";
+    g.beginPath();
+    g.arc(cx, cy, 22, Math.PI * 1.08, Math.PI * 1.56);
+    g.stroke();
+
+    lootAuraTex.update(true);
+  }
+  const lootAuraMat = new StandardMaterial("LootBubbleAuraMat", scene);
+  lootAuraMat.diffuseTexture = lootAuraTex;
+  lootAuraMat.diffuseTexture.hasAlpha = true;
+  lootAuraMat.useAlphaFromDiffuseTexture = true;
+  lootAuraMat.opacityTexture = lootAuraTex;
+  lootAuraMat.alphaMode = Engine.ALPHA_ADD;
+  lootAuraMat.disableLighting = true;
+  lootAuraMat.disableDepthWrite = true;
+  lootAuraMat.backFaceCulling = false;
+  lootAuraMat.emissiveColor = new Color3(1, 0.9, 0.38);
+
+  const lootAuraSource = MeshBuilder.CreatePlane("LootBubbleAuraSrc", { width: 1, height: 1.25 }, scene);
+  // Anchor local (0, 0, 0) directly at bubble center (32, 50) so pulsing scales symmetrically around the container.
+  lootAuraSource.bakeTransformIntoVertices(Matrix.Translation(0, 0.15625, 0));
+  lootAuraSource.scaling.y = 1 / Math.SQRT1_2;
+  lootAuraSource.material = lootAuraMat;
+  lootAuraSource.isPickable = false;
+  lootAuraSource.receiveShadows = false;
+  lootAuraSource.isVisible = false;
 
   type GoldDrop = {
     kind: "gold";
@@ -874,17 +963,34 @@ export function createSpawnerSystem(
     shine: ParticleSystem;
     baseRate: number;
     guardUntil: number;
+    activeGuardUntil: number;
   };
   type ChestDrop = {
     kind: "chest";
     x: number;
     z: number;
+    baseY: number;
     zBucket: number;
     chestId: string;
     mesh: ReturnType<typeof upright>;
+    aura: InstancedMesh;
+    auraBaseW: number;
+    phase: number;
     guardUntil: number;
+    activeGuardUntil: number;
+    parcel?: ContainerParcel;
+    botAutoCollect: boolean;
   };
   type AnyDrop = GoldDrop | ItemDrop | ChestDrop;
+
+  type DropPickupCallbacks = {
+    addBagItem: (id: string, parcel?: ContainerParcel) => boolean;
+    getBagCapacity: () => number;
+    addGold: (delta: number) => void;
+    updateBagLabel: () => void;
+    showToast: (text: string, duration?: number, iconUrl?: string) => void;
+    showLootToast: (iconUrl: string, duration?: number) => void;
+  };
 
   const allDrops: AnyDrop[] = [];
   const dropBuckets: AnyDrop[][] = [];
@@ -906,6 +1012,7 @@ export function createSpawnerSystem(
     enabledDrops.delete(drop);
     if (drop.kind === "chest") {
       uncast(drop.mesh);
+      drop.aura.dispose();
       drop.mesh.dispose();
     } else {
       drop.shine.dispose(false);
@@ -916,7 +1023,9 @@ export function createSpawnerSystem(
   function setDropEnabled(drop: AnyDrop, enabled: boolean) {
     if (drop.mesh.isEnabled() !== enabled) {
       drop.mesh.setEnabled(enabled);
-      if (drop.kind !== "chest") {
+      if (drop.kind === "chest") {
+        drop.aura.setEnabled(enabled);
+      } else {
         drop.shine.emitRate = enabled ? drop.baseRate : 0;
       }
     }
@@ -991,15 +1100,63 @@ export function createSpawnerSystem(
     shine.emitRate = baseRate;
     shine.blendMode = ParticleSystem.BLENDMODE_ADD;
     shine.start();
-    return registerDrop({ kind: "item", x, z, zBucket: bucketOf(z), itemId, mesh, shine, baseRate, guardUntil });
+    const activeGuardUntil = guardUntil > 0 ? Math.min(guardUntil, state.time + 0.6) : 0;
+    return registerDrop({
+      kind: "item",
+      x,
+      z,
+      zBucket: bucketOf(z),
+      itemId,
+      mesh,
+      shine,
+      baseRate,
+      guardUntil,
+      activeGuardUntil,
+    });
   }
 
-  function dropChest(chestId: string, x: number, z: number, guardUntil = 0): ChestDrop {
+  function dropChest(
+    chestId: string,
+    x: number,
+    z: number,
+    guardUntil = 0,
+    parcel?: ContainerParcel,
+    botAutoCollect = true
+  ): ChestDrop {
     const mat = getChestDropMat(chestId);
-    const mesh = upright("Dropped " + chestId, 34, 17, mat);
-    mesh.position.set(x, height(x, z) + 0.1, z - 0.6);
+    const isPack = isMaterialPack(chestId);
+    const star = CHESTS[chestId]?.star ?? 0;
+    const size = isPack ? 30 : 34;
+    const baseY = height(x, z) + 0.1;
+    const mesh = upright("Dropped " + chestId, size, size / 2, mat);
+    mesh.position.set(x, baseY, z - 0.6);
     cast(mesh);
-    return registerDrop({ kind: "chest", x, z, zBucket: bucketOf(z), chestId, mesh, guardUntil });
+
+    const auraBaseW = (isPack ? 58 : 64) + star * 5;
+    const aura = lootAuraSource.createInstance("LootAura_" + chestId);
+    aura.isPickable = false;
+    aura.receiveShadows = false;
+    aura.position.set(x, baseY + (size * 0.48) / Math.SQRT1_2, z - 0.75);
+    aura.scaling.set(auraBaseW, auraBaseW / Math.SQRT1_2, 1);
+
+    const phase = ((x * 0.13 + z * 0.09) % (Math.PI * 2));
+    const activeGuardUntil = guardUntil > 0 ? Math.min(guardUntil, state.time + 0.6) : 0;
+    return registerDrop({
+      kind: "chest",
+      x,
+      z,
+      baseY,
+      zBucket: bucketOf(z),
+      chestId,
+      mesh,
+      aura,
+      auraBaseW,
+      phase,
+      guardUntil,
+      activeGuardUntil,
+      parcel,
+      botAutoCollect,
+    });
   }
 
   function clearDrops() {
@@ -1008,6 +1165,7 @@ export function createSpawnerSystem(
       const d = allDrops.pop()!;
       if (d.kind === "chest") {
         uncast(d.mesh);
+        d.aura.dispose();
         d.mesh.dispose();
       } else {
         d.shine.dispose(false);
@@ -1018,14 +1176,19 @@ export function createSpawnerSystem(
     enabledDrops.clear();
   }
 
-  function spawnDropsAroundHero(itemId: string, count: number, guardSec: number) {
+  function spawnDropsAroundHero(
+    itemId: string,
+    count: number,
+    guardSec: number,
+    parcels?: readonly ContainerParcel[]
+  ) {
     for (let i = 0; i < count; i++) {
       const ang = (i / Math.max(1, count)) * Math.PI * 2 + Math.PI * 0.75;
       const rad = count > 1 ? 24 + (i % 2) * 8 : 24;
       const dx = Math.max(24, Math.min(616, state.hero.x + Math.cos(ang) * rad));
       const dz = Math.max(24, Math.min(maxWorldZ - 24, state.hero.z - Math.abs(Math.sin(ang)) * rad - 8));
       if (CHESTS[itemId]) {
-        dropChest(itemId, dx, dz, state.time + guardSec);
+        dropChest(itemId, dx, dz, state.time + guardSec, parcels?.[i], true);
       } else {
         dropItem(itemId, dx, dz, state.time + guardSec);
       }
@@ -1039,24 +1202,27 @@ export function createSpawnerSystem(
   function findNearestDrop(radius: number): { x: number; z: number } | null {
     if (dropBuckets.length === 0) return null;
     const { hero, time, bag } = state;
-    const radiusZ = radius * Math.SQRT2 + 16;
+    const searchRadius = Math.max(radius, 88);
+    const radiusZ = searchRadius * Math.SQRT2 + 16;
     const b0 = bucketOf(hero.z - radiusZ);
     const b1 = Math.min(dropBuckets.length - 1, bucketOf(hero.z + radiusZ));
     let best: { x: number; z: number } | null = null;
-    let bestD = radius;
+    let bestD = Infinity;
 
     for (let b = b0; b <= b1; b++) {
       const bucket = dropBuckets[b];
       if (!bucket) continue;
       for (let i = 0; i < bucket.length; i++) {
         const d = bucket[i];
+        if (d.kind === "chest" && !d.botAutoCollect) continue;
         if (d.kind !== "gold") {
           if (d.guardUntil && time < d.guardUntil) continue;
           const reqId = d.kind === "item" ? d.itemId : d.chestId;
           if (!bag.canAdd(reqId, 1)) continue;
         }
+        const maxD = d.kind === "chest" ? searchRadius : radius;
         const dist = Math.hypot(hero.x - d.x, (hero.z - d.z) * Math.SQRT1_2);
-        if (dist < bestD) {
+        if (dist < maxD && dist < bestD) {
           bestD = dist;
           best = { x: d.x, z: d.z };
         }
@@ -1065,8 +1231,167 @@ export function createSpawnerSystem(
     return best;
   }
 
+  function collectDropInstance(
+    d: AnyDrop,
+    callbacks: {
+      addBagItem: (id: string, parcel?: ContainerParcel) => boolean;
+      getBagCapacity: () => number;
+      addGold: (delta: number) => void;
+      updateBagLabel: () => void;
+      showToast: (text: string, duration?: number, iconUrl?: string) => void;
+      showLootToast: (iconUrl: string, duration?: number) => void;
+    },
+    withPlayerVfx = false
+  ): boolean {
+    const { time } = state;
+    if (d.kind === "gold") {
+      callbacks.addGold(d.value);
+      sfx.play("coin_pickup");
+      if (withPlayerVfx) {
+        vfx.spawnBurst(d.x, d.z, new Color4(1, 0.88, 0.32, 1), 10, 11, new Color4(1, 0.98, 0.82, 1));
+      }
+      destroyDrop(d);
+      return true;
+    }
+    if (d.kind === "item") {
+      if (callbacks.addBagItem(d.itemId)) {
+        const loot = LOOT[d.itemId];
+        sfx.play(loot?.unlockAbility || loot?.grantGrace ? "combine_upgrade" : "equip_gear", 0.72);
+        callbacks.updateBagLabel();
+        const lootIco = getItemIcon(d.itemId);
+        if (lootIco) callbacks.showLootToast(lootIco, loot?.unlockAbility || loot?.grantGrace ? 2.0 : 1.4);
+        if (withPlayerVfx) {
+          vfx.spawnBurst(d.x, d.z, new Color4(1, 0.92, 0.62, 1), 9, 10);
+        }
+        destroyDrop(d);
+        return true;
+      }
+      if (time >= nextBagFullToastAt) {
+        nextBagFullToastAt = time + 4.5;
+        callbacks.showToast(STRINGS.run.bagFull(state.bag.length, callbacks.getBagCapacity()), 1.8);
+      }
+      return false;
+    }
+    if (callbacks.addBagItem(d.chestId, d.parcel)) {
+      const cDef = CHESTS[d.chestId];
+      sfx.play(cDef.star >= 2 ? "combine_upgrade" : "coin_pickup", cDef.star >= 2 ? 0.7 : 0.9);
+      callbacks.updateBagLabel();
+      callbacks.showLootToast(cDef.frames[0], 1.5);
+      if (withPlayerVfx) {
+        const burstCol =
+          cDef.star >= 3
+            ? new Color4(0.66, 0.92, 1, 1)
+            : cDef.star === 2
+              ? new Color4(1, 0.56, 0.32, 1)
+              : new Color4(1, 0.88, 0.36, 1);
+        vfx.spawnBurst(d.x, d.z, burstCol, 12, 12, new Color4(1, 0.97, 0.82, 1));
+      }
+      destroyDrop(d);
+      return true;
+    }
+    if (time >= nextBagFullToastAt) {
+      nextBagFullToastAt = time + 4.5;
+      callbacks.showToast(STRINGS.run.bagFull(state.bag.length, callbacks.getBagCapacity()), 1.8);
+    }
+    return false;
+  }
+
+  function projectDropClientPos(d: AnyDrop, vpRect: DOMRect): { cx: number; cy: number } | null {
+    const orthoRight = camera.orthoRight;
+    const orthoTop = camera.orthoTop;
+    if (!orthoRight || !orthoTop || vpRect.width <= 0 || vpRect.height <= 0) return null;
+    const liftPx = d.kind === "chest" ? (isMaterialPack(d.chestId) ? 13 : 15) : 12;
+    const u = 0.5 + (d.x - state.lastCamX) / (2 * orthoRight);
+    const v = 0.5 - ((d.z - state.lastCamZ) * Math.SQRT1_2 + liftPx) / (2 * orthoTop);
+    return {
+      cx: vpRect.left + u * vpRect.width,
+      cy: vpRect.top + v * vpRect.height,
+    };
+  }
+
+  /** Active player single-point touch/tap pickup in screen CSS pixels (collects closest hit drop without moving the Bot). */
+  function collectDropsAtClient(
+    clientX: number,
+    clientY: number,
+    vpRect: DOMRect,
+    radiusCssPx: number,
+    callbacks: {
+      addBagItem: (id: string, parcel?: ContainerParcel) => boolean;
+      getBagCapacity: () => number;
+      addGold: (delta: number) => void;
+      updateBagLabel: () => void;
+      showToast: (text: string, duration?: number, iconUrl?: string) => void;
+      showLootToast: (iconUrl: string, duration?: number) => void;
+    }
+  ): number {
+    if (enabledDrops.size === 0) return 0;
+    const { time } = state;
+    let bestDrop: AnyDrop | null = null;
+    let bestDistSq = radiusCssPx * radiusCssPx;
+    for (const d of enabledDrops) {
+      if (d.kind !== "gold" && time < d.activeGuardUntil) continue;
+      const pt = projectDropClientPos(d, vpRect);
+      if (!pt) continue;
+      const dx = pt.cx - clientX;
+      const dy = pt.cy - clientY;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
+        bestDrop = d;
+      }
+    }
+    if (!bestDrop) return 0;
+    return collectDropInstance(bestDrop, callbacks, true) ? 1 : 0;
+  }
+
+  /** Active player swipe-segment sweep in screen CSS pixels (never tunnels fast thumb flicks; zero Bot steer or Bow cancel). */
+  function collectDropsAlongClientSegment(
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    vpRect: DOMRect,
+    radiusCssPx: number,
+    callbacks: {
+      addBagItem: (id: string, parcel?: ContainerParcel) => boolean;
+      getBagCapacity: () => number;
+      addGold: (delta: number) => void;
+      updateBagLabel: () => void;
+      showToast: (text: string, duration?: number, iconUrl?: string) => void;
+      showLootToast: (iconUrl: string, duration?: number) => void;
+    }
+  ): number {
+    if (enabledDrops.size === 0) return 0;
+    const { time } = state;
+    const segDx = x1 - x0;
+    const segDy = y1 - y0;
+    const segLenSq = segDx * segDx + segDy * segDy;
+    const rSq = radiusCssPx * radiusCssPx;
+    const candidates = Array.from(enabledDrops);
+    let collected = 0;
+    for (let i = 0; i < candidates.length; i++) {
+      const d = candidates[i];
+      if (!enabledDrops.has(d)) continue;
+      if (d.kind !== "gold" && time < d.activeGuardUntil) continue;
+      const pt = projectDropClientPos(d, vpRect);
+      if (!pt) continue;
+      let tProj = 0;
+      if (segLenSq > 0.0001) {
+        tProj = Math.max(0, Math.min(1, ((pt.cx - x0) * segDx + (pt.cy - y0) * segDy) / segLenSq));
+      }
+      const nearX = x0 + segDx * tProj;
+      const nearY = y0 + segDy * tProj;
+      const dx = pt.cx - nearX;
+      const dy = pt.cy - nearY;
+      if (dx * dx + dy * dy <= rSq) {
+        if (collectDropInstance(d, callbacks, true)) collected++;
+      }
+    }
+    return collected;
+  }
+
   function tickDrops(callbacks: {
-    addBagItem: (id: string) => boolean;
+    addBagItem: (id: string, parcel?: ContainerParcel) => boolean;
     getBagCapacity: () => number;
     addGold: (delta: number) => void;
     updateBagLabel: () => void;
@@ -1078,10 +1403,12 @@ export function createSpawnerSystem(
     const dropCullScreen = (camera.orthoTop ?? 340) + 200;
     const dropCullZ = dropCullScreen * Math.SQRT2;
 
-    // Spin visible chest shared materials (at most 4 chest types).
-    const chestSpin = Math.floor(time * 5.5) % 8;
+    // Spin visible multi-frame 8-dir chest shared materials (1-frame Material Packs stay steady).
+    const chestSpin = Math.floor(time * 5.5);
     for (const [cid, cMat] of chestDropMatCache) {
-      const tex = textures.chestTextures[cid]?.[chestSpin];
+      const frames = textures.chestTextures[cid];
+      if (!frames || frames.length <= 1) continue;
+      const tex = frames[chestSpin % frames.length];
       if (tex && cMat.diffuseTexture !== tex) cMat.diffuseTexture = tex;
     }
 
@@ -1100,10 +1427,20 @@ export function createSpawnerSystem(
     for (const d of enabledDrops) {
       if (Math.abs(d.z - lastCamZ) * Math.SQRT1_2 > dropCullScreen) {
         setDropEnabled(d, false);
+      } else if (d.kind === "chest") {
+        const pulse = 1 + Math.sin(time * 4.4 + d.phase) * 0.085;
+        const bob = (0.5 + 0.5 * Math.sin(time * 3.4 + d.phase)) * 1.4;
+        const size = isMaterialPack(d.chestId) ? 30 : 34;
+        d.mesh.position.y = d.baseY + bob;
+        d.aura.position.y = d.baseY + bob + (size * 0.48) / Math.SQRT1_2;
+        const w = d.auraBaseW * pulse;
+        d.aura.scaling.x = w;
+        d.aura.scaling.y = w / Math.SQRT1_2;
       }
     }
 
-    // 2) Check pickup only in the 1–2 Z-buckets overlapping the hero (`O(1)` spatial pickup).
+    // 2) Check Bot walk-over pickup in the 1–2 Z-buckets overlapping the hero (`O(1)` spatial pickup).
+    //    Containers with `botAutoCollect === false` (50% of enemy drops) are ignored by the Bot for active Swipe/Tap play.
     const hb0 = bucketOf(hero.z - 40);
     const hb1 = Math.min(dropBuckets.length - 1, bucketOf(hero.z + 40));
     for (let b = hb0; b <= hb1; b++) {
@@ -1111,39 +1448,14 @@ export function createSpawnerSystem(
       if (!bucket) continue;
       for (let i = bucket.length - 1; i >= 0; i--) {
         const d = bucket[i];
+        if (d.kind === "chest" && !d.botAutoCollect) continue;
         const dist = Math.hypot(hero.x - d.x, (hero.z - d.z) * Math.SQRT1_2);
         if (d.kind === "gold") {
-          if (dist < 16) {
-            callbacks.addGold(d.value);
-            sfx.play("coin_pickup");
-            destroyDrop(d);
-          }
+          if (dist < 16) collectDropInstance(d, callbacks, false);
           continue;
         }
         if (time < d.guardUntil || dist >= 18) continue;
-        if (d.kind === "item") {
-          if (callbacks.addBagItem(d.itemId)) {
-            const loot = LOOT[d.itemId];
-            sfx.play(loot?.unlockAbility || loot?.grantGrace ? "combine_upgrade" : "equip_gear", 0.72);
-            callbacks.updateBagLabel();
-            const lootIco = getItemIcon(d.itemId);
-            if (lootIco) callbacks.showLootToast(lootIco, loot?.unlockAbility || loot?.grantGrace ? 2.0 : 1.4);
-            destroyDrop(d);
-          } else if (time >= nextBagFullToastAt) {
-            nextBagFullToastAt = time + 4.5;
-            callbacks.showToast(STRINGS.run.bagFull(state.bag.length, callbacks.getBagCapacity()), 1.8);
-          }
-        } else {
-          if (callbacks.addBagItem(d.chestId)) {
-            sfx.play("coin_pickup", 0.9);
-            callbacks.updateBagLabel();
-            callbacks.showLootToast(CHESTS[d.chestId].frames[0], 1.5);
-            destroyDrop(d);
-          } else if (time >= nextBagFullToastAt) {
-            nextBagFullToastAt = time + 4.5;
-            callbacks.showToast(STRINGS.run.bagFull(state.bag.length, callbacks.getBagCapacity()), 1.8);
-          }
-        }
+        collectDropInstance(d, callbacks, false);
       }
     }
   }
@@ -1152,9 +1464,43 @@ export function createSpawnerSystem(
     const out: string[] = [];
     for (let i = 0; i < allDrops.length; i++) {
       const d = allDrops[i];
-      if (d.kind === "item") out.push(d.itemId);
+      if (d.kind === "item") {
+        out.push(d.itemId);
+      } else if (d.kind === "chest" && d.parcel) {
+        for (let j = 0; j < d.parcel.items.length; j++) out.push(d.parcel.items[j]);
+      }
     }
     return out;
+  }
+
+  function pickArmedCorpseChestId(wornGoldValue: number, hasSpecialDiscovery: boolean, rareFindMult: number): string {
+    if (hasSpecialDiscovery || wornGoldValue >= 125) return "chest-prismatic";
+    let star: 0 | 1 | 2 | 3 = wornGoldValue >= 70 ? 2 : wornGoldValue >= 32 ? 1 : 0;
+    const luckBump = Math.min(0.28, Math.max(0, rareFindMult - 1) * 0.18);
+    if (star < 3 && Math.random() < luckBump) star = (star + 1) as 1 | 2 | 3;
+    return (["chest-wooden", "chest-iron", "chest-red", "chest-prismatic"] as const)[star];
+  }
+
+  function pickWildlifePackId(
+    tier: "weak" | "mid" | "bandit" | "boss",
+    danger: number,
+    distinctItemCount: number,
+    goldVal: number,
+    hasSpecialDiscovery: boolean,
+    rareFindMult: number
+  ): string {
+    if (hasSpecialDiscovery) return "pack-3";
+    let star: 0 | 1 | 2 | 3;
+    if (tier === "boss") {
+      star = danger >= 0.55 || distinctItemCount >= 3 ? 3 : 2;
+    } else if (tier === "mid") {
+      star = danger >= 0.62 || goldVal > 0 || distinctItemCount >= 3 ? 2 : 1;
+    } else {
+      star = danger >= 0.68 || distinctItemCount >= 4 ? 1 : 0;
+    }
+    const luckBump = Math.min(0.25, Math.max(0, rareFindMult - 1) * 0.16);
+    if (star < 3 && Math.random() < luckBump) star = (star + 1) as 1 | 2 | 3;
+    return `pack-${star}`;
   }
 
   function handleEnemyDeath(b: Actor, t: number, onAwardXp: (xp: number) => void) {
@@ -1173,49 +1519,64 @@ export function createSpawnerSystem(
     const st = getLiveHeroStats(state);
     const baseGold = def.loot.baseGold ? def.loot.baseGold(b.danger) : 0;
     const goldVal = baseGold > 0 ? Math.max(1, Math.round(baseGold * (1 + (st.rareFindMult - 1) * 0.35))) : 0;
-    if (goldVal > 0) {
-      dropGold(b.x - 9, b.z, goldVal);
-    }
+    const parcelItems: string[] = [];
+    let wornGoldValue = 0;
 
     if (b.kind === "human") {
       const worn = Object.entries(b.equipped).filter(([, id]) => Boolean(id)) as [keyof EquippedMap, string][];
       const intactOdds = Math.min(0.55, 0.3 * st.dropRateMult);
-      worn.forEach(([slot, id], i) => {
-        const angle = (i / Math.max(1, worn.length)) * Math.PI * 2;
-        const dropId = Math.random() < intactOdds ? id : rollDestroyedScrapId(id);
-        dropItem(dropId, b.x + 10 + Math.cos(angle) * 6, b.z + Math.sin(angle) * 4);
+      for (let i = 0; i < worn.length; i++) {
+        const [slot, id] = worn[i];
+        wornGoldValue += ITEMS[id]?.price ?? 0;
+        const intact = Math.random() < intactOdds;
+        const dropId = intact ? id : rollDestroyedScrapId(id);
+        parcelItems.push(dropId);
+        if (!intact && hasWoodenHaft(id) && dropId !== "loot-wood-scraps" && Math.random() < 0.65) {
+          parcelItems.push("loot-wood-scraps");
+        }
         delete b.equipped[slot];
-      });
+      }
       if (worn.length) {
         if (b.sheet) void b.sheet.compose(b.equipped);
         else npcSheetPool.refreshIfOwned(b);
       }
     }
 
+    let rolledCharacteristic = false;
     for (const spec of def.loot.characteristic) {
       if (spec.chance === "always") {
         const lo = spec.minQty ?? 1;
         const hi = Math.max(lo, spec.maxQty ?? lo);
         const qty = lo + Math.floor(Math.random() * (hi - lo + 1));
-        for (let i = 0; i < qty; i++) {
-          dropItem(spec.id, b.x + 6 - i * 5, b.z - 8 + (i % 2) * 4);
-        }
+        for (let i = 0; i < qty; i++) parcelItems.push(spec.id);
+        rolledCharacteristic = true;
       } else if (Math.random() < Math.min(0.95, spec.chance * st.dropRateMult)) {
-        dropItem(spec.id, b.x + (spec.offsetX ?? 10), b.z + (spec.offsetZ ?? 2));
+        parcelItems.push(spec.id);
+        rolledCharacteristic = true;
       }
+    }
+    // Guarantee every wildlife Material Pack holds that exact killed creature's signature drop (never empty).
+    if (b.kind !== "human" && !rolledCharacteristic && def.loot.characteristic.length > 0) {
+      parcelItems.push(def.loot.characteristic[0].id);
     }
 
     const woodChance = def.loot.woodChance * st.dropRateMult;
     const grassChance = def.loot.grassChance * st.dropRateMult;
     if (woodChance > 0 && Math.random() < Math.min(0.85, woodChance)) {
-      dropItem("loot-firewood", b.x - 10, b.z + 4);
+      parcelItems.push("loot-firewood");
     } else if (grassChance > 0 && Math.random() < Math.min(0.85, grassChance)) {
-      dropItem("loot-dry-grass", b.x - 10, b.z + 4);
+      parcelItems.push("loot-dry-grass");
     }
 
     if (def.loot.bonusFeatherChance > 0 && Math.random() < Math.min(0.6, def.loot.bonusFeatherChance * st.dropRateMult)) {
       const n = 1 + Math.floor(Math.random() * 2);
-      for (let i = 0; i < n; i++) dropItem("loot-feather", b.x + 4 - i * 6, b.z - 8);
+      for (let i = 0; i < n; i++) parcelItems.push("loot-feather");
+    }
+    if (Math.random() < Math.min(0.28, 0.1 * st.dropRateMult)) {
+      parcelItems.push("loot-stone");
+    }
+    if ((b.kind === "human" || b.kind === "bear" || b.kind === "shroom") && Math.random() < Math.min(0.25, 0.07 * st.rareFindMult)) {
+      parcelItems.push("loot-bronze");
     }
 
     const discoveryDrop = rollEnemyDiscoveryDrop(
@@ -1223,15 +1584,58 @@ export function createSpawnerSystem(
       getDiscoveryCtx(state, getGroundItemIds())
     );
     if (discoveryDrop) {
-      dropItem(discoveryDrop, b.x + 12, b.z - 6);
+      parcelItems.push(discoveryDrop);
     }
 
-    const baseChest = def.loot.chestBaseChance ?? (0.16 + b.danger * 0.08);
-    const chestChance = Math.min(0.85, baseChest * st.dropRateMult);
-    if (Math.random() < chestChance) {
-      const luckDanger = Math.min(1, b.danger + (st.rareFindMult - 1) * 0.25);
-      dropChest(rollChestId(luckDanger), b.x, b.z - 12);
+    if (b.kind === "human" && parcelItems.length === 0) {
+      parcelItems.push("loot-scraps");
     }
+
+    const cleanSource = b.name.replace(/\s+\d+$/, "");
+    const distinctTypes = new Set(parcelItems).size;
+    const containerId =
+      b.kind === "human"
+        ? pickArmedCorpseChestId(wornGoldValue, Boolean(discoveryDrop), st.rareFindMult)
+        : pickWildlifePackId(
+            def.loot.discoveryTier,
+            b.danger,
+            distinctTypes,
+            goldVal,
+            Boolean(discoveryDrop),
+            st.rareFindMult
+          );
+    const botAutoCollect = Math.random() < 0.5;
+    const dropZ = Math.max(24, b.z - 6);
+    dropChest(
+      containerId,
+      b.x,
+      dropZ,
+      0,
+      { items: parcelItems, gold: goldVal, source: cleanSource },
+      botAutoCollect
+    );
+    const cStar = CHESTS[containerId]?.star ?? 0;
+    sfx.playLootDrop(cStar);
+    vfx.spawnAbilityRing(
+      b.x,
+      dropZ,
+      10,
+      cStar >= 2 ? 46 : 36,
+      0.36,
+      cStar >= 3 ? "#9ef4ff" : "#ffd84a",
+      0,
+      0,
+      0.9,
+      1.1
+    );
+    vfx.spawnBurst(
+      b.x,
+      dropZ,
+      cStar >= 3 ? new Color4(0.68, 0.92, 1, 1) : new Color4(1, 0.86, 0.24, 1),
+      cStar >= 2 ? 16 : 11,
+      13,
+      new Color4(1, 0.98, 0.8, 1)
+    );
 
     pose(b, "death", t);
   }
@@ -1253,9 +1657,12 @@ export function createSpawnerSystem(
     respawnAllEnemies,
     tickCoinHudIcon,
     clearDrops,
+    dropGold,
     spawnDropsAroundHero,
     spillOverflowToGround,
     findNearestDrop,
+    collectDropsAtClient,
+    collectDropsAlongClientSegment,
     tickDrops,
     handleEnemyDeath,
   };

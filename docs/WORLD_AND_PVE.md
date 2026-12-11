@@ -2,7 +2,7 @@
 
 Read this file when working on terrain/chunk streaming, procedural road generation, biomes, Crossroads, Seeded Director events, Enemy Potency Budget (`EPB`), NPC stats/abilities, corpse loot chests, or horde batching/throttling. Keep under `32 KB` / `500 lines` (`< 500 chars/line`).
 
-> **Live vs Next-Up Status:** The live build currently loops a 3-chunk `640×10,944` Meadow→Forest stretch (`St.1`, `St.2`, …) with baseline species ranges and loose ground drops. Everything below is the **confirmed next-up architecture** queued for implementation.
+> **Live vs Next-Up Status:** `0★–3★` Corpse Chests, Animal Loot Bags (golden bubble aura + chime SFX, `50%` Bot auto-grab + `Loot: Both / Swipe / Tap`), single-tap world gathering, and tree woodcutting are **live**. The live world currently loops a 3-chunk `640×10,944` Meadow→Forest stretch (`St.1`, `St.2`, …) with baseline species ranges; the `150`-mob horde batcher, `EPB` 4-stat mobs, and 3-chunk procedural road treadmill below queue next (Slices 4–7).
 
 ## Seamless Procedural Road, Biomes & Crossroads
 
@@ -11,9 +11,9 @@ Read this file when working on terrain/chunk streaming, procedural road generati
 - **Biomes & dual-atlas cap:** Meadow → Forest → future **Desert** (amber dust haze, sand streaks), **Snow** (snowfall, cold mist carved by warm campfires), and **Undead** (low green/violet crypt mist + modular-armored Skeletons). Crossfade borders over `512–1024 px` and keep at most `2` Scenery Atlases (`Current` + `Incoming`) in VRAM.
 - **AFK-safe Crossroads:** `640×1024` fork stamps present **Main**, **Easier/Safe**, **Harder/Elite**, or **Mystery/Sidequest** branches (`~6–8s` signpost approach) before curving back toward `x ≈ 320` on the next chunk. **Zero input automatically follows Main Road** so unattended semi-idle runs never stall.
 - **Seeded Director & Weird Event Deck:** `(RunSeed, ChunkIndex, BranchId)` alternates combat tension waves, quiet recovery stretches with guaranteed Camp/Firewood pity floors, set-piece stamps, and a `~5–10%` shuffle-bag of weird events (Bandit-vs-Bear brawls, abandoned lit camps with food, coin-trail ambushes/shrines, sieged Goblin Trader, oddity NPCs) without back-to-back repeats.
-- **World Gathering (Tap-and-Hold) & Woodcutting Minigame:**
-  - **Tap-and-Hold Hand Gathering (no minigame):** Out of combat, long-pressing harvestable world props steers the Bot in and fills a hold progress ring ("picking up by hand", taking longer for rarer/advanced materials) — **Dry Grass & Herbs** (`Dry Grass` + herbs), **Firewood Stacks** (`Firewood`, depletes stack), and **Loose Rocks** (`Stone` for `1★` arrows).
-  - **Woodcutting & Future Ore Mining Minigames:** Trees open a physical **"Slash-the-Notch" thumb-swipe chopping minigame** (`3–4` swipe cuts across the bark notch → tree topples in 3D world → yields `Firewood` + `Wood Scraps`); future **Ore-Bearing Rocks** `[Deferred / Slice 7]` open a **"Peck-the-Vein" pickaxe-pecking minigame** (tapping/chipping ore seams & cracks, distinct from Woodcutting's swipe).
+- **World Gathering (Auto-Spawning Pop-ups + Single-Tap) & Woodcutting Minigame:**
+  - **Sparse Auto-Spawning Pop-ups & Single-Tap Walk-to-Gather (no minigame):** Out of combat, the game automatically shows sparse category-varied gather pop-ups (`≤ 3` nearby) over curated spots; **tapping** one walks the Bot over to gather **Yellow / Dry Grass Tufts** (`Dry Grass`; green grass & flowers excluded), **Firewood Stacks** (`Firewood`, shrinks stack), or **Small Loose Stones (`32×32`)** (`Stone`; boulders stay left for future mining).
+  - **Axe-Gated Straight-Slash Woodcutting & Future Ore Mining:** **Only when owning an Axe** (equipped or in Bag), nearby Trees spawn axe pop-ups; tapping walks the Bot to the trunk and opens **"Slash-the-Notch"** (`8 / 12 / 18` Chop Bars by tree size; grades stroke position & angle along **straight** angled cut lines: `+2` bars + chime SFX on Clean Cut, `+1` on Good, `0` on Miss → 3D topple → `Firewood` + `Wood Scraps`); future **Ore Veins** `[Slice 7]` open **"Peck-the-Vein"**.
 
 ## `EPB` PvE Progression, Shared 4-Stat NPCs & Enemy Weapon Specials
 
@@ -29,15 +29,16 @@ Read this file when working on terrain/chunk streaming, procedural road generati
   - Every enemy special plays a **`~0.6s` visible wind-up telegraph** (red ground danger zone/line + enemy cast bar + charge cue) so the player can dodge or react.
   - **Horde Cast Cap:** At most `2–3` simultaneous enemy special wind-ups on screen (prioritizing Leaders/Elites).
 
-## `0★–3★` Corpse Chests, Animal Material Packs & Pickup Rules
+## `0★–3★` Corpse Chests, Animal Loot Bags & Pickup Rules
 
-- **Armed enemies drop Chests; animals drop Material Packs:**
-  - *Armed humanoids/skeletons* bundle their rolled gold, surviving gear, and scraps into a **`0★–3★` Chest** (`0★ Wooden` → `1★ Iron/Reinforced` → `2★ Red & Gold` → `3★ Prismatic`) tiered by total worn equipment gold value.
-  - *Animals & crafting wildlife* drop a **`0★–3★` Material Pack / Box** (tiered by creature/mutation/treasure strength) holding **that exact killed creature's materials/food** — e.g., killing a Chicken always yields a Material Pack containing its `Feathers` (plus rolled `Egg` / `Raw Chicken`), never empty or unrelated loot.
+- **Armed enemies drop Chests; animals drop Loot Bags (with golden aura & SFX):**
+  - *Armed humanoids/skeletons* bundle their rolled gold, surviving gear, and scraps into a **`0★–3★` Chest** (`0★ Wooden` → `1★ Ironbound` → `2★ Red & Gold` → `3★ Prismatic`) tiered by total worn equipment gold value.
+  - *Animals & crafting wildlife* drop a **`0★–3★` Loot Bag** (`Forager` → `Hunter` → `Prime` → `Alpha`, `LOOT` tag in Inventory) holding **that exact killed creature's materials/food** — e.g., killing a Chicken always yields a Loot Bag containing `10–20 Feathers` (plus rolled `Egg` / `Raw Chicken`), never empty or unrelated loot.
+  - Dropped Chests and Loot Bags pulse inside an instanced **golden-yellow bubble/beacon aura** and trigger a landing chime SFX + golden starburst VFX so they immediately catch the player's eye.
 - **Pickup (`50%` Bot auto-grab + `Swipe / Tap` switch `[Experiment]`):**
-  - Left unattended, **the Bot randomly collects `50%` of chests and material packs** it passes so idle runs still earn steady supplies while active play earns `100%`.
+  - Left unattended, **the Bot randomly collects `50%` of chests and loot bags** it passes so idle runs still earn steady supplies while active play earns `100%`.
   - Active player pickup supports **Swiping** and/or **Tapping** (`MENU` toggle to test `Swipe`, `Tap`, or `Both` `[Experiment]`). Dragging (`≥ 12 px`) or touching a container enters Loot Pickup without steering the Bot or canceling Bow draw; clean stationary taps still steer or lock targets.
-- **Open inside Inventory (Bag):** Collected Chests and Material Packs go **closed into the Bag** (stacking cleanly by container type & `0★–3★` tier while queuing each killed mob's exact rolled drops) and are **opened by the player inside Inventory**.
+- **Open inside Inventory (Bag):** Collected Chests and Loot Bags go **closed into the Bag** (stacking cleanly by container type & `0★–3★` tier while queuing each killed mob's exact rolled drops) and are **opened by the player inside Inventory**.
 
 ## Mobile Horde & Bullet-Hell Ceiling (`[Experiment]`)
 

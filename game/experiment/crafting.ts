@@ -9,28 +9,28 @@ interface CraftPart {
   x1: number;
 }
 
-/** A tier input picks the output star (e.g. the arrow-tip scrap). */
+/** A tier input picks the fixed output star (e.g. Wood Scraps -> 0★, Stone -> 1★, Metal -> 2★, Bronze -> 3★). */
 interface TierInput {
   id: string;
-  star: 0 | 1 | 2;
+  star: 0 | 1 | 2 | 3;
 }
 
 export interface Recipe {
   id: string;
   name: string;
   icon: string;
-  /** Output item id for a given star. */
-  outputId: (star: 0 | 1 | 2 | 3) => string;
+  /** Output item id for a given star and Masterwork quality. */
+  outputId: (star: 0 | 1 | 2 | 3, masterwork?: boolean) => string;
   yield: number;
   fixed: readonly { id: string; qty: number }[];
   tierInputs: readonly TierInput[];
   /** Long horizontal workbench sprite per output star. */
   longSprite: (star: 0 | 1 | 2 | 3) => string;
   parts: readonly CraftPart[];
-  /** Per tier-input star: number of marks, ring close time (s), gap between marks (s). */
-  marks: readonly number[];
-  ring: readonly number[];
-  gap: readonly (readonly [number, number])[];
+  /** Per tier-input star (0★..3★): number of marks, ring close time (s), gap between marks (s). */
+  marks: readonly [number, number, number, number];
+  ring: readonly [number, number, number, number];
+  gap: readonly [readonly [number, number], readonly [number, number], readonly [number, number], readonly [number, number]];
 }
 
 export const RECIPES: readonly Recipe[] = [
@@ -38,7 +38,7 @@ export const RECIPES: readonly Recipe[] = [
     id: "arrows",
     name: "Arrows",
     icon: "./equipment/icons/ammo-arrow-0.png",
-    outputId: star => `ammo-arrow-${star}`,
+    outputId: (star, masterwork = false) => (masterwork ? `ammo-arrow-mw-${star}` : `ammo-arrow-${star}`),
     yield: 5,
     fixed: [
       { id: "loot-firewood", qty: 1 },
@@ -46,8 +46,9 @@ export const RECIPES: readonly Recipe[] = [
     ],
     tierInputs: [
       { id: "loot-wood-scraps", star: 0 },
-      { id: "loot-rusty-scraps", star: 1 },
+      { id: "loot-stone", star: 1 },
       { id: "loot-metal-scraps", star: 2 },
+      { id: "loot-bronze", star: 3 },
     ],
     longSprite: star => `./craft/arrow-long-${star}.png`,
     // Arrow points right: fletching at the tail, shaft in the middle, tip on the right.
@@ -56,13 +57,13 @@ export const RECIPES: readonly Recipe[] = [
       { key: "shaft", x0: 32, x1: 70 },
       { key: "tip", x0: 80, x1: 93 },
     ],
-    marks: [3, 4, 5],
-    // Tuned easier twice on 2026-12-09 (×1.33, ×1.33): slower rings and wider spacing lengthen every timing window.
-    ring: [1.68, 1.6, 1.5],
+    marks: [3, 4, 5, 6],
+    ring: [1.68, 1.6, 1.5, 1.42],
     gap: [
       [0.63, 1.24],
       [0.57, 1.09],
       [0.53, 0.97],
+      [0.49, 0.9],
     ],
   },
 ];
@@ -130,9 +131,10 @@ const CSS = `
 @keyframes craftCount{0%{transform:translate(-50%,-50%) scale(1.6);opacity:0}25%{opacity:1}100%{transform:translate(-50%,-50%) scale(1)}}
 @keyframes craftTxt{0%{opacity:1;margin-top:0}100%{opacity:0;margin-top:-18px}}
 @keyframes craftFlash{0%{opacity:.95;transform:scale(.4)}100%{opacity:0;transform:scale(1.6)}}
-.craft-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:4px}
+.craft-row{display:flex;flex-direction:column;gap:4px}
+.craft-ing-row,.craft-act-row{display:flex;align-items:stretch;gap:4px;width:100%}
 .craft-chip{
-  position:relative;width:40px;height:44px;border-radius:5px;flex:0 0 auto;padding:0;
+  position:relative;flex:1 1 0;min-width:38px;height:44px;border-radius:5px;padding:0;
   background:rgba(0,0,0,0.7);border:1.5px solid #594a38;display:flex;align-items:center;justify-content:center;
 }
 .craft-chip img{width:26px;height:26px;image-rendering:pixelated;object-fit:contain;pointer-events:none}
@@ -219,7 +221,7 @@ export function createCraftingUI(opts: {
   let playing = false;
   let t = 0;
   let marks: Mark[] = [];
-  let tierStar: 0 | 1 | 2 = 0;
+  let tierStar: 0 | 1 | 2 | 3 = 0;
 
   const count = (id: string) => bag.count(id);
   const removeN = (id: string, n: number) => {
@@ -233,13 +235,33 @@ export function createCraftingUI(opts: {
     recipe.fixed.every(f => count(f.id) >= f.qty * units) && count(tierId ?? "") >= units;
 
   function pickDefaultTier() {
+    if (tierId && count(tierId) > 0 && canAfford(1)) return;
+    // Prefer the highest-star scrap that can actually craft at least 1 batch; otherwise best owned scrap.
+    const reversed = [...recipe.tierInputs].reverse();
+    const hasFixedForOne = recipe.fixed.every(f => count(f.id) >= f.qty);
+    if (hasFixedForOne) {
+      const craftable = reversed.find(ti => count(ti.id) >= 1);
+      if (craftable) {
+        tierId = craftable.id;
+        return;
+      }
+    }
     if (tierId && count(tierId) > 0) return;
-    // Default to the best scrap the player owns.
-    const owned = [...recipe.tierInputs].reverse().find(ti => count(ti.id) > 0);
+    const owned = reversed.find(ti => count(ti.id) > 0);
     tierId = owned?.id ?? recipe.tierInputs[0].id;
   }
 
-  function currentStar(): 0 | 1 | 2 {
+  function pickMaxAffordableBatch() {
+    for (let i = BATCHES.length - 1; i >= 0; i--) {
+      if (canAfford(BATCHES[i])) {
+        batch = BATCHES[i];
+        return;
+      }
+    }
+    batch = BATCHES[0];
+  }
+
+  function currentStar(): 0 | 1 | 2 | 3 {
     return recipe.tierInputs.find(ti => ti.id === tierId)?.star ?? 0;
   }
 
@@ -265,10 +287,12 @@ export function createCraftingUI(opts: {
     const star = currentStar();
     if (!playing) longEl.src = recipe.longSprite(star);
     rowEl.replaceChildren();
-    for (const f of recipe.fixed) rowEl.appendChild(chip(f.id, f.qty * batch));
+    const ingRow = document.createElement("div");
+    ingRow.className = "craft-ing-row";
+    for (const f of recipe.fixed) ingRow.appendChild(chip(f.id, f.qty * batch));
     const sep = document.createElement("span");
     sep.className = "craft-sep";
-    rowEl.appendChild(sep);
+    ingRow.appendChild(sep);
     for (const ti of recipe.tierInputs) {
       const b = chip(ti.id, null, `tier${ti.id === tierId ? " sel" : ""}`);
       if (count(ti.id) <= 0) b.classList.add("short");
@@ -280,18 +304,23 @@ export function createCraftingUI(opts: {
       b.onclick = () => {
         if (playing) return;
         tierId = ti.id;
+        pickMaxAffordableBatch();
         sfx.play("ui_click", 0.5);
         render();
       };
-      rowEl.appendChild(b);
+      ingRow.appendChild(b);
     }
+    rowEl.appendChild(ingRow);
+
+    const actRow = document.createElement("div");
+    actRow.className = "craft-act-row";
     const batchEl = document.createElement("div");
     batchEl.className = "craft-batch";
     for (const units of BATCHES) {
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = `${recipe.yield * units}×`;
-      b.title = `Craft ${recipe.yield * units} at once · ${recipe.marks[star] * units} marks`;
+      b.title = `Craft ${recipe.yield * units} base arrows · ${recipe.marks[star] * units} marks`;
       if (units === batch) b.classList.add("sel");
       b.disabled = playing;
       b.onclick = () => {
@@ -302,17 +331,21 @@ export function createCraftingUI(opts: {
       };
       batchEl.appendChild(b);
     }
-    rowEl.appendChild(batchEl);
+    actRow.appendChild(batchEl);
     const act = document.createElement("button");
     act.id = "craft-act";
     act.type = "button";
-    const outIcon = getItemIcon(recipe.outputId(star)) ?? recipe.icon;
+    const outIcon = getItemIcon(recipe.outputId(star, false)) ?? recipe.icon;
     act.innerHTML = `<img class="camp-ico-md" src="${outIcon}" alt=""><span>${playing ? "TAP THE MARKS!" : `CRAFT ×${recipe.yield * batch}`}</span>`;
     act.disabled = playing || !canAfford(batch);
     act.onclick = () => startRound();
-    rowEl.appendChild(act);
+    actRow.appendChild(act);
+    rowEl.appendChild(actRow);
     if (!playing && !resultEl.dataset.keep) {
-      resultEl.textContent = act.disabled ? `Need ${batch} Firewood, ${batch} scrap, ${4 * batch} Feathers` : `Scrap sets the star · all Perfect = +1★`;
+      const tipName = (tierId && LOOT[tierId]?.name) || "Tip";
+      resultEl.textContent = act.disabled
+        ? `Need ${batch} Firewood, ${batch} ${tipName}, ${4 * batch} Feathers`
+        : "0 Miss = +Bonus arrows · All Perfect = Masterwork!";
     }
   }
 
@@ -428,11 +461,17 @@ export function createCraftingUI(opts: {
   function finishRound() {
     playing = false;
     setCount("");
+    const totalMarks = marks.length;
     const misses = marks.filter(m => m.result === "miss").length;
-    const allPerfect = marks.every(m => m.result === "perfect");
-    const qty = Math.max(0, recipe.yield * roundBatch - misses);
-    const outStar = Math.min(3, tierStar + (allPerfect ? 1 : 0)) as 0 | 1 | 2 | 3;
-    const outId = recipe.outputId(outStar);
+    const perfects = marks.filter(m => m.result === "perfect").length;
+    const allPerfect = totalMarks > 0 && perfects === totalMarks;
+    const baseQty = recipe.yield * roundBatch;
+    // 0 Miss grants bonus extra arrows; All Perfect crafts same-star Masterwork arrows (star unchanged).
+    const bonusQty =
+      misses === 0 ? roundBatch + (perfects >= Math.ceil(totalMarks * 0.6) ? roundBatch : 0) : 0;
+    const qty = Math.max(0, baseQty - misses + bonusQty);
+    const outStar = tierStar;
+    const outId = recipe.outputId(outStar, allPerfect);
     marks = [];
     if (qty <= 0) {
       resultEl.innerHTML = `<span style="color:#ff8672">Ruined! Every arrow snapped.</span>`;
@@ -440,14 +479,16 @@ export function createCraftingUI(opts: {
     } else {
       const { added, spilled } = bag.addOrSpill(outId, qty, opts.onOverflowDrop);
       const def = LOOT[outId];
-      resultEl.innerHTML = `<img src="${def.icon}" alt=""><span style="color:${STAR_COLORS[outStar]}">${qty}× ${def.name} ${outStar}★</span>${
-        allPerfect ? ` <span style="color:#ffe26b">PERFECT!</span>` : ""
-      }${spilled > 0 ? ` <span style="color:#ffb894">(${added} bag, ${spilled} ground)</span>` : ""}`;
-      if (spilled > 0) opts.toast(`Bag full · Spilled ${spilled}× ${def.name} on ground`, 2.0, def.icon);
-      sfx.playCombine(Math.max(1, outStar));
+      const nameCol = allPerfect ? "#ffd95e" : STAR_COLORS[outStar];
+      const bonusTag = bonusQty > 0 ? ` <span style="color:#9ef28d">(+${bonusQty} bonus)</span>` : "";
+      resultEl.innerHTML = `<img src="${def.icon}" alt=""><span style="color:${nameCol};font-weight:${allPerfect ? "800" : "700"}">${qty}× ${def.name} (${outStar}★)</span>${bonusTag}${spilled > 0 ? ` <span style="color:#ffb894">(${added} bag, ${spilled} ground)</span>` : ""}`;
+      if (spilled > 0) opts.toast(`Bag Full · +${spilled} Ground`, 1.7, def.icon);
+      sfx.playCombine(Math.max(1, outStar + (allPerfect ? 1 : 0)));
     }
     resultEl.dataset.keep = "1";
     opts.onBagChanged();
+    pickDefaultTier();
+    pickMaxAffordableBatch();
     render();
   }
 
@@ -474,6 +515,8 @@ export function createCraftingUI(opts: {
   function open() {
     el.hidden = false;
     delete resultEl.dataset.keep;
+    pickDefaultTier();
+    pickMaxAffordableBatch();
     render();
     opts.onLayout();
   }

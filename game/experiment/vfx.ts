@@ -108,7 +108,7 @@ function makeDivinePillarTexture(name: string, innerCore: boolean): DynamicTextu
   return tex;
 }
 
-function makeVolumetricMat(name: string, tex: DynamicTexture, hex: string): StandardMaterial {
+function makeVolumetricMat(name: string, tex: DynamicTexture, hex: string, cullBackFaces = false): StandardMaterial {
   const mat = new StandardMaterial(name, scene);
   mat.diffuseTexture = tex;
   mat.diffuseTexture.hasAlpha = true;
@@ -118,7 +118,7 @@ function makeVolumetricMat(name: string, tex: DynamicTexture, hex: string): Stan
   mat.disableDepthWrite = true;
   mat.emissiveColor = Color3.FromHexString(hex);
   mat.disableLighting = true;
-  mat.backFaceCulling = false;
+  mat.backFaceCulling = cullBackFaces;
   return mat;
 }
 
@@ -921,37 +921,102 @@ export function createVfxSystem(state: RunState) {
 
   const lvlOuterTex = makeDivinePillarTexture("LvlOuterPillarTex", false);
   const lvlCoreTex = makeDivinePillarTexture("LvlCorePillarTex", true);
-  const sharedLvlOuterMat = makeVolumetricMat("LvlOuterPillarMat", lvlOuterTex, "#ffcf4a");
-  const sharedLvlCoreMat = makeVolumetricMat("LvlCorePillarMat", lvlCoreTex, "#fffbe0");
-  const sharedLvlFlareMat = makeVolumetricMat("LvlFlareConeMat", lvlOuterTex, "#ffe47a");
+  const sharedLvlOuterMat = makeVolumetricMat("LvlOuterPillarMat", lvlOuterTex, "#ffcf4a", true);
+  const sharedLvlCoreMat = makeVolumetricMat("LvlCorePillarMat", lvlCoreTex, "#fffbe0", true);
+  const sharedLvlFlareMat = makeVolumetricMat("LvlFlareConeMat", lvlOuterTex, "#ffe47a", false);
 
-  interface LvlPillarAnim {
-    born: number;
-    dur: number;
-    impacted: boolean;
-    ox: number;
-    oz: number;
+  const LVL_PILLAR_H = 380;
+  const MAX_CONCURRENT_LVL_PILLARS = 4;
+
+  interface LvlPillarMeshSet {
     outerCyl: Mesh;
     coreCyl: Mesh;
     flareCone: Mesh;
     ring1: Mesh;
     ring2: Mesh;
   }
+
+  interface LvlPillarAnim extends LvlPillarMeshSet {
+    born: number;
+    dur: number;
+    impacted: boolean;
+    castIndex: number;
+    ox: number;
+    oz: number;
+  }
   const activeLvlPillars: LvlPillarAnim[] = [];
+  const lvlPillarPool: LvlPillarMeshSet[] = [];
   const scheduledLvlCasts: { at: number; index: number; total: number; ox: number; oz: number }[] = [];
   let graceAnim: { born: number; dur: number; landed: boolean; wx: number; wz: number } | null = null;
 
-  function disposeLvlPillar(p: LvlPillarAnim) {
-    p.outerCyl.dispose(false, false);
-    p.coreCyl.dispose(false, false);
-    p.flareCone.dispose(false, false);
-    p.ring1.dispose(false, false);
-    p.ring2.dispose(false, false);
+  function acquireLvlPillarSet(): LvlPillarMeshSet {
+    const recycled = lvlPillarPool.pop();
+    if (recycled) {
+      recycled.outerCyl.setEnabled(true);
+      recycled.coreCyl.setEnabled(true);
+      recycled.flareCone.setEnabled(true);
+      recycled.ring1.setEnabled(true);
+      recycled.ring2.setEnabled(true);
+      recycled.outerCyl.isVisible = true;
+      recycled.coreCyl.isVisible = true;
+      recycled.flareCone.isVisible = false;
+      recycled.ring1.isVisible = false;
+      recycled.ring2.isVisible = false;
+      return recycled;
+    }
+    const outerCyl = MeshBuilder.CreateCylinder(
+      "LevelUpOuterCyl",
+      { height: LVL_PILLAR_H, diameterTop: 7.5, diameterBottom: 14, tessellation: 10, cap: Mesh.NO_CAP },
+      scene
+    );
+    outerCyl.material = sharedLvlOuterMat;
+    outerCyl.isPickable = false;
+
+    const coreCyl = MeshBuilder.CreateCylinder(
+      "LevelUpCoreCyl",
+      { height: LVL_PILLAR_H, diameterTop: 2.8, diameterBottom: 6, tessellation: 8, cap: Mesh.NO_CAP },
+      scene
+    );
+    coreCyl.material = sharedLvlCoreMat;
+    coreCyl.isPickable = false;
+
+    const flareCone = MeshBuilder.CreateCylinder(
+      "LevelUpFlareCone",
+      { height: 14, diameterTop: 21, diameterBottom: 6, tessellation: 10, cap: Mesh.NO_CAP },
+      scene
+    );
+    flareCone.material = sharedLvlFlareMat;
+    flareCone.isPickable = false;
+    flareCone.isVisible = false;
+
+    const ring1 = makeGroundRing("LevelUpRing1", "#ffe87a", 6.5);
+    const ring2 = makeGroundRing("LevelUpRing2", "#ffffff", 4.8);
+    return { outerCyl, coreCyl, flareCone, ring1, ring2 };
+  }
+
+  function releaseLvlPillar(p: LvlPillarMeshSet) {
+    p.outerCyl.isVisible = false;
+    p.coreCyl.isVisible = false;
+    p.flareCone.isVisible = false;
+    p.ring1.isVisible = false;
+    p.ring2.isVisible = false;
+    p.outerCyl.setEnabled(false);
+    p.coreCyl.setEnabled(false);
+    p.flareCone.setEnabled(false);
+    p.ring1.setEnabled(false);
+    p.ring2.setEnabled(false);
+    lvlPillarPool.push({
+      outerCyl: p.outerCyl,
+      coreCyl: p.coreCyl,
+      flareCone: p.flareCone,
+      ring1: p.ring1,
+      ring2: p.ring2,
+    });
   }
 
   function clearLevelUpVfx() {
     scheduledLvlCasts.length = 0;
-    while (activeLvlPillars.length) disposeLvlPillar(activeLvlPillars.pop()!);
+    while (activeLvlPillars.length) releaseLvlPillar(activeLvlPillars.pop()!);
   }
 
   function clearGraceReviveVfx() {
@@ -961,45 +1026,18 @@ export function createVfxSystem(state: RunState) {
   }
 
   function spawnOneLevelUpPillar(ox: number, oz: number, castIndex: number) {
-    const outerCyl = MeshBuilder.CreateCylinder(
-      "LevelUpOuterCyl",
-      { height: 640, diameterTop: 7.5, diameterBottom: 14, tessellation: 20, cap: Mesh.NO_CAP },
-      scene
-    );
-    outerCyl.material = sharedLvlOuterMat;
-    outerCyl.isPickable = false;
-
-    const coreCyl = MeshBuilder.CreateCylinder(
-      "LevelUpCoreCyl",
-      { height: 640, diameterTop: 2.8, diameterBottom: 6, tessellation: 16, cap: Mesh.NO_CAP },
-      scene
-    );
-    coreCyl.material = sharedLvlCoreMat;
-    coreCyl.isPickable = false;
-
-    const flareCone = MeshBuilder.CreateCylinder(
-      "LevelUpFlareCone",
-      { height: 14, diameterTop: 21, diameterBottom: 6, tessellation: 20, cap: Mesh.NO_CAP },
-      scene
-    );
-    flareCone.material = sharedLvlFlareMat;
-    flareCone.isPickable = false;
-    flareCone.isVisible = false;
-
-    const ring1 = makeGroundRing("LevelUpRing1", "#ffe87a", 6.5);
-    const ring2 = makeGroundRing("LevelUpRing2", "#ffffff", 4.8);
-
+    if (activeLvlPillars.length >= MAX_CONCURRENT_LVL_PILLARS) {
+      releaseLvlPillar(activeLvlPillars.shift()!);
+    }
+    const meshes = acquireLvlPillarSet();
     activeLvlPillars.push({
       born: state.time,
-      dur: 1.25,
+      dur: 1.15,
       impacted: false,
+      castIndex,
       ox,
       oz,
-      outerCyl,
-      coreCyl,
-      flareCone,
-      ring1,
-      ring2,
+      ...meshes,
     });
 
     sfx.play("level_thunder", 0.92 + Math.min(0.08, castIndex * 0.02));
@@ -1017,7 +1055,7 @@ export function createVfxSystem(state: RunState) {
   }
 
   function triggerLevelUpVfx(reachedLevel: number) {
-    const count = Math.max(1, Math.min(12, reachedLevel));
+    const count = Math.max(1, Math.min(6, reachedLevel));
     for (let i = 0; i < count; i++) {
       const ang = (i / Math.max(1, count - 1)) * Math.PI * 2 + Math.random() * 0.4;
       const dist = i === 0 ? 0 : 4 + (i % 3) * 2.5;
@@ -1067,6 +1105,14 @@ export function createVfxSystem(state: RunState) {
     const warmSwoosh = acquireSwoosh();
     warmSwoosh.mesh.position.set(state.hero.x, 20, state.hero.z);
     warmSwoosh.mat.alpha = 0.01;
+    const warmPillar = acquireLvlPillarSet();
+    warmPillar.outerCyl.position.set(state.hero.x, 190, state.hero.z);
+    warmPillar.coreCyl.position.set(state.hero.x, 190, state.hero.z);
+    warmPillar.flareCone.position.set(state.hero.x, 7, state.hero.z);
+    warmPillar.flareCone.isVisible = true;
+    warmPillar.outerCyl.visibility = 0.01;
+    warmPillar.coreCyl.visibility = 0.01;
+    warmPillar.flareCone.visibility = 0.01;
     return () => {
       warmText.mesh.isVisible = false;
       combatTextPool.push(warmText);
@@ -1074,6 +1120,7 @@ export function createVfxSystem(state: RunState) {
       flashPool.push(warmFlash);
       warmSwoosh.mesh.isVisible = false;
       swooshPool.push(warmSwoosh);
+      releaseLvlPillar(warmPillar);
     };
   }
 
@@ -1211,6 +1258,7 @@ export function createVfxSystem(state: RunState) {
       }
     }
 
+    const halfPillarH = LVL_PILLAR_H * 0.5;
     for (let i = activeLvlPillars.length - 1; i >= 0; i--) {
       const p = activeLvlPillars[i];
       const age = (time - p.born) / p.dur;
@@ -1218,15 +1266,15 @@ export function createVfxSystem(state: RunState) {
       const pz = hero.z + p.oz;
       const hy = height(px, pz);
       if (age >= 1) {
-        disposeLvlPillar(p);
+        releaseLvlPillar(p);
         activeLvlPillars.splice(i, 1);
       } else {
         const impactT = 0.18;
         if (age < impactT) {
           const dropK = age / impactT;
-          const baseLift = (1 - dropK) * 135;
-          p.outerCyl.position.set(px, hy + 320 + baseLift, pz);
-          p.coreCyl.position.set(px, hy + 320 + baseLift, pz);
+          const baseLift = (1 - dropK) * 110;
+          p.outerCyl.position.set(px, hy + halfPillarH + baseLift, pz);
+          p.coreCyl.position.set(px, hy + halfPillarH + baseLift, pz);
           p.outerCyl.scaling.set(0.32 + dropK * 0.48, 1, 0.32 + dropK * 0.48);
           p.coreCyl.scaling.set(0.28 + dropK * 0.52, 1, 0.28 + dropK * 0.52);
           p.outerCyl.rotation.y += 1.6 * dt;
@@ -1237,35 +1285,38 @@ export function createVfxSystem(state: RunState) {
           if (!p.impacted) {
             p.impacted = true;
             state.shakeMag = Math.max(state.shakeMag, 2.2);
-            const rise = new ParticleSystem("LvlRiseSparks", 24, scene);
-            rise.particleTexture = glint;
-            rise.emitter = new V(px, hy + 3, pz);
-            rise.minEmitBox = new V(-6, 0, -5);
-            rise.maxEmitBox = new V(6, 10, 5);
-            rise.direction1 = new V(-5, 48, -5);
-            rise.direction2 = new V(5, 92, 5);
-            rise.minEmitPower = 0.85;
-            rise.maxEmitPower = 1.45;
-            rise.gravity = V.Zero();
-            rise.minSize = 1.4;
-            rise.maxSize = 3.2;
-            rise.minLifeTime = 0.38;
-            rise.maxLifeTime = 0.85;
-            rise.color1 = new Color4(1, 0.92, 0.38, 0.72);
-            rise.color2 = new Color4(1, 1, 0.96, 0.72);
-            rise.colorDead = new Color4(1, 0.78, 0.15, 0);
-            rise.blendMode = ParticleSystem.BLENDMODE_ADD;
-            startOneShotParticles(rise, 24);
-            spawnBurst(px, pz, new Color4(1, 0.88, 0.32, 0.67), 16, 11, new Color4(1, 1, 1, 0.67));
-            spawnFlashCard(px, hy + 1.2, pz, 14, 0.55, "#ffd54a", 2.1, 0, 1.4, true);
+            if (p.castIndex === 0 || p.castIndex % 2 === 0) {
+              const rise = acquirePooledParticles("LvlRiseSparks", glint, burstPool);
+              (rise.emitter as InstanceType<typeof V>).set(px, hy + 3, pz);
+              rise.minEmitBox.set(-6, 0, -5);
+              rise.maxEmitBox.set(6, 10, 5);
+              rise.direction1.set(-5, 48, -5);
+              rise.direction2.set(5, 92, 5);
+              rise.minEmitPower = 0.85;
+              rise.maxEmitPower = 1.45;
+              rise.gravity.set(0, 0, 0);
+              rise.minSize = 1.4;
+              rise.maxSize = 3.2;
+              rise.minLifeTime = 0.35;
+              rise.maxLifeTime = 0.72;
+              rise.color1.set(1, 0.92, 0.38, 0.72);
+              rise.color2.set(1, 1, 0.96, 0.72);
+              rise.colorDead.set(1, 0.78, 0.15, 0);
+              rise.blendMode = ParticleSystem.BLENDMODE_ADD;
+              startOneShotParticles(rise, 16, burstPool);
+              spawnFlashCard(px, hy + 1.2, pz, 14, 0.48, "#ffd54a", 2.0, 0, 1.4, true);
+            }
+            if (p.castIndex === 0) {
+              spawnBurst(px, pz, new Color4(1, 0.88, 0.32, 0.7), 16, 12, new Color4(1, 1, 1, 0.7));
+            }
           }
           const expK = (age - impactT) / (1 - impactT);
           const easeOut = 1 - Math.pow(1 - expK, 2);
           const fade = Math.max(0, 1 - expK * expK);
 
           p.flareCone.isVisible = true;
-          p.outerCyl.position.set(px, hy + 320, pz);
-          p.coreCyl.position.set(px, hy + 320, pz);
+          p.outerCyl.position.set(px, hy + halfPillarH, pz);
+          p.coreCyl.position.set(px, hy + halfPillarH, pz);
           p.flareCone.position.set(px, hy + 7, pz);
 
           const outerR = 0.8 + easeOut * 1.35;

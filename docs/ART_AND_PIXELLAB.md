@@ -40,6 +40,11 @@ Confirmed production human base body (`64×64` figure on `96×96` canvas, PixelL
 - **Cost-saving options `[Open]`:** Derive star tiers via code/PixelLab `recolour` + trim/enchant effects (already used for `0★/1★/3★` arrow icons and long workbench arrows recolored from `2★` iron art); keep 4-dir fallback only if 8-dir dressing outgrows budget.
 - **Library rule:** Only finalized objects saved in the PixelLab Objects library (at native pixel scale) plus hand-made UI are used in game — never unfinished candidates awaiting review.
 
+## Asset tool alternatives
+
+- **[Proposal] Independent asset tools:** Evaluate Retro Diffusion for scenery and Spritesheet AI for eight-direction creatures with fixed appearances. Compare output at the game's native scale before importing it.
+- **[Proposal] Modular gear acceptance test:** Require a transparent glove layer that stays aligned to the existing `96x96` human rig across all eight directions of `Running` and can be equipped on its own. PixelDoll is a candidate for evaluating a different interface to PixelLab's equipment workflow.
+
 ## Scenery, camps & ambient motion
 
 - **Terrain & road:** Flat 3-chunk `640×10,944` road (`3 × 640×3648`, rows `3648` south meadow to `-7296` north forest) painted with the sole `64×64` Wildflower Meadow tileset. Ditch, banks and hills were removed because slopes clipped sprites. Southern grassland transitions northward into mid woodland and dense northern forest with progressive canopy shade.

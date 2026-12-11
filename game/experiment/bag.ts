@@ -12,6 +12,16 @@ import {
   isStackableItem,
 } from "./equipment";
 
+/**
+ * Queued drop parcel stored externally per container ID (Guardrail #4: never put on `BagSlot.meta`,
+ * so `0★–3★` Chests and Material Packs merge into `<= 8` clean stacked Bag slots).
+ */
+export interface ContainerParcel {
+  readonly items: readonly string[];
+  readonly gold: number;
+  readonly source?: string;
+}
+
 export interface BagSlot {
   readonly uid: number;
   id: string;
@@ -31,6 +41,7 @@ export interface BagDerivedSnapshot {
   readonly bestDrink: { uid: number; id: string; qty: number } | null;
   readonly hasRawFood: boolean;
   readonly woodCount: number;
+  readonly bestAxeStar: number | null;
 }
 
 /**
@@ -44,6 +55,8 @@ export class Bag {
   private nextUid = 1;
   private _version = 1;
   private cached: BagDerivedSnapshot | null = null;
+  /** External FIFO drop-parcel queues keyed by container ID (`chest-*` / `pack-*`; Guardrail #4). */
+  private readonly parcelQueues = new Map<string, ContainerParcel[]>();
 
   constructor(initial: readonly BagInitEntry[] = [], capacity = DEFAULT_BAG_CAPACITY) {
     this.capacity = Math.max(25, Math.floor(capacity));
@@ -130,6 +143,74 @@ export class Bag {
     return toAdd;
   }
 
+  /**
+   * Add 1 stacked container (`chest-*` / `pack-*`) and append its rolled mob drop parcel to the external FIFO queue.
+   * Keeps `BagSlot.meta` undefined so identical star containers stack cleanly into one slot (Guardrail #4).
+   */
+  addContainer(id: string, parcel?: ContainerParcel): boolean {
+    if (this.add(id, 1) <= 0) return false;
+    if (parcel) this.enqueueParcel(id, parcel);
+    return true;
+  }
+
+  enqueueParcel(id: string, parcel: ContainerParcel): void {
+    let q = this.parcelQueues.get(id);
+    if (!q) {
+      q = [];
+      this.parcelQueues.set(id, q);
+    }
+    q.push({ items: [...parcel.items], gold: parcel.gold, source: parcel.source });
+  }
+
+  dequeueParcel(id: string): ContainerParcel | undefined {
+    const q = this.parcelQueues.get(id);
+    if (!q || q.length === 0) return undefined;
+    const next = q.shift();
+    if (q.length === 0) this.parcelQueues.delete(id);
+    return next;
+  }
+
+  dequeueParcels(id: string, maxCount: number): ContainerParcel[] {
+    const out: ContainerParcel[] = [];
+    const n = Math.max(0, Math.floor(maxCount));
+    for (let i = 0; i < n; i++) {
+      const p = this.dequeueParcel(id);
+      if (!p) break;
+      out.push(p);
+    }
+    return out;
+  }
+
+  peekParcel(id: string): ContainerParcel | undefined {
+    return this.parcelQueues.get(id)?.[0];
+  }
+
+  queuedParcelCount(id: string): number {
+    return this.parcelQueues.get(id)?.length ?? 0;
+  }
+
+  getQueuedParcelItemIds(): string[] {
+    const out: string[] = [];
+    for (const q of this.parcelQueues.values()) {
+      for (let i = 0; i < q.length; i++) {
+        const items = q[i].items;
+        for (let j = 0; j < items.length; j++) out.push(items[j]);
+      }
+    }
+    return out;
+  }
+
+  private trimParcelQueueToOwned(id: string): void {
+    const q = this.parcelQueues.get(id);
+    if (!q) return;
+    const owned = this.count(id);
+    if (owned <= 0) {
+      this.parcelQueues.delete(id);
+    } else if (q.length > owned) {
+      q.splice(0, q.length - owned);
+    }
+  }
+
   /** Add up to `qty` units, spilling any excess onto the ground callback so rewards never vanish. */
   addOrSpill(
     id: string,
@@ -171,8 +252,10 @@ export class Bag {
     const slot = this.slots[idx];
     const take = qty === undefined ? slot.qty : Math.min(slot.qty, Math.max(0, Math.floor(qty)));
     if (take <= 0) return 0;
+    const removedId = slot.id;
     slot.qty -= take;
     if (slot.qty <= 0) this.slots.splice(idx, 1);
+    this.trimParcelQueueToOwned(removedId);
     this.touch();
     return take;
   }
@@ -190,7 +273,10 @@ export class Bag {
       removed += take;
       if (s.qty <= 0) this.slots.splice(i, 1);
     }
-    if (removed > 0) this.touch();
+    if (removed > 0) {
+      this.trimParcelQueueToOwned(id);
+      this.touch();
+    }
     return removed;
   }
 
@@ -218,6 +304,7 @@ export class Bag {
   /** Replace entire bag contents cleanly (ignoring capacity only if explicitly expanding, else respecting capacity). */
   reset(entries: readonly BagInitEntry[]): void {
     this.slots.length = 0;
+    this.parcelQueues.clear();
     for (const entry of entries) {
       if (typeof entry === "string") {
         this.addNoSort(entry, 1);
@@ -260,6 +347,7 @@ export class Bag {
     let arrowCount = 0;
     let hasRawFood = false;
     let woodCount = 0;
+    let bestAxeStar: number | null = null;
     let bestFood: { uid: number; id: string; qty: number } | null = null;
     let bestFoodHp = -1;
     let bestFoodStar = -1;
@@ -277,6 +365,10 @@ export class Bag {
       }
       if (isCampFuel(id)) {
         woodCount += s.qty;
+      }
+      if (id.startsWith("weapon-axe-") && ITEMS[id]) {
+        const axStar = ITEMS[id].star;
+        if (bestAxeStar === null || axStar > bestAxeStar) bestAxeStar = axStar;
       }
       const def = LOOT[id];
       if (!def) continue;
@@ -314,6 +406,7 @@ export class Bag {
       bestDrink,
       hasRawFood,
       woodCount,
+      bestAxeStar,
     };
     return this.cached;
   }
