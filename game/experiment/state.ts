@@ -1,5 +1,3 @@
-import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
-import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Bag } from "./bag";
 import type { Action, MobKind, MobSheetSpec } from "./data/creatures";
 import {
@@ -70,18 +68,13 @@ export const distTo = (a: { x: number; z: number }, b: { x: number; z: number })
   Math.hypot(a.x - b.x, (a.z - b.z) * Math.SQRT1_2);
 
 export interface Actor {
+  uid: number;
   name: string;
   kind: MobKind;
   spec: MobSheetSpec;
-  mat: StandardMaterial;
   sheet: ActorSheet | null;
   equipped: EquippedMap;
   equipStats: Required<ItemStats>;
-  mesh: Mesh;
-  bar: Mesh;
-  fill: Mesh;
-  baseUV: Float32Array | number[];
-  uvBuf: Float32Array;
   cell: number;
   spawnRow: number;
   /** Hit by the Bot (e.g. an arrow from outside aggro range): chase the Bot until this time. */
@@ -113,6 +106,12 @@ export interface Actor {
   friendly: boolean;
   /** Row-band spatial bucket index (maintained by spawner). */
   zBucket?: number;
+  /** Elite / Boss / Horde Leader flag (always shows HP bar & reserves unique ActorSheetPool slot in hordes). */
+  isLeader?: boolean;
+  /** Spawned by Dev Horde Stress Test (`clearStressMobs` disposes these cleanly). */
+  isStressMob?: boolean;
+  /** Marked true once disposed by spawner. */
+  disposed?: boolean;
 }
 
 export type BuffId = "haste" | "pwr" | "invuln";

@@ -1,12 +1,13 @@
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
+import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
 import { Engine } from "@babylonjs/core/Engines/engine";
+import { Material } from "@babylonjs/core/Materials/material";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
-import { Matrix } from "@babylonjs/core/Maths/math.vector";
-import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
-import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { sfx } from "./audio";
 import type { ContainerParcel } from "./bag";
@@ -59,6 +60,7 @@ import { attachWorldFog } from "./weather";
 import {
   type FireSpot,
   MAP_MIN_ROW,
+  SHADOW_ONLY,
   V,
   camera,
   cast,
@@ -68,7 +70,6 @@ import {
   scene,
   spriteMaterial,
   texture,
-  uncast,
   upright,
 } from "./world";
 
@@ -89,13 +90,44 @@ function swapRemove<T>(arr: T[] | undefined, item: T): void {
   arr.pop();
 }
 
+export interface ContainerAtlasUV {
+  readonly u0: number;
+  readonly u1: number;
+  readonly vBot: number;
+  readonly vTop: number;
+}
+
 export interface PreloadedEntityTextures {
   baseHumanTex: Texture;
   sharedMobTex: Partial<Record<MobKind, Texture>>;
-  chestTextures: Record<string, Texture[]>;
+  containerAtlas: DynamicTexture;
+  chestAtlasUVs: Record<string, ContainerAtlasUV[]>;
+  pileAtlasUVs: ContainerAtlasUV[];
 }
 
-/** Queue and initialize base human atlas, shared mob sprite sheets, and 0★–3★ chest/pack frames before `waitForWorldReady`. */
+const CONTAINER_ATLAS_SIZE = 256;
+const CONTAINER_CELL_STRIDE = 36;
+const CONTAINER_ATLAS_COLS = 7;
+const CHEST_IDS_BY_STAR = ["chest-wooden", "chest-iron", "chest-red", "chest-prismatic"] as const;
+
+function loadAtlasImage(url: string): Promise<HTMLImageElement | null> {
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = (img: HTMLImageElement | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(img);
+    };
+    const img = new Image();
+    const timer = window.setTimeout(() => finish(null), 4000);
+    img.onload = () => finish(img);
+    img.onerror = () => finish(null);
+    img.src = url;
+  });
+}
+
+/** Queue and initialize base human atlas, shared mob sprite sheets, and packed 256x256 container/gold atlas before `waitForWorldReady`. */
 export async function preloadActorAndDropTextures(): Promise<PreloadedEntityTextures> {
   await initContainerSprites();
   const baseHumanTex = texture(HUMAN_ATLAS_URL);
@@ -124,19 +156,348 @@ export async function preloadActorAndDropTextures(): Promise<PreloadedEntityText
     sharedMobTex[kind] = t;
   }
 
-  const chestTextures = Object.fromEntries(
-    Object.values(CHESTS).map(c => [
-      c.id,
-      c.frames.map(url => {
-        const t = texture(url);
-        t.hasAlpha = true;
-        t.anisotropicFilteringLevel = 1;
-        return t;
-      }),
-    ])
+  // Pack all 4 Chests x 8 spin frames (32 cells), 4 Loot Bags (4 cells), and gold pile sprites into ONE 256x256 DynamicTexture.
+  const containerAtlas = new DynamicTexture(
+    "ContainerDropAtlas",
+    { width: CONTAINER_ATLAS_SIZE, height: CONTAINER_ATLAS_SIZE },
+    scene,
+    false,
+    Texture.NEAREST_SAMPLINGMODE
   );
+  containerAtlas.hasAlpha = true;
+  containerAtlas.anisotropicFilteringLevel = 1;
+  containerAtlas.wrapU = Texture.CLAMP_ADDRESSMODE;
+  containerAtlas.wrapV = Texture.CLAMP_ADDRESSMODE;
+  const aCtx = containerAtlas.getContext() as unknown as CanvasRenderingContext2D;
+  aCtx.imageSmoothingEnabled = false;
+  aCtx.clearRect(0, 0, CONTAINER_ATLAS_SIZE, CONTAINER_ATLAS_SIZE);
 
-  return { baseHumanTex, sharedMobTex, chestTextures };
+  const chestDefs = Object.values(CHESTS);
+  const pileDefs = additions.filter(p => p.kind === "pile");
+  const urlsToLoad: string[] = [];
+  for (const c of chestDefs) {
+    for (const f of c.frames) urlsToLoad.push(f);
+  }
+  for (const p of pileDefs) urlsToLoad.push(p.file);
+  const loadedImgs = await Promise.all(urlsToLoad.map(loadAtlasImage));
+
+  let cellCursor = 0;
+  let imgCursor = 0;
+  const packNextCell = (fallbackSize: number): ContainerAtlasUV => {
+    const img = loadedImgs[imgCursor++];
+    const col = cellCursor % CONTAINER_ATLAS_COLS;
+    const row = (cellCursor / CONTAINER_ATLAS_COLS) | 0;
+    cellCursor++;
+    const px = col * CONTAINER_CELL_STRIDE + 1;
+    const py = row * CONTAINER_CELL_STRIDE + 1;
+    const w = Math.min(34, img?.naturalWidth || fallbackSize);
+    const h = Math.min(34, img?.naturalHeight || fallbackSize);
+    if (img) {
+      aCtx.drawImage(img, px, py, w, h);
+    }
+    return {
+      u0: px / CONTAINER_ATLAS_SIZE,
+      u1: (px + w) / CONTAINER_ATLAS_SIZE,
+      vTop: 1 - py / CONTAINER_ATLAS_SIZE,
+      vBot: 1 - (py + h) / CONTAINER_ATLAS_SIZE,
+    };
+  };
+
+  const chestAtlasUVs: Record<string, ContainerAtlasUV[]> = {};
+  for (const c of chestDefs) {
+    const defSize = c.kind === "pack" ? 32 : 34;
+    chestAtlasUVs[c.id] = c.frames.map(() => packNextCell(defSize));
+  }
+  const pileAtlasUVs: ContainerAtlasUV[] = pileDefs.map(p => packNextCell(p.size || 16));
+  containerAtlas.update(true);
+
+  return { baseHumanTex, sharedMobTex, containerAtlas, chestAtlasUVs, pileAtlasUVs };
+}
+
+export interface HordeStats {
+  visibleMobs: number;
+  visibleHumans: number;
+  sunShadowCasters: number;
+  contactShadows: number;
+  hpBars: number;
+}
+
+const MAX_ACTOR_SUN_SHADOWS = 40;
+const DIR_ROW_MAP: Record<string, number> = Object.fromEntries(DIRECTIONS.map((d, i) => [d, i]));
+
+const STRESS_LEADER_WEAPONS = [
+  "weapon-sword-3",
+  "weapon-axe-3",
+  "weapon-spear-3",
+  "weapon-hammer-3",
+  "weapon-mace-3",
+  "weapon-sword-2",
+  "weapon-axe-2",
+  "weapon-spear-2",
+] as const;
+
+interface ActorQuadBatch {
+  readonly mesh: Mesh;
+  begin(): void;
+  pushUpright(
+    x0: number,
+    x1: number,
+    y0: number,
+    y1: number,
+    z: number,
+    u0: number,
+    u1: number,
+    vBot: number,
+    vTop: number,
+    r: number,
+    g: number,
+    b: number
+  ): void;
+  pushShadowUpright(
+    x0: number,
+    x1: number,
+    y0: number,
+    y1: number,
+    z: number,
+    u0: number,
+    u1: number,
+    vBot: number,
+    vTop: number
+  ): void;
+  pushFlatOval(x0: number, x1: number, y: number, z0: number, z1: number): void;
+  pushColorRect(x0: number, x1: number, y0: number, y1: number, z: number, r: number, g: number, b: number): void;
+  commit(): void;
+}
+
+const sharedBatchBoundMin = new V();
+const sharedBatchBoundMax = new V();
+
+function createActorQuadBatch(
+  name: string,
+  mat: StandardMaterial,
+  shadowOnly: boolean,
+  withColors: boolean,
+  initialCap: number,
+  staticFullUv = false
+): ActorQuadBatch {
+  let cap = Math.max(2, initialCap);
+  let positions = new Float32Array(cap * 12);
+  let normals = new Float32Array(cap * 12);
+  let uvs = new Float32Array(cap * 8);
+  let colors = withColors ? new Float32Array(cap * 16) : null;
+  let indices: Uint16Array | Uint32Array =
+    cap * 4 > 65535 ? new Uint32Array(cap * 6) : new Uint16Array(cap * 6);
+
+  const fillStatic = (fromQuad: number, toQuad: number) => {
+    for (let q = fromQuad; q < toQuad; q++) {
+      const ni = q * 12;
+      for (let v = 0; v < 4; v++) {
+        normals[ni + v * 3] = 0;
+        normals[ni + v * 3 + 1] = 1;
+        normals[ni + v * 3 + 2] = 0;
+      }
+      if (staticFullUv) {
+        const ui = q * 8;
+        uvs[ui] = 0; uvs[ui + 1] = 0;
+        uvs[ui + 2] = 1; uvs[ui + 3] = 0;
+        uvs[ui + 4] = 1; uvs[ui + 5] = 1;
+        uvs[ui + 6] = 0; uvs[ui + 7] = 1;
+      }
+      if (colors) {
+        const ci = q * 16;
+        colors[ci + 3] = 1;
+        colors[ci + 7] = 1;
+        colors[ci + 11] = 1;
+        colors[ci + 15] = 1;
+      }
+      const ii = q * 6;
+      const vb = q * 4;
+      indices[ii] = vb;
+      indices[ii + 1] = vb + 1;
+      indices[ii + 2] = vb + 2;
+      indices[ii + 3] = vb;
+      indices[ii + 4] = vb + 2;
+      indices[ii + 5] = vb + 3;
+    }
+  };
+  fillStatic(0, cap);
+
+  const mesh = new Mesh(name, scene);
+  const bounds = new BoundingInfo(new V(0, 0, 0), new V(1, 1, 1));
+  const applyBuffer = () => {
+    const vd = new VertexData();
+    vd.positions = positions;
+    vd.normals = normals;
+    vd.uvs = uvs;
+    vd.indices = indices;
+    if (colors) vd.colors = colors;
+    vd.applyToMesh(mesh, true);
+    mesh.setBoundingInfo(bounds);
+    if (mesh.subMeshes[0]) mesh.subMeshes[0].setBoundingInfo(bounds);
+  };
+  applyBuffer();
+  mesh.material = mat;
+  mesh.isPickable = false;
+  mesh.receiveShadows = false;
+  if (withColors) {
+    // Keep StandardMaterial in opaque ALPHATEST + depth-write mode (zero alpha-blend black-box artifacts)
+    // while multiplying baseColor.rgb *= vColor.rgb per quad!
+    mesh.useVertexColors = true;
+    mesh.hasVertexAlpha = false;
+  }
+  if (shadowOnly) {
+    mesh.layerMask = SHADOW_ONLY;
+    cast(mesh);
+  }
+  mesh.subMeshes[0].indexCount = 0;
+  mesh.subMeshes[0].verticesCount = 0;
+  mesh.setEnabled(false);
+
+  let count = 0;
+  let lastCount = 0;
+  let grew = false;
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+
+  const growCap = (need: number) => {
+    const oldCap = cap;
+    while (cap < need) cap *= 2;
+    const np = new Float32Array(cap * 12); np.set(positions); positions = np;
+    const nn = new Float32Array(cap * 12); nn.set(normals); normals = nn;
+    const nu = new Float32Array(cap * 8); nu.set(uvs); uvs = nu;
+    if (colors) {
+      const nc = new Float32Array(cap * 16); nc.set(colors); colors = nc;
+    }
+    const ni = cap * 4 > 65535 ? new Uint32Array(cap * 6) : new Uint16Array(cap * 6);
+    ni.set(indices);
+    indices = ni;
+    fillStatic(oldCap, cap);
+    grew = true;
+  };
+
+  const trackBounds = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) => {
+    if (x0 < minX) minX = x0;
+    if (x1 > maxX) maxX = x1;
+    if (y0 < minY) minY = y0;
+    if (y1 > maxY) maxY = y1;
+    if (z0 < minZ) minZ = z0;
+    if (z1 > maxZ) maxZ = z1;
+  };
+
+  const uploadSubarray = (kind: string, sub: Float32Array) => {
+    const vb = mesh.getVertexBuffer(kind);
+    if (vb) vb.updateDirectly(sub, 0, false);
+    else mesh.updateVerticesData(kind, sub, false, false);
+  };
+
+  return {
+    mesh,
+    begin() {
+      count = 0;
+      grew = false;
+      minX = minY = minZ = Infinity;
+      maxX = maxY = maxZ = -Infinity;
+    },
+    pushUpright(x0, x1, y0, y1, z, u0, u1, vBot, vTop, r, g, b) {
+      if (count >= cap) growCap(count + 1);
+      const pi = count * 12;
+      const ui = count * 8;
+      positions[pi] = x0; positions[pi + 1] = y0; positions[pi + 2] = z;
+      positions[pi + 3] = x1; positions[pi + 4] = y0; positions[pi + 5] = z;
+      positions[pi + 6] = x1; positions[pi + 7] = y1; positions[pi + 8] = z;
+      positions[pi + 9] = x0; positions[pi + 10] = y1; positions[pi + 11] = z;
+      uvs[ui] = u0; uvs[ui + 1] = vBot;
+      uvs[ui + 2] = u1; uvs[ui + 3] = vBot;
+      uvs[ui + 4] = u1; uvs[ui + 5] = vTop;
+      uvs[ui + 6] = u0; uvs[ui + 7] = vTop;
+      if (colors) {
+        const ci = count * 16;
+        colors[ci] = r; colors[ci + 1] = g; colors[ci + 2] = b;
+        colors[ci + 4] = r; colors[ci + 5] = g; colors[ci + 6] = b;
+        colors[ci + 8] = r; colors[ci + 9] = g; colors[ci + 10] = b;
+        colors[ci + 12] = r; colors[ci + 13] = g; colors[ci + 14] = b;
+      }
+      trackBounds(x0, x1, y0, y1, z, z);
+      count++;
+    },
+    pushShadowUpright(x0, x1, y0, y1, z, u0, u1, vBot, vTop) {
+      if (count >= cap) growCap(count + 1);
+      const pi = count * 12;
+      const ui = count * 8;
+      positions[pi] = x0; positions[pi + 1] = y0; positions[pi + 2] = z;
+      positions[pi + 3] = x1; positions[pi + 4] = y0; positions[pi + 5] = z;
+      positions[pi + 6] = x1; positions[pi + 7] = y1; positions[pi + 8] = z;
+      positions[pi + 9] = x0; positions[pi + 10] = y1; positions[pi + 11] = z;
+      uvs[ui] = u0; uvs[ui + 1] = vBot;
+      uvs[ui + 2] = u1; uvs[ui + 3] = vBot;
+      uvs[ui + 4] = u1; uvs[ui + 5] = vTop;
+      uvs[ui + 6] = u0; uvs[ui + 7] = vTop;
+      trackBounds(x0, x1, y0, y1, z, z);
+      count++;
+    },
+    pushFlatOval(x0, x1, y, z0, z1) {
+      if (count >= cap) growCap(count + 1);
+      const pi = count * 12;
+      positions[pi] = x0; positions[pi + 1] = y; positions[pi + 2] = z0;
+      positions[pi + 3] = x1; positions[pi + 4] = y; positions[pi + 5] = z0;
+      positions[pi + 6] = x1; positions[pi + 7] = y; positions[pi + 8] = z1;
+      positions[pi + 9] = x0; positions[pi + 10] = y; positions[pi + 11] = z1;
+      trackBounds(x0, x1, y, y, z0, z1);
+      count++;
+    },
+    pushColorRect(x0, x1, y0, y1, z, r, g, b) {
+      if (count >= cap) growCap(count + 1);
+      const pi = count * 12;
+      positions[pi] = x0; positions[pi + 1] = y0; positions[pi + 2] = z;
+      positions[pi + 3] = x1; positions[pi + 4] = y0; positions[pi + 5] = z;
+      positions[pi + 6] = x1; positions[pi + 7] = y1; positions[pi + 8] = z;
+      positions[pi + 9] = x0; positions[pi + 10] = y1; positions[pi + 11] = z;
+      if (colors) {
+        const ci = count * 16;
+        colors[ci] = r; colors[ci + 1] = g; colors[ci + 2] = b;
+        colors[ci + 4] = r; colors[ci + 5] = g; colors[ci + 6] = b;
+        colors[ci + 8] = r; colors[ci + 9] = g; colors[ci + 10] = b;
+        colors[ci + 12] = r; colors[ci + 13] = g; colors[ci + 14] = b;
+      }
+      trackBounds(x0, x1, y0, y1, z, z);
+      count++;
+    },
+    commit() {
+      if (count === 0) {
+        if (lastCount !== 0) {
+          mesh.subMeshes[0].indexCount = 0;
+          mesh.subMeshes[0].verticesCount = 0;
+          mesh.setEnabled(false);
+          lastCount = 0;
+        }
+        return;
+      }
+      lastCount = count;
+      if (!mesh.isEnabled()) mesh.setEnabled(true);
+      if (grew) {
+        applyBuffer();
+      } else {
+        uploadSubarray(VertexBuffer.PositionKind, positions.subarray(0, count * 12));
+        if (!staticFullUv) {
+          uploadSubarray(VertexBuffer.UVKind, uvs.subarray(0, count * 8));
+        }
+        if (colors) {
+          uploadSubarray(VertexBuffer.ColorKind, colors.subarray(0, count * 16));
+        }
+      }
+      mesh.subMeshes[0].verticesCount = count * 4;
+      mesh.subMeshes[0].indexCount = count * 6;
+      bounds.reConstruct(
+        sharedBatchBoundMin.set(minX - 2, minY - 2, minZ - 2),
+        sharedBatchBoundMax.set(maxX + 2, maxY + 2, maxZ + 2),
+        mesh.getWorldMatrix()
+      );
+    },
+  };
 }
 
 export function createActorFactory(
@@ -145,10 +506,216 @@ export function createActorFactory(
 ) {
   const maxWorldZ = depth(MAP_MIN_ROW);
   const hpBarMatCache = new Map<string, StandardMaterial>();
-  // Viewport-pooled compositor for NPC humans (caps NPC human VRAM to <= 6 sheets while Player keeps 1 dedicated sheet).
+  // Adaptive viewport-pooled compositor for NPC humans (<= 6 sheets total; Player keeps 1 dedicated ActorSheet).
   const npcSheetPool = new ActorSheetPool(HUMAN_ATLAS_URL, textures.baseHumanTex, 6);
   const enemyBuckets: Actor[][] = [];
   const enabledEnemies = new Set<Actor>();
+  let nextActorUid = 1;
+
+  const scratchTint = new Color3(1, 1, 1);
+
+  function makeActorBatchMaterial(name: string, tex: Texture): StandardMaterial {
+    const m = new StandardMaterial(name, scene);
+    m.diffuseTexture = tex;
+    m.diffuseTexture.hasAlpha = true;
+    m.alphaCutOff = 0.45;
+    m.disableLighting = true;
+    m.emissiveColor = Color3.White();
+    m.specularColor = Color3.Black();
+    m.backFaceCulling = false;
+    m.twoSidedLighting = true;
+    attachWorldFog(m);
+    return m;
+  }
+
+  interface BatchPair {
+    readonly vis: ActorQuadBatch;
+    readonly shad: ActorQuadBatch;
+  }
+
+  function makeBatchPair(baseName: string, mat: StandardMaterial, initialCap: number): BatchPair {
+    return {
+      vis: createActorQuadBatch(baseName, mat, false, true, initialCap, false),
+      shad: createActorQuadBatch(baseName + "_Shadow", mat, true, false, Math.min(initialCap, 44), false),
+    };
+  }
+
+  const heroMat = makeActorBatchMaterial("HeroBatchMat", textures.baseHumanTex);
+  const heroPair = makeBatchPair("HeroBatch", heroMat, 2);
+  const baseHumanPair = makeBatchPair(
+    "HumanBaseBatch",
+    makeActorBatchMaterial("HumanBaseMat", textures.baseHumanTex),
+    32
+  );
+  const humanSlotPairs: BatchPair[] = Array.from({ length: npcSheetPool.maxSlots }, (_, idx) =>
+    makeBatchPair(
+      `HumanSquadBatch_${idx}`,
+      makeActorBatchMaterial(`HumanSquadMat_${idx}`, npcSheetPool.getSlotTexture(idx)!),
+      32
+    )
+  );
+  const mobPairs = Object.fromEntries(
+    SHARED_MOB_KINDS.map(kind => [
+      kind,
+      makeBatchPair(
+        `MobBatch_${kind}`,
+        makeActorBatchMaterial(`MobMat_${kind}`, textures.sharedMobTex[kind]!),
+        kind === "goblin_trader" || kind === "trader_mule" ? 2 : 32
+      ),
+    ])
+  ) as Record<(typeof SHARED_MOB_KINDS)[number], BatchPair>;
+
+  // 1-draw-call ground oval ContactShadowBatch for visible overflow actors beyond the nearest 40 sun-shadow casters.
+  const contactShadowTex = new DynamicTexture(
+    "ActorContactShadowTex",
+    { width: 64, height: 64 },
+    scene,
+    false,
+    Texture.BILINEAR_SAMPLINGMODE
+  );
+  {
+    contactShadowTex.hasAlpha = true;
+    const g = contactShadowTex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(0, 0, 64, 64);
+    const grad = g.createRadialGradient(32, 32, 3, 32, 32, 30);
+    grad.addColorStop(0, "rgba(10, 12, 18, 0.40)");
+    grad.addColorStop(0.55, "rgba(10, 12, 18, 0.25)");
+    grad.addColorStop(0.85, "rgba(10, 12, 18, 0.08)");
+    grad.addColorStop(1, "rgba(10, 12, 18, 0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    contactShadowTex.update(true);
+  }
+  const contactShadowMat = new StandardMaterial("ActorContactShadowMat", scene);
+  contactShadowMat.diffuseTexture = contactShadowTex;
+  contactShadowMat.diffuseTexture.hasAlpha = true;
+  contactShadowMat.useAlphaFromDiffuseTexture = true;
+  contactShadowMat.transparencyMode = Material.MATERIAL_ALPHABLEND;
+  contactShadowMat.disableLighting = true;
+  contactShadowMat.emissiveColor = Color3.White();
+  contactShadowMat.specularColor = Color3.Black();
+  contactShadowMat.disableDepthWrite = true;
+  contactShadowMat.backFaceCulling = false;
+  attachWorldFog(contactShadowMat);
+  const contactShadowBatch = createActorQuadBatch(
+    "ActorContactShadowBatch",
+    contactShadowMat,
+    false,
+    false,
+    128,
+    true
+  );
+
+  // 1-draw-call HpBarBatch (4x4 solid white DynamicTexture + per-quad RGB ColorKind; damaged/leader/target/hero only).
+  const hpWhiteTex = new DynamicTexture(
+    "HpBarBatchWhiteTex",
+    { width: 4, height: 4 },
+    scene,
+    false,
+    Texture.NEAREST_SAMPLINGMODE
+  );
+  {
+    hpWhiteTex.hasAlpha = false;
+    const g = hpWhiteTex.getContext() as unknown as CanvasRenderingContext2D;
+    g.fillStyle = "#ffffff";
+    g.fillRect(0, 0, 4, 4);
+    hpWhiteTex.update(true);
+  }
+  const hpBarBatchMat = new StandardMaterial("HpBarBatchMat", scene);
+  hpBarBatchMat.diffuseTexture = hpWhiteTex;
+  hpBarBatchMat.disableLighting = true;
+  hpBarBatchMat.emissiveColor = Color3.White();
+  hpBarBatchMat.specularColor = Color3.Black();
+  hpBarBatchMat.backFaceCulling = false;
+  attachWorldFog(hpBarBatchMat);
+  const hpBarBatch = createActorQuadBatch("HpBarBatch", hpBarBatchMat, false, true, 128, true);
+
+  const HP_BG_RGB = Color3.FromHexString("#141611");
+  const HERO_BAR_RGB = Color3.FromHexString("#67dc72");
+  const MOB_BAR_RGB = Object.fromEntries(
+    (Object.keys(CREATURES) as MobKind[]).map(k => [k, Color3.FromHexString(CREATURES[k].barColor)])
+  ) as Record<MobKind, Color3>;
+
+  // Zero-GC per-frame buffered render records (populated by `draw(...)` and flushed by `commitActorFrame(state)`).
+  let bufCap = 256;
+  const bufActors: Actor[] = new Array(bufCap);
+  let bufCol = new Int16Array(bufCap);
+  let bufRow = new Int8Array(bufCap);
+  let bufTime = new Float64Array(bufCap);
+  let bufDistSq = new Float32Array(bufCap);
+  let bufSunShadow = new Uint8Array(bufCap);
+  let enemyIdxBuf = new Int32Array(bufCap);
+  let bufCount = 0;
+  let frameDirty = false;
+  let pendingState: RunState | null = null;
+  let drawFrameStamp = 1;
+  const actorFrameIndex = new WeakMap<Actor, { stamp: number; idx: number }>();
+
+  const hordeStats: HordeStats = {
+    visibleMobs: 0,
+    visibleHumans: 0,
+    sunShadowCasters: 0,
+    contactShadows: 0,
+    hpBars: 0,
+  };
+
+  function growRenderBuf(need: number) {
+    while (bufCap < need) bufCap *= 2;
+    const nc = new Int16Array(bufCap); nc.set(bufCol); bufCol = nc;
+    const nr = new Int8Array(bufCap); nr.set(bufRow); bufRow = nr;
+    const nt = new Float64Array(bufCap); nt.set(bufTime); bufTime = nt;
+    const nd = new Float32Array(bufCap); nd.set(bufDistSq); bufDistSq = nd;
+    const ns = new Uint8Array(bufCap); ns.set(bufSunShadow); bufSunShadow = ns;
+    const ni = new Int32Array(bufCap); ni.set(enemyIdxBuf); enemyIdxBuf = ni;
+  }
+
+  function compareShadowCandidate(idxA: number, idxB: number): number {
+    const diff = bufDistSq[idxA] - bufDistSq[idxB];
+    if (diff !== 0) return diff;
+    return bufActors[idxA].uid - bufActors[idxB].uid;
+  }
+
+  /** In-place zero-GC Quickselect partitioning the `k` nearest actors to `hero` into `indices[0..k-1]`. */
+  function selectNearestK(indices: Int32Array, length: number, k: number): void {
+    let left = 0;
+    let right = length - 1;
+    while (left < right) {
+      const mid = (left + right) >>> 1;
+      if (compareShadowCandidate(indices[mid], indices[left]) < 0) {
+        const tmp = indices[left]; indices[left] = indices[mid]; indices[mid] = tmp;
+      }
+      if (compareShadowCandidate(indices[right], indices[left]) < 0) {
+        const tmp = indices[left]; indices[left] = indices[right]; indices[right] = tmp;
+      }
+      if (compareShadowCandidate(indices[right], indices[mid]) < 0) {
+        const tmp = indices[mid]; indices[mid] = indices[right]; indices[right] = tmp;
+      }
+      const pivotIdx = indices[mid];
+      indices[mid] = indices[right];
+      indices[right] = pivotIdx;
+      let store = left;
+      for (let i = left; i < right; i++) {
+        if (compareShadowCandidate(indices[i], pivotIdx) < 0) {
+          const tmp = indices[store];
+          indices[store] = indices[i];
+          indices[i] = tmp;
+          store++;
+        }
+      }
+      indices[right] = indices[store];
+      indices[store] = pivotIdx;
+      if (store === k) return;
+      if (store < k) left = store + 1;
+      else right = store - 1;
+    }
+  }
+
+  function hasAnyEquipment(eq: EquippedMap): boolean {
+    for (const k in eq) {
+      if (eq[k as keyof EquippedMap]) return true;
+    }
+    return false;
+  }
 
   function syncEnemyBucket(en: Actor) {
     const nextB = bucketOf(en.z);
@@ -196,56 +763,30 @@ export function createActorFactory(
     xp?: number;
     friendly?: boolean;
     registerBucket?: boolean;
+    isLeader?: boolean;
+    isStressMob?: boolean;
   }): Actor {
     const def = CREATURES[options.kind];
     const spec = def.sheet;
-    const mat = spriteMaterial(options.name, spec.url);
     const isPlayer = options.name === "Player";
     let actorSheet: ActorSheet | null = null;
-    if (options.kind === "human") {
-      if (isPlayer) {
-        actorSheet = new ActorSheet(options.name, HUMAN_ATLAS_URL);
-        mat.diffuseTexture = actorSheet.texture;
-      } else {
-        mat.diffuseTexture = textures.baseHumanTex;
-      }
-    } else {
-      mat.diffuseTexture = textures.sharedMobTex[options.kind]!;
-    }
-    mat.disableLighting = true;
-    mat.emissiveColor = new Color3(1, 1, 1);
-    const mesh = upright(options.name, spec.cardSize, 0, mat);
-    mesh.receiveShadows = false;
-    cast(mesh);
-    const baseUV = mesh.getVerticesData(VertexBuffer.UVKind)!;
-    mesh.setVerticesData(VertexBuffer.UVKind, baseUV, true);
-    const bar = MeshBuilder.CreatePlane(options.name + " HP", { width: 26, height: 5 }, scene);
-    const fill = MeshBuilder.CreatePlane(options.name + " health", { width: 24, height: 3 }, scene);
-    const barColor = isPlayer ? "#67dc72" : def.barColor;
-    for (const [part, color] of [
-      [bar, "#141611"],
-      [fill, barColor],
-    ] as const) {
-      part.material = getHpBarMat(color);
-      part.isPickable = false;
+    if (options.kind === "human" && isPlayer) {
+      actorSheet = new ActorSheet(options.name, HUMAN_ATLAS_URL);
+      heroMat.diffuseTexture = actorSheet.texture;
+      heroMat.diffuseTexture.hasAlpha = true;
     }
     const equipped = options.equipped ?? {};
     const equipStats = sumEquipmentStats(equipped);
     const maxHp = (options.baseHp ?? 100) + equipStats.hp;
     const x = Math.max(40, Math.min(600, road(options.row) + (options.offsetX ?? 0)));
     const actor: Actor = {
+      uid: nextActorUid++,
       name: options.name,
       kind: options.kind,
       spec,
-      mat,
       sheet: actorSheet,
       equipped,
       equipStats,
-      mesh,
-      bar,
-      fill,
-      baseUV,
-      uvBuf: new Float32Array(baseUV.length),
       cell: -1,
       spawnRow: options.row,
       provokedUntil: 0,
@@ -274,22 +815,16 @@ export function createActorFactory(
       wanderNext: 1.5 + Math.random() * 5,
       wandering: false,
       friendly: Boolean(options.friendly ?? def.friendly),
+      ...(options.isLeader ? { isLeader: true } : {}),
+      ...(options.isStressMob ? { isStressMob: true } : {}),
     };
     if (options.registerBucket) {
-      actor.mesh.setEnabled(false);
-      actor.bar.setEnabled(false);
-      actor.fill.setEnabled(false);
       syncEnemyBucket(actor);
     }
     return actor;
   }
 
   function disableOffscreenEnemy(a: Actor, releaseSheet = false) {
-    if (a.mesh.isEnabled()) {
-      a.mesh.setEnabled(false);
-      a.bar.setEnabled(false);
-      a.fill.setEnabled(false);
-    }
     enabledEnemies.delete(a);
     if (releaseSheet && a.kind === "human" && !a.sheet) {
       npcSheetPool.release(a);
@@ -297,15 +832,11 @@ export function createActorFactory(
   }
 
   function disposeActor(a: Actor) {
+    a.disposed = true;
     removeEnemyBucket(a);
     if (a.kind === "human" && !a.sheet) {
       npcSheetPool.release(a);
     }
-    uncast(a.mesh);
-    a.mesh.dispose();
-    a.bar.dispose();
-    a.fill.dispose();
-    a.mat.dispose();
     a.sheet?.dispose();
   }
 
@@ -330,8 +861,14 @@ export function createActorFactory(
     return true;
   }
 
+  function beginActorFrame(): void {
+    bufCount = 0;
+    frameDirty = true;
+    drawFrameStamp++;
+  }
+
   function draw(a: Actor, t: number, state: RunState, dtStep = 0) {
-    const x = a.x;
+    if (a.disposed) return;
     const z = a.z;
     const clip = a.spec.clips[a.action];
     if (a.action === "move" && dtStep > 0) {
@@ -340,76 +877,293 @@ export function createActorFactory(
     const dzScreen = Math.abs(z - state.lastCamZ) * Math.SQRT1_2;
     const orthoTop = camera.orthoTop ?? 340;
     const isPooledHuman = a.kind === "human" && !a.sheet;
-    if (isPooledHuman) {
-      if (dzScreen <= orthoTop + 360) {
-        void npcSheetPool.acquire(a);
-      } else if (dzScreen > orthoTop + 420) {
-        npcSheetPool.release(a);
-      }
+    if (isPooledHuman && dzScreen > orthoTop + 420) {
+      npcSheetPool.release(a);
     }
 
     const inView = a === state.hero || dzScreen <= orthoTop + 260;
     if (!inView) {
-      if (a.mesh.isEnabled()) {
-        a.mesh.setEnabled(false);
-        a.bar.setEnabled(false);
-        a.fill.setEnabled(false);
-      }
       if (a.zBucket !== undefined) enabledEnemies.delete(a);
       return;
     }
-    if (!a.mesh.isEnabled()) {
-      a.mesh.setEnabled(true);
-    }
     if (a.zBucket !== undefined) enabledEnemies.add(a);
-    a.mesh.isVisible = a.hp > 0 || a.kind !== "chicken";
+    if (a.hp <= 0 && a.kind === "chicken") return;
+
     const step = a.action === "move" ? Math.floor(a.animPhase) : Math.floor((t - a.start) * clip.fps);
     const column = clip.column + (a.hp > 0 ? step % clip.count : Math.min(step, clip.count - 1));
-    const row = DIRECTIONS.indexOf(a.dir as (typeof DIRECTIONS)[number]);
-    const safeRow = row >= 0 ? row : 2;
-    const cell = safeRow * a.spec.cols + column;
-    if (cell !== a.cell) {
-      const uv = a.uvBuf;
-      const base = a.baseUV;
-      const cols = a.spec.cols;
-      for (let i = 0; i < base.length; i++) {
-        uv[i] = i % 2 ? (7 - safeRow + base[i]) / 8 : (column + base[i]) / cols;
+    const row = DIR_ROW_MAP[a.dir];
+    const safeRow = row !== undefined ? row : 2;
+    a.cell = safeRow * a.spec.cols + column;
+
+    pendingState = state;
+    frameDirty = true;
+
+    let slot = actorFrameIndex.get(a);
+    let idx: number;
+    if (slot && slot.stamp === drawFrameStamp) {
+      idx = slot.idx;
+    } else {
+      if (bufCount >= bufCap) growRenderBuf(bufCount + 1);
+      idx = bufCount++;
+      if (slot) {
+        slot.stamp = drawFrameStamp;
+        slot.idx = idx;
+      } else {
+        actorFrameIndex.set(a, { stamp: drawFrameStamp, idx });
       }
-      a.mesh.updateVerticesData(VertexBuffer.UVKind, uv);
-      a.cell = cell;
     }
-    const y = height(x, z);
-    fireTint(a.mat.emissiveColor, x, z);
-    if (t < a.hitFlashUntil) {
-      a.mat.emissiveColor.r = Math.min(1, a.mat.emissiveColor.r + 0.55);
-      a.mat.emissiveColor.g *= 0.45;
-      a.mat.emissiveColor.b *= 0.42;
+    bufActors[idx] = a;
+    bufCol[idx] = column;
+    bufRow[idx] = safeRow;
+    bufTime[idx] = t;
+  }
+
+  function commitActorFrame(state: RunState): void {
+    const n = bufCount;
+
+    heroPair.vis.begin();
+    heroPair.shad.begin();
+    baseHumanPair.vis.begin();
+    baseHumanPair.shad.begin();
+    for (let i = 0; i < humanSlotPairs.length; i++) {
+      humanSlotPairs[i].vis.begin();
+      humanSlotPairs[i].shad.begin();
     }
-    // Never set mesh.visibility < 1 on alpha-cutout actor cards (Babylon switches visibility < 1 into alpha-blend without
-    // alphaCutOff, flashing the transparent 96x96 quad background as a semi-transparent black square). Use emissive shimmer instead.
-    if (a.mesh.visibility !== 1) a.mesh.visibility = 1;
-    if (a === state.hero && hasBuff(state, "invuln")) {
-      const shimmer = 0.22 + 0.22 * Math.sin(t * 18);
-      a.mat.emissiveColor.r = Math.min(1, a.mat.emissiveColor.r + shimmer);
-      a.mat.emissiveColor.g = Math.min(1, a.mat.emissiveColor.g + shimmer * 0.92);
-      a.mat.emissiveColor.b = Math.min(1, a.mat.emissiveColor.b + shimmer * 0.65);
+    for (let i = 0; i < SHARED_MOB_KINDS.length; i++) {
+      const pair = mobPairs[SHARED_MOB_KINDS[i]];
+      pair.vis.begin();
+      pair.shad.begin();
     }
-    const extraLift =
-      a.action === "death" ? (a.spec.deathLiftY ?? 0) : a.action === "attack2" ? (a.spec.atk2LiftY ?? 0) : 0;
-    a.mesh.position.set(x, y + a.spec.footY + extraLift, z);
-    const showBar = !a.friendly && a.hp > 0;
-    if (a.bar.isEnabled() !== showBar) {
-      a.bar.setEnabled(showBar);
-      a.fill.setEnabled(showBar);
+    contactShadowBatch.begin();
+    hpBarBatch.begin();
+
+    const hero = state.hero;
+    const heroX = hero.x;
+    const heroZ = hero.z;
+    const priorityTarget = state.priorityTarget;
+    const heroInvuln = hasBuff(state, "invuln");
+
+    let visibleMobs = 0;
+    let visibleHumans = 0;
+    let dressedHumans = 0;
+    let leader1: Actor | null = null;
+    let leader2: Actor | null = null;
+    let leader1Score = -Infinity;
+    let leader2Score = -Infinity;
+
+    let mandatoryCasters = 0;
+    let enemyCasterCount = 0;
+
+    for (let i = 0; i < n; i++) {
+      const a = bufActors[i];
+      const isHero = a === hero;
+      const isTrader = a === state.goblinTrader || a === state.traderMule;
+
+      if (!isHero && !a.friendly && a.hp > 0) {
+        visibleMobs++;
+      }
+      if (!isHero && a.kind === "human" && !a.sheet) {
+        if (a.hp > 0) visibleHumans++;
+        if (hasAnyEquipment(a.equipped)) {
+          dressedHumans++;
+          const score =
+            (a === priorityTarget ? 1000 : 0) +
+            (a.isLeader ? 500 : 0) +
+            a.danger -
+            a.uid * 1e-6;
+          if (score > leader1Score) {
+            leader2 = leader1;
+            leader2Score = leader1Score;
+            leader1 = a;
+            leader1Score = score;
+          } else if (score > leader2Score) {
+            leader2 = a;
+            leader2Score = score;
+          }
+        }
+      }
+
+      if (isHero || isTrader) {
+        bufSunShadow[i] = 1;
+        mandatoryCasters++;
+      } else {
+        bufSunShadow[i] = 0;
+        const dx = a.x - heroX;
+        const dz = (a.z - heroZ) * Math.SQRT1_2;
+        bufDistSq[i] = dx * dx + dz * dz;
+        enemyIdxBuf[enemyCasterCount++] = i;
+      }
     }
-    if (showBar) {
-      a.bar.position.set(x, y + a.spec.barY, z - 0.8);
-      a.fill.position.copyFrom(a.bar.position);
-      a.fill.position.z -= 0.1;
-      a.fill.scaling.x = Math.max(0, a.hp / a.maxHp);
-      a.fill.position.x -= 12 * (1 - a.fill.scaling.x);
-      a.bar.isVisible = a.fill.isVisible = true;
+
+    const hordeMode = dressedHumans > npcSheetPool.maxSlots;
+    const enemyShadowBudget = Math.max(0, MAX_ACTOR_SUN_SHADOWS - mandatoryCasters);
+    if (enemyCasterCount <= enemyShadowBudget) {
+      for (let j = 0; j < enemyCasterCount; j++) {
+        bufSunShadow[enemyIdxBuf[j]] = 1;
+      }
+    } else if (enemyShadowBudget > 0) {
+      selectNearestK(enemyIdxBuf, enemyCasterCount, enemyShadowBudget);
+      for (let j = 0; j < enemyShadowBudget; j++) {
+        bufSunShadow[enemyIdxBuf[j]] = 1;
+      }
     }
+
+    let sunShadowCasters = 0;
+    let contactShadows = 0;
+    let hpBars = 0;
+
+    for (let i = 0; i < n; i++) {
+      const a = bufActors[i];
+      const t = bufTime[i];
+      const col = bufCol[i];
+      const safeRow = bufRow[i];
+      const spec = a.spec;
+      const x = a.x;
+      const z = a.z;
+      const y = height(x, z);
+
+      const tie01 = (a.uid * 0.6180339) % 1;
+      const zTie = z + tie01 * 0.04;
+      const halfW = spec.cardSize * 0.5;
+      const halfH = halfW * Math.SQRT2;
+      const extraLift =
+        a.action === "death" ? (spec.deathLiftY ?? 0) : a.action === "attack2" ? (spec.atk2LiftY ?? 0) : 0;
+      const centerY = y + spec.footY + extraLift;
+      const x0 = x - halfW;
+      const x1 = x + halfW;
+      const y0 = centerY - halfH;
+      const y1 = centerY + halfH;
+
+      const invCols = 1 / spec.cols;
+      const u0 = col * invCols;
+      const u1 = (col + 1) * invCols;
+      const vBot = (7 - safeRow) * 0.125;
+      const vTop = (8 - safeRow) * 0.125;
+
+      fireTint(scratchTint, x, z);
+      let r = scratchTint.r;
+      let g = scratchTint.g;
+      let b = scratchTint.b;
+      if (t < a.hitFlashUntil) {
+        r = Math.min(1.35, r + 0.55);
+        g *= 0.45;
+        b *= 0.42;
+      }
+      if (a === hero && heroInvuln) {
+        const shimmer = 0.22 + 0.22 * Math.sin(t * 18);
+        r = Math.min(1.35, r + shimmer);
+        g = Math.min(1.25, g + shimmer * 0.92);
+        b = Math.min(1.15, b + shimmer * 0.65);
+      }
+
+      let pair: BatchPair;
+      if (a.sheet) {
+        pair = heroPair;
+      } else if (a.kind === "human") {
+        const isLeader = a === leader1 || a === leader2;
+        const slotIdx = npcSheetPool.resolveSheetSlot(a, hordeMode, isLeader);
+        pair = slotIdx >= 0 ? humanSlotPairs[slotIdx] : baseHumanPair;
+      } else {
+        pair = mobPairs[a.kind];
+      }
+
+      pair.vis.pushUpright(x0, x1, y0, y1, zTie, u0, u1, vBot, vTop, r, g, b);
+
+      if (bufSunShadow[i] === 1) {
+        pair.shad.pushShadowUpright(x0, x1, y0, y1, zTie, u0, u1, vBot, vTop);
+        sunShadowCasters++;
+      } else {
+        const csHalfW = spec.cardSize * 0.22;
+        const csHalfZ = spec.cardSize * 0.11 * Math.SQRT2;
+        const csCenterZ = z + csHalfZ * 0.22;
+        const csY = y + 0.08 + tie01 * 0.015;
+        contactShadowBatch.pushFlatOval(
+          x - csHalfW,
+          x + csHalfW,
+          csY,
+          csCenterZ - csHalfZ,
+          csCenterZ + csHalfZ
+        );
+        contactShadows++;
+      }
+
+      const isHero = a === hero;
+      const showBar =
+        a.hp > 0 &&
+        (isHero || (!a.friendly && (a.hp < a.maxHp || a === priorityTarget || Boolean(a.isLeader))));
+      if (showBar) {
+        hpBars++;
+        const barCenterY = y + spec.barY;
+        // Disjoint depth buckets (step 0.14 > 0.09 gap) prevent fill/bg Z-fighting even on 16-bit mobile depth buffers.
+        const barBucketOff = (a.uid & 15) * 0.14;
+        const zBar = z - 0.8 - barBucketOff;
+        const zFill = zBar - 0.09;
+        hpBarBatch.pushColorRect(
+          x - 13,
+          x + 13,
+          barCenterY - 2.5,
+          barCenterY + 2.5,
+          zBar,
+          HP_BG_RGB.r,
+          HP_BG_RGB.g,
+          HP_BG_RGB.b
+        );
+        const ratio = Math.max(0, Math.min(1, a.hp / Math.max(1, a.maxHp)));
+        if (ratio > 0) {
+          const fillRgb = isHero ? HERO_BAR_RGB : MOB_BAR_RGB[a.kind];
+          hpBarBatch.pushColorRect(
+            x - 12,
+            x - 12 + 24 * ratio,
+            barCenterY - 1.5,
+            barCenterY + 1.5,
+            zFill,
+            fillRgb.r,
+            fillRgb.g,
+            fillRgb.b
+          );
+        }
+      }
+    }
+
+    heroPair.vis.commit();
+    heroPair.shad.commit();
+    baseHumanPair.vis.commit();
+    baseHumanPair.shad.commit();
+    for (let i = 0; i < humanSlotPairs.length; i++) {
+      humanSlotPairs[i].vis.commit();
+      humanSlotPairs[i].shad.commit();
+    }
+    for (let i = 0; i < SHARED_MOB_KINDS.length; i++) {
+      const pair = mobPairs[SHARED_MOB_KINDS[i]];
+      pair.vis.commit();
+      pair.shad.commit();
+    }
+    contactShadowBatch.commit();
+    hpBarBatch.commit();
+
+    hordeStats.visibleMobs = visibleMobs;
+    hordeStats.visibleHumans = visibleHumans;
+    hordeStats.sunShadowCasters = sunShadowCasters;
+    hordeStats.contactShadows = contactShadows;
+    hordeStats.hpBars = hpBars;
+
+    for (let i = 0; i < n; i++) {
+      (bufActors as (Actor | undefined)[])[i] = undefined;
+    }
+    bufCount = 0;
+    frameDirty = false;
+    drawFrameStamp++;
+  }
+
+  // Fallback flush if any caller (e.g. startup shader pre-warm) invokes `draw(...)` followed directly by `scene.render()`.
+  scene.onBeforeRenderObservable.add(() => {
+    if (frameDirty && pendingState) {
+      commitActorFrame(pendingState);
+    }
+  });
+
+  function getHordeStats(): Readonly<HordeStats> {
+    return hordeStats;
   }
 
   return {
@@ -424,6 +1178,9 @@ export function createActorFactory(
     pose,
     move,
     draw,
+    beginActorFrame,
+    commitActorFrame,
+    getHordeStats,
   };
 }
 
@@ -447,7 +1204,14 @@ export function createSpawnerSystem(
     pose,
     move,
     draw,
+    beginActorFrame,
+    commitActorFrame: factoryCommitActorFrame,
+    getHordeStats,
   } = actorFactory;
+
+  function commitActorFrame(s: RunState = state): void {
+    factoryCommitActorFrame(s);
+  }
 
   let visitStamp = 1;
   const visitedActors = new WeakMap<Actor, number>();
@@ -711,17 +1475,208 @@ export function createSpawnerSystem(
     else if (en.kind === "human") npcSheetPool.refreshIfOwned(en);
   }
 
+  function clearActorTargetRefs(en: Actor) {
+    if (state.priorityTarget === en) state.priorityTarget = null;
+    if (state.pendingSpecial?.target === en) state.pendingSpecial = null;
+    if (state.bowShot?.target === en) state.bowShot = null;
+  }
+
+  /** Dispose all Dev Horde Stress Test mobs (`isStressMob`) while preserving base `ENCOUNTER_SLOTS` order. */
+  function clearStressMobs(): void {
+    const { enemies } = state;
+    let write = 0;
+    for (let read = 0; read < enemies.length; read++) {
+      const en = enemies[read];
+      if (en.isStressMob) {
+        clearActorTargetRefs(en);
+        disposeActor(en);
+      } else {
+        enemies[write++] = en;
+      }
+    }
+    enemies.length = write;
+  }
+
+  function pickStressMobKind(): MobKind {
+    const r = Math.random();
+    if (r < 0.38) return "human";
+    if (r < 0.52) return "wolf";
+    if (r < 0.64) return "slime";
+    if (r < 0.75) return "spider";
+    if (r < 0.85) return "boar";
+    if (r < 0.92) return "shroom";
+    if (r < 0.97) return "chicken";
+    return "bear";
+  }
+
+  /**
+   * Spawn or top-up an active mixed horde around `state.hero` (`110..560 px` north & flanks)
+   * for the Dev `60 / 150 Mobs + Bullet Wave` Stress Test (~38% dressed Human Bandits across varied gear tiers
+   * + ~62% Wolves, Slimes, Spiders, Boars, Bears, Shrooms, Chickens, tagging 2 large Bandits/Bears `isLeader = true`).
+   */
+  function spawnHordeStressWave(targetCount: number): { totalActive: number; spawned: number } {
+    const want = Math.max(1, Math.min(240, Math.round(targetCount)));
+    const { hero, enemies, time } = state;
+
+    // 1) Purge dead or far-drifted stress mobs so repeated wave taps produce a fresh live horde around the Bot.
+    let write = 0;
+    for (let read = 0; read < enemies.length; read++) {
+      const en = enemies[read];
+      if (en.isStressMob && (en.hp <= 0 || distTo(hero, en) > 760)) {
+        clearActorTargetRefs(en);
+        disposeActor(en);
+      } else {
+        enemies[write++] = en;
+      }
+    }
+    enemies.length = write;
+
+    // 2) Count living active enemies currently near the Bot.
+    let activeNearby = 0;
+    let activeLeaders = 0;
+    for (let i = 0; i < enemies.length; i++) {
+      const en = enemies[i];
+      if (en.hp <= 0 || en.friendly) continue;
+      if (distTo(hero, en) <= 680) {
+        activeNearby++;
+        if (en.isLeader) activeLeaders++;
+      }
+    }
+
+    // 3) If stepping down (e.g. 150 -> 60), trim excess non-leader stress mobs first so totalActive matches targetCount.
+    if (activeNearby > want) {
+      let toTrim = activeNearby - want;
+      for (const trimLeaders of [false, true]) {
+        if (toTrim <= 0) break;
+        for (let i = enemies.length - 1; i >= 0 && toTrim > 0; i--) {
+          const en = enemies[i];
+          if (!en.isStressMob || en.hp <= 0) continue;
+          if (!trimLeaders && en.isLeader) continue;
+          if (distTo(hero, en) <= 680) {
+            clearActorTargetRefs(en);
+            disposeActor(en);
+            enemies[i] = null as unknown as Actor;
+            activeNearby--;
+            toTrim--;
+          }
+        }
+      }
+      let compact = 0;
+      for (let i = 0; i < enemies.length; i++) {
+        if (enemies[i]) enemies[compact++] = enemies[i];
+      }
+      enemies.length = compact;
+      return { totalActive: activeNearby, spawned: 0 };
+    }
+
+    const need = want - activeNearby;
+    if (need <= 0) {
+      return { totalActive: activeNearby, spawned: 0 };
+    }
+
+    const wantLeaders = want >= 4 ? Math.max(0, 2 - activeLeaders) : 0;
+    let leadersSpawned = 0;
+
+    for (let i = 0; i < need; i++) {
+      const isLeader = leadersSpawned < wantLeaders;
+      let kind: MobKind;
+      if (isLeader) {
+        kind = leadersSpawned === 0 ? "human" : Math.random() < 0.55 ? "bear" : "human";
+        leadersSpawned++;
+      } else {
+        kind = pickStressMobKind();
+      }
+
+      const tierHint = isLeader ? 0.96 : 0.1 + ((i * 0.381966 + Math.random() * 0.18) % 0.88);
+      const st = rollCreatureStats(kind, tierHint);
+      const equipped: EquippedMap = kind === "human" ? rollNpcEquipment(isLeader ? 0.96 : tierHint) : {};
+      if (kind === "human" && isLeader) {
+        const wId = STRESS_LEADER_WEAPONS[Math.floor(Math.random() * STRESS_LEADER_WEAPONS.length)];
+        equipped.weapon1 = wId;
+        if (ITEMS[wId]?.twoHanded) delete equipped.weapon2;
+        if (!equipped.chest) equipped.chest = "cloth-chest-3";
+        if (!equipped.head) equipped.head = "cloth-head-3";
+        if (!equipped.shoulders) equipped.shoulders = "cloth-shoulders-2";
+      }
+
+      // Distribute across 110..560 px north & flanks around `hero` using golden-angle arc so mobs surround cleanly.
+      const u = (i + 0.5) / need;
+      const rad = 112 + Math.min(448, (u * 0.78 + Math.random() * 0.22) * 448);
+      const phi = ((i * 2.39996323) % (Math.PI * 1.52)) - Math.PI * 0.76;
+      let dx = Math.sin(phi) * rad;
+      let dzScreen = Math.cos(phi) * rad;
+      if (hero.x + dx < 34 || hero.x + dx > 606) dx = -dx;
+      const wx = Math.max(30, Math.min(610, hero.x + dx + (Math.random() - 0.5) * 16));
+      if (hero.z + dzScreen * Math.SQRT2 > maxWorldZ - 48) {
+        dzScreen = -Math.max(115, Math.abs(dzScreen));
+      }
+      let wz = Math.max(36, Math.min(maxWorldZ - 36, hero.z + dzScreen * Math.SQRT2));
+      const dHero = Math.hypot(wx - hero.x, (wz - hero.z) * Math.SQRT1_2);
+      if (dHero < 110) {
+        const pushDir = hero.z + 165 < maxWorldZ - 36 ? 1 : -1;
+        const needDzScreen = Math.sqrt(Math.max(4, 112 * 112 - (wx - hero.x) * (wx - hero.x)));
+        wz = Math.max(36, Math.min(maxWorldZ - 36, hero.z + pushDir * needDzScreen * Math.SQRT2));
+      }
+
+      const spawnRow = Math.round(3648 - wz * Math.SQRT1_2);
+      const offsetX = Math.round(wx - road(spawnRow));
+      const baseHp = isLeader ? Math.round(st.baseHp * (kind === "bear" ? 1.35 : 2.1)) : st.baseHp;
+      const label = isLeader
+        ? kind === "bear"
+          ? "Alpha Bear"
+          : leadersSpawned === 1
+            ? "Bandit Warlord"
+            : "Bandit Captain"
+        : `${MOB_NAMES[kind]} ${enemies.length + 1}`;
+
+      const actor = makeActor({
+        name: label,
+        kind,
+        row: spawnRow,
+        offsetX,
+        equipped,
+        danger: isLeader ? 0.98 : st.strength,
+        baseHp,
+        baseDmg: isLeader ? Math.round(st.baseDmg * 1.25) : st.baseDmg,
+        speed: st.speed,
+        aggro: kind === "chicken" ? 90 : Math.max(st.aggro, 480),
+        xp: isLeader ? 3 : i % 8 === 0 ? 1 : 0,
+        registerBucket: true,
+        isLeader,
+        isStressMob: true,
+      });
+      actor.x = wx;
+      actor.z = wz;
+      actor.wanderX = wx;
+      actor.wanderZ = wz;
+      syncEnemyBucket(actor);
+      actor.dir = face(hero.x - wx, hero.z - wz);
+      actor.animPhase = Math.random() * 6;
+      actor.start = time - Math.random() * 0.4;
+      actor.next = time + Math.random() * 0.35;
+      if (kind !== "chicken") {
+        actor.provokedUntil = time + 45;
+      }
+      enemies.push(actor);
+    }
+
+    return { totalActive: activeNearby + need, spawned: need };
+  }
+
   function respawnAllEnemies(currentStretch: number) {
+    clearStressMobs();
     const { enemies } = state;
     while (enemies.length > ENCOUNTER_SLOTS.length) {
       const extra = enemies.pop()!;
-      if (state.priorityTarget === extra) state.priorityTarget = null;
+      clearActorTargetRefs(extra);
       disposeActor(extra);
     }
 
     enemies.forEach((e, i) => {
       const zoneHint = i / (ENCOUNTER_SLOTS.length - 1);
       const st = rollCreatureStats(e.kind, zoneHint);
+      e.isLeader = false;
+      e.isStressMob = false;
       e.danger = st.strength;
       e.baseHp = st.baseHp;
       e.baseDmg = st.baseDmg;
@@ -807,18 +1762,6 @@ export function createSpawnerSystem(
     }
   }
 
-  const goldDropMatCache = new Map<string, StandardMaterial>();
-  function getGoldDropMat(file: string): StandardMaterial {
-    let m = goldDropMatCache.get(file);
-    if (!m) {
-      m = spriteMaterial("Dropped gold " + file, file);
-      m.disableLighting = true;
-      m.emissiveColor = Color3.White();
-      goldDropMatCache.set(file, m);
-    }
-    return m;
-  }
-
   const itemDropMatCache = new Map<string, StandardMaterial>();
   function getItemDropMat(itemId: string): StandardMaterial {
     const item = ITEMS[itemId];
@@ -852,20 +1795,33 @@ export function createSpawnerSystem(
     return m;
   }
 
-  const chestDropMatCache = new Map<string, StandardMaterial>();
-  function getChestDropMat(chestId: string): StandardMaterial {
-    let m = chestDropMatCache.get(chestId);
-    if (!m) {
-      m = spriteMaterial("Dropped " + chestId, CHESTS[chestId].frames[0]);
-      m.diffuseTexture = textures.chestTextures[chestId][0];
-      m.disableLighting = true;
-      m.emissiveColor = new Color3(1, 0.98, 0.9);
-      chestDropMatCache.set(chestId, m);
-    }
-    return m;
-  }
+  // 1-draw-call ContainerBatch + <=12 SHADOW_ONLY twin batch for all visible ChestDrops, Loot Bags, and GoldDrops.
+  const MAX_CONTAINER_SHADOWS = 12;
+  const MAX_CONTAINER_AURAS = 10;
+  const MAX_ITEM_GLINT_EMITTERS = 8;
 
-  // Shared 1-draw-call instanced golden/yellow bubble + vertical shimmer aura for dropped Chests & Loot Bags.
+  const containerMat = new StandardMaterial("ContainerDropBatchMat", scene);
+  containerMat.diffuseTexture = textures.containerAtlas;
+  containerMat.diffuseTexture.hasAlpha = true;
+  containerMat.alphaCutOff = 0.45;
+  containerMat.disableLighting = true;
+  containerMat.emissiveColor = Color3.White();
+  containerMat.specularColor = Color3.Black();
+  containerMat.backFaceCulling = false;
+  containerMat.twoSidedLighting = true;
+  attachWorldFog(containerMat);
+
+  const containerBatch = createActorQuadBatch("ContainerBatch", containerMat, false, true, 32, false);
+  const containerShadowBatch = createActorQuadBatch(
+    "ContainerBatch_Shadow",
+    containerMat,
+    true,
+    false,
+    16,
+    false
+  );
+
+  // Shared 1-draw-call LootAuraBatch (golden/yellow bubble + vertical shimmer aura, capped to <= 10 nearest containers).
   const lootAuraTex = new DynamicTexture(
     "LootBubbleAuraTex",
     { width: 64, height: 80 },
@@ -932,28 +1888,25 @@ export function createSpawnerSystem(
   lootAuraMat.disableLighting = true;
   lootAuraMat.disableDepthWrite = true;
   lootAuraMat.backFaceCulling = false;
-  lootAuraMat.emissiveColor = new Color3(1, 0.9, 0.38);
+  lootAuraMat.emissiveColor = Color3.White();
 
-  const lootAuraSource = MeshBuilder.CreatePlane("LootBubbleAuraSrc", { width: 1, height: 1.25 }, scene);
-  // Anchor local (0, 0, 0) directly at bubble center (32, 50) so pulsing scales symmetrically around the container.
-  lootAuraSource.bakeTransformIntoVertices(Matrix.Translation(0, 0.15625, 0));
-  lootAuraSource.scaling.y = 1 / Math.SQRT1_2;
-  lootAuraSource.material = lootAuraMat;
-  lootAuraSource.isPickable = false;
-  lootAuraSource.receiveShadows = false;
-  lootAuraSource.isVisible = false;
+  const lootAuraBatch = createActorQuadBatch("LootAuraBatch", lootAuraMat, false, true, 16, true);
+
+  let nextDropUid = 1;
 
   type GoldDrop = {
+    uid: number;
     kind: "gold";
     x: number;
     z: number;
+    baseY: number;
     zBucket: number;
     value: number;
-    mesh: ReturnType<typeof upright>;
-    shine: ParticleSystem;
-    baseRate: number;
+    pileIdx: number;
+    size: number;
   };
   type ItemDrop = {
+    uid: number;
     kind: "item";
     x: number;
     z: number;
@@ -966,19 +1919,21 @@ export function createSpawnerSystem(
     activeGuardUntil: number;
   };
   type ChestDrop = {
+    uid: number;
     kind: "chest";
     x: number;
     z: number;
     baseY: number;
     zBucket: number;
     chestId: string;
-    mesh: ReturnType<typeof upright>;
-    aura: InstancedMesh;
+    maxStar: 0 | 1 | 2 | 3;
+    totalGold: number;
     auraBaseW: number;
     phase: number;
     guardUntil: number;
     activeGuardUntil: number;
-    parcel?: ContainerParcel;
+    parcels: ContainerParcel[];
+    unqueuedCount: number;
     botAutoCollect: boolean;
   };
   type AnyDrop = GoldDrop | ItemDrop | ChestDrop;
@@ -989,13 +1944,69 @@ export function createSpawnerSystem(
     addGold: (delta: number) => void;
     updateBagLabel: () => void;
     showToast: (text: string, duration?: number, iconUrl?: string) => void;
-    showLootToast: (iconUrl: string, duration?: number) => void;
+    showLootToast: (iconUrl: string, duration?: number, qty?: number) => void;
   };
 
   const allDrops: AnyDrop[] = [];
   const dropBuckets: AnyDrop[][] = [];
   const enabledDrops = new Set<AnyDrop>();
   let nextBagFullToastAt = 0;
+
+  // Zero-GC buffers for nearest-12 container shadow selection & nearest-10 golden bubble aura selection.
+  let visChestsCap = 64;
+  const visChests: ChestDrop[] = new Array(visChestsCap);
+  let visChestDistSq = new Float32Array(visChestsCap);
+  let visChestOrder = new Int32Array(visChestsCap);
+  let visChestShadowFlag = new Uint8Array(visChestsCap);
+  let visChestAuraFlag = new Uint8Array(visChestsCap);
+
+  function growVisChestsBuf(need: number) {
+    while (visChestsCap < need) visChestsCap *= 2;
+    const nd = new Float32Array(visChestsCap); nd.set(visChestDistSq); visChestDistSq = nd;
+    const no = new Int32Array(visChestsCap); no.set(visChestOrder); visChestOrder = no;
+    const ns = new Uint8Array(visChestsCap); ns.set(visChestShadowFlag); visChestShadowFlag = ns;
+    const na = new Uint8Array(visChestsCap); na.set(visChestAuraFlag); visChestAuraFlag = na;
+  }
+
+  function compareVisChestDist(idxA: number, idxB: number): number {
+    const diff = visChestDistSq[idxA] - visChestDistSq[idxB];
+    if (diff !== 0) return diff;
+    return visChests[idxA].uid - visChests[idxB].uid;
+  }
+
+  function selectNearestContainersK(indices: Int32Array, length: number, k: number): void {
+    let left = 0;
+    let right = length - 1;
+    while (left < right) {
+      const mid = (left + right) >>> 1;
+      if (compareVisChestDist(indices[mid], indices[left]) < 0) {
+        const tmp = indices[left]; indices[left] = indices[mid]; indices[mid] = tmp;
+      }
+      if (compareVisChestDist(indices[right], indices[left]) < 0) {
+        const tmp = indices[left]; indices[left] = indices[right]; indices[right] = tmp;
+      }
+      if (compareVisChestDist(indices[right], indices[mid]) < 0) {
+        const tmp = indices[mid]; indices[mid] = indices[right]; indices[right] = tmp;
+      }
+      const pivotIdx = indices[mid];
+      indices[mid] = indices[right];
+      indices[right] = pivotIdx;
+      let store = left;
+      for (let i = left; i < right; i++) {
+        if (compareVisChestDist(indices[i], pivotIdx) < 0) {
+          const tmp = indices[store];
+          indices[store] = indices[i];
+          indices[i] = tmp;
+          store++;
+        }
+      }
+      indices[right] = indices[store];
+      indices[store] = pivotIdx;
+      if (store === k) return;
+      if (store < k) left = store + 1;
+      else right = store - 1;
+    }
+  }
 
   function registerDrop<T extends AnyDrop>(drop: T): T {
     allDrops.push(drop);
@@ -1010,54 +2021,35 @@ export function createSpawnerSystem(
     swapRemove(dropBuckets[drop.zBucket], drop);
     swapRemove(allDrops, drop);
     enabledDrops.delete(drop);
-    if (drop.kind === "chest") {
-      uncast(drop.mesh);
-      drop.aura.dispose();
-      drop.mesh.dispose();
-    } else {
+    if (drop.kind === "item") {
       drop.shine.dispose(false);
       drop.mesh.dispose();
     }
   }
 
   function setDropEnabled(drop: AnyDrop, enabled: boolean) {
-    if (drop.mesh.isEnabled() !== enabled) {
+    if (drop.kind === "item" && drop.mesh.isEnabled() !== enabled) {
       drop.mesh.setEnabled(enabled);
-      if (drop.kind === "chest") {
-        drop.aura.setEnabled(enabled);
-      } else {
-        drop.shine.emitRate = enabled ? drop.baseRate : 0;
-      }
+      drop.shine.emitRate = enabled ? drop.baseRate : 0;
     }
     if (enabled) enabledDrops.add(drop);
     else enabledDrops.delete(drop);
   }
 
   function dropGold(x: number, z: number, value = 1): GoldDrop {
-    const pile = piles[Math.floor(Math.random() * piles.length)];
-    const mat = getGoldDropMat(pile.file);
-    const mesh = upright("Dropped gold", pile.size, pile.size / 2, mat);
-    mesh.position.set(x, height(x, z) + 0.2, z - 0.5);
-    mesh.receiveShadows = false;
-    const shine = new ParticleSystem("Gold glints", 8, scene);
-    shine.particleTexture = vfx.glint;
-    shine.emitter = new V(x, mesh.position.y + 5, z - 2);
-    shine.minEmitBox = new V(-4, -3, 0);
-    shine.maxEmitBox = new V(4, 4, 0);
-    shine.direction1 = shine.direction2 = V.Zero();
-    shine.minEmitPower = shine.maxEmitPower = 0;
-    shine.gravity = V.Zero();
-    shine.minSize = 2;
-    shine.maxSize = 3;
-    shine.minLifeTime = 0.22;
-    shine.maxLifeTime = 0.38;
-    shine.addColorGradient(0, new Color4(1, 0.9, 0.5, 0));
-    shine.addColorGradient(0.35, new Color4(1, 0.97, 0.8, 1));
-    shine.addColorGradient(1, new Color4(1, 0.8, 0.3, 0));
-    shine.emitRate = 3.5;
-    shine.blendMode = ParticleSystem.BLENDMODE_ADD;
-    shine.start();
-    return registerDrop({ kind: "gold", x, z, zBucket: bucketOf(z), value, mesh, shine, baseRate: 3.5 });
+    const pileIdx = Math.floor(Math.random() * Math.max(1, piles.length));
+    const pile = piles[pileIdx];
+    return registerDrop({
+      uid: nextDropUid++,
+      kind: "gold",
+      x,
+      z,
+      baseY: height(x, z) + 0.2,
+      zBucket: bucketOf(z),
+      value,
+      pileIdx,
+      size: pile?.size ?? 16,
+    });
   }
 
   function dropItem(itemId: string, x: number, z: number, guardUntil = 0): ItemDrop {
@@ -1102,6 +2094,7 @@ export function createSpawnerSystem(
     shine.start();
     const activeGuardUntil = guardUntil > 0 ? Math.min(guardUntil, state.time + 0.6) : 0;
     return registerDrop({
+      uid: nextDropUid++,
       kind: "item",
       x,
       z,
@@ -1115,6 +2108,89 @@ export function createSpawnerSystem(
     });
   }
 
+  function findNearbyMergeableContainer(x: number, z: number, isPack: boolean): ChestDrop | null {
+    if (dropBuckets.length === 0) return null;
+    const mergeRadius = enabledDrops.size >= 14 ? 160 : enabledDrops.size >= 8 ? 56 : 32;
+    const radiusZ = mergeRadius * Math.SQRT2 + 12;
+    const b0 = bucketOf(z - radiusZ);
+    const b1 = Math.min(dropBuckets.length - 1, bucketOf(z + radiusZ));
+    let best: ChestDrop | null = null;
+    let bestD = mergeRadius;
+    const now = state.time;
+
+    for (let b = b0; b <= b1; b++) {
+      const bucket = dropBuckets[b];
+      if (!bucket) continue;
+      for (let i = 0; i < bucket.length; i++) {
+        const d = bucket[i];
+        if (d.kind !== "chest") continue;
+        if (d.guardUntil > 0 && now < d.guardUntil) continue;
+        if (isMaterialPack(d.chestId) !== isPack) continue;
+        const dist = Math.hypot(x - d.x, (z - d.z) * Math.SQRT1_2);
+        if (dist <= bestD) {
+          bestD = dist;
+          best = d;
+        }
+      }
+    }
+    return best;
+  }
+
+  function dropChestWithMerge(
+    chestId: string,
+    x: number,
+    z: number,
+    guardUntil = 0,
+    parcel?: ContainerParcel,
+    botAutoCollect = true
+  ): { drop: ChestDrop; merged: boolean } {
+    const isPack = isMaterialPack(chestId);
+    const newStar = (CHESTS[chestId]?.star ?? 0) as 0 | 1 | 2 | 3;
+
+    if (guardUntil <= 0) {
+      const existing = findNearbyMergeableContainer(x, z, isPack);
+      if (existing) {
+        if (parcel) {
+          existing.parcels.push(parcel);
+          existing.totalGold += parcel.gold;
+        } else {
+          existing.unqueuedCount++;
+        }
+        existing.botAutoCollect = existing.botAutoCollect || botAutoCollect;
+        if (newStar > existing.maxStar) existing.maxStar = newStar;
+        const totalUnits = existing.parcels.length + existing.unqueuedCount;
+        const upgradedStar = Math.min(3, existing.maxStar + (totalUnits >= 6 ? 1 : 0)) as 0 | 1 | 2 | 3;
+        existing.chestId = isPack ? `pack-${upgradedStar}` : CHEST_IDS_BY_STAR[upgradedStar];
+        existing.auraBaseW = (isPack ? 58 : 64) + upgradedStar * 5;
+        return { drop: existing, merged: true };
+      }
+    }
+
+    const baseY = height(x, z) + 0.1;
+    const auraBaseW = (isPack ? 58 : 64) + newStar * 5;
+    const phase = (x * 0.13 + z * 0.09) % (Math.PI * 2);
+    const activeGuardUntil = guardUntil > 0 ? Math.min(guardUntil, state.time + 0.6) : 0;
+    const created = registerDrop({
+      uid: nextDropUid++,
+      kind: "chest",
+      x,
+      z,
+      baseY,
+      zBucket: bucketOf(z),
+      chestId,
+      maxStar: newStar,
+      totalGold: parcel?.gold ?? 0,
+      auraBaseW,
+      phase,
+      guardUntil,
+      activeGuardUntil,
+      parcels: parcel ? [parcel] : [],
+      unqueuedCount: parcel ? 0 : 1,
+      botAutoCollect,
+    });
+    return { drop: created, merged: false };
+  }
+
   function dropChest(
     chestId: string,
     x: number,
@@ -1123,57 +2199,26 @@ export function createSpawnerSystem(
     parcel?: ContainerParcel,
     botAutoCollect = true
   ): ChestDrop {
-    const mat = getChestDropMat(chestId);
-    const isPack = isMaterialPack(chestId);
-    const star = CHESTS[chestId]?.star ?? 0;
-    const size = isPack ? 30 : 34;
-    const baseY = height(x, z) + 0.1;
-    const mesh = upright("Dropped " + chestId, size, size / 2, mat);
-    mesh.position.set(x, baseY, z - 0.6);
-    cast(mesh);
-
-    const auraBaseW = (isPack ? 58 : 64) + star * 5;
-    const aura = lootAuraSource.createInstance("LootAura_" + chestId);
-    aura.isPickable = false;
-    aura.receiveShadows = false;
-    aura.position.set(x, baseY + (size * 0.48) / Math.SQRT1_2, z - 0.75);
-    aura.scaling.set(auraBaseW, auraBaseW / Math.SQRT1_2, 1);
-
-    const phase = ((x * 0.13 + z * 0.09) % (Math.PI * 2));
-    const activeGuardUntil = guardUntil > 0 ? Math.min(guardUntil, state.time + 0.6) : 0;
-    return registerDrop({
-      kind: "chest",
-      x,
-      z,
-      baseY,
-      zBucket: bucketOf(z),
-      chestId,
-      mesh,
-      aura,
-      auraBaseW,
-      phase,
-      guardUntil,
-      activeGuardUntil,
-      parcel,
-      botAutoCollect,
-    });
+    return dropChestWithMerge(chestId, x, z, guardUntil, parcel, botAutoCollect).drop;
   }
 
   function clearDrops() {
     nextBagFullToastAt = 0;
     while (allDrops.length) {
       const d = allDrops.pop()!;
-      if (d.kind === "chest") {
-        uncast(d.mesh);
-        d.aura.dispose();
-        d.mesh.dispose();
-      } else {
+      if (d.kind === "item") {
         d.shine.dispose(false);
         d.mesh.dispose();
       }
     }
     dropBuckets.length = 0;
     enabledDrops.clear();
+    containerBatch.begin();
+    containerBatch.commit();
+    containerShadowBatch.begin();
+    containerShadowBatch.commit();
+    lootAuraBatch.begin();
+    lootAuraBatch.commit();
   }
 
   function spawnDropsAroundHero(
@@ -1182,15 +2227,16 @@ export function createSpawnerSystem(
     guardSec: number,
     parcels?: readonly ContainerParcel[]
   ) {
+    const guardUntil = guardSec > 0 ? state.time + guardSec : 0;
     for (let i = 0; i < count; i++) {
       const ang = (i / Math.max(1, count)) * Math.PI * 2 + Math.PI * 0.75;
       const rad = count > 1 ? 24 + (i % 2) * 8 : 24;
       const dx = Math.max(24, Math.min(616, state.hero.x + Math.cos(ang) * rad));
       const dz = Math.max(24, Math.min(maxWorldZ - 24, state.hero.z - Math.abs(Math.sin(ang)) * rad - 8));
       if (CHESTS[itemId]) {
-        dropChest(itemId, dx, dz, state.time + guardSec, parcels?.[i], true);
+        dropChest(itemId, dx, dz, guardUntil, parcels?.[i], true);
       } else {
-        dropItem(itemId, dx, dz, state.time + guardSec);
+        dropItem(itemId, dx, dz, guardUntil);
       }
     }
   }
@@ -1233,14 +2279,7 @@ export function createSpawnerSystem(
 
   function collectDropInstance(
     d: AnyDrop,
-    callbacks: {
-      addBagItem: (id: string, parcel?: ContainerParcel) => boolean;
-      getBagCapacity: () => number;
-      addGold: (delta: number) => void;
-      updateBagLabel: () => void;
-      showToast: (text: string, duration?: number, iconUrl?: string) => void;
-      showLootToast: (iconUrl: string, duration?: number) => void;
-    },
+    callbacks: DropPickupCallbacks,
     withPlayerVfx = false
   ): boolean {
     const { time } = state;
@@ -1272,11 +2311,26 @@ export function createSpawnerSystem(
       }
       return false;
     }
-    if (callbacks.addBagItem(d.chestId, d.parcel)) {
+
+    let addedCount = 0;
+    while (d.parcels.length > 0) {
+      const nextParcel = d.parcels[0];
+      if (!callbacks.addBagItem(d.chestId, nextParcel)) break;
+      d.parcels.shift();
+      d.totalGold = Math.max(0, d.totalGold - nextParcel.gold);
+      addedCount++;
+    }
+    while (d.parcels.length === 0 && d.unqueuedCount > 0) {
+      if (!callbacks.addBagItem(d.chestId, undefined)) break;
+      d.unqueuedCount--;
+      addedCount++;
+    }
+
+    if (addedCount > 0) {
       const cDef = CHESTS[d.chestId];
       sfx.play(cDef.star >= 2 ? "combine_upgrade" : "coin_pickup", cDef.star >= 2 ? 0.7 : 0.9);
       callbacks.updateBagLabel();
-      callbacks.showLootToast(cDef.frames[0], 1.5);
+      callbacks.showLootToast(cDef.frames[0], 1.5, addedCount);
       if (withPlayerVfx) {
         const burstCol =
           cDef.star >= 3
@@ -1286,7 +2340,12 @@ export function createSpawnerSystem(
               : new Color4(1, 0.88, 0.36, 1);
         vfx.spawnBurst(d.x, d.z, burstCol, 12, 12, new Color4(1, 0.97, 0.82, 1));
       }
-      destroyDrop(d);
+      if (d.parcels.length === 0 && d.unqueuedCount <= 0) {
+        destroyDrop(d);
+      } else if (time >= nextBagFullToastAt) {
+        nextBagFullToastAt = time + 4.5;
+        callbacks.showToast(STRINGS.run.bagFull(state.bag.length, callbacks.getBagCapacity()), 1.8);
+      }
       return true;
     }
     if (time >= nextBagFullToastAt) {
@@ -1315,14 +2374,7 @@ export function createSpawnerSystem(
     clientY: number,
     vpRect: DOMRect,
     radiusCssPx: number,
-    callbacks: {
-      addBagItem: (id: string, parcel?: ContainerParcel) => boolean;
-      getBagCapacity: () => number;
-      addGold: (delta: number) => void;
-      updateBagLabel: () => void;
-      showToast: (text: string, duration?: number, iconUrl?: string) => void;
-      showLootToast: (iconUrl: string, duration?: number) => void;
-    }
+    callbacks: DropPickupCallbacks
   ): number {
     if (enabledDrops.size === 0) return 0;
     const { time } = state;
@@ -1352,14 +2404,7 @@ export function createSpawnerSystem(
     y1: number,
     vpRect: DOMRect,
     radiusCssPx: number,
-    callbacks: {
-      addBagItem: (id: string, parcel?: ContainerParcel) => boolean;
-      getBagCapacity: () => number;
-      addGold: (delta: number) => void;
-      updateBagLabel: () => void;
-      showToast: (text: string, duration?: number, iconUrl?: string) => void;
-      showLootToast: (iconUrl: string, duration?: number) => void;
-    }
+    callbacks: DropPickupCallbacks
   ): number {
     if (enabledDrops.size === 0) return 0;
     const { time } = state;
@@ -1390,27 +2435,21 @@ export function createSpawnerSystem(
     return collected;
   }
 
-  function tickDrops(callbacks: {
-    addBagItem: (id: string, parcel?: ContainerParcel) => boolean;
-    getBagCapacity: () => number;
-    addGold: (delta: number) => void;
-    updateBagLabel: () => void;
-    showToast: (text: string, duration?: number, iconUrl?: string) => void;
-    showLootToast: (iconUrl: string, duration?: number) => void;
-  }) {
-    if (allDrops.length === 0) return;
+  function tickDrops(callbacks: DropPickupCallbacks) {
+    containerBatch.begin();
+    containerShadowBatch.begin();
+    lootAuraBatch.begin();
+
+    if (allDrops.length === 0) {
+      containerBatch.commit();
+      containerShadowBatch.commit();
+      lootAuraBatch.commit();
+      return;
+    }
+
     const { hero, time, lastCamZ } = state;
     const dropCullScreen = (camera.orthoTop ?? 340) + 200;
     const dropCullZ = dropCullScreen * Math.SQRT2;
-
-    // Spin visible multi-frame 8-dir chest shared materials (1-frame Material Packs stay steady).
-    const chestSpin = Math.floor(time * 5.5);
-    for (const [cid, cMat] of chestDropMatCache) {
-      const frames = textures.chestTextures[cid];
-      if (!frames || frames.length <= 1) continue;
-      const tex = frames[chestSpin % frames.length];
-      if (tex && cMat.diffuseTexture !== tex) cMat.diffuseTexture = tex;
-    }
 
     // 1) Enable drops inside camera Z-band, disable any previously-enabled drops that scrolled out of view.
     const cb0 = bucketOf(lastCamZ - dropCullZ - 32);
@@ -1427,19 +2466,10 @@ export function createSpawnerSystem(
     for (const d of enabledDrops) {
       if (Math.abs(d.z - lastCamZ) * Math.SQRT1_2 > dropCullScreen) {
         setDropEnabled(d, false);
-      } else if (d.kind === "chest") {
-        const pulse = 1 + Math.sin(time * 4.4 + d.phase) * 0.085;
-        const bob = (0.5 + 0.5 * Math.sin(time * 3.4 + d.phase)) * 1.4;
-        const size = isMaterialPack(d.chestId) ? 30 : 34;
-        d.mesh.position.y = d.baseY + bob;
-        d.aura.position.y = d.baseY + bob + (size * 0.48) / Math.SQRT1_2;
-        const w = d.auraBaseW * pulse;
-        d.aura.scaling.x = w;
-        d.aura.scaling.y = w / Math.SQRT1_2;
       }
     }
 
-    // 2) Check Bot walk-over pickup in the 1–2 Z-buckets overlapping the hero (`O(1)` spatial pickup).
+    // 2) Check Bot walk-over pickup in the 1–2 Z-buckets overlapping the hero (`O(1)` spatial pickup) before batching.
     //    Containers with `botAutoCollect === false` (50% of enemy drops) are ignored by the Bot for active Swipe/Tap play.
     const hb0 = bucketOf(hero.z - 40);
     const hb1 = Math.min(dropBuckets.length - 1, bucketOf(hero.z + 40));
@@ -1458,6 +2488,149 @@ export function createSpawnerSystem(
         collectDropInstance(d, callbacks, false);
       }
     }
+
+    // 3) Assemble 1-draw-call ContainerBatch + <=12 nearest shadow casters + <=10 nearest golden bubble auras.
+    let visChestCount = 0;
+    let itemGlintCount = 0;
+    const heroX = hero.x;
+    const heroZ = hero.z;
+
+    for (const d of enabledDrops) {
+      if (d.kind === "gold") {
+        const uv = textures.pileAtlasUVs[d.pileIdx] ?? textures.pileAtlasUVs[0];
+        if (!uv) continue;
+        const halfW = d.size * 0.5;
+        const y0 = d.baseY;
+        const y1 = y0 + d.size * Math.SQRT2;
+        const zDrop = d.z - 0.5 + ((d.uid * 0.6180339) % 1) * 0.03;
+        containerBatch.pushUpright(
+          d.x - halfW,
+          d.x + halfW,
+          y0,
+          y1,
+          zDrop,
+          uv.u0,
+          uv.u1,
+          uv.vBot,
+          uv.vTop,
+          1,
+          1,
+          1
+        );
+      } else if (d.kind === "item") {
+        const wantRate = itemGlintCount < MAX_ITEM_GLINT_EMITTERS ? d.baseRate : 0;
+        if (d.shine.emitRate !== wantRate) d.shine.emitRate = wantRate;
+        itemGlintCount++;
+      } else {
+        if (visChestCount >= visChestsCap) growVisChestsBuf(visChestCount + 1);
+        const idx = visChestCount++;
+        visChests[idx] = d;
+        const dx = d.x - heroX;
+        const dz = (d.z - heroZ) * Math.SQRT1_2;
+        visChestDistSq[idx] = dx * dx + dz * dz;
+        visChestOrder[idx] = idx;
+        visChestShadowFlag[idx] = 0;
+        visChestAuraFlag[idx] = 0;
+      }
+    }
+
+    if (visChestCount > 0) {
+      if (visChestCount <= MAX_CONTAINER_AURAS) {
+        for (let i = 0; i < visChestCount; i++) {
+          visChestShadowFlag[i] = 1;
+          visChestAuraFlag[i] = 1;
+        }
+      } else if (visChestCount <= MAX_CONTAINER_SHADOWS) {
+        for (let i = 0; i < visChestCount; i++) visChestShadowFlag[i] = 1;
+        selectNearestContainersK(visChestOrder, visChestCount, MAX_CONTAINER_AURAS);
+        for (let i = 0; i < MAX_CONTAINER_AURAS; i++) {
+          visChestAuraFlag[visChestOrder[i]] = 1;
+        }
+      } else {
+        selectNearestContainersK(visChestOrder, visChestCount, MAX_CONTAINER_SHADOWS);
+        for (let i = 0; i < MAX_CONTAINER_SHADOWS; i++) {
+          visChestShadowFlag[visChestOrder[i]] = 1;
+        }
+        selectNearestContainersK(visChestOrder, MAX_CONTAINER_SHADOWS, MAX_CONTAINER_AURAS);
+        for (let i = 0; i < MAX_CONTAINER_AURAS; i++) {
+          visChestAuraFlag[visChestOrder[i]] = 1;
+        }
+      }
+
+      const crowdDim =
+        visChestCount > 4 ? Math.max(0.45, 1 - (visChestCount - 4) * 0.08) : 1;
+      const auraR = 1.0 * crowdDim;
+      const auraG = 0.9 * crowdDim;
+      const auraB = 0.38 * crowdDim;
+      const chestSpin = Math.floor(time * 5.5);
+
+      for (let i = 0; i < visChestCount; i++) {
+        const d = visChests[i];
+        const frames = textures.chestAtlasUVs[d.chestId];
+        if (frames && frames.length > 0) {
+          const uv = frames[frames.length > 1 ? chestSpin % frames.length : 0];
+          const isPack = isMaterialPack(d.chestId);
+          const size = isPack ? 30 : 34;
+          const halfW = size * 0.5;
+          const bob = (0.5 + 0.5 * Math.sin(time * 3.4 + d.phase)) * 1.4;
+          const y0 = d.baseY + bob;
+          const y1 = y0 + size * Math.SQRT2;
+          const tie = ((d.uid * 0.6180339) % 1) * 0.03;
+          const zDrop = d.z - 0.6 + tie;
+
+          containerBatch.pushUpright(
+            d.x - halfW,
+            d.x + halfW,
+            y0,
+            y1,
+            zDrop,
+            uv.u0,
+            uv.u1,
+            uv.vBot,
+            uv.vTop,
+            1,
+            0.98,
+            0.9
+          );
+
+          if (visChestShadowFlag[i] === 1) {
+            containerShadowBatch.pushShadowUpright(
+              d.x - halfW,
+              d.x + halfW,
+              y0,
+              y1,
+              zDrop,
+              uv.u0,
+              uv.u1,
+              uv.vBot,
+              uv.vTop
+            );
+          }
+
+          if (visChestAuraFlag[i] === 1) {
+            const pulse = 1 + Math.sin(time * 4.4 + d.phase) * 0.085;
+            const w = d.auraBaseW * pulse;
+            const hWorld = w * Math.SQRT2;
+            const centerY = y0 + size * 0.48 * Math.SQRT2;
+            lootAuraBatch.pushColorRect(
+              d.x - w * 0.5,
+              d.x + w * 0.5,
+              centerY - hWorld * 0.46875,
+              centerY + hWorld * 0.78125,
+              d.z - 0.75 + tie,
+              auraR,
+              auraG,
+              auraB
+            );
+          }
+        }
+        (visChests as (ChestDrop | undefined)[])[i] = undefined;
+      }
+    }
+
+    containerBatch.commit();
+    containerShadowBatch.commit();
+    lootAuraBatch.commit();
   }
 
   function getGroundItemIds(): string[] {
@@ -1466,8 +2639,11 @@ export function createSpawnerSystem(
       const d = allDrops[i];
       if (d.kind === "item") {
         out.push(d.itemId);
-      } else if (d.kind === "chest" && d.parcel) {
-        for (let j = 0; j < d.parcel.items.length; j++) out.push(d.parcel.items[j]);
+      } else if (d.kind === "chest") {
+        for (let p = 0; p < d.parcels.length; p++) {
+          const items = d.parcels[p].items;
+          for (let j = 0; j < items.length; j++) out.push(items[j]);
+        }
       }
     }
     return out;
@@ -1503,9 +2679,12 @@ export function createSpawnerSystem(
     return `pack-${star}`;
   }
 
+  let dropVfxWindowStart = -1;
+  let dropVfxWindowCount = 0;
+
   function handleEnemyDeath(b: Actor, t: number, onAwardXp: (xp: number) => void) {
     state.kills++;
-    onAwardXp(b.xpReward);
+    if (b.xpReward > 0) onAwardXp(b.xpReward);
     if (state.priorityTarget === b) state.priorityTarget = null;
 
     const def = CREATURES[b.kind];
@@ -1514,6 +2693,25 @@ export function createSpawnerSystem(
       vfx.spawnBurst(b.x, b.z, new Color4(1, 0.98, 0.92, 1), 22, 14, new Color4(0.93, 0.88, 0.76, 1));
     } else if (def.combat.deathSplatterCount > 0) {
       vfx.spawnSplatter(b.x, b.z, def.combat.splatter, def.combat.deathSplatterCount, 1.15);
+    }
+
+    // Test horde monsters drop containers only ~7% of the time (leaders always drop) to keep stress runs crisp & readable.
+    if (b.isStressMob && !b.isLeader && Math.random() >= 0.07) {
+      if (b.kind === "human") {
+        let stripped = false;
+        for (const k in b.equipped) {
+          if (b.equipped[k as keyof EquippedMap]) {
+            delete b.equipped[k as keyof EquippedMap];
+            stripped = true;
+          }
+        }
+        if (stripped) {
+          if (b.sheet) void b.sheet.compose(b.equipped);
+          else npcSheetPool.refreshIfOwned(b);
+        }
+      }
+      pose(b, "death", t);
+      return;
     }
 
     const st = getLiveHeroStats(state);
@@ -1606,7 +2804,7 @@ export function createSpawnerSystem(
           );
     const botAutoCollect = Math.random() < 0.5;
     const dropZ = Math.max(24, b.z - 6);
-    dropChest(
+    const { merged } = dropChestWithMerge(
       containerId,
       b.x,
       dropZ,
@@ -1615,33 +2813,49 @@ export function createSpawnerSystem(
       botAutoCollect
     );
     const cStar = CHESTS[containerId]?.star ?? 0;
-    sfx.playLootDrop(cStar);
-    vfx.spawnAbilityRing(
-      b.x,
-      dropZ,
-      10,
-      cStar >= 2 ? 46 : 36,
-      0.36,
-      cStar >= 3 ? "#9ef4ff" : "#ffd84a",
-      0,
-      0,
-      0.9,
-      1.1
-    );
-    vfx.spawnBurst(
-      b.x,
-      dropZ,
-      cStar >= 3 ? new Color4(0.68, 0.92, 1, 1) : new Color4(1, 0.86, 0.24, 1),
-      cStar >= 2 ? 16 : 11,
-      13,
-      new Color4(1, 0.98, 0.8, 1)
-    );
+    if (!merged) {
+      if (t - dropVfxWindowStart > 0.15) {
+        dropVfxWindowStart = t;
+        dropVfxWindowCount = 0;
+      }
+      if (dropVfxWindowCount < 2) {
+        dropVfxWindowCount++;
+        sfx.playLootDrop(cStar);
+        vfx.spawnAbilityRing(
+          b.x,
+          dropZ,
+          10,
+          cStar >= 2 ? 46 : 36,
+          0.36,
+          cStar >= 3 ? "#9ef4ff" : "#ffd84a",
+          0,
+          0,
+          0.9,
+          1.1
+        );
+        vfx.spawnBurst(
+          b.x,
+          dropZ,
+          cStar >= 3 ? new Color4(0.68, 0.92, 1, 1) : new Color4(1, 0.86, 0.24, 1),
+          cStar >= 2 ? 16 : 11,
+          13,
+          new Color4(1, 0.98, 0.8, 1)
+        );
+      }
+    } else if (cStar >= 2) {
+      sfx.playLootDrop(cStar);
+    }
 
     pose(b, "death", t);
   }
 
   return {
     getHpBarMat: actorFactory.getHpBarMat,
+    beginActorFrame,
+    commitActorFrame,
+    getHordeStats,
+    spawnHordeStressWave,
+    clearStressMobs,
     makeActor,
     disposeActor,
     pose,

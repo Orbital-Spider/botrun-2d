@@ -10,6 +10,7 @@ import {
   hasBasicAttackAoe,
   isBow,
 } from "./equipment";
+import type { ProjectileSystem } from "./projectile";
 import type { SpawnerSystem } from "./spawner";
 import {
   type Actor,
@@ -46,6 +47,7 @@ export function createCombatSystem(opts: {
   state: RunState;
   vfx: VfxSystem;
   spawner: SpawnerSystem;
+  projectiles: ProjectileSystem;
   inventory: CombatInventoryAdapter;
   setGold: (val: number) => void;
   updateBagLabel: () => void;
@@ -56,7 +58,7 @@ export function createCombatSystem(opts: {
   onPermadeath: () => void;
   isRunOver: () => boolean;
 }) {
-  const { state, vfx, spawner, inventory } = opts;
+  const { state, vfx, spawner, projectiles, inventory } = opts;
 
   const goldShotBtn = document.querySelector<HTMLButtonElement>("#btn-goldshot")!;
   const potionBtn = document.querySelector<HTMLButtonElement>("#btn-potion")!;
@@ -89,32 +91,45 @@ export function createCombatSystem(opts: {
     shotBarFill.scaling.x = Math.max(0.001, p);
   }
 
+  let lastHeroLevelToastAt = -10;
+  let lastHeroHurtSplatterAt = -10;
+
   function awardXp(amount: number) {
+    if (amount <= 0) return;
     state.xp += amount;
     let xpNeed = getNextLevelExp(state.level);
-    let leveled = false;
+    let levelsGained = 0;
     while (state.xp >= xpNeed) {
       state.xp -= xpNeed;
       state.level++;
       state.unspentSP += SP_PER_LEVEL;
       state.spPulseUntil = state.time + 15;
-      leveled = true;
-      inventory.setLevel(state.level);
-      recalcHeroCaps(state, true);
-      state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + state.hero.maxHp * 0.3);
-      state.ep = Math.min(state.maxEp, state.ep + state.maxEp * 0.3);
-      vfx.triggerLevelUpVfx(state.level);
-      opts.showToast(STRINGS.run.levelUp(state.level, SP_PER_LEVEL), 2.5);
+      levelsGained++;
       xpNeed = getNextLevelExp(state.level);
     }
-    if (leveled && !inventory.isOpen() && state.hero.hp > 0) {
-      opts.openSpChoiceUI(true);
+    if (levelsGained > 0) {
+      inventory.setLevel(state.level);
+      recalcHeroCaps(state, true);
+      const healFrac = Math.min(1, 0.3 * levelsGained);
+      state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + state.hero.maxHp * healFrac);
+      state.ep = Math.min(state.maxEp, state.ep + state.maxEp * healFrac);
+      vfx.triggerLevelUpVfx(levelsGained);
+      const fastBurst = state.time - lastHeroLevelToastAt < 1.2;
+      lastHeroLevelToastAt = state.time;
+      if (!fastBurst || levelsGained > 1) {
+        opts.showToast(STRINGS.run.levelUp(state.level, SP_PER_LEVEL * levelsGained), fastBurst ? 1.4 : 2.2);
+      }
+      // Keep the 28-element animated `#sp-choice-ui` medallion overlay off the screen during dense horde combat;
+      // the golden `#lvl-box` `+SP` indicator still tracks unspent SP cleanly for on-demand tapping.
+      if (!inventory.isOpen() && state.hero.hp > 0 && vfx.getCrowdCount() <= 18) {
+        opts.openSpChoiceUI(true);
+      }
+      if (inventory.isOpen()) inventory.refresh();
     }
-    if (inventory.isOpen()) inventory.refresh();
   }
 
   function applyDamage(
-    attacker: Actor,
+    attacker: Actor | null,
     target: Actor,
     rawDamage: number,
     t: number,
@@ -131,7 +146,7 @@ export function createCombatSystem(opts: {
     if (target === hero && rawDamage > 0 && rawDamage < 5000) {
       const st = getLiveHeroStats(state);
       if (Math.random() < st.dodgeChance) {
-        vfx.spawnFloatingText(hero.x, 44, hero.z, STRINGS.combat.dodge, "normal");
+        vfx.spawnFloatingText(hero.x, 44, hero.z, STRINGS.combat.dodge, "normal", hero);
         return;
       }
       if (Math.random() < st.blockChance) {
@@ -145,32 +160,43 @@ export function createCombatSystem(opts: {
     target.hp = Math.max(0, target.hp - finalDamage);
 
     if (target !== hero) {
-      vfx.spawnSplatter(
-        target.x,
-        target.z,
-        CREATURES[target.kind].combat.splatter,
-        isCrit ? 16 : empowered ? 12 : 7,
-        isCrit ? 1.0 : 0.75
-      );
-      if (isCrit) {
-        vfx.spawnBurst(target.x, target.z, new Color4(1, 0.72, 0.18, 1), 18, 15, new Color4(1, 1, 0.92, 1));
-        state.shakeMag = Math.max(state.shakeMag, 2.5);
-      } else if (attacker === hero) {
-        vfx.spawnBurst(target.x, target.z, new Color4(1, 0.96, 0.85, 0.9), 6, 9, new Color4(1, 0.85, 0.55, 0.85));
-        state.shakeMag = Math.max(state.shakeMag, empowered ? 2.2 : 0.85);
-      }
       if (finalDamage < 5000) {
+        vfx.spawnSplatter(
+          target.x,
+          target.z,
+          CREATURES[target.kind].combat.splatter,
+          isCrit ? 16 : empowered ? 12 : 7,
+          isCrit ? 1.0 : 0.75
+        );
         if (isCrit) {
-          vfx.spawnFloatingText(target.x, 42, target.z, `${finalDamage}!`, "crit");
+          vfx.spawnBurst(target.x, target.z, new Color4(1, 0.72, 0.18, 1), 18, 15, new Color4(1, 1, 0.92, 1));
+          state.shakeMag = Math.max(state.shakeMag, 2.5);
+        } else if (attacker === hero) {
+          vfx.spawnBurst(target.x, target.z, new Color4(1, 0.96, 0.85, 0.9), 6, 9, new Color4(1, 0.85, 0.55, 0.85));
+          state.shakeMag = Math.max(state.shakeMag, empowered ? 2.2 : 0.85);
+        }
+        if (isCrit) {
+          vfx.spawnFloatingText(target.x, 42, target.z, `${finalDamage}!`, "crit", target, finalDamage);
         } else if (empowered) {
-          vfx.spawnFloatingText(target.x, 38, target.z, `${finalDamage}!`, "gold");
+          vfx.spawnFloatingText(target.x, 38, target.z, `${finalDamage}!`, "gold", target, finalDamage);
         } else {
-          vfx.spawnFloatingText(target.x, 38, target.z, `-${finalDamage}`, "normal");
+          vfx.spawnFloatingText(target.x, 38, target.z, `-${finalDamage}`, "normal", target, finalDamage);
         }
       }
     } else {
-      vfx.spawnSplatter(hero.x, hero.z, "blood", blocked ? 3 : 6, blocked ? 0.45 : 0.6);
-      vfx.spawnFloatingText(hero.x, 42, hero.z, blocked ? `BLK -${finalDamage}` : `-${finalDamage}`, "hurt");
+      if (t < lastHeroHurtSplatterAt || t - lastHeroHurtSplatterAt >= 0.16) {
+        lastHeroHurtSplatterAt = t;
+        vfx.spawnSplatter(hero.x, hero.z, "blood", blocked ? 3 : 6, blocked ? 0.45 : 0.6);
+      }
+      vfx.spawnFloatingText(
+        hero.x,
+        42,
+        hero.z,
+        blocked ? `BLK -${finalDamage}` : `-${finalDamage}`,
+        "hurt",
+        hero,
+        finalDamage
+      );
       state.shakeMag = Math.max(state.shakeMag, blocked ? 0.55 : 1.1);
     }
 
@@ -265,7 +291,7 @@ export function createCombatSystem(opts: {
         sfx.play("weapon_swoosh", 0.85);
       }
       if (Math.random() > st.accuracy) {
-        vfx.spawnFloatingText(b.x, 40, b.z, STRINGS.combat.miss, "normal");
+        vfx.spawnFloatingText(b.x, 40, b.z, STRINGS.combat.miss, "normal", b);
         return;
       }
       if (Math.random() < st.critChance) {
@@ -324,31 +350,63 @@ export function createCombatSystem(opts: {
     return def.arrowBonusDmg ?? ARROW_DMG_BONUS[def.arrowStar ?? 0];
   }
 
-  function spawnArrowProjectile(tx: number, tz: number, flight: number) {
+  function spawnArrowProjectile(target: Actor, bonus: number) {
     const hx = state.hero.x;
     const hz = state.hero.z;
-    const dx = tx - hx;
-    const dz = tz - hz;
+    const dx = target.x - hx;
+    const dz = target.z - hz;
     const len = Math.max(1, Math.hypot(dx, dz));
     const nx = dx / len;
     const nz = dz / len;
-    const hy = height(hx, hz);
-    vfx.spawnAbilityStreak({
-      x0: hx + nx * 8,
-      y0: hy + 17,
-      z0: hz + nz * 8,
-      x1: tx,
-      y1: height(tx, tz) + 16,
-      z1: tz,
-      length: 14,
-      thickness: 2.2,
-      angleZ: Math.atan2(-dz * Math.SQRT1_2, dx),
-      flat: true,
-      dur: flight,
-      colorHex: "#f4e2b8",
-      growLength: 0,
+    const goldReady = state.goldShotsOn && state.gold >= goldShotCost(state);
+    projectiles.spawn({
+      visual: goldReady ? "arrow_gold" : "arrow",
+      team: "hero",
+      x: hx + nx * 7,
+      y: height(hx, hz) + 17,
+      z: hz + nz * 7,
+      speed: goldReady ? 470 : 440,
+      ttl: 1.4,
+      radius: 7.5,
+      arrowBonus: bonus,
+      empowered: goldReady,
+      homingTarget: target,
+      homingTurnRate: 26,
     });
   }
+
+  projectiles.setCallbacks({
+    onHeroProjectileHit: info => {
+      const { hero, time } = state;
+      if (hero.hp <= 0 || info.target.hp <= 0) return;
+      if (info.isStressWave) {
+        sfx.playArrowHit();
+        applyDamage(hero, info.target, Math.max(1, info.damage), time, info.empowered, info.isCrit);
+        return;
+      }
+      if (info.isSpecial) {
+        if (info.empowered) {
+          vfx.spawnGoldShotImpactVfx(info.target.x, info.target.z);
+        } else {
+          sfx.playArrowHit();
+          vfx.spawnBurst(info.target.x, info.target.z, new Color4(0.52, 0.94, 1, 1), 10, 12);
+        }
+        applyDamage(hero, info.target, Math.max(1, info.damage), time, true, info.isCrit);
+        return;
+      }
+      strike(hero, info.target, hero.baseDmg, time, { bonus: info.arrowBonus });
+    },
+    onEnemyProjectileHit: info => {
+      const { hero, time } = state;
+      if (hero.hp <= 0) return;
+      if (info.visual === "venom") {
+        sfx.play("slime_splat", 0.72);
+      } else {
+        sfx.playArrowHit();
+      }
+      applyDamage(info.attacker, hero, Math.max(1, info.damage), time, false, false);
+    },
+  });
 
   function nearestBowThreat(within: number): Actor | null {
     let threat = null as Actor | null;
@@ -415,13 +473,8 @@ export function createCombatSystem(opts: {
   }
 
   function tickBowShot() {
-    const { hero, time, flyingArrows } = state;
-    for (let i = flyingArrows.length - 1; i >= 0; i--) {
-      const fa = flyingArrows[i];
-      if (time < fa.hitAt) continue;
-      flyingArrows.splice(i, 1);
-      if (fa.target.hp > 0 && hero.hp > 0) strike(hero, fa.target, hero.baseDmg, time, { bonus: fa.bonus });
-    }
+    const { hero, time } = state;
+    if (state.flyingArrows.length > 0) state.flyingArrows.length = 0;
     if (!state.bowShot) return;
     const shot = state.bowShot;
     const timing = getBowTiming(hero.equipped.weapon1);
@@ -471,9 +524,7 @@ export function createCombatSystem(opts: {
         state.bowShot = null;
         return;
       }
-      const flight = Math.min(0.32, Math.max(0.08, d / 420));
-      spawnArrowProjectile(shot.target.x, shot.target.z, flight);
-      flyingArrows.push({ target: shot.target, hitAt: time + flight, bonus });
+      spawnArrowProjectile(shot.target, bonus);
       state.bowShotCount++;
       sfx.play("bow_shot", 0.8);
       hero.action = "attack1";
@@ -616,23 +667,31 @@ export function createCombatSystem(opts: {
       const ul = Math.max(1, Math.hypot(ux0, uz0));
       const ux = ux0 / ul;
       const uz = uz0 / ul;
-      const hitList: Actor[] = [];
-      spawner.forEachEnemyNearZ(hero.z, (ab.range + 60) * Math.SQRT2, en => {
-        if (en.hp <= 0) return;
-        if (en === targetRef) {
-          hitList.push(en);
-          return;
-        }
-        const px = en.x - hero.x;
-        const pz = (en.z - hero.z) * Math.SQRT1_2;
-        const along = px * ux + pz * uz;
-        if (along > 0 && along <= ab.range + 40 && Math.abs(px * uz - pz * ux) <= 14) {
-          hitList.push(en);
-        }
-      });
+      const boltSpeed = 620;
       sfx.play(gsTriggered ? "goldshot_hit" : "bow_shot");
-      vfx.spawnWeaponSpecialVfx(ab, targetRef, hitList, gsTriggered);
-      for (const en of hitList) applyDamage(hero, en, dmg, time, true, isCrit);
+      vfx.spawnWeaponSpecialVfx(ab, targetRef, [], gsTriggered);
+      projectiles.spawn({
+        visual: "bolt_pierce",
+        team: "hero",
+        x: hero.x,
+        y: height(hero.x, hero.z) + 17,
+        z: hero.z,
+        vx: ux * boltSpeed,
+        vz: (uz * boltSpeed) / Math.SQRT1_2,
+        speed: boltSpeed,
+        maxRange: ab.range + 42,
+        ttl: 0.9,
+        radius: 14,
+        pierce: 48,
+        damage: dmg,
+        arrowBonus,
+        empowered: gsTriggered,
+        isCrit,
+        isSpecial: true,
+        tintR: gsTriggered ? 1.0 : 0.75,
+        tintG: gsTriggered ? 0.92 : 0.98,
+        tintB: gsTriggered ? 0.42 : 1.0,
+      });
     } else {
       sfx.play(gsTriggered ? "goldshot_hit" : "special_slam");
       vfx.spawnWeaponSpecialVfx(ab, mainTarget, [mainTarget], gsTriggered);
@@ -717,10 +776,14 @@ export function createCombatSystem(opts: {
     vfx.spawnBurst(state.hero.x, state.hero.z, new Color4(1, 0.9, 0.35, 1), 26, 22, new Color4(1, 1, 1, 1));
 
     state.shakeMag = 5.5;
-    for (const en of onScreen) {
-      vfx.spawnFlashCard(en.x, height(en.x, en.z) + 26, en.z, 38, 0.4, "#ffffff", 1.35, 0, 2.5);
-      vfx.spawnFlashCard(en.x, height(en.x, en.z) + 26, en.z + 0.1, 48, 0.48, "#ffd54a", 1.4, Math.PI / 4, -1.8);
-      vfx.spawnBurst(en.x, en.z, new Color4(1, 0.9, 0.35, 1), 26, 22, new Color4(1, 1, 1, 1));
+    const maxVfxTargets = 24;
+    for (let i = 0; i < onScreen.length; i++) {
+      const en = onScreen[i];
+      if (i < maxVfxTargets) {
+        vfx.spawnFlashCard(en.x, height(en.x, en.z) + 26, en.z, 38, 0.4, "#ffffff", 1.35, 0, 2.5);
+        vfx.spawnFlashCard(en.x, height(en.x, en.z) + 26, en.z + 0.1, 48, 0.48, "#ffd54a", 1.4, Math.PI / 4, -1.8);
+        vfx.spawnBurst(en.x, en.z, new Color4(1, 0.9, 0.35, 1), 26, 22, new Color4(1, 1, 1, 1));
+      }
       applyDamage(state.hero, en, en.hp + 9999, state.time, true);
     }
     opts.showToast(STRINGS.combat.usedRescueStrike(onScreen.length), 2.5, "./hud/rescue-strike.png");

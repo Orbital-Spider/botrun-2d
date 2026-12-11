@@ -1013,6 +1013,42 @@ export function drawPrototypeIcon(ctx: CanvasRenderingContext2D, item: ItemDef) 
     return;
   }
 
+  if (item.id.startsWith("weapon-bow")) {
+    // Curved bow matching `weapon-bow.png` orientation: outward belly toward top-left, middle leather riser at (11, 11).
+    ctx.strokeStyle = "rgba(218, 210, 192, 0.78)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(4.5, 27.5);
+    ctx.lineTo(27.5, 4.5);
+    ctx.stroke();
+
+    const arcPts: readonly [number, number][] = [
+      [3, 28], [4, 25], [5, 22], [6, 19], [7, 16], [9, 13], [11, 11],
+      [13, 9], [16, 7], [19, 6], [22, 5], [25, 4], [28, 3],
+    ];
+    ctx.fillStyle = dark;
+    for (const [px, py] of arcPts) ctx.fillRect(px - 1, py - 1, 4, 4);
+    ctx.fillStyle = mid;
+    for (const [px, py] of arcPts) ctx.fillRect(px, py, 2, 2);
+    ctx.fillStyle = light;
+    for (let i = 2; i < arcPts.length - 2; i++) {
+      ctx.fillRect(arcPts[i][0], arcPts[i][1], 1, 1);
+    }
+    ctx.fillStyle = star >= 3 ? "#e0b458" : "#3b2616";
+    ctx.fillRect(9, 9, 4, 4);
+    if (star >= 1) {
+      ctx.fillStyle = star >= 3 ? "#ffe078" : light;
+      ctx.fillRect(2, 27, 2, 2);
+      ctx.fillRect(27, 2, 2, 2);
+    }
+    if (star >= 2) {
+      ctx.fillStyle = star >= 3 ? "#e0b458" : dark;
+      ctx.fillRect(6, 17, 3, 2);
+      ctx.fillRect(17, 6, 2, 3);
+    }
+    return;
+  }
+
   ctx.fillStyle = dark;
   for (let i = 0; i < 20; i++) ctx.fillRect(6 + i, 24 - i, 4, 4);
   if (star >= 1) {

@@ -23,7 +23,7 @@ Read this file when adding or tuning mobs, NPCs, drop tables, scraps, chests, go
 | **Brown Bear** | Forest mini-boss | `3×` stronger; lean vs alpha variants challenge up to ~`Lv. 10` | `Bear Fur` *(high value)*, **Gold**, reliable **HUD Artifact / Grace** drop source |
 | **Human Bandit** | Rare road encounter | Wears randomized Cloth gear & starter weapons; early grassland/forest stat range | **Gold**, reliable **HUD Artifact / Grace** source, worn gear (`30%–55%` intact, else material scraps) |
 | **Goblin Trader + Mule** | Random camps (`5–20m`) & off-road crossings | Friendly shorter green goblin + separate pack-mule sprite; spoken English quips | Proximity `Trade` button enables Inventory **Shop drawer** (`52/30/14/4%` `0★–3★` gear odds + `LCK`) & **Sell Area** |
-| **Skeleton** `[Deferred]` | Post-MVP | Awaits modular armor dressing | — |
+| **Skeleton** `[Deferred]` | Post-MVP / Undead biome | Shares `96×96` 8-dir human rig & armor layers (**uses bare-fist `Lead Jab` even when armored, never `High Kick`**) | — |
 
 ## Bandit Gear Destruction & Material Scraps
 
@@ -44,7 +44,8 @@ At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact 
 - **Unopened Chests & Loot Bags (`0★–3★`, `≤ 8` stacked Bag slots via external FIFO queues):** Stack in Bag by container type and star tier (protected from `Mark Sell` Auto-Sell) until tapped inside **Inventory** while running or at camp:
   - **Armed-Enemy Chests (`0★–3★`):** **`0★` Wooden Chest** → **`1★` Ironbound Chest** → **`2★` Red & Gold Chest** → **`3★` Prismatic Chest** *(tiered by worn gear gold value; reliable HUD Artifact & `Grace` source)*.
   - **Wildlife Loot Bags (`0★–3★`, `LOOT` tag):** **`0★` Forager Loot Bag** → **`1★` Hunter Loot Bag** → **`2★` Prime Loot Bag** → **`3★` Alpha Loot Bag**, queuing each killed creature's guaranteed signature materials/food (+ Bear/Toadstool Gold).
-- **HUD Artifacts & Grace Feathers:** `Gold Shots Relic` (`Gold Shots`), `Golden Flask` (`Golden Potion`), and `Divine Rescue Seal` (`Divine Rescue`) plus stackable `Grace Feather` (`+1 Grace` when tapped in bag; duplicates of unlocked artifacts sell to the Trader) drop reliably from Brown Bears, Human Bandits, and Prismatic chests, with a tiny lucky chance from any mob (even `Lv. 1` pigs), Wooden/Red chests, and Trader `MISC` stock.
+- **HUD Artifacts, Grace Feathers & Chaos Gems:** `Gold Shots Relic` (`Gold Shots`), `Golden Flask` (`Golden Potion`), and `Divine Rescue Seal` (`Divine Rescue`) plus stackable `Grace Feather` (`+1 Grace` when tapped in bag; duplicate unlocked artifacts sell to Trader) drop reliably from Brown Bears, Human Bandits, and Prismatic chests (tiny lucky chance from any mob, Wooden/Red chests, and Trader `MISC`).
+  - **`Chaos Gem` (`+1` to `+3` Equipment Enchanting):** Enchants any armor piece or weapon up to **`+3`**. Higher tiers carry an **increasing chance to fail, consuming the `Chaos Gem` and losing previous enchants on that item** (resets to `+0`). Each enchant tier (`+1`, `+2`, `+3`) adds escalating **particles, animated shader, and glow** to that item's sprite layer / 3D weapon card (`[Open]` drop sources, UI, failure odds & stat bonuses).
 - **Food, Drinks & Buffs:**
   - *Raw → Campfire-cooked (`0★ Lukewarm` / `1★ Charred` / `2★ Savory` / `3★ Golden Feast`, or Burned):* `Wolf Meat`, `Pork Chops`, `Raw Chicken`, and `Egg` → `Scrambled Eggs` (`Egg` is also edible raw for small HP).
   - *EP Drink:* `Fresh Milk`.
@@ -63,6 +64,26 @@ At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact 
 | **Hands** (`hands` → `gloves`) | `Cloth Wraps` | `Cloth Gloves` | `Thick Cloth Gloves` | `Thick Padded Cloth Gloves` |
 | **Legs** (`pants`) | `Cloth Shorts` | `Cloth Pants` | `Thick Cloth Pants` | `Thick Padded Cloth Pants` |
 | **Feet** (`boots`) | `Cloth Straps` | `Cloth Shoes` | `Thick Cloth Shoes` | `Thick Padded Cloth Shoes` |
+
+- **Mid-Grade Leather & High-Grade Metal Progression (`0★–3★` `[Deferred]` on PixelLab quota):** Confirmed semi-improvised partial-cover `0★` → clean full-cover `1★` → thick reinforced `2★` → master-fitted pro `3★` visual ladders (always show **`6`-gen standing preview** for owner approval before animating; dress `Lead Jab` as well so armored unarmed Skeletons can jab):
+
+| Leather Slot | `0★` Improvised / Partial | `1★` Basic Full Cover | `2★` Thick Reinforced | `3★` Fitted Pro Armor |
+| :--- | :--- | :--- | :--- | :--- |
+| **Head** (`head`) | `Rawhide Headband` *(ears/neck bare)* | `Stitched Leather Cap` *(full coif)* | `Boiled Leather Helm` *(cheek flaps)* | `Studded Ranger Helm` *(brow & neck guard, open face)* |
+| **Shoulders** (`shoulders`) | `Scrap Hide Pads` *(cord-tied patches)* | `Leather Pauldrons` *(stitched cups)* | `Layered Hide Guards` *(thick plates)* | `Studded Leather Spaulders` *(molded + brass rivets)* |
+| **Chest** (`chest`) | `Patchwork Hide Vest` *(bare arms/gaps)* | `Leather Jerkin` *(clean full torso)* | `Boiled Cuirass Jerkin` *(strapped sleeves)* | `Studded Brigandine Coat` *(fitted dark hide + brass studs)* |
+| **Hands** (`hands`) | `Hide Wrist Straps` *(fingers bare)* | `Leather Gloves` *(full stitched)* | `Thick Hunting Gauntlets` *(heavy cuffs)* | `Studded Leather Vambraces` *(riveted forearm + glove)* |
+| **Legs** (`pants`) | `Rawhide Half-Chaps` *(shins bare)* | `Leather Breeches` *(full trousers)* | `Reinforced Riding Pants` *(knee pads)* | `Studded Cuisse Breeches` *(riveted thigh & knee plates)* |
+| **Feet** (`boots`) | `Tied Hide Sandals` *(scrappy thongs)* | `Leather Boots` *(clean ankle-high)* | `Strapped Marcher Boots` *(buckled calf)* | `Studded Ranger Boots` *(fitted knee-high + metal caps)* |
+
+| Metal Slot | `0★` Salvaged / Strapped | `1★` Basic Militia Iron | `2★` Heavy Forged Steel | `3★` Masterwork Knight Plate |
+| :--- | :--- | :--- | :--- | :--- |
+| **Head** (`head`) | `Dented Iron Pot-Cap` *(ears/neck bare)* | `Iron Nasal Helm` *(open conical)* | `Forged Barbute Helm` *(steel cheek guards)* | `Trimmed Knight Helm` *(fitted steel + bronze trim)* |
+| **Shoulders** (`shoulders`) | `Strapped Iron Scraps` *(buckled plates)* | `Iron Shoulder Cups` *(clean forged)* | `Heavy Steel Pauldrons` *(segmented)* | `Fluted Knight Pauldrons` *(articulated + bronze edge)* |
+| **Chest** (`chest`) | `Scrap-Plate Harness` *(strapped iron)* | `Iron & Mail Hauberk` *(short-sleeve)* | `Forged Steel Breastplate` *(cuirass + mail)* | `Masterwork Knight Plate` *(fitted cuirass/tassets + bronze)* |
+| **Hands** (`hands`) | `Iron Knuckle Splints` *(fingers bare)* | `Iron-Backed Mittens` *(basic mail/iron)* | `Steel Splint Gauntlets` *(plated cuffs)* | `Articulated Knight Gauntlets` *(full plate + bronze trim)* |
+| **Legs** (`pants`) | `Strapped Shin Tins` *(bare thighs/knees)* | `Iron Mail Chausses` *(basic leg mail)* | `Forged Steel Greaves` *(thigh & shin plate)* | `Full Knight Leg-Plate` *(cuisses, poleyns & greaves)* |
+| **Feet** (`boots`) | `Iron-Shod Clogs` *(strapped toe plates)* | `Iron-Capped Sabatons` *(basic iron boots)* | `Heavy Steel Sabatons` *(segmented foot)* | `Knight Plate Sabatons` *(articulated steel + bronze)* |
 
 - **Weapons & Arrows (`game/experiment/data/items.ts` & `data/loot.ts`):**
   - *1H Melee (`24` items, dual-wieldable across `W1`/`W2`, **single-target basic attacks**, full **`0★ → 3★` combine chains** `weapon-{club|shank|hammer|mace|axe|sword}-{0..3}`):*

@@ -2,7 +2,8 @@
 
 Read this file when working on terrain/chunk streaming, procedural road generation, biomes, Crossroads, Seeded Director events, Enemy Potency Budget (`EPB`), NPC stats/abilities, corpse loot chests, or horde batching/throttling. Keep under `32 KB` / `500 lines` (`< 500 chars/line`).
 
-> **Live vs Next-Up Status:** `0★–3★` Corpse Chests, Animal Loot Bags (golden bubble aura + chime SFX, `50%` Bot auto-grab + `Loot: Both / Swipe / Tap`), single-tap world gathering, and tree woodcutting are **live**. The live world currently loops a 3-chunk `640×10,944` Meadow→Forest stretch (`St.1`, `St.2`, …) with baseline species ranges; the `150`-mob horde batcher, `EPB` 4-stat mobs, and 3-chunk procedural road treadmill below queue next (Slices 4–7).
+> **Live vs Next-Up Status:** `150`-mob / `600`-projectile horde `SpriteBatch` engine & mobile governor (`ProjectileSystem`, adaptive `ActorSheetPool ≤ 6`, damaged-only `HpBarBatch`, nearest-`40` sun shadows + contact shadows, `≤ 24` merged texts, multi-sample `SfxPool` + `≤ 3 / 45ms` limiter), `0★–3★` Corpse Chests & Animal Loot Bags, gathering, and woodcutting are **live**.
+> The live world loops 3 `640×3648` Meadow→Forest chunks; Slices 5–8 (`EPB` 4-stat/Parry QTE, 3-chunk road treadmill, 3D weapon cards/enchants, and multi-biome Skeletons/mining) queue next.
 
 ## Seamless Procedural Road, Biomes & Crossroads
 
@@ -13,7 +14,7 @@ Read this file when working on terrain/chunk streaming, procedural road generati
 - **Seeded Director & Weird Event Deck:** `(RunSeed, ChunkIndex, BranchId)` alternates combat tension waves, quiet recovery stretches with guaranteed Camp/Firewood pity floors, set-piece stamps, and a `~5–10%` shuffle-bag of weird events (Bandit-vs-Bear brawls, abandoned lit camps with food, coin-trail ambushes/shrines, sieged Goblin Trader, oddity NPCs) without back-to-back repeats.
 - **World Gathering (Auto-Spawning Pop-ups + Single-Tap) & Woodcutting Minigame:**
   - **Sparse Auto-Spawning Pop-ups & Single-Tap Walk-to-Gather (no minigame):** Out of combat, the game automatically shows sparse category-varied gather pop-ups (`≤ 3` nearby) over curated spots; **tapping** one walks the Bot over to gather **Yellow / Dry Grass Tufts** (`Dry Grass`; green grass & flowers excluded), **Firewood Stacks** (`Firewood`, shrinks stack), or **Small Loose Stones (`32×32`)** (`Stone`; boulders stay left for future mining).
-  - **Axe-Gated Straight-Slash Woodcutting & Future Ore Mining:** **Only when owning an Axe** (equipped or in Bag), nearby Trees spawn axe pop-ups; tapping walks the Bot to the trunk and opens **"Slash-the-Notch"** (`8 / 12 / 18` Chop Bars by tree size; grades stroke position & angle along **straight** angled cut lines: `+2` bars + chime SFX on Clean Cut, `+1` on Good, `0` on Miss → 3D topple → `Firewood` + `Wood Scraps`); future **Ore Veins** `[Slice 7]` open **"Peck-the-Vein"**.
+  - **Axe-Gated Straight-Slash Woodcutting & Future Ore Mining:** **Only when owning an Axe** (equipped or in Bag), nearby Trees spawn axe pop-ups; tapping walks the Bot to the trunk and opens **"Slash-the-Notch"** (`8 / 12 / 18` Chop Bars by tree size; grades stroke position & angle along **straight** angled cut lines: `+2` bars + chime SFX on Clean Cut, `+1` on Good, `0` on Miss → 3D topple → `Firewood` + `Wood Scraps`); future **Ore Veins** `[Slice 8]` open **"Peck-the-Vein"**.
 
 ## `EPB` PvE Progression, Shared 4-Stat NPCs & Enemy Weapon Specials
 
@@ -34,7 +35,7 @@ Read this file when working on terrain/chunk streaming, procedural road generati
 - **Armed enemies drop Chests; animals drop Loot Bags (with golden aura & SFX):**
   - *Armed humanoids/skeletons* bundle their rolled gold, surviving gear, and scraps into a **`0★–3★` Chest** (`0★ Wooden` → `1★ Ironbound` → `2★ Red & Gold` → `3★ Prismatic`) tiered by total worn equipment gold value.
   - *Animals & crafting wildlife* drop a **`0★–3★` Loot Bag** (`Forager` → `Hunter` → `Prime` → `Alpha`, `LOOT` tag in Inventory) holding **that exact killed creature's materials/food** — e.g., killing a Chicken always yields a Loot Bag containing `10–20 Feathers` (plus rolled `Egg` / `Raw Chicken`), never empty or unrelated loot.
-  - Dropped Chests and Loot Bags pulse inside an instanced **golden-yellow bubble/beacon aura** and trigger a landing chime SFX + golden starburst VFX so they immediately catch the player's eye.
+  - Dropped Chests and Loot Bags batch in 1 draw call (`ContainerBatch`), **consolidate nearby same-category ground drops** into multi-parcel piles (`0★→3★` tier upgrade, zero lost loot), and cap visible **golden-yellow bubble auras** (`LootAuraBatch`) to the **nearest `10` containers** with crowd dimming so mobile fillrate stays fast.
 - **Pickup (`50%` Bot auto-grab + `Swipe / Tap` switch `[Experiment]`):**
   - Left unattended, **the Bot randomly collects `50%` of chests and loot bags** it passes so idle runs still earn steady supplies while active play earns `100%`.
   - Active player pickup supports **Swiping** and/or **Tapping** (`MENU` toggle to test `Swipe`, `Tap`, or `Both` `[Experiment]`). Dragging (`≥ 12 px`) or touching a container enters Loot Pickup without steering the Bot or canceling Bow draw; clean stationary taps still steer or lock targets.
@@ -44,4 +45,4 @@ Read this file when working on terrain/chunk streaming, procedural road generati
 
 - **Target cap:** Up to **`150` on-screen mobs + `500–600` pooled projectiles** on `360×675` portrait phones at smooth FPS without losing visible modular equipment.
 - **Adaptive humanoid dressing (`ActorSheetPool ≤ 6`):** Low counts (`≤ 6` on screen) dress every Bandit/Skeleton in a unique random outfit; mid/late-game hordes share `4` pooled squad-template `ActorSheet`s batched per template while reserving `2` unique `ActorSheet` slots for Bosses, Leaders, and Treasure Mobs.
-- **Batching & Horde Governor:** `SpriteBatch` shared mobs, **damaged-only** HP bars, and a `600`-slot zero-GC `ProjectileSystem`; cap floating damage numbers (`≤ 24` with `0.15s` multi-hit merge), scale down per-hit fodder particles at high crowd counts, limit nearest full sun-shadow actor casters (`~40`), and cap identical combat SFX (`≤ 3 voices / 45 ms`).
+- **Batching & Horde Governor:** `SpriteBatch` shared mobs, ground containers (`≤ 10` visible bubble auras + proximity parcel merge), **damaged-only** HP bars, and a `600`-slot zero-GC `ProjectileSystem`; cap `192×64` floating texts (`≤ 24` with `0.15–0.28s` merge + static `"DODGE"`/`"MISS"` cache), full 3D level-up cylinders with `4.5s` fast-level single-quad fallback, scale crowd particles, cap nearest sun-shadow actors (`40`), and limit combat SFX (`≤ 3 voices / 45 ms`).
