@@ -1,7 +1,7 @@
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { sfx } from "./audio";
-import { type Action, CREATURES } from "./data/creatures";
+import { type Action, CREATURES, baseSpecies } from "./data/creatures";
 import { STRINGS } from "./data/strings";
 import {
   ARROW_DMG_BONUS,
@@ -24,11 +24,12 @@ import {
   applyBuff,
   cancelEatingFood,
   clearActorStatuses,
+  consumeGoldShot,
   distTo,
   face,
   getEatingProgress,
   getLiveHeroStats,
-  goldShotCost,
+  goldShotCount,
   goldenPotionCost,
   goldenPotionRestore,
   handAbility,
@@ -199,6 +200,7 @@ export function createCombatSystem(opts: {
     const st = resolveActorStats(attacker);
     if (!st) return;
 
+    const atkFam = baseSpecies(attacker.kind);
     const isBlunt =
       Boolean(
         weaponId &&
@@ -206,8 +208,9 @@ export function createCombatSystem(opts: {
             weaponId.startsWith("weapon-hammer") ||
             weaponId.startsWith("weapon-mace"))
       ) ||
-      attacker.kind === "bear" ||
-      attacker.kind === "boar";
+      atkFam === "bear" ||
+      atkFam === "boar" ||
+      attacker.kind === "pasture_bull";
 
     const isBlade =
       Boolean(
@@ -218,7 +221,7 @@ export function createCombatSystem(opts: {
             weaponId.startsWith("weapon-spear"))
       ) ||
       attacker.mutation?.kind === "rabid" ||
-      attacker.kind === "wolf";
+      atkFam === "wolf";
 
     if (isBlunt) {
       const stunOdds = st.ccChance * (isSpecial ? 1.85 : attacker === state.hero ? 0.45 : 0.25);
@@ -232,13 +235,18 @@ export function createCombatSystem(opts: {
       if (Math.random() < Math.min(0.75, bleedOdds)) {
         applyDot(attacker, target, "bleed", Math.max(2, hitDamage * 0.22), st.efctDuration, t);
       }
-    } else if (attacker.kind === "slime") {
-      if (Math.random() < Math.min(0.65, st.efctChance * 0.85)) {
-        applySlow(target, Math.min(3.5, st.efctDuration), 0.68, t);
+    } else if (atkFam === "slime") {
+      const slowBoost = attacker.kind === "bog_slime" ? 1.1 : 0.85;
+      if (Math.random() < Math.min(0.72, st.efctChance * slowBoost)) {
+        applySlow(target, Math.min(3.5, st.efctDuration), attacker.kind === "bog_slime" ? 0.6 : 0.68, t);
       }
-    } else if (attacker.kind === "spider" || attacker.kind === "shroom" || attacker.mutation?.kind === "spitter") {
-      if (Math.random() < Math.min(0.7, st.efctChance * 0.85)) {
-        applyDot(attacker, target, "venom", Math.max(2, hitDamage * 0.2), st.efctDuration, t);
+    } else if (atkFam === "spider" || atkFam === "shroom" || attacker.mutation?.kind === "spitter") {
+      if (attacker.kind === "boneback_spider" && Math.random() < Math.min(0.6, st.efctChance * 0.85)) {
+        applySlow(target, Math.min(3.0, st.efctDuration), 0.64, t);
+      }
+      const venomMult = attacker.kind === "blightcap_shroom" || attacker.kind === "nightfang_widow" ? 0.26 : 0.2;
+      if (Math.random() < Math.min(0.74, st.efctChance * 0.88)) {
+        applyDot(attacker, target, "venom", Math.max(2, hitDamage * venomMult), st.efctDuration, t);
       }
     }
   }
@@ -502,11 +510,13 @@ export function createCombatSystem(opts: {
     let dmg = Math.max(4, Math.round(rollBasicAttackDamage(st) * 2.25 * st.critDmgMult));
     let gsTriggered = false;
     if (state.goldShotsOn) {
-      const cost = goldShotCost(state);
-      if (state.gold >= cost) {
-        opts.setGold(state.gold - cost);
+      if (consumeGoldShot(state)) {
         dmg *= 2;
         gsTriggered = true;
+        if (goldShotCount(state) <= 0) {
+          state.goldShotsOn = false;
+          opts.showToast(STRINGS.combat.outOfGoldShots, 1.4, "./hud/gold-shot.png");
+        }
       } else {
         state.goldShotsOn = false;
         opts.showToast(STRINGS.combat.outOfGoldShots, 1.4, "./hud/gold-shot.png");
@@ -642,17 +652,19 @@ export function createCombatSystem(opts: {
         totalDamage = Math.round(totalDamage * st.critDmgMult);
       }
       if (state.goldShotsOn) {
-        const cost = goldShotCost(state);
         if (bow?.pierced) {
           totalDamage *= 2;
           empowered = true;
           vfx.spawnGoldShotImpactVfx(b.x, b.z);
-        } else if (state.gold >= cost) {
-          opts.setGold(state.gold - cost);
+        } else if (consumeGoldShot(state)) {
           totalDamage *= 2;
           empowered = true;
           for (const tgt of targets) vfx.spawnGoldShotImpactVfx(tgt.x, tgt.z);
           sfx.play("goldshot_hit");
+          if (goldShotCount(state) <= 0) {
+            state.goldShotsOn = false;
+            opts.showToast(STRINGS.combat.outOfGoldShots, 1.5, "./hud/gold-shot.png");
+          }
         } else {
           state.goldShotsOn = false;
           opts.showToast(STRINGS.combat.outOfGoldShots, 1.6, "./hud/gold-shot.png");
@@ -727,7 +739,7 @@ export function createCombatSystem(opts: {
     const nz = dz / len;
     const st = getLiveHeroStats(state);
     const pierce = st.pierceCount;
-    const goldReady = state.goldShotsOn && state.gold >= goldShotCost(state);
+    const goldReady = state.goldShotsOn && goldShotCount(state) > 0;
     projectiles.spawn({
       visual: goldReady ? "arrow_gold" : "arrow",
       team: "hero",
@@ -1003,7 +1015,7 @@ export function createCombatSystem(opts: {
 
     // 3) Ranged regular attacks for Bow-armed Bandits & Venomous/Spitter mutated beasts
     const enemyBow = en.kind === "human" && isBow(en.equipped.weapon1);
-    const enemySpitter = en.mutation?.kind === "spitter";
+    const enemySpitter = en.mutation?.kind === "spitter" || en.kind === "amber_ooze";
     if ((enemyBow || enemySpitter) && dHero <= 128) {
       const holdStandDist = enemyBow ? 96 : 88;
       if (t >= en.rangedReadyAt && t >= en.next) {
@@ -1295,11 +1307,13 @@ export function createCombatSystem(opts: {
     if (isCrit) dmg = Math.round(dmg * st.critDmgMult);
     let gsTriggered = false;
     if (state.goldShotsOn) {
-      const cost = goldShotCost(state);
-      if (state.gold >= cost) {
-        opts.setGold(state.gold - cost);
+      if (consumeGoldShot(state)) {
         dmg *= 2;
         gsTriggered = true;
+        if (goldShotCount(state) <= 0) {
+          state.goldShotsOn = false;
+          opts.showToast(STRINGS.combat.outOfGoldShots, 1.5, "./hud/gold-shot.png");
+        }
       } else {
         state.goldShotsOn = false;
         opts.showToast(STRINGS.combat.outOfGoldShots, 1.5, "./hud/gold-shot.png");
@@ -1369,17 +1383,17 @@ export function createCombatSystem(opts: {
 
   // Action button handlers
   goldShotBtn.onclick = () => {
-    if (!state.unlockedAbilities.goldShots || state.hero.hp <= 0 || state.paused) return;
+    if (state.hero.hp <= 0 || state.paused) return;
     if (!state.goldShotsOn) {
-      const cost = goldShotCost(state);
-      if (state.gold < cost) {
-        opts.showToast(STRINGS.combat.needGoldShots(cost), 1.4, "./hud/gold-shot.png");
+      const qty = goldShotCount(state);
+      if (qty <= 0) {
+        opts.showToast(STRINGS.combat.needGoldShots(), 1.4, "./hud/gold-shot.png");
         return;
       }
       state.goldShotsOn = true;
       sfx.play("goldshot_charge");
       vfx.spawnGoldShotChargeVfx(state.hero.x, state.hero.z);
-      opts.showToast(STRINGS.combat.goldShotsOn(cost), 1.6, "./hud/gold-shot.png");
+      opts.showToast(STRINGS.combat.goldShotsOn(qty), 1.6, "./hud/gold-shot.png");
     } else {
       state.goldShotsOn = false;
       sfx.play("ui_click");

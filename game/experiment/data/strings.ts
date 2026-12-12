@@ -31,7 +31,7 @@ export const STRINGS = {
   combat: {
     noTarget: "No Target",
     outOfArrows: "No Arrows",
-    outOfGoldShots: `No Gold ${tm.sep} Shots OFF`,
+    outOfGoldShots: `Out of Gold Shots ${tm.sep} OFF`,
     goldShotsOff: "Gold Shots OFF",
     noEnemiesToSmite: "No Foes Nearby",
     dodge: "DODGE",
@@ -41,8 +41,8 @@ export const STRINGS = {
     miss: "MISS",
     treasureMobSpotted: (name: string) => `${tm.gold("Treasure")} ${tm.sep} ${tm.sp(name)}`,
     needEp: (cost: number) => `Need ${tm.ep(`${cost} EP`)}`,
-    needGoldShots: (cost: number) => `Need ${tm.gold(`${cost}G`)}`,
-    goldShotsOn: (cost: number) => `Gold Shots ${tm.pwr("2× DMG")} ${tm.sep} ${tm.cost(`-${cost}G/hit`)}`,
+    needGoldShots: () => `No ${tm.gold("Gold Shots")} in Bag`,
+    goldShotsOn: (count: number) => `Gold Shots ${tm.pwr("2× DMG")} ${tm.sep} ${tm.gold(`×${count}`)}`,
     needGoldPotion: (cost: number) => `Need ${tm.gold(`${cost}G`)}`,
     usedGoldenPotion: (cost: number, hp: number, ep: number) =>
       `${tm.hp(`+${hp} HP`)} ${tm.ep(`+${ep} EP`)} ${tm.sep} ${tm.cost(`-${cost}G`)}`,

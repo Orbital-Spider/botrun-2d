@@ -198,12 +198,22 @@ export function createCampSystem(opts: {
     return best;
   }
 
-  function findCampfireNear(wx: number, wz: number, maxDist = 105): FireSpot | null {
-    let best = maxDist;
+  /** True when `(wx, wz)` falls inside the camp's visual dirt clearing + tent zone (elliptical art-space). */
+  function isInsideCampZone(spot: FireSpot | null | undefined, wx: number, wz: number, pad = 0): boolean {
+    if (!spot) return false;
+    const dx = wx - spot.x;
+    const dRow = (wz - depth(spot.row)) * Math.SQRT1_2;
+    const rx = (spot.rx ?? 92) + 38 + pad;
+    const ry = (spot.ry ?? 74) + 38 + pad;
+    return (dx * dx) / (rx * rx) + (dRow * dRow) / (ry * ry) <= 1;
+  }
+
+  function findCampfireNear(wx: number, wz: number, maxDist = 148): FireSpot | null {
+    let best = Infinity;
     let picked: FireSpot | null = null;
     for (const f of fires) {
       const d = Math.hypot(wx - f.x, (wz - depth(f.row)) * Math.SQRT1_2);
-      if (d <= best) {
+      if ((isInsideCampZone(f, wx, wz, 14) || d <= maxDist) && d < best) {
         best = d;
         picked = f;
       }
@@ -725,12 +735,13 @@ export function createCampSystem(opts: {
   }
 
   function hasCampUiHold(invOpen: boolean): boolean {
+    const near = nearestCampfireDist();
     return (
       cookOpen ||
       firePopOpen ||
       crafting.isOpen() ||
       state.tradingWithGoblin ||
-      (invOpen && nearestCampfireDist().dist < 110)
+      (invOpen && (isInsideCampZone(near.spot, state.hero.x, state.hero.z, 12) || near.dist < 130))
     );
   }
 
@@ -739,8 +750,10 @@ export function createCampSystem(opts: {
   }
 
   function isInColdCampMenu(campDist: number, invOpen: boolean): boolean {
+    const near = nearestCampfireDist();
+    const inZone = isInsideCampZone(near.spot, state.hero.x, state.hero.z, 12) || campDist < 130;
     return (
-      campDist < 110 &&
+      inZone &&
       (cookOpen || firePopOpen || crafting.isOpen() || (invOpen && state.mode === "play"))
     );
   }
@@ -791,8 +804,9 @@ export function createCampSystem(opts: {
     const fireSpotForCamp = state.activeCampFire ?? nearestFireSpot;
     const campContested = state.mode === "play" && isCampContested(fireSpotForCamp);
     const campLit = Boolean(fireSpotForCamp && fireSpotForCamp.burnRemaining > 0);
+    const inVisualCamp = isInsideCampZone(fireSpotForCamp, state.hero.x, state.hero.z, 0);
     const canCook = !campContested && campLit && hasRawMeatInBag();
-    const canEquipNow = state.mode === "dev" || (!campContested && (state.atCamp || campDist < 110));
+    const canEquipNow = state.mode === "dev" || (!campContested && (state.atCamp || inVisualCamp || campDist < 126));
     inventory.setCanEquip(canEquipNow);
     inventory.setCanTrade(state.mode === "dev" || nearTrader);
 
@@ -800,7 +814,7 @@ export function createCampSystem(opts: {
     const craftOpen = crafting.isOpen() || Boolean(chopPopEl && !chopPopEl.hidden);
     const campBase =
       state.hero.hp > 0 && !invOpen && !firePopOpen && !cookOpen && !craftOpen && !campContested
-        ? campDist < 95 || state.atCamp
+        ? inVisualCamp || state.atCamp
           ? !campLit
             ? "cold"
             : `lit:${canCook ? 1 : 0}`
@@ -811,7 +825,8 @@ export function createCampSystem(opts: {
     const campState = `${campBase}|t:${showTradeBtn ? 1 : 0}`;
     if (hudChanged("campUI", campState)) {
       tradeBtn.hidden = !showTradeBtn;
-      equipBtn.hidden = campBase === "hide";
+      // Trade opens Inventory with both Equip + Shop/Sell active, so Trade replaces Equip when Trader is present.
+      equipBtn.hidden = campBase === "hide" || showTradeBtn;
       craftBtn.hidden = campBase === "hide";
       if (campBase === "cold") {
         campActionsEl.hidden = false;
@@ -831,14 +846,16 @@ export function createCampSystem(opts: {
       opts.syncSmartUI();
     }
 
-    if (cookOpen && (!canCook || (campBase === "hide" && campDist > 130))) closeCookingUI();
-    if (firePopOpen && campDist > 130) closeFireUI();
-    if (crafting.isOpen() && !state.atCamp && campDist > 130) crafting.close();
+    const farOutsideCamp = !isInsideCampZone(fireSpotForCamp, state.hero.x, state.hero.z, 36) && campDist > 165;
+    if (cookOpen && (!canCook || (campBase === "hide" && farOutsideCamp))) closeCookingUI();
+    if (firePopOpen && farOutsideCamp) closeFireUI();
+    if (crafting.isOpen() && !state.atCamp && farOutsideCamp) crafting.close();
   }
 
   return {
     nearestCampfireDist,
     nearestLitCampfireDist,
+    isInsideCampZone,
     findCampfireNear,
     isCampContested,
     openFireUI,

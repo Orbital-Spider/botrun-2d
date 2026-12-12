@@ -1,4 +1,4 @@
-import { CREATURES, MOB_NAMES, type MobKind } from "./creatures";
+import { CREATURES, MOB_NAMES, type MobKind, baseSpecies } from "./creatures";
 import {
   CLOTH_SPECS,
   type EquipSlot,
@@ -56,29 +56,65 @@ export const ENCOUNTER_PROFILES: readonly EncounterProfileSpec[] = [
 /** Base intrinsic potency cost per species before Level and Gear/Mutation budget. */
 export const SPECIES_BASE_COST: Record<MobKind, number> = {
   chicken: 2,
+  speckled_hen: 3,
+  barn_rooster: 4,
   pig: 4,
+  brood_sow: 7,
+  feral_mudback: 8,
   cow: 5,
+  highland_cow: 7,
+  pasture_bull: 10,
   slime: 6,
+  bog_slime: 10,
+  amber_ooze: 11,
   boar: 8,
+  ironback_boar: 13,
+  warboar_tusker: 16,
   shroom: 8,
+  lantern_shroom: 11,
+  blightcap_shroom: 13,
   spider: 9,
+  nightfang_widow: 13,
+  boneback_spider: 16,
   wolf: 10,
+  blackfang_wolf: 14,
+  ash_warhound: 17,
   human: 11,
   bear: 28,
+  silverback_grizzly: 36,
+  scarred_war_bear: 46,
   goblin_trader: 99,
   trader_mule: 99,
 };
 
 const SPECIES_SP_WEIGHTS: Record<MobKind, Readonly<Record<CoreStatKey, number>>> = {
   chicken: { power: 0.1, speed: 0.55, energy: 0.15, luck: 0.2 },
+  speckled_hen: { power: 0.1, speed: 0.45, energy: 0.15, luck: 0.3 },
+  barn_rooster: { power: 0.32, speed: 0.45, energy: 0.13, luck: 0.1 },
   pig: { power: 0.22, speed: 0.2, energy: 0.46, luck: 0.12 },
+  brood_sow: { power: 0.28, speed: 0.14, energy: 0.48, luck: 0.1 },
+  feral_mudback: { power: 0.36, speed: 0.26, energy: 0.28, luck: 0.1 },
   cow: { power: 0.2, speed: 0.12, energy: 0.58, luck: 0.1 },
+  highland_cow: { power: 0.2, speed: 0.12, energy: 0.54, luck: 0.14 },
+  pasture_bull: { power: 0.42, speed: 0.2, energy: 0.3, luck: 0.08 },
   slime: { power: 0.22, speed: 0.14, energy: 0.52, luck: 0.12 },
+  bog_slime: { power: 0.26, speed: 0.14, energy: 0.5, luck: 0.1 },
+  amber_ooze: { power: 0.32, speed: 0.18, energy: 0.34, luck: 0.16 },
   boar: { power: 0.42, speed: 0.28, energy: 0.22, luck: 0.08 },
+  ironback_boar: { power: 0.38, speed: 0.22, energy: 0.32, luck: 0.08 },
+  warboar_tusker: { power: 0.48, speed: 0.26, energy: 0.2, luck: 0.06 },
   shroom: { power: 0.25, speed: 0.15, energy: 0.38, luck: 0.22 },
+  lantern_shroom: { power: 0.24, speed: 0.18, energy: 0.34, luck: 0.24 },
+  blightcap_shroom: { power: 0.34, speed: 0.18, energy: 0.36, luck: 0.12 },
   spider: { power: 0.36, speed: 0.42, energy: 0.12, luck: 0.1 },
+  nightfang_widow: { power: 0.38, speed: 0.46, energy: 0.08, luck: 0.08 },
+  boneback_spider: { power: 0.36, speed: 0.32, energy: 0.24, luck: 0.08 },
   wolf: { power: 0.38, speed: 0.4, energy: 0.14, luck: 0.08 },
+  blackfang_wolf: { power: 0.4, speed: 0.42, energy: 0.12, luck: 0.06 },
+  ash_warhound: { power: 0.44, speed: 0.38, energy: 0.12, luck: 0.06 },
   bear: { power: 0.44, speed: 0.14, energy: 0.34, luck: 0.08 },
+  silverback_grizzly: { power: 0.44, speed: 0.16, energy: 0.32, luck: 0.08 },
+  scarred_war_bear: { power: 0.48, speed: 0.16, energy: 0.3, luck: 0.06 },
   human: { power: 0.32, speed: 0.26, energy: 0.28, luck: 0.14 },
   goblin_trader: { power: 0.1, speed: 0.2, energy: 0.3, luck: 0.4 },
   trader_mule: { power: 0.1, speed: 0.2, energy: 0.6, luck: 0.1 },
@@ -86,12 +122,80 @@ const SPECIES_SP_WEIGHTS: Record<MobKind, Readonly<Record<CoreStatKey, number>>>
 
 type HumanArchetype = "bruiser" | "cutthroat" | "marksman" | "warlord" | "fortune";
 
+/** Fixed natural level band per wildlife species (same-looking mob stays roughly the same strength always; variants show progress). */
+export const SPECIES_NATURAL_LEVEL: Record<MobKind, readonly [number, number]> = {
+  chicken: [1, 1],
+  speckled_hen: [1, 2],
+  barn_rooster: [2, 2],
+  pig: [1, 2],
+  brood_sow: [3, 4],
+  feral_mudback: [4, 5],
+  cow: [2, 2],
+  highland_cow: [3, 4],
+  pasture_bull: [4, 5],
+  slime: [2, 3],
+  bog_slime: [4, 6],
+  amber_ooze: [5, 7],
+  boar: [3, 4],
+  ironback_boar: [6, 8],
+  warboar_tusker: [8, 10],
+  shroom: [3, 5],
+  lantern_shroom: [5, 7],
+  blightcap_shroom: [6, 8],
+  spider: [4, 5],
+  nightfang_widow: [6, 8],
+  boneback_spider: [8, 10],
+  wolf: [4, 6],
+  blackfang_wolf: [7, 9],
+  ash_warhound: [9, 11],
+  bear: [8, 10],
+  silverback_grizzly: [11, 13],
+  scarred_war_bear: [13, 16],
+  human: [1, 12],
+  goblin_trader: [1, 1],
+  trader_mule: [1, 1],
+};
+
+/** Natural per-species pack size cap so encounters scale through pack size & ecology without absurd blobs. */
+const SPECIES_MAX_PACK: Record<MobKind, number> = {
+  chicken: 4,
+  speckled_hen: 4,
+  barn_rooster: 3,
+  pig: 3,
+  brood_sow: 2,
+  feral_mudback: 3,
+  cow: 3,
+  highland_cow: 3,
+  pasture_bull: 2,
+  slime: 5,
+  bog_slime: 4,
+  amber_ooze: 4,
+  boar: 4,
+  ironback_boar: 3,
+  warboar_tusker: 3,
+  shroom: 4,
+  lantern_shroom: 3,
+  blightcap_shroom: 4,
+  spider: 5,
+  nightfang_widow: 4,
+  boneback_spider: 4,
+  wolf: 5,
+  blackfang_wolf: 4,
+  ash_warhound: 4,
+  bear: 2,
+  silverback_grizzly: 2,
+  scarred_war_bear: 1,
+  human: 6,
+  goblin_trader: 1,
+  trader_mule: 1,
+};
+
 const HUMAN_ARCHETYPE_WEIGHTS: Record<HumanArchetype, Readonly<Record<CoreStatKey, number>>> = {
-  bruiser: { power: 0.44, speed: 0.18, energy: 0.3, luck: 0.08 },
-  cutthroat: { power: 0.32, speed: 0.42, energy: 0.14, luck: 0.12 },
-  marksman: { power: 0.34, speed: 0.38, energy: 0.16, luck: 0.12 },
-  warlord: { power: 0.34, speed: 0.18, energy: 0.4, luck: 0.08 },
-  fortune: { power: 0.24, speed: 0.24, energy: 0.18, luck: 0.34 },
+  bruiser: { power: 0.34, speed: 0.18, energy: 0.4, luck: 0.08 },
+  cutthroat: { power: 0.28, speed: 0.34, energy: 0.28, luck: 0.1 },
+  marksman: { power: 0.28, speed: 0.32, energy: 0.3, luck: 0.1 },
+  warlord: { power: 0.28, speed: 0.18, energy: 0.46, luck: 0.08 },
+  fortune: { power: 0.22, speed: 0.22, energy: 0.26, luck: 0.3 },
 };
 
 export interface RolledUnitSpec {
@@ -119,19 +223,18 @@ export interface RolledUnitSpec {
 const pick = <T>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)];
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-/** Compute target Encounter Potency Budget (`EPB`) from road zone progress, stretch, and optional branch multiplier. */
+/** Compute target Encounter Potency Budget (`EPB`) ramping ~2.5x slower for grounded pack/gear/mutation scaling. */
 export function computeEncounterEpb(zoneProgress01: number, stretch = 1, branchMult = 1): number {
   const z = clamp(zoneProgress01, 0, 1);
   const stretchBonus = Math.max(0, stretch - 1);
-  // Early south meadow starts gentle (~6..12 EPB); deep northern forest & higher stretches climb smoothly.
-  const baseEpb = 6 + z * 24 + stretchBonus * (16 + z * 12);
-  return Math.max(3, baseEpb * branchMult * (0.88 + Math.random() * 0.26));
+  const baseEpb = 5 + z * 11 + stretchBonus * (6.5 + z * 5);
+  return Math.max(3, baseEpb * branchMult * (0.9 + Math.random() * 0.2));
 }
 
-/** Biome minimum Level floor from road progress & stretch. */
+/** Gentle humanoid progression level floor (~2.5x slower; wildlife stays locked to `SPECIES_NATURAL_LEVEL`). */
 export function getBiomeLevelFloor(zoneProgress01: number, stretch = 1): number {
   const z = clamp(zoneProgress01, 0, 1);
-  return Math.max(1, 1 + Math.floor(z * 3) + Math.max(0, stretch - 1) * 3);
+  return clamp(1 + Math.floor(z * 2 + Math.max(0, stretch - 1) * 1.4), 1, 10);
 }
 
 /** Compact 2-unit profile used on the current short test road when rolling a sparse duo instead of a solo mob. */
@@ -150,21 +253,22 @@ export function pickEncounterProfile(
   stretch = 1,
   shortRoadSparse = true
 ): EncounterProfileSpec {
+  const fam = baseSpecies(kind);
   // Short 3-chunk test road: treat the road as a brief early stretch with sparse solo (~78%) or duo (~22%) encounters.
   if (shortRoadSparse) {
-    if (kind === "bear") return ENCOUNTER_PROFILES[0];
-    if (kind === "chicken") return Math.random() < 0.65 ? ENCOUNTER_PROFILES[0] : SPARSE_DUO_PROFILE;
-    if (kind === "cow" || kind === "pig") return ENCOUNTER_PROFILES[0];
+    if (fam === "bear") return ENCOUNTER_PROFILES[0];
+    if (fam === "chicken") return Math.random() < 0.65 ? ENCOUNTER_PROFILES[0] : SPARSE_DUO_PROFILE;
+    if (fam === "cow" || fam === "pig") return ENCOUNTER_PROFILES[0];
     return Math.random() < 0.78 ? ENCOUNTER_PROFILES[0] : SPARSE_DUO_PROFILE;
   }
 
   // Passive farm critters & early south meadow keep gentle counts; bears prefer solo/duo elites.
-  if (kind === "bear") {
-    return stretch >= 3 && Math.random() < 0.32
+  if (fam === "bear") {
+    return kind !== "scarred_war_bear" && stretch >= 3 && Math.random() < 0.32
       ? ENCOUNTER_PROFILES[1] // elite_pack (duo bears late-game!)
       : ENCOUNTER_PROFILES[0]; // duelist (solo champion bear)
   }
-  if (kind === "chicken" || kind === "cow" || kind === "pig") {
+  if (fam === "chicken" || fam === "cow" || fam === "pig") {
     return zoneProgress01 < 0.25 && stretch === 1
       ? ENCOUNTER_PROFILES[0]
       : Math.random() < 0.72
@@ -322,14 +426,32 @@ export function shopHumanoidEquipment(
 
 const MUTATION_ALLOWED_BY_KIND: Record<MobKind, readonly BeastMutationKind[]> = {
   chicken: ["rabid", "alpha"],
+  speckled_hen: ["alpha", "hardened"],
+  barn_rooster: ["rabid", "alpha"],
   pig: ["alpha", "hardened"],
+  brood_sow: ["alpha", "hardened"],
+  feral_mudback: ["rabid", "hardened", "alpha"],
   cow: ["hardened", "alpha"],
+  highland_cow: ["hardened", "alpha"],
+  pasture_bull: ["alpha", "rabid", "hardened"],
   slime: ["spitter", "hardened", "alpha"],
+  bog_slime: ["spitter", "hardened", "alpha"],
+  amber_ooze: ["spitter", "alpha", "hardened"],
   boar: ["rabid", "hardened", "alpha"],
+  ironback_boar: ["hardened", "alpha", "rabid"],
+  warboar_tusker: ["rabid", "alpha", "hardened"],
   shroom: ["spitter", "alpha", "hardened"],
+  lantern_shroom: ["spitter", "alpha", "hardened"],
+  blightcap_shroom: ["spitter", "alpha", "hardened"],
   spider: ["spitter", "rabid", "alpha"],
+  nightfang_widow: ["rabid", "spitter", "alpha"],
+  boneback_spider: ["hardened", "spitter", "alpha"],
   wolf: ["rabid", "alpha"],
+  blackfang_wolf: ["rabid", "alpha"],
+  ash_warhound: ["rabid", "alpha", "hardened"],
   bear: ["alpha", "hardened", "rabid"],
+  silverback_grizzly: ["alpha", "hardened", "rabid"],
+  scarred_war_bear: ["alpha", "hardened", "rabid"],
   human: [],
   goblin_trader: [],
   trader_mule: [],
@@ -342,18 +464,18 @@ const MUTATION_PREFIX: Record<BeastMutationKind, readonly [string, string, strin
   spitter: ["Venom", "Spitting", "Blight Spitter"],
 };
 
-/** Roll a `1★–3★` Beast Mutation from available `gearOrAffix` EPB points (`null` when `0★` baseline). */
+/** Roll a visually recolored `1★–3★` Beast Mutation (fair ~1.25x–1.75x cap over natural species baseline). */
 export function rollBeastMutation(
   kind: MobKind,
   affixBudgetPoints: number,
   preferRanged = false
 ): { mutation: BeastMutationInfo | null; mods: StatModifiers; visualScale: number } {
   const allowed = MUTATION_ALLOWED_BY_KIND[kind];
-  if (!allowed || allowed.length === 0 || affixBudgetPoints < 2.4) {
+  if (!allowed || allowed.length === 0 || affixBudgetPoints < 3.4) {
     return { mutation: null, mods: {}, visualScale: 1 };
   }
 
-  const star: 1 | 2 | 3 = affixBudgetPoints >= 11 ? 3 : affixBudgetPoints >= 5.5 ? 2 : 1;
+  const star: 1 | 2 | 3 = affixBudgetPoints >= 12 ? 3 : affixBudgetPoints >= 6.8 ? 2 : 1;
   let mutKind: BeastMutationKind;
   if (preferRanged && allowed.includes("spitter")) {
     mutKind = "spitter";
@@ -367,14 +489,14 @@ export function rollBeastMutation(
   if (mutKind === "alpha") {
     return {
       mutation,
-      visualScale: 1 + star * 0.085,
+      visualScale: 1 + star * 0.08,
       mods: {
         mult: {
-          maxHp: 0.22 * star,
-          power: 0.15 * star,
+          maxHp: 0.18 * star,
+          power: 0.1 * star,
         },
         add: {
-          ccBreak: 0.08 * star,
+          ccBreak: 0.06 * star,
         },
       },
     };
@@ -385,12 +507,12 @@ export function rollBeastMutation(
       visualScale: 1 + star * 0.03,
       mods: {
         mult: {
-          moveSpeed: 0.12 * star,
-          attackSpeed: 0.14 * star,
+          moveSpeed: 0.09 * star,
+          attackSpeed: 0.1 * star,
         },
         add: {
-          efctChance: 0.1 * star,
-          critChance: 0.05 * star,
+          efctChance: 0.08 * star,
+          critChance: 0.04 * star,
         },
       },
     };
@@ -398,15 +520,15 @@ export function rollBeastMutation(
   if (mutKind === "hardened") {
     return {
       mutation,
-      visualScale: 1 + star * 0.05,
+      visualScale: 1 + star * 0.045,
       mods: {
         mult: {
-          maxHp: 0.15 * star,
+          maxHp: 0.14 * star,
         },
         add: {
-          blockChance: 0.12 * star,
-          blockDmgRdct: 0.08 * star,
-          ccBreak: 0.1 * star,
+          blockChance: 0.08 * star,
+          blockDmgRdct: 0.06 * star,
+          ccBreak: 0.08 * star,
         },
       },
     };
@@ -414,14 +536,14 @@ export function rollBeastMutation(
   // spitter (Venomous / Spitter ranged beast)
   return {
     mutation,
-    visualScale: 1 + star * 0.04,
+    visualScale: 1 + star * 0.035,
     mods: {
       mult: {
         maxHp: 0.1 * star,
       },
       add: {
-        efctChance: 0.14 * star,
-        castSpeed: 0.1 * star,
+        efctChance: 0.1 * star,
+        castSpeed: 0.08 * star,
       },
     },
   };
@@ -437,16 +559,17 @@ export function buildSpeciesBaseline(kind: MobKind, strength01: number): Species
   const midDmg = lerp(def.stats.dmg[0], def.stats.dmg[1]);
   const dmgMin = Math.max(1, Math.round(midDmg * 0.85));
   const dmgMax = Math.max(dmgMin, Math.round(midDmg * 1.15));
+  const fam = baseSpecies(kind);
   return {
     baseHp,
-    hpPerLevel: kind === "bear" ? 26 : kind === "human" ? 11 : Math.max(3, Math.round(baseHp * 0.11)),
-    baseEp: kind === "human" ? 48 : 34,
-    epPerLevel: kind === "human" ? 6 : 3,
+    hpPerLevel: fam === "bear" ? 14 : kind === "human" ? 9 : Math.max(2, Math.round(baseHp * 0.05)),
+    baseEp: kind === "human" ? 64 : 34,
+    epPerLevel: kind === "human" ? 9 : 3,
     baseMoveSpeed,
     baseAttackSpeed,
     dmgMin,
     dmgMax,
-    dmgPerLevel: kind === "bear" ? 2.6 : kind === "human" ? 1.35 : Math.max(0.4, +(midDmg * 0.12).toFixed(2)),
+    dmgPerLevel: fam === "bear" ? 1.2 : kind === "human" ? 0.75 : Math.max(0.25, +(midDmg * 0.05).toFixed(2)),
   };
 }
 
@@ -506,23 +629,29 @@ export function rollEpbEncounterGroup(opts: {
     ? ENCOUNTER_PROFILES[0]
     : pickEncounterProfile(kind, zoneProgress01, stretch, isShortSparse);
 
-  // Choose Count within profile bounds such that individual budget >= BaseCost + levelFloor * 0.75
-  let maxAffordableCount = profile.maxCount;
+  // Choose Count within species cap so road scaling adds pack members rather than inflating single beasts.
+  const speciesCap = SPECIES_MAX_PACK[kind] ?? 4;
+  let maxAffordableCount = Math.min(profile.maxCount, speciesCap);
   while (
     maxAffordableCount > profile.minCount &&
-    epb / Math.pow(maxAffordableCount, 0.75) < baseCost + levelFloor * 0.85
+    epb / Math.pow(maxAffordableCount, 0.75) < baseCost * 0.85
   ) {
     maxAffordableCount--;
   }
+  const minCount = Math.min(profile.minCount, maxAffordableCount);
   const count = opts.forceSingle
     ? 1
-    : profile.minCount + Math.floor(Math.random() * Math.max(1, maxAffordableCount - profile.minCount + 1));
+    : minCount + Math.floor(Math.random() * Math.max(1, maxAffordableCount - minCount + 1));
 
   const unitBudget = Math.max(baseCost + 1, epb / Math.pow(count, 0.75));
   const surplus = Math.max(0, unitBudget - baseCost);
-  const rawGearBudget = surplus * profile.gearShare;
-  const levelBudget = surplus - rawGearBudget;
-  const baseLevel = clamp(Math.max(levelFloor, 1 + Math.floor(levelBudget * 0.62)), 1, 40);
+  // Humanoids channel surplus into visible gear + EP; wildlife stays at its fixed natural species level band.
+  const rawGearBudget = kind === "human" ? surplus * 0.78 + Math.max(0, stretch - 1) * 4.5 : surplus * profile.gearShare;
+  const natRange = SPECIES_NATURAL_LEVEL[kind];
+  const baseLevel =
+    kind === "human"
+      ? clamp(Math.max(levelFloor, 1 + Math.floor(surplus * 0.25)), natRange[0], natRange[1])
+      : natRange[0] + Math.floor(Math.random() * Math.max(1, natRange[1] - natRange[0] + 1));
 
   const heroLuckScale = 1 + Math.min(0.85, Math.max(0, (opts.heroLuckMult ?? 1) - 1) * 0.45);
   const def = CREATURES[kind];
@@ -557,8 +686,15 @@ export function rollEpbEncounterGroup(opts: {
     const isLeader = (Boolean(opts.forceLeader) || count >= 3) && i === 0;
     const isTreasureMob = groupHasTreasure && i === 0;
 
-    const unitLevel = clamp(baseLevel + (isLeader ? 1 : 0) + (isTreasureMob ? 1 : 0), 1, 45);
-    const strength01 = clamp(zoneProgress01 * 0.75 + (isLeader ? 0.22 : Math.random() * 0.25), 0, 1);
+    const unitLevel =
+      kind === "human"
+        ? clamp(baseLevel + (isLeader ? 2 : 0) + (isTreasureMob ? 1 : 0), 1, 14)
+        : clamp(baseLevel, natRange[0], natRange[1]);
+    // Natural individual variance (±15–20% within species range), not runaway distance scaling.
+    const strength01 =
+      kind === "human"
+        ? clamp(0.18 + Math.random() * 0.55 + (isLeader ? 0.2 : 0), 0, 1)
+        : clamp(0.15 + Math.random() * 0.7 + (isLeader ? 0.12 : 0), 0, 1);
     const archetype: HumanArchetype = isTreasureMob
       ? "fortune"
       : isLeader
@@ -720,7 +856,7 @@ export function rollOverrunCampGarrison(opts: {
   for (let i = 0; i < posts.length; i++) {
     const post = posts[i];
     const isBoss = post.role === "boss";
-    const unitLevel = clamp(levelFloor + (isBoss ? 2 : 0), 2, 45);
+    const unitLevel = clamp(levelFloor + (isBoss ? 2 : 0), 2, 14);
     const archetype: HumanArchetype = isBoss
       ? "warlord"
       : post.role === "archer"

@@ -21,6 +21,7 @@ import {
   scatterBiomeScenery,
   stampBanditOverrunCamp,
   stampCrossroadsPlaza,
+  stampHiddenOffroadCamp,
   stampNarrowAmbushPass,
   stampProceduralRoadsideLandmark,
   stampRoadsideCamp,
@@ -79,8 +80,11 @@ export interface PlannedCamp {
   row: number;
   startLit: boolean;
   burnSec: number;
+  rx?: number;
+  ry?: number;
   isOverrun?: boolean;
   isWarmAbandoned?: boolean;
+  isHidden?: boolean;
 }
 
 export interface PlannedEncounter {
@@ -203,9 +207,9 @@ export function resolveMainTrunkBoundaryX(runSeed: number, boundaryIndex: number
   return Math.round(PLAY_ROAD_CENTER_X + rng.range(-168, 168));
 }
 
-function resolveEarlyOverrunChunk(runSeed: number): 1 | 2 {
+function resolveEarlyOverrunChunk(runSeed: number): 3 | 4 {
   const rng = createRng(hashSeed(runSeed, "early-overrun-chunk"));
-  return rng.chance(0.55) ? 1 : 2;
+  return rng.chance(0.55) ? 3 : 4;
 }
 
 function isCrossroadsChunk(runSeed: number, chunkIndex: number): boolean {
@@ -214,7 +218,8 @@ function isCrossroadsChunk(runSeed: number, chunkIndex: number): boolean {
   if (chunkIndex === earlyOverrun) return false;
 
   const firstRng = createRng(hashSeed(runSeed, "xr-cadence-first"));
-  let cursor = earlyOverrun === 1 ? (firstRng.chance(0.58) ? 2 : 3) : 3;
+  let cursor = firstRng.chance(0.58) ? 2 : 3;
+  if (cursor === earlyOverrun) cursor = 2;
   let stepOrdinal = 0;
   while (cursor < chunkIndex) {
     const stepRng = createRng(hashSeed(runSeed, "xr-cadence-step", stepOrdinal++));
@@ -243,8 +248,9 @@ function resolveBiomeAndShade(
   }
 
   const curveRng = createRng(hashSeed(runSeed, "biome-curve-spans"));
-  const grasslandLast = curveRng.chance(0.55) ? 2 : 1; // 2 or 3 Grasslands chunks (0..1 or 0..2)
-  const approachLen = curveRng.int(4, 5);
+  // ~2.5x slower biome escalation so Grasslands -> Meadow -> Woodland -> Deep Forest breathes cleanly.
+  const grasslandLast = curveRng.chance(0.55) ? 5 : 4; // 5-6 Grasslands chunks (0..4 or 0..5)
+  const approachLen = curveRng.int(9, 11);
   const deepForestFirst = grasslandLast + approachLen;
 
   const detailRng = createRng(hashSeed(runSeed, "biome-detail", chunkIndex));
@@ -528,44 +534,101 @@ function pickEncounterKindForBiome(
   chunkIndex: number,
   branchKind: BranchKind
 ): MobKind {
-  // Early Grasslands chunks (1..2): keep road enemies gentle & weak so new Bots build momentum!
-  if (chunkIndex === 1) {
+  // Early Grasslands chunks (1..2): pure base starter wildlife so the player learns baseline mobs first.
+  if (chunkIndex <= 2) {
     const earlyPool: readonly MobKind[] = ["chicken", "pig", "slime", "cow", "chicken"];
     return rng.pick(earlyPool);
   }
-  if (chunkIndex === 2) {
-    const gentlePool: readonly MobKind[] = ["chicken", "pig", "cow", "slime", "boar"];
+  // Chunks 3..4: gentle intro of first meadow progression variants (Barn Rooster, Brood Sow) + Haven Trail exclusives.
+  if (chunkIndex <= 4) {
+    const gentlePool: readonly MobKind[] =
+      branchKind === "safe"
+        ? ["speckled_hen", "highland_cow", "chicken", "pig", "barn_rooster"]
+        : ["chicken", "pig", "cow", "slime", "boar", "barn_rooster", "brood_sow"];
     return rng.pick(gentlePool);
   }
+  // Location-exclusive fork pools (Haven Trail / Wild Detour / Warlord's Pass) layered with biome progression:
+  if (branchKind === "safe") {
+    const safePool: readonly MobKind[] =
+      biome === "grasslands" || biome === "meadow"
+        ? ["speckled_hen", "highland_cow", "speckled_hen", "barn_rooster", "brood_sow", "cow", "pig"]
+        : ["highland_cow", "speckled_hen", "brood_sow", "boar", "shroom", "slime", "barn_rooster"];
+    return rng.pick(safePool);
+  }
+  if (branchKind === "mystery") {
+    const detourPool: readonly MobKind[] =
+      biome === "grasslands" || biome === "meadow"
+        ? ["amber_ooze", "lantern_shroom", "bog_slime", "feral_mudback", "brood_sow", "slime", "human"]
+        : ["amber_ooze", "lantern_shroom", "amber_ooze", "lantern_shroom", "bog_slime", "blightcap_shroom", "nightfang_widow", "human"];
+    return rng.pick(detourPool);
+  }
+  if (branchKind === "elite") {
+    if (biome === "grasslands" || biome === "meadow") {
+      return rng.pick(["pasture_bull", "warboar_tusker", "feral_mudback", "human", "boar", "wolf"] as const);
+    }
+    if (biome === "woodland") {
+      return rng.pick([
+        "warboar_tusker",
+        "boneback_spider",
+        "ash_warhound",
+        "human",
+        "ironback_boar",
+        "bear",
+      ] as const);
+    }
+    // Deep Forest Warlord's Pass — apex exclusives!
+    return rng.pick([
+      "warboar_tusker",
+      "boneback_spider",
+      "ash_warhound",
+      "scarred_war_bear",
+      "human",
+      "silverback_grizzly",
+    ] as const);
+  }
+
+  // Main Road biome progression (visible progression as player pushes further north):
   if (biome === "grasslands") {
-    const pool: readonly MobKind[] =
-      branchKind === "elite"
-        ? ["boar", "human", "cow", "slime", "wolf"]
-        : ["chicken", "pig", "cow", "slime", "boar"];
-    return rng.pick(pool);
+    return rng.pick(["chicken", "barn_rooster", "pig", "brood_sow", "cow", "pasture_bull", "slime", "boar"] as const);
   }
   if (biome === "meadow") {
-    const pool: readonly MobKind[] =
-      branchKind === "elite"
-        ? ["boar", "human", "wolf", "slime", "cow"]
-        : ["chicken", "pig", "cow", "slime", "boar", "human"];
-    return rng.pick(pool);
+    return rng.pick([
+      "barn_rooster",
+      "brood_sow",
+      "pasture_bull",
+      "feral_mudback",
+      "slime",
+      "boar",
+      "human",
+      "cow",
+    ] as const);
   }
   if (biome === "woodland") {
-    const pool: readonly MobKind[] =
-      branchKind === "elite"
-        ? ["wolf", "spider", "boar", "human", "bear", "shroom"]
-        : ["boar", "wolf", "spider", "shroom", "slime", "human", "chicken"];
-    return rng.pick(pool);
+    return rng.pick([
+      "feral_mudback",
+      "bog_slime",
+      "boar",
+      "ironback_boar",
+      "wolf",
+      "spider",
+      "shroom",
+      "human",
+      "pasture_bull",
+    ] as const);
   }
-  // Deep Forest
-  const pool: readonly MobKind[] =
-    branchKind === "elite"
-      ? ["bear", "human", "wolf", "spider", "shroom", "boar"]
-      : branchKind === "safe"
-        ? ["boar", "shroom", "wolf", "chicken", "cow", "slime"]
-        : ["wolf", "spider", "shroom", "boar", "bear", "human"];
-  return rng.pick(pool);
+  // Deep Forest Main Road — high-tier forest variants!
+  return rng.pick([
+    "ironback_boar",
+    "blightcap_shroom",
+    "nightfang_widow",
+    "blackfang_wolf",
+    "silverback_grizzly",
+    "bog_slime",
+    "wolf",
+    "spider",
+    "bear",
+    "human",
+  ] as const);
 }
 
 /**
@@ -879,6 +942,7 @@ export function generateChunkPlan(opts: {
       northRow,
       evalRoadX,
       epbMult: mod.epbMult,
+      allowCampStamps: false,
     });
     const lmRow = campRow > southRow - 860 ? southRow - stampRng.int(1260, 1740) : southRow - stampRng.int(340, 620);
     if (!isInsideClearing(acc.clearings, evalRoadX(lmRow), lmRow, 95)) {
@@ -913,10 +977,11 @@ export function generateChunkPlan(opts: {
         northRow,
         evalRoadX,
         epbMult: mod.epbMult,
+        allowCampStamps: false,
       });
     }
   } else if (crossroads) {
-    if (chunkIndex % 2 === 0 || branchKind === "safe" || stampRng.chance(0.45)) {
+    if ((branchKind === "safe" && stampRng.chance(0.45)) || stampRng.chance(0.18)) {
       const southCampRow = southRow - stampRng.int(210, 300);
       const side: -1 | 1 = stampRng.chance(0.5) ? -1 : 1;
       const startLit = branchKind === "safe" || stampRng.chance(0.68);
@@ -948,8 +1013,9 @@ export function generateChunkPlan(opts: {
     }
 
     const alreadyHasCamp = acc.camps.length > 0;
-    const requiresPityCamp = chunkIndex % 2 === 0 || branchKind === "safe" || pacing === "release";
-    if (!alreadyHasCamp && (requiresPityCamp || stampRng.chance(0.44))) {
+    const requiresPityCamp = chunkIndex >= 3 && chunkIndex % 3 === 0;
+    const roadsideCampRoll = branchKind === "safe" ? stampRng.chance(0.3) : stampRng.chance(0.12);
+    if (!alreadyHasCamp && (requiresPityCamp || roadsideCampRoll)) {
       const campRow =
         weirdEvent !== null
           ? southRow - (weirdEvent.centerRow < southRow - 1024 ? stampRng.int(340, 520) : stampRng.int(1480, 1690))
@@ -998,6 +1064,13 @@ export function generateChunkPlan(opts: {
       }
     }
 
+    // Hidden off-road camps (no road turnout, discovery chest + supplies) reward exploring the 2x-wide wilderness (3x rarer).
+    if (chunkIndex >= 2 && !crossroads && acc.camps.length === 0 && stampRng.chance(0.15)) {
+      const hidRow = southRow - stampRng.int(420, 1620);
+      const hidSide: -1 | 1 = stampRng.chance(0.5) ? 1 : -1;
+      stampHiddenOffroadCamp(acc, stampRng, evalRoadX(hidRow), hidRow, hidSide);
+    }
+
     // Semi-procedural mix: blend hand-painted roadside area stamps & procedural micro-landmarks!
     if (stampRng.chance(0.58)) {
       tryStampAuthoredArea({
@@ -1009,6 +1082,7 @@ export function generateChunkPlan(opts: {
         northRow,
         evalRoadX,
         epbMult: mod.epbMult,
+        allowCampStamps: false,
       });
     } else if (stampRng.chance(0.65)) {
       const lmRow = southRow - stampRng.int(340, 1700);
@@ -1064,17 +1138,17 @@ export function generateChunkPlan(opts: {
       });
     }
   } else if (!authoredFullChunk) {
-    const isEarlyGrasslands = chunkIndex <= 3;
-    const depthBonus = Math.min(2, Math.floor(Math.max(0, chunkIndex - 5) / 4));
+    const isEarlyGrasslands = chunkIndex <= 6;
+    const depthBonus = Math.min(2, Math.floor(Math.max(0, chunkIndex - 10) / 8));
     let targetRoadEncounters: number;
-    if (chunkIndex === 1) {
+    if (chunkIndex <= 2) {
       targetRoadEncounters = 3;
     } else if (hasCrossroads) {
       targetRoadEncounters = 3;
     } else if (branchKind === "safe" || pacing === "release") {
       targetRoadEncounters = mobRng.int(3, 4);
     } else if (branchKind === "elite") {
-      targetRoadEncounters = mobRng.int(5, 6) + Math.min(1, depthBonus);
+      targetRoadEncounters = mobRng.int(4, 6) + Math.min(1, depthBonus);
     } else if (pacing === "curiosity") {
       targetRoadEncounters = mobRng.int(3, 4);
     } else {
@@ -1094,7 +1168,7 @@ export function generateChunkPlan(opts: {
 
     const usableSpan = PLAY_CHUNK_HEIGHT - 320;
     const bandHeight = usableSpan / Math.max(1, targetRoadEncounters);
-    const earlyEpbDamp = chunkIndex === 1 ? 0.82 : chunkIndex === 2 ? 0.90 : 1.0;
+    const earlyEpbDamp = chunkIndex <= 2 ? 0.78 : chunkIndex <= 5 ? 0.88 : 1.0;
 
     for (let i = 0; i < targetRoadEncounters; i++) {
       const bandTop = southRow - 160 - i * bandHeight;
@@ -1122,7 +1196,7 @@ export function generateChunkPlan(opts: {
         x: spawnX,
         row: pickedRow,
         epbMult: +(mod.epbMult * earlyEpbDamp).toFixed(2),
-        forceSingle: chunkIndex <= 2 ? true : undefined,
+        forceSingle: chunkIndex <= 4 ? true : undefined,
         forceShortSparse: isEarlyGrasslands ? true : undefined,
       });
     }

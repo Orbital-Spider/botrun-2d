@@ -26,7 +26,7 @@ import {
   getActiveBuff,
   getEatingProgress,
   getLiveHeroStats,
-  goldShotCost,
+  goldShotCount,
   goldenPotionCost,
   goldenPotionRestore,
   handAbility,
@@ -737,17 +737,13 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   }
 
   function openUnlockPopup(loot: LootDef) {
-    const isMoving =
-      state.hero.hp > 0 &&
-      !state.atCamp &&
-      !state.tradingWithGoblin &&
-      (state.hero.action === "move" || state.mode === "play");
-    if (!state.paused && isMoving) {
+    if (!state.paused && state.hero.hp > 0) {
       state.unlockAutoPaused = true;
       setPaused(true);
       pauseBanner.hidden = true;
     }
     unlockPopEl.classList.toggle("grace-mode", Boolean(loot.grantGrace));
+    unlockPopEl.classList.toggle("lantern-mode", Boolean(loot.isLantern));
     unlockIcoEl.src = loot.icon;
     unlockIcoEl.alt = loot.name;
     unlockTitleEl.textContent = loot.tutorialTitle ?? loot.name.toUpperCase();
@@ -755,6 +751,21 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     unlockHintEl.textContent = loot.tutorialHint ?? "";
     unlockHintEl.hidden = !loot.tutorialHint;
     unlockPopWrap.hidden = false;
+  }
+
+  function maybeShowItemTutorial(itemId: string): boolean {
+    if (isUnlockPopupOpen() || state.hero.hp <= 0) return false;
+    if (itemId === "loot-lantern" && !state.seenTutorials.has("lantern")) {
+      state.seenTutorials.add("lantern");
+      openUnlockPopup(LOOT["loot-lantern"]);
+      return true;
+    }
+    if (itemId === "loot-gold-shot" && !state.seenTutorials.has("goldShots")) {
+      state.seenTutorials.add("goldShots");
+      openUnlockPopup(LOOT["loot-gold-shot"]);
+      return true;
+    }
+    return false;
   }
 
   function isUnlockPopupOpen(): boolean {
@@ -868,20 +879,20 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   function getBuffTooltipSpec(key: string): RpgTooltipSpec | null {
     const st = getLiveHeroStats(state);
     if (key === "gs" && state.goldShotsOn) {
-      const cost = goldShotCost(state);
+      const qty = goldShotCount(state);
       return {
         accent: "#f0c446",
         icon: "./hud/gold-shot.png",
         title: "Gold Shots",
-        subtitle: "ACTIVE TOGGLE · SOULSHOT",
-        badgeText: "ACTIVE",
+        subtitle: "ACTIVE TOGGLE · CONSUMABLE",
+        badgeText: `×${qty} LEFT`,
         badgeCls: "on",
         chips: [
           { text: "2× All DMG", cls: "dmg" },
-          { text: `${cost}G / Hit`, cls: "gold" },
+          { text: "1 Shot / Hit", cls: "gold" },
         ],
-        bodyHtml: `Doubles all melee, arrow, and weapon-skill damage (<b class="tm-gold">-${cost}G</b> per hit).`,
-        footText: "Auto-disables if Gold runs out",
+        bodyHtml: `Doubles all melee, arrow, and weapon-skill damage (<b class="tm-gold">-1 Gold Shot</b> per hit).`,
+        footText: "Auto-disables when your Gold Shot stack runs empty",
       };
     }
     if (key === "camp" && state.atCamp) {
@@ -1171,24 +1182,24 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   function getHudTooltipSpec(key: HudTipKey): RpgTooltipSpec {
     const st = getLiveHeroStats(state);
     if (key === "goldshot") {
-      const unlocked = state.unlockedAbilities.goldShots;
-      const cost = goldShotCost(state);
+      const qty = goldShotCount(state);
+      const known = qty > 0 || state.seenTutorials.has("goldShots");
       return {
         accent: "#f0c446",
         icon: "./hud/gold-shot.png",
         title: "Gold Shots",
-        subtitle: "COMBAT TOGGLE · SOULSHOT",
-        badgeText: !unlocked ? "LOCKED" : state.goldShotsOn ? "ACTIVE" : "OFF",
-        badgeCls: !unlocked ? "lock" : state.goldShotsOn ? "on" : undefined,
+        subtitle: "COMBAT TOGGLE · CONSUMABLE",
+        badgeText: !known ? "EMPTY" : state.goldShotsOn ? `ACTIVE (×${qty})` : `×${qty} IN BAG`,
+        badgeCls: !known ? "lock" : state.goldShotsOn ? "on" : qty > 0 ? "gold" : undefined,
         chips: [
           { text: "2× All Attack DMG", cls: "dmg" },
-          { text: `${cost}G / Hit`, cls: "gold" },
+          { text: "1 Shot / Hit", cls: "gold" },
           { text: "Melee & Bow", cls: "rng" },
         ],
-        bodyHtml: `Empowers every basic hit, arrow, and weapon skill for <b class="tm-pwr">2× damage</b>, spending <b class="tm-gold">${cost}G</b> per hit.`,
-        footText: unlocked
-          ? "Tap to toggle · Cost +1G every 5 Levels (auto-off at 0G)"
-          : "Locked · Find & use Gold Shots Relic in Bag",
+        bodyHtml: `Empowers every basic hit, arrow, and weapon skill for <b class="tm-pwr">2× damage</b>, consuming <b class="tm-gold">1 Gold Shot</b> per hit.`,
+        footText: qty > 0
+          ? "Tap to toggle · Buy ×5 packs (20G) at Goblin Trader or find in loot"
+          : "Buy ×5 packs (20G) from Goblin Trader or loot from Bandits & Chests",
       };
     }
     if (key === "potion") {
@@ -1345,10 +1356,10 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
         badgeText: `${state.gold}G`,
         badgeCls: "gold",
         chips: [
-          { text: `Shots: ${goldShotCost(state)}G/hit`, cls: "gold" },
+          { text: `Shots: ×${goldShotCount(state)} in Bag`, cls: "gold" },
           { text: `Flask: ${goldenPotionCost(state)}G/sip`, cls: "gold" },
         ],
-        bodyHtml: `Used to buy gear & Flask upgrades from the <b>Goblin Trader</b>, and to fuel <b>Gold Shots</b> & <b>Golden Potion</b>.`,
+        bodyHtml: `Used to buy gear, <b>Gold Shot packs</b>, Lantern & Flask upgrades from the <b>Goblin Trader</b>, and to sip the <b>Golden Potion</b>.`,
         footText: "Tag unwanted loot with Mark Sell in Bag for instant Trader sale",
       };
     }
@@ -1712,9 +1723,9 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }, 660);
   }
 
-  function syncSpChoiceValues(fromLevelUp = false) {
+  function syncSpChoiceValues(_fromLevelUp = false) {
     const st = getLiveHeroStats(state);
-    spChoiceTitleEl.textContent = fromLevelUp ? `LEVEL ${state.level}` : "CHOOSE STAT";
+    spChoiceTitleEl.textContent = `LEVEL ${state.level}`;
     spChoiceLeftEl.textContent = `${state.unspentSP} SP`;
     for (const btn of spChoiceBtns) {
       const k = btn.dataset.spPick as CoreStatKey;
@@ -2152,25 +2163,26 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     const curGold = state.gold;
     const alive = hero.hp > 0;
 
-    const gsUnl = state.unlockedAbilities.goldShots;
-    const gsCost = goldShotCost(state);
-    if (hudChanged("gsUnl", gsUnl)) {
-      goldShotBtn.classList.toggle("empty", !gsUnl);
-      gsIconEl.hidden = !gsUnl;
-      gsCostEl.hidden = !gsUnl;
-      goldShotBtn.title = gsUnl
-        ? "Gold Shots: 2× damage for gold per hit"
-        : "Empty Slot — Find & use the Gold Shots Relic in your Bag to unlock";
-      if (!gsUnl) {
+    const gsQty = goldShotCount(state);
+    const gsKnown = gsQty > 0 || state.seenTutorials.has("goldShots");
+    if (hudChanged("gsKnown", gsKnown)) {
+      goldShotBtn.classList.toggle("empty", !gsKnown);
+      gsIconEl.hidden = !gsKnown;
+      gsCostEl.hidden = !gsKnown;
+      if (!gsKnown) {
+        goldShotBtn.title = "Empty Slot — Buy Gold Shot packs (×5 for 20G) at Goblin Trader or find in loot";
         goldShotBtn.classList.remove("active");
         goldShotBtn.disabled = true;
       }
     }
-    if (gsUnl) {
-      if (hudChanged("gsCost", gsCost)) gsCostEl.textContent = `${gsCost}G`;
-      if (hudChanged("gsOn", `${gsUnl}:${state.goldShotsOn}`)) goldShotBtn.classList.toggle("active", state.goldShotsOn);
-      const gsDis = !alive || (!state.goldShotsOn && curGold < gsCost);
-      if (hudChanged("gsDis", `${gsUnl}:${gsDis}`)) goldShotBtn.disabled = gsDis;
+    if (gsKnown) {
+      if (hudChanged("gsQty", gsQty)) {
+        gsCostEl.textContent = `×${gsQty}`;
+        goldShotBtn.title = `Gold Shots: 2× attack damage (1 shot per hit · ×${gsQty} in Bag)`;
+      }
+      if (hudChanged("gsOn", `${gsKnown}:${state.goldShotsOn}`)) goldShotBtn.classList.toggle("active", state.goldShotsOn);
+      const gsDis = !alive || (!state.goldShotsOn && gsQty <= 0);
+      if (hudChanged("gsDis", `${gsKnown}:${gsDis}`)) goldShotBtn.disabled = gsDis;
     }
 
     const potUnl = state.unlockedAbilities.goldenPotion;
@@ -2718,6 +2730,9 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       { id: "loot-stone", qty: 102 },
       { id: "loot-metal-scraps", qty: 102 },
       { id: "loot-bronze", qty: 40 },
+      { id: "loot-lantern", qty: 1 },
+      { id: "loot-lard", qty: 12 },
+      { id: "loot-gold-shot", qty: 15 },
       { id: "ammo-arrow-0", qty: 15 },
       { id: "ammo-arrow-2", qty: 5 },
       "chest-wooden",
@@ -2733,7 +2748,6 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     state.grace = Math.max(state.grace, 3);
     state.unspentSP = Math.max(state.unspentSP, 3);
     state.spPulseUntil = state.time + 15;
-    state.unlockedAbilities.goldShots = true;
     state.unlockedAbilities.goldenPotion = true;
     state.unlockedAbilities.rescueStrike = true;
     recalcHeroCaps(state, false);
@@ -2827,10 +2841,6 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   }
 
   function handleCanvasTapDismiss(): boolean {
-    if (!spChoiceEl.hidden) {
-      closeSpChoiceUI(true);
-      return true;
-    }
     if (!statsSheetEl.hidden) {
       closeStatsSheet(true);
       return true;
@@ -2854,6 +2864,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     updateRunHud,
     closeUnlockPopup,
     isUnlockPopupOpen,
+    maybeShowItemTutorial,
     openSpChoiceUI,
     closeSpChoiceUI,
     closeStatsSheet,

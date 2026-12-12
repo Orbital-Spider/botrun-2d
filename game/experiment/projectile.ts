@@ -6,6 +6,7 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
+import { baseSpecies } from "./data/creatures";
 import type { SpawnerSystem } from "./spawner";
 import type { Actor, RunState } from "./state";
 import { attachWorldFog } from "./weather";
@@ -485,7 +486,7 @@ const GRID_SCAN_RADIUS_Z = 2000;
 const HERO_HIT_BODY_RADIUS = 11;
 
 function bodyRadiusOf(en: Actor): number {
-  const k = en.kind;
+  const k = baseSpecies(en.kind);
   if (k === "bear" || k === "cow") return 15;
   if (k === "boar" || k === "pig") return 12.5;
   if (k === "chicken") return 8.5;

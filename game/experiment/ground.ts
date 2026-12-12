@@ -12,6 +12,7 @@ export interface GroundDirtMask {
   readonly row: number;
   readonly rx: number;
   readonly ry: number;
+  readonly noTurnout?: boolean;
 }
 
 export interface GroundStubRoadSpan {
@@ -301,7 +302,7 @@ export function paintChunkSlice(
       }
       const roadRad = spec.evalPathRadius(mk.row);
       const gap = Math.abs(mk.x - nearRoadX) - (rx + roadRad);
-      const hasTurnout = gap <= 68;
+      const hasTurnout = !mk.noTurnout && gap <= 104;
       const turnoutRad = Math.max(20, Math.min(32, Math.round(ry * 0.44)));
 
       let slot = activeMasks[maskCount];

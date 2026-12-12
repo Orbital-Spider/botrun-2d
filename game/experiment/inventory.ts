@@ -7,6 +7,9 @@ import {
   FOOD_EAT_DURATION_SEC,
   FOOD_REGEN_DURATION_SEC,
   GOLDEN_POTION_MIN_COST,
+  LANTERN_BASE_BURN_SEC,
+  LANTERN_EFF_TIERS,
+  LANTERN_RADIUS_TIERS,
   WELL_FED_MAX_HP_MULT,
 } from "./state";
 import type { ComputedStats, CoreStatKey } from "./stats";
@@ -76,7 +79,7 @@ const STYLES = `
 .inv-col{display:flex;flex-direction:column;gap:3px;align-items:center}
 .inv-hero-col{
   display:flex;flex-direction:column;align-items:center;gap:0;width:100%;min-width:0;
-  background:radial-gradient(circle at 50% 48%,rgba(22,22,22,0.7) 0%,rgba(0,0,0,0.7) 78%);
+  background:radial-gradient(circle at 50% 48%,#221d16 0%,#120f0b 78%);
   border:1.5px solid #7d6644;border-radius:5px;
   box-shadow:inset 0 0 12px #000a,0 3px 10px #0008;
   overflow:hidden;
@@ -99,7 +102,7 @@ const STYLES = `
 .inv-stat-row{
   display:flex;align-items:center;justify-content:space-between;gap:5px;
   font:800 10px/1.15 system-ui;font-variant-numeric:tabular-nums;text-shadow:1px 1px 0 #000;
-  padding:2px 6px;border-radius:3px;background:rgba(0,0,0,0.7);cursor:pointer;box-sizing:border-box;
+  padding:2px 6px;border-radius:3px;background:#100d0a;cursor:pointer;box-sizing:border-box;
 }
 .inv-stat-row span{min-width:4ch;text-align:right}
 .inv-stat-row.st-pwr{color:#ff6b61}
@@ -117,6 +120,12 @@ const STYLES = `
 .inv-slot.filled{background:rgba(0,0,0,0.7);border-color:#5e5344}
 /* Regular gear (0★–3★) uses clean neutral slots; colored outlines are reserved for artifacts, enchanted items, chests & combinables */
 .inv-slot.eq-q0,.inv-slot.eq-q1,.inv-slot.eq-q2,.inv-slot.eq-q3{background:rgba(0,0,0,0.7);border-color:#5e5344;box-shadow:none}
+.inv-paperdoll .inv-slot,
+.inv-paperdoll .inv-slot.filled,
+.inv-paperdoll .inv-slot.eq-q0,
+.inv-paperdoll .inv-slot.eq-q1,
+.inv-paperdoll .inv-slot.eq-q2,
+.inv-paperdoll .inv-slot.eq-q3{background:#15120e}
 .inv-slot.enchanted{border-color:#6bc4ff;box-shadow:inset 0 0 10px #4fa8ff44,0 0 6px #4fa8ff44}
 /* Consumable slots: neutral #5e5344 border only; ~3x brighter soft interior gradients by type */
 .inv-slot.cons-slot{
@@ -247,6 +256,13 @@ const STYLES = `
   animation:chestPrism 2.4s linear infinite;
 }
 .inv-cons-tag.pack{color:#ffe6b0;border:1px solid #b9986788;background:rgba(28,20,10,0.84)}
+.inv-slot.lantern-slot,.shop-card-art.lantern-slot,.inv-card-icon.lantern-slot,.flask-upg-ico.lantern-slot{
+  border-color:#e2b24b;
+  background:radial-gradient(circle at 50% 48%,rgba(255,216,104,0.48) 0%,rgba(208,142,36,0.24) 52%,rgba(26,18,6,0.82) 100%);
+  box-shadow:inset 0 0 11px rgba(255,204,88,0.36),0 0 6px rgba(242,184,68,0.22);
+}
+.inv-cons-tag.lantern{color:#ffe89c;border:1px solid #e2b24b99;background:rgba(44,30,8,0.86)}
+.inv-cons-tag.gshot{color:#ffe57a;border:1px solid #e0b342aa;background:rgba(46,32,6,0.88)}
 .chest-spark{
   position:absolute;width:4px;height:4px;border-radius:50%;pointer-events:none;z-index:3;
   background:#fff4a8;box-shadow:0 0 6px #ffd44d,0 0 2px #fff;
@@ -457,9 +473,9 @@ const STYLES = `
   background:#1c1712;color:#d6c8a4;font:800 10px/1 system-ui;letter-spacing:.3px;
   cursor:pointer;text-shadow:none;
 }
-.shop-grid.flask-view{grid-template-columns:1fr;gap:5px}
+.shop-grid.flask-view{grid-template-columns:1fr;gap:4px;overflow-y:auto;max-height:100%}
 .flask-upg-card{
-  display:flex;align-items:center;gap:7px;width:100%;padding:6px 7px;text-align:left;
+  display:flex;align-items:center;gap:6px;width:100%;padding:4px 6px;text-align:left;
   background:#1b1713;border:1px solid #6b573b;border-radius:5px;color:#f5efe0;cursor:pointer;
 }
 .flask-upg-card:disabled{opacity:.55;cursor:default}
@@ -631,6 +647,8 @@ export function createInventoryUI(options: {
   onAutoSell?: (unitsSold: number, goldEarned: number) => void;
   getFlaskState?: () => { unlocked: boolean; potencyLvl: number; costLvl: number };
   onBuyFlaskUpgrade?: (kind: "potency" | "cost") => boolean;
+  getLanternState?: () => { owned: boolean; radiusLvl: number; effLvl: number; lit: boolean };
+  onBuyLanternUpgrade?: (kind: "radius" | "eff") => boolean;
   getDiscoveryCtx?: () => DiscoveryCtx;
   getHeroStats?: () => ComputedStats;
 }): InventoryController {
@@ -649,6 +667,8 @@ export function createInventoryUI(options: {
     onAutoSell,
     getFlaskState,
     onBuyFlaskUpgrade,
+    getLanternState,
+    onBuyLanternUpgrade,
     getDiscoveryCtx,
     getHeroStats,
   } = options;
@@ -717,7 +737,7 @@ export function createInventoryUI(options: {
             <button type="button" class="shop-tab active" data-tab="weapon">WEAPON</button>
             <button type="button" class="shop-tab" data-tab="armor">ARMOR</button>
             <button type="button" class="shop-tab" data-tab="misc">MISC</button>
-            <button type="button" class="shop-tab" data-tab="flask">FLASK</button>
+            <button type="button" class="shop-tab" data-tab="flask">UPGRADE</button>
           </div>
           <div class="shop-grid" data-shop-grid></div>
           <div class="shop-foot">
@@ -950,6 +970,14 @@ export function createInventoryUI(options: {
     } else if (loot) {
       if (loot.unlockAbility) chips.push({ text: "Unlocks HUD Slot", cls: "pwr" });
       if (loot.grantGrace) chips.push({ text: `+${loot.grantGrace} Grace`, cls: "pwr" });
+      if (loot.isLantern) {
+        chips.push({ text: "Auto-lights at Evening", cls: "lck" });
+        chips.push({ text: "Burns Lard at Night", cls: "pwr" });
+      }
+      if (loot.isGoldShot) {
+        chips.push({ text: "2× Attack DMG", cls: "lck" });
+        chips.push({ text: "1 Shot / Hit", cls: "pwr" });
+      }
       if (loot.arrowBonusDmg !== undefined) {
         chips.push({ text: `+${loot.arrowBonusDmg} Bow DMG`, cls: loot.isMasterwork ? "lck" : "pwr" });
       }
@@ -995,7 +1023,7 @@ export function createInventoryUI(options: {
     const top = document.createElement("div");
     top.className = "inv-card-top";
     const iconBox = document.createElement("div");
-    iconBox.className = "inv-card-icon";
+    iconBox.className = `inv-card-icon${loot?.isLantern ? " lantern-slot" : ""}`;
     iconBox.appendChild(renderIcon(itemId));
     if (starNum !== undefined) {
       const st = document.createElement("span");
@@ -1480,38 +1508,50 @@ export function createInventoryUI(options: {
     shopGrid.classList.add("flask-view");
     shopRefreshBtn.hidden = true;
     const fs = getFlaskState?.() ?? { unlocked: false, potencyLvl: 0, costLvl: 0 };
+    const ls = getLanternState?.() ?? { owned: bag.has("loot-lantern"), radiusLvl: 0, effLvl: 0, lit: false };
     const pIdx = Math.min(FLASK_POTENCY_TIERS.length - 1, Math.max(0, fs.potencyLvl));
     const cIdx = Math.min(FLASK_COST_TIERS.length - 1, Math.max(0, fs.costLvl));
     const curP = FLASK_POTENCY_TIERS[pIdx];
     const nextP = FLASK_POTENCY_TIERS[pIdx + 1];
     const curC = FLASK_COST_TIERS[cIdx];
     const nextC = FLASK_COST_TIERS[cIdx + 1];
+    const rIdx = Math.min(LANTERN_RADIUS_TIERS.length - 1, Math.max(0, ls.radiusLvl));
+    const eIdx = Math.min(LANTERN_EFF_TIERS.length - 1, Math.max(0, ls.effLvl));
+    const curR = LANTERN_RADIUS_TIERS[rIdx];
+    const nextR = LANTERN_RADIUS_TIERS[rIdx + 1];
+    const curE = LANTERN_EFF_TIERS[eIdx];
+    const nextE = LANTERN_EFF_TIERS[eIdx + 1];
+    const curBurnSec = Math.round(LANTERN_BASE_BURN_SEC / Math.max(0.25, curR.burnMult * curE.burnMult));
 
-    if (!fs.unlocked) {
-      shopNoteEl.textContent = "Find & unlock Golden Flask Relic in Bag first.";
+    if (!fs.unlocked && !ls.owned) {
+      shopNoteEl.textContent = "Unlock Golden Flask or buy Improvised Lantern (60G in MISC).";
     } else {
       shopNoteEl.textContent = shopNote;
     }
 
-    const makeFlaskCard = (opts: {
+    const makeUpgradeCard = (opts: {
+      icon: string;
+      icoClass?: string;
+      unlocked: boolean;
       title: string;
       detail: string;
       cost: number | null;
       maxLabel: string;
-      kind: "potency" | "cost";
+      onBuy: () => boolean;
+      successMsg: string;
     }) => {
       const card = document.createElement("button");
       card.type = "button";
       card.className = "flask-upg-card";
-      const canBuy = fs.unlocked && opts.cost !== null && gold >= opts.cost;
+      const canBuy = opts.unlocked && opts.cost !== null && gold >= opts.cost;
       card.disabled = !canBuy;
-      const buyHtml = !fs.unlocked
+      const buyHtml = !opts.unlocked
         ? "LOCKED"
         : opts.cost === null
           ? opts.maxLabel
           : `<img class="inv-coin" data-coin src="${COIN_FRAMES[Math.min(8, coinTick)]}" alt="G"><span>${opts.cost}</span>`;
       card.innerHTML = `
-        <div class="flask-upg-ico"><img src="./hud/golden-potion.png" alt=""></div>
+        <div class="flask-upg-ico${opts.icoClass ? ` ${opts.icoClass}` : ""}"><img src="${opts.icon}" alt=""></div>
         <div class="flask-upg-mid">
           <b>${opts.title}</b>
           <small>${opts.detail}</small>
@@ -1519,46 +1559,76 @@ export function createInventoryUI(options: {
         <div class="flask-upg-buy">${buyHtml}</div>
       `;
       card.onclick = () => {
-        if (!fs.unlocked || opts.cost === null) return;
+        if (!opts.unlocked || opts.cost === null) return;
         if (gold < opts.cost) {
           shopNote = `Not enough gold (need ${opts.cost}G).`;
           shopNoteEl.textContent = shopNote;
           return;
         }
-        if (!onBuyFlaskUpgrade?.(opts.kind)) return;
+        if (!opts.onBuy()) return;
         applyGoldDelta(-opts.cost);
         sfx.play("combine_upgrade");
-        shopNote =
-          opts.kind === "potency"
-            ? `Upgraded Flask Potency (-${opts.cost}G)!`
-            : `Reduced Flask Sip Cost (-${opts.cost}G)!`;
+        shopNote = opts.successMsg;
         onChange();
         renderShop();
       };
       return card;
     };
 
-    const potencyCard = makeFlaskCard({
-      title: `Restore Amount · Lv.${pIdx + 1}/${FLASK_POTENCY_TIERS.length}`,
+    const potencyCard = makeUpgradeCard({
+      icon: "./hud/golden-potion.png",
+      unlocked: fs.unlocked,
+      title: `Flask Restore · Lv.${pIdx + 1}/${FLASK_POTENCY_TIERS.length}`,
       detail: nextP
         ? `+${curP.hp} HP / +${curP.ep} EP → +${nextP.hp} HP / +${nextP.ep} EP`
         : `MAX · Restores +${curP.hp} HP & +${curP.ep} EP`,
       cost: curP.upgradeCost,
       maxLabel: "MAX",
-      kind: "potency",
+      onBuy: () => Boolean(onBuyFlaskUpgrade?.("potency")),
+      successMsg: `Upgraded Flask Potency (-${curP.upgradeCost}G)!`,
     });
 
-    const costCard = makeFlaskCard({
-      title: `Sip Gold Cost · Lv.${cIdx + 1}/${FLASK_COST_TIERS.length}`,
+    const costCard = makeUpgradeCard({
+      icon: "./hud/golden-potion.png",
+      unlocked: fs.unlocked,
+      title: `Flask Sip Cost · Lv.${cIdx + 1}/${FLASK_COST_TIERS.length}`,
       detail: nextC
         ? `${curC.sipCost}G → ${nextC.sipCost}G / sip (min ${GOLDEN_POTION_MIN_COST}G)`
         : `MIN FLOOR · ${curC.sipCost}G / sip`,
       cost: curC.upgradeCost,
       maxLabel: `MIN ${GOLDEN_POTION_MIN_COST}G`,
-      kind: "cost",
+      onBuy: () => Boolean(onBuyFlaskUpgrade?.("cost")),
+      successMsg: `Reduced Flask Sip Cost (-${curC.upgradeCost}G)!`,
     });
 
-    shopGrid.replaceChildren(potencyCard, costCard);
+    const lanternRadCard = makeUpgradeCard({
+      icon: "./equipment/icons/loot-lantern.png",
+      icoClass: "lantern-slot",
+      unlocked: ls.owned,
+      title: `Lantern Radius · Lv.${rIdx + 1}/${LANTERN_RADIUS_TIERS.length}`,
+      detail: nextR
+        ? `${curR.radius}→${nextR.radius}px sphere (burns more Lard · ${curBurnSec}s/Lard)`
+        : `MAX · ${curR.radius}px sphere (${curBurnSec}s/Lard)`,
+      cost: curR.upgradeCost,
+      maxLabel: "MAX",
+      onBuy: () => Boolean(onBuyLanternUpgrade?.("radius")),
+      successMsg: `Expanded Lantern Radius (-${curR.upgradeCost}G)!`,
+    });
+
+    const lanternEffCard = makeUpgradeCard({
+      icon: "./equipment/icons/loot-lard.png",
+      unlocked: ls.owned,
+      title: `Lantern Fuel Eff. · Lv.${eIdx + 1}/${LANTERN_EFF_TIERS.length}`,
+      detail: nextE
+        ? `${Math.round(curE.burnMult * 100)}%→${Math.round(nextE.burnMult * 100)}% Lard burn (${curBurnSec}s/Lard)`
+        : `MAX · ${Math.round(curE.burnMult * 100)}% Lard burn (${curBurnSec}s/Lard)`,
+      cost: curE.upgradeCost,
+      maxLabel: "MAX",
+      onBuy: () => Boolean(onBuyLanternUpgrade?.("eff")),
+      successMsg: `Improved Lantern Fuel Efficiency (-${curE.upgradeCost}G)!`,
+    });
+
+    shopGrid.replaceChildren(potencyCard, costCard, lanternRadCard, lanternEffCard);
   }
 
   function renderShop() {
@@ -1589,13 +1659,26 @@ export function createInventoryUI(options: {
         const item = ITEMS[id];
         const chest = CHESTS[id];
         const loot = LOOT[id];
+        const buyQty = loot?.shopBuyQty ?? 1;
+        const totalPrice = price * buyQty;
         card.title = item
-          ? `${item.name} (${item.star}★) ${formatStats(id)} — ${price}G`
+          ? `${item.name} (${item.star}★) ${formatStats(id)} — ${totalPrice}G`
           : chest
-            ? `${chest.name} (${chest.star}★) — ${price}G`
-            : `${loot.name} (${loot.description}) — ${price}G`;
+            ? `${chest.name} (${chest.star}★) — ${totalPrice}G`
+            : `${loot.name}${buyQty > 1 ? ` ×${buyQty}` : ""} (${loot.description}) — ${totalPrice}G`;
         art.appendChild(renderIcon(id));
-        if (loot?.unlockAbility) {
+        if (loot?.isLantern) {
+          art.classList.add("lantern-slot");
+          const tag = document.createElement("span");
+          tag.className = "inv-cons-tag lantern";
+          tag.textContent = "LIGHT";
+          art.appendChild(tag);
+        } else if (loot?.isGoldShot) {
+          const tag = document.createElement("span");
+          tag.className = "inv-cons-tag gshot";
+          tag.textContent = "2×";
+          art.appendChild(tag);
+        } else if (loot?.unlockAbility) {
           card.classList.add("relic-card");
           const tag = document.createElement("span");
           tag.className = "inv-cons-tag relic";
@@ -1608,6 +1691,12 @@ export function createInventoryUI(options: {
           tag.textContent = "GRACE";
           art.appendChild(tag);
         }
+        if (buyQty > 1) {
+          const qty = document.createElement("span");
+          qty.className = "inv-qty";
+          qty.textContent = `×${buyQty}`;
+          art.appendChild(qty);
+        }
         const starVal = item ? item.star : chest ? chest.star : loot?.star;
         if (starVal !== undefined) {
           const star = document.createElement("span");
@@ -1616,24 +1705,28 @@ export function createInventoryUI(options: {
           star.textContent = `${starVal}★`;
           art.appendChild(star);
         }
-        priceBar.innerHTML = `<img class="inv-coin" data-coin src="${COIN_FRAMES[0]}" alt="G"><span>${price}</span>`;
+        priceBar.innerHTML = `<img class="inv-coin" data-coin src="${COIN_FRAMES[0]}" alt="G"><span>${totalPrice}</span>`;
         attachHoldOrTap(card, id, () => {
-          if (!bag.canAdd(id, 1)) {
+          if (!bag.canAdd(id, buyQty)) {
             shopNote = "Bag is full. Sell or combine items first.";
             shopNoteEl.textContent = shopNote;
             return;
           }
-          if (gold < price) {
-            shopNote = `Not enough gold (need ${price}G).`;
+          if (gold < totalPrice) {
+            shopNote = `Not enough gold (need ${totalPrice}G).`;
             shopNoteEl.textContent = shopNote;
             return;
           }
-          applyGoldDelta(-price);
+          applyGoldDelta(-totalPrice);
           sfx.play("coin_pickup");
-          bag.add(id, 1);
+          bag.add(id, buyQty);
           offers[idx] = null;
-          const label = item ? `${item.name} (${item.star}★)` : chest ? chest.name : loot.name;
-          shopNote = `Bought ${label} for ${price}G.`;
+          const label = item
+            ? `${item.name} (${item.star}★)`
+            : chest
+              ? chest.name
+              : `${loot.name}${buyQty > 1 ? ` ×${buyQty}` : ""}`;
+          shopNote = `Bought ${label} for ${totalPrice}G.`;
           note = shopNote;
           onChange();
           refresh();
@@ -2003,21 +2096,21 @@ export function createInventoryUI(options: {
       const tabsH = bagTabsEl.offsetHeight || 42;
       availGridH = availStackH - paperH - sellH - markH - tabsH - 2;
     }
-    const fitRows = Math.max(2, Math.floor((Math.max(0, availGridH) - gridPadY + gap) / (slotSz + gap)));
+    const fitRows = Math.max(3, Math.floor((Math.max(0, availGridH) - gridPadY + gap) / (slotSz + gap)));
     // Adaptive row display:
-    // - At Camp (or with Shop drawer open on the road): show whole unclipped square rows fitting cleanly above HUD.
-    // - While running (Bag-only): show exact filled rows (min 1 row, max 3 scrollable rows).
+    // - Always show at least 3 rows (15 slots), even when the Bag is empty.
+    // - At Camp (or with Shop drawer open): show whole unclipped square rows fitting cleanly above HUD (>= 3).
+    // - While running (Bag-only): always show 3 rows (scrolling cleanly above 3 filled rows).
     let displayRows: number;
     if (canEquip) {
       visibleBagRows = fitRows;
       displayRows = fitRows;
     } else if (shopOpen) {
-      visibleBagRows = Math.min(5, fitRows);
+      visibleBagRows = Math.max(3, Math.min(5, fitRows));
       displayRows = visibleBagRows;
     } else {
-      const filledRows = Math.max(1, Math.ceil(filteredCount / 5));
-      visibleBagRows = Math.min(3, fitRows, filledRows);
-      displayRows = visibleBagRows;
+      visibleBagRows = 3;
+      displayRows = 3;
     }
     const snappedGridH = displayRows * slotSz + Math.max(0, displayRows - 1) * gap + gridPadY;
     gridEl.style.height = `${snappedGridH}px`;
@@ -2103,13 +2196,13 @@ export function createInventoryUI(options: {
     sizePreviewTo2xGamePixels(entries.length);
 
     const prevScrollTop = gridEl.scrollTop;
-    const filledRows = Math.max(1, Math.ceil(entries.length / 5));
+    const filledRows = Math.max(3, Math.ceil(entries.length / 5));
     const targetRows = canEquip
       ? Math.max(visibleBagRows, filledRows + (entries.length > visibleBagRows * 5 ? 1 : 0))
       : shopOpen
         ? Math.max(visibleBagRows, filledRows)
         : filledRows;
-    const totalCells = Math.min(bagCap, Math.max(5, targetRows * 5));
+    const totalCells = Math.min(bagCap, Math.max(15, targetRows * 5));
     const cells: HTMLButtonElement[] = [];
     for (let i = 0; i < totalCells; i++) {
       const btn = document.createElement("button");
@@ -2257,6 +2350,17 @@ export function createInventoryUI(options: {
           const tag = document.createElement("span");
           tag.className = "inv-cons-tag mw";
           tag.textContent = "MW";
+          btn.appendChild(tag);
+        } else if (loot.isLantern) {
+          btn.classList.add("lantern-slot");
+          const tag = document.createElement("span");
+          tag.className = "inv-cons-tag lantern";
+          tag.textContent = "LIGHT";
+          btn.appendChild(tag);
+        } else if (loot.isGoldShot) {
+          const tag = document.createElement("span");
+          tag.className = "inv-cons-tag gshot";
+          tag.textContent = "2×";
           btn.appendChild(tag);
         } else if (loot.isFuel || loot.isKindling) {
           const tag = document.createElement("span");

@@ -13,17 +13,34 @@ Read this file when adding or tuning mobs, NPCs, drop tables, scraps, chests, go
 | Creature / NPC | Zone & Spawn Role | Behavior & Combat Profile | Characteristic Drops |
 | :--- | :--- | :--- | :--- |
 | **Chicken** | Meadow (`6` camp-area slots + meadow pool) | Passive small 4-dir mob; reacts within `60px` (`18–26 HP`, `1–3 dmg`, `5–7 XP`); vanishes in white feather burst | Always `10–20 Feathers` *(plain crafting material)*; `45%` `Raw Chicken` *(4-tier cook)*; `30%` `Egg` *(raw small HP or 4-tier `Scrambled Eggs`)* (`× DropRateMult`, cap `95%`) |
-| **Farm Pig** | Meadow wildlife | Low-tier meadow creature | `Pork Chops` *(high-HP cooked camp food)* |
-| **Meadow Cow** | Meadow wildlife | Passive/low-tier meadow creature | `Fresh Milk` *(restores EP)* |
+| **Farm Pig** | Meadow wildlife | Low-tier meadow creature | `Pork Chops` *(high-HP cooked camp food)*, `Lard` *(lantern fuel)* |
+| **Meadow Cow** | Meadow wildlife | Passive/low-tier meadow creature | `Fresh Milk` *(restores EP)*, `Lard` *(lantern fuel)* |
 | **Forest Slime** | Meadow / Forest | Low/mid creature | `Slime Gel` *(`10m` Haste consumable buff)* |
-| **Wild Boar** | Meadow / Forest | Mid creature | `Boar Tusk` *(`10m` `+5 PWR` consumable buff)* |
+| **Wild Boar** | Meadow / Forest | Mid creature | `Boar Tusk` *(`10m` `+5 PWR` consumable buff)*, `Lard` *(lantern fuel)* |
 | **Walking Toadstool** | Forest *(special)* | Weird forest mob | `Glowing Shroom Cap` *(`10m` Frenzy consumable buff)*, **Gold** |
 | **Wild Wolf** | Forest wildlife | Aggressive hunter | `Wolf Meat` *(cookable camp food)* |
 | **Forest Spider** | Forest wildlife | Forest creature | `Spider Silk` *(crafting material; non-consumable)* |
-| **Brown Bear** | Forest mini-boss | `3×` stronger; lean vs alpha variants challenge up to ~`Lv. 10` | `Bear Fur` *(high value)*, **Gold**, reliable **HUD Artifact / Grace** drop source |
+| **Brown Bear** | Forest mini-boss | `3×` stronger; lean vs alpha variants challenge up to ~`Lv. 10` | `Bear Fur` *(high value)*, `Lard` *(lantern fuel)*, **Gold**, reliable **HUD Artifact / Grace** drop source |
 | **Human Bandit** | Rare road encounter | Wears randomized Cloth gear & starter weapons; early grassland/forest stat range | **Gold**, reliable **HUD Artifact / Grace** source, worn gear (`30%–55%` intact, else material scraps) |
 | **Goblin Trader + Mule** | Random camps (`5–20m`) & off-road crossings | Friendly shorter green goblin + separate pack-mule sprite; spoken English quips | Proximity `Trade` button enables Inventory **Shop drawer** (`52/30/14/4%` `0★–3★` gear odds + `LCK`) & **Sell Area** |
 | **Skeleton** `[Deferred]` | Post-MVP / Undead biome | Shares `96×96` 8-dir human rig & armor layers (**uses bare-fist `Lead Jab` even when armored, never `High Kick`**) | — |
+
+### Creature Variants, Location Exclusives & Human Skin Variety
+
+Visually distinct `1–2` custom PixelLab Pro Flash (`V3`, no legacy models; mandatory 3-candidate static gate before animating) species variants per mob — acting as visible progression milestones as the player runs further north and into forks (`Haven Trail`, `Wild Detour`, `Warlord's Pass`, `Deep Forest`). Each variant has its own grounded natural strength band above its base species, and **Mutations** (*Alpha*, *Rabid*, *Hardened*, *Venomous*) can also roll on top of variants:
+
+| Base Mob | Variant 1 *(General / Biome)* | Variant 2 *(Location-Exclusive)* | Visual Method |
+| :--- | :--- | :--- | :--- |
+| **Chicken** | **Barn Rooster** *(Meadow/Haven, `48×48`, russet-copper plumage, aggressive peck)* | **Speckled Hen** *(`Haven Trail`, `48×48`, warm tan/ivory speckles, guaranteed `2–3` Eggs)* | Custom PixelLab Pro Flash (`V3`) |
+| **Farm Pig** | **Brood Sow** *(Meadow, `64×64`, large muddy-spotted mother pig, heavy HP, `2×` Pork + `2–3` Lard)* | **Feral Mudback** *(Woodland edge, `56×56`, dark mud-caked bristle hog, aggressive)* | Custom PixelLab Pro Flash (`V3`) |
+| **Meadow Cow** | **Pasture Bull** *(Grasslands/Meadow, `96×96`, massive charcoal-chestnut bull, horn charge)* | **Highland Cow** *(`Haven Trail`, `80×80`, shaggy ochre-cream coat, `2× Fresh Milk`)* | Custom PixelLab Pro Flash (`V3`) |
+| **Forest Slime** | **Bog Slime** *(Woodland/Forest, `48×48`, dark mossy olive-amber mire blob, Slow on hit)* | **Amber Ooze** *(`Wild Detour`, `48×48`, glowing honey-amber ooze, ranged spit, `2×` Gel + Gold/Bronze)* | Custom PixelLab Pro Flash (`V3`) |
+| **Wild Boar** | **Ironback Boar** *(Deep Forest, `64×64`, dark charcoal + pale silver-grey spine ridge, Block, `2–3` Lard)* | **Warboar Tusker** *(`Warlord's Pass`, `64×64`, scarred black-russet beast, huge tusks, Tusk + `Metal Scraps`)* | Custom PixelLab Pro Flash (`V3`) |
+| **Toadstool** | **Blightcap Shroom** *(Deep Forest, `48×48`, deep violet spotted cap, Venom burst)* | **Lantern Shroom** *(`Wild Detour`, `48×48`, warm golden glowing cap at night, extra Gold)* | Custom PixelLab Pro Flash (`V3`) |
+| **Forest Spider** | **Nightfang Widow** *(Deep Forest, `64×64`, jet-charcoal + crimson abdomen markings, fast Venom, `2×` Silk)* | **Boneback Spider** *(`Warlord's Pass`, `64×64`, pale bone-striped carapace, web-slow + Silk/`Metal Scraps`)* | Custom PixelLab Pro Flash (`V3`) |
+| **Wild Wolf** | **Blackfang Wolf** *(Deep Forest, `80×80`, charcoal-black coat + silver mane ridge, pack hunter, `2×` Wolf Meat)* | **Ash Warhound** *(`Warlord's Pass`, `96×96`, scarred iron-grey/russet hound, relentless aggro, Meat + Leather/Gold)* | Custom PixelLab Pro Flash (`V3`) |
+| **Brown Bear** | **Silverback Grizzly** *(Deep Forest, `96×96`, frosted silver-grey shoulders, `2×` Bear Fur + Lard)* | **Scarred War Bear** *(`Warlord's Pass`, `96×96`, dark obsidian-brown apex beast, Fur + Bronze + high chest odds)* | Custom PixelLab Pro Flash (`V3`) |
+| **Human Bandits** | **Skin-tone variety** *(fair, warm tan, olive, sun-bronzed, deep umber — visual variety only, zero stat change)* | — | Per-human palette remap in `ActorSheet` |
 
 ## Bandit Gear Destruction & Material Scraps
 
@@ -43,10 +60,16 @@ At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact 
 - **Unopened Chests & Loot Bags (`0★–3★`, `≤ 8` stacked Bag slots via external FIFO queues):** Stack in Bag by container type and star tier (protected from `Mark Sell` Auto-Sell) until tapped inside **Inventory** while running or at camp:
   - **Armed-Enemy Chests (`0★–3★`):** **`0★` Wooden Chest** → **`1★` Ironbound Chest** → **`2★` Red & Gold Chest** → **`3★` Prismatic Chest** *(tiered by worn gear gold value; reliable HUD Artifact & `Grace` source)*.
   - **Wildlife Loot Bags (`0★–3★`, `LOOT` tag):** **`0★` Forager Loot Bag** → **`1★` Hunter Loot Bag** → **`2★` Prime Loot Bag** → **`3★` Alpha Loot Bag**, queuing each killed creature's guaranteed signature materials/food (+ Bear/Toadstool Gold).
-- **HUD Artifacts, Grace Feathers & Chaos Gems:** `Gold Shots Relic` (`Gold Shots`), `Golden Flask` (`Golden Potion`), and `Divine Rescue Seal` (`Divine Rescue`) plus stackable `Grace Feather` (`+1 Grace` when tapped in bag; duplicate unlocked artifacts sell to Trader) drop reliably from Brown Bears, Human Bandits, and Prismatic chests (tiny lucky chance from any mob, Wooden/Red chests, and Trader `MISC`).
+- **Improvised Lantern & `Lard` Fuel (`32×32`, 3-candidate PixelLab gate):**
+  - **Improvised Lantern (`60G` at Goblin Trader, rare loot/chest drop):** Sits in Bag (warm subtle gold radial gradient slot BG + auto-pausing tutorial popup on first acquisition) and emits a `2×`-brighter soft distance-fading warm light sphere around the Bot at night.
+  - **Lighting & Fuel:** Auto-lights mid-evening (spending **`1` Kindling / `Wood Scraps`** to ignite the wick/candle), then passively burns **`Lard`** *(dropped by Pig, Boar, Bear, Cow)* at a reasonable rate while lit at night; **pauses Lard burn while resting beside a lit campfire**.
+  - **Trader Upgrades (like `FLASK`):** Separate **Light Radius** upgrades *(modest radius increase, also increases Lard burn rate)* and **Fuel Efficiency** upgrades *(reduces Lard burn rate to offset radius upgrades)* (`[Open]` upgrade tier count & prices).
+- **Consumable `Gold Shots`, HUD Relics, Grace Feathers & Chaos Gems:**
+  - **`Gold Shots` (`loot-gold-shot`, stackable consumable):** Sold in **`×5` packs for `20G`** (`4G/shot`, sells for `2G`) by Goblin Trader (`MISC` pool) and dropped in `1–4` stacks by Bandits, Bears, mid/weak lucky loot, and Chests. Auto-pausing tutorial on first acquisition; toggling `#btn-goldshot` spends `1` shot per hit for **`2×` damage** across melee, arrows, and skills (auto-disables at `0`).
+  - **HUD Relics & Grace:** `Golden Flask` (`Golden Potion`) and `Divine Rescue Seal` (`Divine Rescue`) plus stackable `Grace Feather` (`+1 Grace` when tapped in bag; duplicate unlocked relics sell to Trader) drop reliably from Brown Bears, Human Bandits, and Prismatic chests (tiny lucky chance from any mob, Wooden/Red chests, and Trader `MISC`).
   - **`Chaos Gem` (`+1` to `+3` Equipment Enchanting):** Enchants any armor piece or weapon up to **`+3`**. Higher tiers carry an **increasing chance to fail, consuming the `Chaos Gem` and losing previous enchants on that item** (resets to `+0`). Each enchant tier (`+1`, `+2`, `+3`) adds escalating **particles, animated shader, and glow** to that item's sprite layer / 3D weapon card (`[Open]` drop sources, UI, failure odds & stat bonuses).
 - **Food (`3.0s` Channeled Eat → `3.0s` `Food Regen` + `3★` `Well Fed`), Drinks & `10m` Buffs:**
-  - **Eating channel & `3.0s` `Food Regen` buff (replaces instant flat HP):** Eating any food at Camp channels for **`3.0s` uninterrupted** (compact bow-style progress bar over/under Bot; canceled before consumption by damage, movement, or opening actions) and applies a **`3.0s` `Food Regen` (`food_regen`) buff** (`+HP/s` and/or `+EP/s` varying by food family & star tier `[Open]` exact tuning):
+  - **Eating channel & `3.0s` `Food Regen` buff (replaces instant flat HP):** Eating any food at Camp channels for **`3.0s`** with continuous rapid crunch SFX (`~0.26s` cadence + finish swallow), **locking movement** while eating (tapping again cancels eating & unlocks movement; damage also cancels free), and applies a **`3.0s` `Food Regen` (`food_regen`) buff** (`+HP/s` and/or `+EP/s` varying by food family & star tier `[Open]` exact tuning):
     - *`Pork Chops` (`Raw` → `0★–3★`):* Heavy HP-focused regen (`~90–95%` HP/s, small EP/s on `2★–3★`).
     - *`Wolf Meat` (`Raw` → `0★–3★`):* Balanced hunter steak (strong HP/s + steady EP/s stamina recovery).
     - *`Raw Chicken` → Roast Chicken (`0★–3★`):* Light agile roast (moderate HP/s + brisk EP/s recovery).
@@ -102,6 +125,13 @@ At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact 
 | Output (Yield) | Ingredients (per `1×` batch; supports `1× / 2× / 4×`) | Tip Material → Fixed Star (`Marks × batch`) | Quality Rules |
 | :--- | :--- | :--- | :--- |
 | **Arrow Bundle** (`5` base arrows) | `1× Firewood` *(shaft)* + `1× Tip Material` + `4× Feathers` | `Wood Scraps → 0★` (`3`); `Stone → 1★` (`4`); `Metal Scraps → 2★` (`5`); `Bronze → 3★` (`6`) | `-1` arrow per `Miss`; doing well (`0 Miss`) adds **bonus arrows**; **all Perfect** crafts same-star **Masterwork** arrows (colored name + extra damage, star unchanged) |
+
+### Planned Camp Crafting Expansion `[Open]`
+
+Queued on the crafting agenda for upcoming workbench updates:
+- **Expanded Camp Crafting:** Broader recipe book at the Camp Workbench beyond arrows (`[Open]` stations/tabs & mini-game variants).
+- **Craftable Gold Shots:** Craft consumable `Gold Shot` stacks from scavenged materials/gold dust at camp (`[Open]` exact recipe & yield).
+- **Craftable Basic Cloth Gear:** Craft starter `0★` Cloth armor pieces from `Battle Scraps` / `Spider Silk` (`[Open]` exact recipes & combine synergy).
 
 ## Future Offhands, Weapon Families & Elemental Arsenal `[Proposal]`
 

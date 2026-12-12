@@ -33,6 +33,51 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
   return imageCache.get(url)!;
 }
 
+/** 5 natural human skin tones (0 = fair default, 1 = warm tan, 2 = olive, 3 = sun-bronzed, 4 = deep umber). */
+export const HUMAN_SKIN_TONE_COUNT = 5;
+const SKIN_TONE_MULTS: readonly (readonly [number, number, number] | null)[] = [
+  null,
+  [0.93, 0.86, 0.76],
+  [0.86, 0.88, 0.72],
+  [0.74, 0.62, 0.50],
+  [0.50, 0.41, 0.34],
+];
+const skinBaseCache = new Map<string, HTMLCanvasElement>();
+
+function getTintedHumanBase(baseImg: HTMLImageElement, baseUrl: string, skinTone: number): CanvasImageSource {
+  const mult = SKIN_TONE_MULTS[skinTone];
+  if (!mult) return baseImg;
+  const key = `${baseUrl}#skin${skinTone}`;
+  let cached = skinBaseCache.get(key);
+  if (cached) return cached;
+  const c = document.createElement("canvas");
+  c.width = baseImg.naturalWidth || SHEET_W;
+  c.height = baseImg.naturalHeight || SHEET_H;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return baseImg;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(baseImg, 0, 0);
+  const imgData = ctx.getImageData(0, 0, c.width, c.height);
+  const d = imgData.data;
+  const [mr, mg, mb] = mult;
+  // On human-combat.png, skin pixels have warm peach chroma (r - g >= 34 && r - b >= 38),
+  // cleanly separating them from beige linen shorts (r - g <= 30) and dark outlines.
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 128) continue;
+    const r = d[i];
+    const g = d[i + 1];
+    const b = d[i + 2];
+    if (r - g >= 34 && r - b >= 38) {
+      d[i] = Math.min(255, Math.round(r * mr));
+      d[i + 1] = Math.min(255, Math.round(g * mg));
+      d[i + 2] = Math.min(255, Math.round(b * mb));
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+  skinBaseCache.set(key, c);
+  return c;
+}
+
 const fallbackWeaponCache = new Map<string, Promise<HTMLImageElement | null>>();
 
 function getFallbackWeaponImage(item: ItemDef): Promise<HTMLImageElement | null> {
@@ -166,12 +211,13 @@ function stampWeaponRow(
   }
 }
 
-export function equippedSignature(equipped: EquippedMap): string {
+export function equippedSignature(equipped: EquippedMap, skinTone = 0): string {
   let out = "";
   for (const slot of FRONT_ORDER) {
     const v = equipped[slot];
     if (v) out += `${slot}:${v}|`;
   }
+  if (out && skinTone > 0) out += `skin:${skinTone}|`;
   return out;
 }
 
@@ -212,9 +258,9 @@ export class ActorSheet {
     this.listeners.push(fn);
   }
 
-  compose(equipped: EquippedMap): Promise<void> {
+  compose(equipped: EquippedMap, skinTone = 0): Promise<void> {
     if (this.disposed) return Promise.resolve();
-    const sig = equippedSignature(equipped);
+    const sig = equippedSignature(equipped, skinTone);
     if (this.inFlightSig === sig && this.inFlightPromise) {
       return this.inFlightPromise;
     }
@@ -224,15 +270,16 @@ export class ActorSheet {
     const token = ++this.version;
     this.inFlightSig = sig;
     const snapshot: EquippedMap = { ...equipped };
-    const promise = this.runCompose(snapshot, sig, token);
+    const promise = this.runCompose(snapshot, skinTone, sig, token);
     this.inFlightPromise = promise;
     return promise;
   }
 
-  private async runCompose(equipped: EquippedMap, sig: string, token: number): Promise<void> {
+  private async runCompose(equipped: EquippedMap, skinTone: number, sig: string, token: number): Promise<void> {
     try {
       const baseImg = await loadImage(this.baseUrl);
       if (!baseImg || this.disposed || token !== this.version) return;
+      const bodySource = getTintedHumanBase(baseImg, this.baseUrl, skinTone);
 
       const weapon1Item = equipped.weapon1 ? ITEMS[equipped.weapon1] : undefined;
       const weapon2Item = equipped.weapon2 ? ITEMS[equipped.weapon2] : undefined;
@@ -275,7 +322,7 @@ export class ActorSheet {
           if (img) ctx.drawImage(img, 0, sy, SHEET_W, CELL, 0, sy, SHEET_W, CELL);
         }
 
-        ctx.drawImage(baseImg, 0, sy, SHEET_W, CELL, 0, sy, SHEET_W, CELL);
+        ctx.drawImage(bodySource, 0, sy, SHEET_W, CELL, 0, sy, SHEET_W, CELL);
 
         for (const slot of order) {
           if (behindBase.includes(slot)) continue;
@@ -326,6 +373,7 @@ export class ActorSheet {
 export interface PooledSheetTarget {
   uid?: number;
   equipped: EquippedMap;
+  skinTone?: number;
   danger?: number;
   disposed?: boolean;
 }
@@ -373,7 +421,7 @@ export class ActorSheetPool {
   private nextComposeAllowedMs = 0;
 
   /** Stagger runtime `2592x768` (`~8 MB`) NPC sheet Canvas2D + `gl.texImage2D` uploads (>= 180 ms apart) to prevent older mobile GPU stalls. */
-  private tryComposeSlot(slot: PoolSlot, equipped: EquippedMap, wantSig: string): boolean {
+  private tryComposeSlot(slot: PoolSlot, equipped: EquippedMap, skinTone: number, wantSig: string): boolean {
     if (slot.sheet.composedSignature === wantSig) {
       slot.targetSig = wantSig;
       return true;
@@ -382,7 +430,7 @@ export class ActorSheetPool {
     if (nowMs < this.nextComposeAllowedMs) return false;
     this.nextComposeAllowedMs = nowMs + 180;
     slot.targetSig = wantSig;
-    void slot.sheet.compose(equipped);
+    void slot.sheet.compose(equipped, skinTone);
     return true;
   }
 
@@ -421,9 +469,9 @@ export class ActorSheetPool {
         existing.isSquadTemplate = false;
         if (existing.targetSig !== wantSig) {
           existing.templateBucket = hashSquadBucket(actor.equipped, squadCount);
-          this.tryComposeSlot(existing, actor.equipped, wantSig);
+          this.tryComposeSlot(existing, actor.equipped, actor.skinTone ?? 0, wantSig);
         } else if (existing.sheet.composedSignature !== wantSig) {
-          this.tryComposeSlot(existing, actor.equipped, wantSig);
+          this.tryComposeSlot(existing, actor.equipped, actor.skinTone ?? 0, wantSig);
         }
         return existing;
       }
@@ -471,9 +519,9 @@ export class ActorSheetPool {
 
     if (chosen.targetSig !== wantSig) {
       chosen.templateBucket = hashSquadBucket(actor.equipped, squadCount);
-      this.tryComposeSlot(chosen, actor.equipped, wantSig);
+      this.tryComposeSlot(chosen, actor.equipped, actor.skinTone ?? 0, wantSig);
     } else if (chosen.sheet.composedSignature !== wantSig) {
-      this.tryComposeSlot(chosen, actor.equipped, wantSig);
+      this.tryComposeSlot(chosen, actor.equipped, actor.skinTone ?? 0, wantSig);
     }
     return chosen;
   }
@@ -487,7 +535,7 @@ export class ActorSheetPool {
       this.release(actor);
       return -1;
     }
-    const wantSig = equippedSignature(actor.equipped);
+    const wantSig = equippedSignature(actor.equipped, actor.skinTone ?? 0);
     if (!wantSig) {
       this.release(actor);
       return -1;
@@ -536,7 +584,7 @@ export class ActorSheetPool {
     }
     slot.lastTouch = ++this.clock;
     if (!slot.targetSig || !slot.isSquadTemplate || slot.templateBucket !== bucket) {
-      if (this.tryComposeSlot(slot, actor.equipped, wantSig)) {
+      if (this.tryComposeSlot(slot, actor.equipped, actor.skinTone ?? 0, wantSig)) {
         slot.isSquadTemplate = true;
         slot.templateBucket = bucket;
       }
@@ -552,7 +600,7 @@ export class ActorSheetPool {
       this.release(actor);
       return Promise.resolve();
     }
-    const wantSig = equippedSignature(actor.equipped);
+    const wantSig = equippedSignature(actor.equipped, actor.skinTone ?? 0);
     if (!wantSig) {
       this.release(actor);
       return Promise.resolve();
@@ -570,7 +618,7 @@ export class ActorSheetPool {
       if (!hasFreeOrMatch) return Promise.resolve();
     }
     const slot = this.pickUniqueSlot(actor, wantSig, 0, this.maxSlots);
-    return slot.sheet.compose(actor.equipped);
+    return slot.sheet.compose(actor.equipped, actor.skinTone ?? 0);
   }
 
   /**
@@ -580,7 +628,7 @@ export class ActorSheetPool {
    */
   refreshIfOwned(actor: PooledSheetTarget): void {
     const slot = this.byOwner.get(actor);
-    const wantSig = equippedSignature(actor.equipped);
+    const wantSig = equippedSignature(actor.equipped, actor.skinTone ?? 0);
     if (!wantSig) {
       if (slot) {
         this.byOwner.delete(actor);
@@ -592,7 +640,7 @@ export class ActorSheetPool {
       slot.targetSig = wantSig;
       slot.templateBucket = hashSquadBucket(actor.equipped, Math.max(2, this.maxSlots - 2));
       slot.lastTouch = ++this.clock;
-      void slot.sheet.compose(actor.equipped);
+      void slot.sheet.compose(actor.equipped, actor.skinTone ?? 0);
     }
   }
 

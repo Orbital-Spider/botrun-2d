@@ -101,6 +101,13 @@ export function campfire(){
   sharedLight.intensity = 0;
   sharedLight.shadowMinZ = 2;
   sharedLight.shadowMaxZ = 225;
+
+  // Dedicated shadowless Improvised Lantern PointLight (always enabled at 0 during day => zero shader recompile).
+  const lanternLight = new PointLight("LanternLight", new V(640, 26, 0), scene);
+  lanternLight.diffuse = new Color3(1.0, 0.72, 0.34);
+  lanternLight.range = 138;
+  lanternLight.intensity = 0;
+  const lanternState = { active: false, x: 640, z: 0, range: 138, glow: 0 };
   // Crisp 128×128 6-face cube shadow map (4× less night cubemap fillrate, matching pixel-art shadows).
   const sharedShadows = new ShadowGenerator(128, sharedLight);
   sharedShadows.bias = 0.002;
@@ -305,9 +312,22 @@ export function campfire(){
       const warmth=Math.max(0,1-distance/s.range)**2 * skyState.fireWarmth;
       color.r+=warmth;color.g+=warmth*.49;color.b+=warmth*.12;
     }
+    if (lanternState.active && lanternState.glow > 0.01) {
+      const ld = Math.hypot(x - lanternState.x, (z - lanternState.z) * Math.SQRT1_2);
+      if (ld < lanternState.range) {
+        const lw = Math.max(0, 1 - ld / lanternState.range) ** 1.75 * 0.94 * lanternState.glow;
+        color.r = Math.min(1.26, color.r + lw);
+        color.g = Math.min(1.18, color.g + lw * 0.78);
+        color.b = Math.min(1.08, color.b + lw * 0.42);
+      }
+    }
   }
 
-  function update(time:number, weather?: { cloudCover: number; rainIntensity: number; lightningFlash: number }){
+  function update(
+    time:number,
+    weather?: { cloudCover: number; rainIntensity: number; lightningFlash: number },
+    lantern?: { lit: boolean; x: number; z: number; radius: number }
+  ){
     lastTime = time;
     const prevFlash = weatherLightning;
     weatherCloud = weather?.cloudCover ?? 0;
@@ -366,6 +386,27 @@ export function campfire(){
       }
     }
 
+    // Warm, distance-fading Improvised Lantern light sphere around the Bot at Dusk/Night (2x brighter).
+    const nightVis = Math.max(0, Math.min(1, (skyState.night - 0.14) / 0.48));
+    if (lantern?.lit && nightVis > 0.01) {
+      const lx = lantern.x;
+      const lz = lantern.z;
+      const lr = Math.max(108, lantern.radius);
+      const lFlicker = 1.52 + 0.08 * Math.sin(time * 9.5) + 0.05 * Math.sin(time * 16.3);
+      lanternLight.position.set(lx, height(lx, lz) + 28, lz);
+      lanternLight.range = lr;
+      lanternLight.intensity = lFlicker * nightVis;
+      lanternState.active = true;
+      lanternState.x = lx;
+      lanternState.z = lz;
+      lanternState.range = lr;
+      lanternState.glow = nightVis;
+    } else {
+      lanternLight.intensity = 0;
+      lanternState.active = false;
+      lanternState.glow = 0;
+    }
+
     const dryNight = skyState.night >= 0.35 && weatherRain < 0.25;
     if(dryNight && time >= nextSwarm){
       swarm.set(camera.position.x+(Math.random()-.5)*camera.orthoRight!*1.6,8,camZ+(Math.random()-.5)*viewHalfH);
@@ -375,12 +416,23 @@ export function campfire(){
   }
 
   function getSkyState() {
+    const activeFires = sources
+      .filter(s => s.active)
+      .map(s => ({ x: s.origin.x, z: s.origin.z, range: s.range, embers: s.embers }));
+    if (lanternState.active && lanternState.glow > 0.1) {
+      activeFires.push({
+        x: lanternState.x,
+        z: lanternState.z,
+        range: lanternState.range * 1.05,
+        embers: false,
+      });
+    }
     return {
       phase: skyState.phase,
       nightFactor: skyState.night,
       duskFactor: skyState.dusk,
       dawnFactor: skyState.dawn,
-      activeFires: sources.filter(s => s.active).map(s => ({ x: s.origin.x, z: s.origin.z, range: s.range, embers: s.embers })),
+      activeFires,
     };
   }
 

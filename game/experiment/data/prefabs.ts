@@ -45,6 +45,8 @@ export interface DirtPatchMask {
   row: number;
   rx: number;
   ry: number;
+  /** Omit smooth dirt turnout bridge to the main road (used by hidden off-road camps). */
+  noTurnout?: boolean;
 }
 
 export type PlacementTuple =
@@ -64,8 +66,11 @@ export interface PrefabCampSpec {
   row: number;
   startLit: boolean;
   burnSec: number;
+  rx?: number;
+  ry?: number;
   isOverrun?: boolean;
   isWarmAbandoned?: boolean;
+  isHidden?: boolean;
 }
 
 export interface PrefabEncounterSpec {
@@ -475,15 +480,19 @@ export function stampStarterHaven(
   centerRow: number,
   side: -1 | 1
 ): PrefabCampSpec {
-  const campX = clampX(roadXAtCenter + side * 124, 150);
-  acc.dirtMasks.push({ x: campX, row: centerRow, rx: 84, ry: 66 });
-  acc.clearings.push({ x: campX, row: centerRow, rx: 162, ry: 138 });
+  const campX = clampX(roadXAtCenter + side * 168, 155);
+  const rx = 88;
+  const ry = 70;
+  acc.dirtMasks.push({ x: campX, row: centerRow, rx, ry });
+  acc.clearings.push({ x: campX, row: centerRow, rx: 168, ry: 142 });
 
   const camp: PrefabCampSpec = {
     x: campX,
     row: centerRow,
     startLit: true,
     burnSec: 220,
+    rx,
+    ry,
   };
   acc.camps.push(camp);
   pushProp(acc, PREFAB_FIRE_ROARING_KEY, campX, centerRow, undefined, undefined, true);
@@ -514,9 +523,11 @@ export function stampRoadsideCamp(
   startLit: boolean,
   extraSupplies = false
 ): PrefabCampSpec {
-  const campX = clampX(roadXAtCenter + side * 126, 150);
-  acc.dirtMasks.push({ x: campX, row: centerRow, rx: 82, ry: 64 });
-  acc.clearings.push({ x: campX, row: centerRow, rx: 158, ry: 134 });
+  const campX = clampX(roadXAtCenter + side * 172, 155);
+  const rx = 86;
+  const ry = 68;
+  acc.dirtMasks.push({ x: campX, row: centerRow, rx, ry });
+  acc.clearings.push({ x: campX, row: centerRow, rx: 164, ry: 138 });
 
   const burnSec = startLit ? rng.int(95, 225) : 0;
   const camp: PrefabCampSpec = {
@@ -524,6 +535,8 @@ export function stampRoadsideCamp(
     row: centerRow,
     startLit,
     burnSec,
+    rx,
+    ry,
   };
   acc.camps.push(camp);
   pushProp(
@@ -555,6 +568,77 @@ export function stampRoadsideCamp(
 }
 
 /**
+ * 2b) `hidden_offroad_camp`: Secret off-road wilderness camp tucked far from the trail (no road turnout)
+ * with warm firelight/smoke and a discovery stash to reward off-road exploring.
+ */
+export function stampHiddenOffroadCamp(
+  acc: StampAccumulator,
+  rng: SeededRng,
+  roadXAtCenter: number,
+  centerRow: number,
+  side: -1 | 1
+): PrefabCampSpec | null {
+  const rawX = roadXAtCenter + side * rng.int(315, 435);
+  const campX = clampX(rawX, 138);
+  if (Math.abs(campX - roadXAtCenter) < 250) return null;
+  if (isInsideClearing(acc.clearings, campX, centerRow, 150)) return null;
+
+  const rx = 84;
+  const ry = 68;
+  acc.dirtMasks.push({ x: campX, row: centerRow, rx, ry, noTurnout: true });
+  acc.clearings.push({ x: campX, row: centerRow, rx: 154, ry: 130 });
+
+  const startLit = rng.chance(0.76);
+  const burnSec = startLit ? rng.int(140, 235) : 0;
+  const camp: PrefabCampSpec = {
+    x: campX,
+    row: centerRow,
+    startLit,
+    burnSec,
+    rx,
+    ry,
+    isHidden: true,
+  };
+  acc.camps.push(camp);
+  pushProp(
+    acc,
+    startLit ? PREFAB_FIRE_ROARING_KEY : PREFAB_FIRE_COLD_KEY,
+    campX,
+    centerRow,
+    undefined,
+    undefined,
+    true
+  );
+
+  if (TENT_IDS.length > 0) {
+    pushProp(acc, rng.pick(TENT_IDS), campX + side * 74, centerRow - 48, undefined, undefined, true);
+  }
+  if (FIREWOOD_IDS.length > 0) {
+    pushProp(acc, rng.pick(FIREWOOD_IDS), campX - side * 48, centerRow + 42, undefined, undefined, true);
+    pushProp(acc, rng.pick(FIREWOOD_IDS), campX + side * 44, centerRow + 52, undefined, undefined, true);
+  }
+  if (LOG_IDS.length > 0) {
+    pushProp(acc, rng.pick(LOG_IDS), campX - side * 66, centerRow - 16, undefined, undefined, true);
+  }
+  scatterCampGatherables(acc, rng, campX, centerRow, side, true);
+
+  // Off-road discovery stash: chest + warm camp supply (lard or cooked meal).
+  acc.groundDrops.push({
+    kind: "chest",
+    x: campX - side * 34,
+    row: centerRow - 20,
+    chestId: rng.chance(0.32) ? "chest-red" : "chest-iron",
+  });
+  acc.groundDrops.push({
+    kind: "item",
+    x: campX + side * 26,
+    row: centerRow + 26,
+    itemId: rng.chance(0.45) ? "loot-lard" : "loot-wolf-cooked-2",
+  });
+  return camp;
+}
+
+/**
  * 3) `bandit_overrun_camp`: Spacious barricaded cold-campfire clearing with Bandit Chieftain Boss + 3 Raiders.
  */
 export function stampBanditOverrunCamp(
@@ -566,15 +650,19 @@ export function stampBanditOverrunCamp(
   side: -1 | 1,
   epbMult = 1
 ): PrefabCampSpec {
-  const campX = clampX(roadXAtCenter + side * 134, 165);
-  acc.dirtMasks.push({ x: campX, row: centerRow, rx: 96, ry: 76 });
-  acc.clearings.push({ x: campX, row: centerRow, rx: 176, ry: 148 });
+  const campX = clampX(roadXAtCenter + side * 178, 170);
+  const rx = 96;
+  const ry = 76;
+  acc.dirtMasks.push({ x: campX, row: centerRow, rx, ry });
+  acc.clearings.push({ x: campX, row: centerRow, rx: 178, ry: 150 });
 
   const camp: PrefabCampSpec = {
     x: campX,
     row: centerRow,
     startLit: false,
     burnSec: 0,
+    rx,
+    ry,
     isOverrun: true,
   };
   acc.camps.push(camp);
@@ -792,8 +880,10 @@ export function stampWeirdEvent(
   }
 
   if (eventId === "abandoned_warm_camp") {
-    const cx = clampX(roadXAtCenter + side * 126, 160);
-    acc.dirtMasks.push({ x: cx, row: centerRow, rx: 88, ry: 68 });
+    const cx = clampX(roadXAtCenter + side * 172, 160);
+    const rx = 88;
+    const ry = 68;
+    acc.dirtMasks.push({ x: cx, row: centerRow, rx, ry });
     acc.clearings.push({ x: cx, row: centerRow, rx: 170, ry: 142 });
 
     acc.camps.push({
@@ -801,6 +891,8 @@ export function stampWeirdEvent(
       row: centerRow,
       startLit: true,
       burnSec: 245,
+      rx,
+      ry,
       isWarmAbandoned: true,
     });
     pushProp(acc, PREFAB_FIRE_ROARING_KEY, cx, centerRow, undefined, undefined, true);

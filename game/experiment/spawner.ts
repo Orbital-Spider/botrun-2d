@@ -30,6 +30,7 @@ import {
   MOB_SPECS,
   type MobKind,
   SHARED_MOB_KINDS,
+  baseSpecies,
   rollCreatureStats,
 } from "./data/creatures";
 import {
@@ -47,6 +48,7 @@ import {
   ActorSheetPool,
   CHESTS,
   type EquippedMap,
+  HUMAN_SKIN_TONE_COUNT,
   ITEMS,
   LOOT,
   drawPrototypeIcon,
@@ -761,6 +763,80 @@ export function createActorFactory(
     (Object.keys(CREATURES) as MobKind[]).map(k => [k, Color3.FromHexString(CREATURES[k].barColor)])
   ) as Record<MobKind, Color3>;
 
+  // 1-draw-call overhead NameTagBatch (cached 160x32 slots on a single 640x512 DynamicTexture) for
+  // mutated wildlife prefixes & Bandit Leader names rendered directly above their HP bars.
+  const TAG_COLS = 4;
+  const TAG_ROWS = 16;
+  const TAG_CELL_W = 160;
+  const TAG_CELL_H = 32;
+  const nameTagTex = new DynamicTexture(
+    "OverheadNameTagTex",
+    { width: TAG_COLS * TAG_CELL_W, height: TAG_ROWS * TAG_CELL_H },
+    scene,
+    false,
+    Texture.NEAREST_SAMPLINGMODE
+  );
+  nameTagTex.hasAlpha = true;
+  {
+    const g = nameTagTex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(0, 0, TAG_COLS * TAG_CELL_W, TAG_ROWS * TAG_CELL_H);
+    nameTagTex.update(true);
+  }
+  const nameTagMat = new StandardMaterial("OverheadNameTagMat", scene);
+  nameTagMat.diffuseTexture = nameTagTex;
+  nameTagMat.useAlphaFromDiffuseTexture = true;
+  nameTagMat.transparencyMode = Material.MATERIAL_ALPHABLEND;
+  nameTagMat.disableLighting = true;
+  nameTagMat.emissiveColor = Color3.White();
+  nameTagMat.specularColor = Color3.Black();
+  nameTagMat.disableDepthWrite = true;
+  nameTagMat.backFaceCulling = false;
+  attachWorldFog(nameTagMat);
+  const nameTagBatch = createActorQuadBatch("OverheadNameTagBatch", nameTagMat, false, false, 64, false);
+
+  interface TagUv {
+    u0: number;
+    u1: number;
+    vBot: number;
+    vTop: number;
+  }
+  const nameTagCache = new Map<string, TagUv>();
+  let nextNameTagSlot = 0;
+
+  function getOverheadTagUv(text: string, colorHex: string): TagUv | null {
+    const key = `${text}|${colorHex}`;
+    const existing = nameTagCache.get(key);
+    if (existing) return existing;
+    if (nextNameTagSlot >= TAG_COLS * TAG_ROWS) return null;
+    const slot = nextNameTagSlot++;
+    const col = slot % TAG_COLS;
+    const row = Math.floor(slot / TAG_COLS);
+    const ox = col * TAG_CELL_W;
+    const oy = row * TAG_CELL_H;
+    const g = nameTagTex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(ox, oy, TAG_CELL_W, TAG_CELL_H);
+    g.font = "900 17px system-ui, sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.lineJoin = "round";
+    g.lineWidth = 4;
+    g.strokeStyle = "rgba(8, 6, 4, 0.96)";
+    const cx = ox + TAG_CELL_W * 0.5;
+    const cy = oy + TAG_CELL_H * 0.54;
+    g.strokeText(text, cx, cy, TAG_CELL_W - 8);
+    g.fillStyle = colorHex;
+    g.fillText(text, cx, cy, TAG_CELL_W - 8);
+    nameTagTex.update(true);
+    const uv: TagUv = {
+      u0: col / TAG_COLS,
+      u1: (col + 1) / TAG_COLS,
+      vTop: 1 - row / TAG_ROWS,
+      vBot: 1 - (row + 1) / TAG_ROWS,
+    };
+    nameTagCache.set(key, uv);
+    return uv;
+  }
+
   // Zero-GC per-frame buffered render records (populated by `draw(...)` and flushed by `commitActorFrame(state)`).
   let bufCap = 256;
   const bufActors: Actor[] = new Array(bufCap);
@@ -988,6 +1064,9 @@ export function createActorFactory(
       friendly: Boolean(options.friendly ?? def.friendly),
       ...(options.isLeader ? { isLeader: true } : {}),
       ...(options.isStressMob ? { isStressMob: true } : {}),
+      ...(options.kind === "human" && !isPlayer
+        ? { skinTone: Math.floor(Math.random() * HUMAN_SKIN_TONE_COUNT) }
+        : {}),
     };
     if (options.registerBucket) {
       syncEnemyBucket(actor);
@@ -1063,7 +1142,7 @@ export function createActorFactory(
       return;
     }
     if (a.zBucket !== undefined) enabledEnemies.add(a);
-    if (a.hp <= 0 && a.kind === "chicken") return;
+    if (a.hp <= 0 && baseSpecies(a.kind) === "chicken") return;
 
     const step = a.action === "move" ? Math.floor(a.animPhase) : Math.floor((t - a.start) * clip.fps);
     const column = clip.column + (a.hp > 0 ? step % clip.count : Math.min(step, clip.count - 1));
@@ -1115,6 +1194,7 @@ export function createActorFactory(
     }
     contactShadowBatch.begin();
     hpBarBatch.begin();
+    nameTagBatch.begin();
 
     const hero = state.hero;
     const heroX = hero.x;
@@ -1238,20 +1318,35 @@ export function createActorFactory(
       let r = scratchTint.r;
       let g = scratchTint.g;
       let b = scratchTint.b;
+      if (a.hp > 0 && a.kind === "lantern_shroom") {
+        // Bioluminescent Lantern Shroom softly self-illuminates with warm golden light at night.
+        r = Math.max(r, 1.05);
+        g = Math.max(g, 0.92);
+        b = Math.max(b, 0.62);
+      }
       if (a.hp > 0) {
         if (!a.isTreasureMob && a.mutation) {
+          const mutStrength = 0.72 + a.mutation.star * 0.14;
           if (a.mutation.kind === "rabid") {
-            r = Math.min(1.25, r + 0.09);
-            g *= 0.94;
-            b *= 0.92;
+            // Vivid blood-crimson recolor for Rabid / Frenzied beasts.
+            r = Math.min(1.48, r * (1.16 + 0.18 * mutStrength));
+            g *= 1 - 0.34 * mutStrength;
+            b *= 1 - 0.38 * mutStrength;
           } else if (a.mutation.kind === "hardened") {
-            r *= 0.94;
-            g *= 0.97;
-            b = Math.min(1.22, b + 0.08);
+            // Cool forged iron-slate blue recolor for Hardened / Ironhide beasts.
+            r *= 1 - 0.28 * mutStrength;
+            g *= 1 - 0.1 * mutStrength;
+            b = Math.min(1.45, b * (1.16 + 0.18 * mutStrength));
           } else if (a.mutation.kind === "spitter") {
-            r *= 0.9;
-            g = Math.min(1.28, g + 0.11);
-            b *= 0.88;
+            // Toxic emerald-green recolor for Venom / Spitter beasts.
+            r *= 1 - 0.32 * mutStrength;
+            g = Math.min(1.48, g * (1.16 + 0.18 * mutStrength));
+            b *= 1 - 0.26 * mutStrength;
+          } else if (a.mutation.kind === "alpha") {
+            // Rich russet-bronze coat recolor (paired with larger Alpha scale).
+            r = Math.min(1.36, r * (1.1 + 0.12 * mutStrength));
+            g *= 1 - 0.04 * mutStrength;
+            b *= 1 - 0.28 * mutStrength;
           }
         }
         if (t < a.stunUntil) {
@@ -1339,6 +1434,7 @@ export function createActorFactory(
               a === priorityTarget ||
               Boolean(a.isLeader) ||
               Boolean(a.isTreasureMob) ||
+              Boolean(a.mutation) ||
               isCastingSpecial)));
       if (showBar) {
         hpBars++;
@@ -1393,6 +1489,50 @@ export function createActorFactory(
             0.22
           );
         }
+        // Overhead tag directly above HP bar for Mutated beasts, Bandit Leaders, and Golden Lucky Mobs.
+        if (!isHero) {
+          let tagText = "";
+          let tagColor = "#ffe27a";
+          if (a.isTreasureMob) {
+            tagText = "Golden";
+            tagColor = "#ffe36e";
+          } else if (a.mutation) {
+            tagText = a.mutation.prefix;
+            tagColor =
+              a.mutation.kind === "rabid"
+                ? "#ff7a70"
+                : a.mutation.kind === "hardened"
+                  ? "#93ceff"
+                  : a.mutation.kind === "spitter"
+                    ? "#78f084"
+                    : "#f8c860";
+          } else if (a.kind === "human" && a.isLeader) {
+            tagText = a.name.replace(/\s+\d+$/, "");
+            tagColor = "#ffd96a";
+          }
+          if (tagText) {
+            const uv = getOverheadTagUv(tagText, tagColor);
+            if (uv) {
+              const tagHalfW = 36;
+              const tagH = 14.4 * Math.SQRT2;
+              const tagY0 = barCenterY + 2.8;
+              nameTagBatch.pushUpright(
+                x - tagHalfW,
+                x + tagHalfW,
+                tagY0,
+                tagY0 + tagH,
+                zFill - 0.04,
+                uv.u0,
+                uv.u1,
+                uv.vBot,
+                uv.vTop,
+                1,
+                1,
+                1
+              );
+            }
+          }
+        }
       }
     }
 
@@ -1411,6 +1551,7 @@ export function createActorFactory(
     }
     contactShadowBatch.commit();
     hpBarBatch.commit();
+    nameTagBatch.commit();
 
     hordeStats.visibleMobs = visibleMobs;
     hordeStats.visibleHumans = visibleHumans;
@@ -2095,10 +2236,10 @@ export function createSpawnerSystem(
       const offsetX = Math.round(wx - road(spawnRow));
       const stressLevel = isLeader ? Math.max(4, state.level + 2) : Math.max(1, Math.round(1 + tierHint * Math.max(2, state.level)));
       const mutRoll = kind !== "human" && !isLeader && tierHint > 0.55 ? rollBeastMutation(kind, tierHint * 7) : null;
-      const baseHp = isLeader ? Math.round(st.baseHp * (kind === "bear" ? 1.35 : 2.1)) : st.baseHp;
+      const baseHp = isLeader ? Math.round(st.baseHp * (baseSpecies(kind) === "bear" ? 1.35 : 2.1)) : st.baseHp;
       const label = isLeader
-        ? kind === "bear"
-          ? "Alpha Bear"
+        ? baseSpecies(kind) === "bear"
+          ? `Alpha ${MOB_NAMES[kind]}`
           : leadersSpawned === 1
             ? "Bandit Warlord"
             : "Bandit Captain"
@@ -2116,14 +2257,14 @@ export function createSpawnerSystem(
         baseHp,
         baseDmg: isLeader ? Math.round(st.baseDmg * 1.25) : st.baseDmg,
         speed: st.speed,
-        aggro: kind === "chicken" ? 90 : Math.max(st.aggro, 480),
+        aggro: kind === "chicken" || kind === "speckled_hen" ? 90 : Math.max(st.aggro, 480),
         xp: isLeader ? 3 : i % 8 === 0 ? 1 : 0,
         registerBucket: true,
         isLeader,
         isStressMob: true,
         level: stressLevel,
-        mutation: isLeader && kind === "bear" ? { kind: "alpha", star: 3, prefix: "Alpha" } : (mutRoll?.mutation ?? null),
-        visualScale: isLeader && kind === "bear" ? 1.24 : (mutRoll?.visualScale ?? 1),
+        mutation: isLeader && baseSpecies(kind) === "bear" ? { kind: "alpha", star: 3, prefix: "Alpha" } : (mutRoll?.mutation ?? null),
+        visualScale: isLeader && baseSpecies(kind) === "bear" ? 1.24 : (mutRoll?.visualScale ?? 1),
       });
       actor.x = wx;
       actor.z = wz;
@@ -3305,7 +3446,7 @@ export function createSpawnerSystem(
       parcelItems.push("loot-stone");
     }
     if (
-      (isTreasure || b.kind === "human" || b.kind === "bear" || b.kind === "shroom") &&
+      (isTreasure || b.kind === "human" || baseSpecies(b.kind) === "bear" || baseSpecies(b.kind) === "shroom" || b.kind === "amber_ooze") &&
       Math.random() < Math.min(isTreasure ? 0.65 : 0.25, (isTreasure ? 0.35 : 0.07) * effRareMult * packScale)
     ) {
       parcelItems.push("loot-bronze");
@@ -3331,7 +3472,17 @@ export function createSpawnerSystem(
       discoveryCtx
     );
     if (discoveryDrop) {
-      parcelItems.push(discoveryDrop);
+      if (discoveryDrop === "loot-gold-shot") {
+        const stackQty =
+          def.loot.discoveryTier === "boss"
+            ? 2 + Math.floor(Math.random() * 3)
+            : def.loot.discoveryTier === "bandit"
+              ? 1 + Math.floor(Math.random() * 3)
+              : 1 + Math.floor(Math.random() * 2);
+        for (let k = 0; k < stackQty; k++) parcelItems.push(discoveryDrop);
+      } else {
+        parcelItems.push(discoveryDrop);
+      }
     }
 
     if (b.kind === "human" && parcelItems.length === 0) {
@@ -3465,8 +3616,9 @@ export function createSpawnerSystem(
     if (plan.chunkIndex < 0) return;
 
     const heroLuckMult = getLiveHeroStats(state).rareFindMult * plan.rareMult;
-    const effStretch = 1 + Math.floor(plan.chunkIndex / 3);
-    const zoneProgress01 = Math.min(1, plan.chunkIndex * 0.12);
+    // ~2.5x slower progression cadence along the procedural road.
+    const effStretch = 1 + Math.floor(plan.chunkIndex / 8);
+    const zoneProgress01 = Math.min(1, plan.chunkIndex * 0.045);
     let chunkHasTreasure = state.enemies.some(e => e.hp > 0 && e.isTreasureMob);
 
     for (let i = 0; i < plan.encounters.length; i++) {
