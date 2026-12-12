@@ -4,6 +4,7 @@ import { sfx } from "./audio";
 import type { ContainerParcel } from "./bag";
 import { createCampSystem } from "./camp";
 import { createCombatSystem } from "./combat";
+import { baseSpecies } from "./data/creatures";
 import { STRINGS, tm } from "./data/strings";
 import {
   type BranchKind,
@@ -40,6 +41,8 @@ import {
   FLASK_COST_TIERS,
   FLASK_POTENCY_TIERS,
   FOOD_REGEN_DURATION_SEC,
+  LANTERN_EFF_TIERS,
+  LANTERN_RADIUS_TIERS,
   type NpcSpecialCast,
   STARTER_BAG,
   WELL_FED_DURATION_SEC,
@@ -54,6 +57,8 @@ import {
   handAbility,
   hasBuff,
   isAttack,
+  lanternBurnDurationPerLard,
+  lanternLightRadius,
   recalcHeroCaps,
   resetActorRuntimeState,
   resetHeroCombatTransientState,
@@ -483,6 +488,23 @@ async function play() {
       state.flaskCostLvl++;
       return true;
     },
+    getLanternState: () => ({
+      owned: state.bag.has("loot-lantern"),
+      radiusLvl: state.lanternRadiusLvl,
+      effLvl: state.lanternEffLvl,
+      lit: state.lanternLit,
+    }),
+    onBuyLanternUpgrade: kind => {
+      if (!state.bag.has("loot-lantern")) return false;
+      if (kind === "radius") {
+        if (state.lanternRadiusLvl >= LANTERN_RADIUS_TIERS.length - 1) return false;
+        state.lanternRadiusLvl++;
+        return true;
+      }
+      if (state.lanternEffLvl >= LANTERN_EFF_TIERS.length - 1) return false;
+      state.lanternEffLvl++;
+      return true;
+    },
   });
 
   const camp = createCampSystem({
@@ -616,6 +638,7 @@ async function play() {
   };
   let pendingGather: PendingGather | null = null;
   let steerCampTarget: ReturnType<typeof camp.findCampfireNear> = null;
+  let leftCampBlockFire: ReturnType<typeof camp.findCampfireNear> = null;
 
   const GATHER_META: Record<HarvestKind, { dur: number; icon: () => string; col: string; liftPx: number; title: string }> = {
     grass: {
@@ -673,7 +696,7 @@ async function play() {
     spawner.forEachEnemyNearZ(hero.z, 175 * Math.SQRT2, en => {
       if (hostile || en.hp <= 0 || en.friendly) return;
       const d = distTo(hero, en);
-      const aggroTriggered = en.kind === "chicken" ? d <= 32 : d <= en.aggro;
+      const aggroTriggered = en.kind === "chicken" || en.kind === "speckled_hen" ? d <= 32 : d <= en.aggro;
       if (aggroTriggered || state.time < en.provokedUntil) {
         hostile = true;
       }
@@ -859,6 +882,7 @@ async function play() {
     woodcutting.close();
     cancelGathering();
     steerCampTarget = null;
+    leftCampBlockFire = null;
     camp.closeAllPopupsForce();
     resetHeroCombatTransientState(state);
     hud.hideLocationReveal();
@@ -907,10 +931,16 @@ async function play() {
     state.goldShotsOn = false;
     state.flaskPotencyLvl = 0;
     state.flaskCostLvl = 0;
+    state.lanternLit = false;
+    state.lanternBurnSec = 0;
+    state.lanternRadiusLvl = 0;
+    state.lanternEffLvl = 0;
+    state.lanternWarnedNight = false;
     state.tradingWithGoblin = false;
     woodcutting.close();
     cancelGathering();
     steerCampTarget = null;
+    leftCampBlockFire = null;
     resetChunkHarvestNodes();
     inventory.clearMarkedForSale();
     camp.closeAllPopupsForce();
@@ -1072,7 +1102,11 @@ async function play() {
       }
     });
     if (tappedEnemy) {
-      if (state.atCamp) camp.leaveCampForAction();
+      if (state.eating) cancelEatingFood(state);
+      if (state.atCamp) {
+        leftCampBlockFire = state.activeCampFire ?? camp.nearestCampfireDist().spot ?? null;
+        camp.leaveCampForAction();
+      }
       state.priorityTarget = tappedEnemy;
       if (state.pendingSpecial) state.pendingSpecial.target = tappedEnemy;
       state.steerTarget = null;
@@ -1081,17 +1115,23 @@ async function play() {
       return;
     }
 
-    if (state.atCamp) {
-      const fireAnchor = state.activeCampFire ?? camp.nearestCampfireDist().spot;
-      const distFromFire = fireAnchor
-        ? Math.hypot(p.x - fireAnchor.x, (p.z - depth(fireAnchor.row)) * Math.SQRT1_2)
-        : Infinity;
-      if (distFromFire <= 76) {
-        state.campTarget = p;
+    if (state.eating) {
+      if (state.eating.cancelTapAt > 0 && state.time - state.eating.cancelTapAt <= 2.4) {
+        cancelEatingFood(state);
+        sfx.play("ui_click", 0.65);
+        hud.showToast("Stopped Eating", 1.2);
+      } else {
+        state.eating.cancelTapAt = state.time;
+        sfx.play("ui_click", 0.45);
+        hud.showToast("Eating… tap again to cancel & move", 1.5);
         return;
       }
-      // Tapping down the road or outside the immediate fire circle seamlessly exits Camp Rest & resumes running.
-      camp.leaveCampForAction();
+    }
+
+    if (state.atCamp) {
+      // Allow walking freely anywhere (inside camp or straight onto the road); auto-run turns back on once outside camp radius.
+      state.campTarget = p;
+      return;
     }
 
     state.pendingSpecial = null;
@@ -1127,8 +1167,9 @@ async function play() {
     }
 
     state.steerTarget = p;
-    const tappedCamp = camp.findCampfireNear(p.x, p.z, 105);
+    const tappedCamp = camp.findCampfireNear(p.x, p.z, 148);
     if (tappedCamp) {
+      leftCampBlockFire = null;
       steerCampTarget = tappedCamp;
       const travelDist = Math.hypot(hero.x - p.x, (hero.z - p.z) * Math.SQRT1_2);
       state.steerUntil = state.time + Math.max(2.4, travelDist / 32 + 1.8);
@@ -1490,14 +1531,16 @@ async function play() {
       // Keep Camp Rest radius boundary active even while walking to a nearby gather/chop spot.
       if (gatheringHandledMove && state.atCamp) {
         const fireAnchor = state.activeCampFire ?? camp.nearestCampfireDist().spot;
-        const distFromCamp = fireAnchor
-          ? Math.hypot(hero.x - fireAnchor.x, (hero.z - depth(fireAnchor.row)) * Math.SQRT1_2)
-          : Infinity;
-        if (!fireAnchor || distFromCamp > 128) {
+        if (!fireAnchor || !camp.isInsideCampZone(fireAnchor, hero.x, hero.z, 4)) {
+          leftCampBlockFire = fireAnchor ?? null;
           camp.leaveCampForAction();
           hud.showToast(STRINGS.camp.leftCamp, 1.4);
         }
       }
+    }
+
+    if (leftCampBlockFire && !camp.isInsideCampZone(leftCampBlockFire, hero.x, hero.z, 10)) {
+      leftCampBlockFire = null;
     }
 
     state.bowKiteHold = false;
@@ -1518,16 +1561,16 @@ async function play() {
         state.priorityTarget = state.bowShot.target;
         state.bowShot = null;
       }
-      if (state.atCamp) {
+      if (state.eating) {
+        heroRunning = false;
+      } else if (state.atCamp) {
         const fireAnchor = state.activeCampFire ?? camp.nearestCampfireDist().spot;
         if (camp.isCanMoveAtCamp(invOpen) && state.campTarget) {
           heroRunning = spawner.move(hero, state.campTarget.x, state.campTarget.z, heroSpeed, dt);
           if (!heroRunning) state.campTarget = null;
         }
-        const distFromCamp = fireAnchor
-          ? Math.hypot(hero.x - fireAnchor.x, (hero.z - depth(fireAnchor.row)) * Math.SQRT1_2)
-          : Infinity;
-        if (!fireAnchor || distFromCamp > 128) {
+        if (!fireAnchor || !camp.isInsideCampZone(fireAnchor, hero.x, hero.z, 4)) {
+          leftCampBlockFire = fireAnchor ?? null;
           camp.leaveCampForAction();
           hud.showToast(STRINGS.camp.leftCamp, 1.4);
         }
@@ -1560,24 +1603,21 @@ async function play() {
       } else {
         if (state.steerTarget) {
           const targetFire =
-            steerCampTarget ?? camp.findCampfireNear(state.steerTarget.x, state.steerTarget.z, 105);
-          if (targetFire && !camp.isCampContested(targetFire)) {
-            const distToFire = Math.hypot(
-              hero.x - targetFire.x,
-              (hero.z - depth(targetFire.row)) * Math.SQRT1_2
-            );
-            if (distToFire <= 84) {
-              const dest = state.steerTarget;
-              steerCampTarget = null;
-              camp.enterCampRest(false, targetFire);
-              const destFromFire = Math.hypot(
-                dest.x - targetFire.x,
-                (dest.z - depth(targetFire.row)) * Math.SQRT1_2
-              );
-              if (distTo(hero, dest) > 8 && destFromFire <= 108) {
-                state.campTarget = dest;
-                heroRunning = spawner.move(hero, dest.x, dest.z, heroSpeed, dt);
-              }
+            steerCampTarget ??
+            camp.findCampfireNear(state.steerTarget.x, state.steerTarget.z, 148) ??
+            camp.findCampfireNear(hero.x, hero.z, 148);
+          if (
+            targetFire &&
+            targetFire !== leftCampBlockFire &&
+            !camp.isCampContested(targetFire) &&
+            camp.isInsideCampZone(targetFire, hero.x, hero.z, 4)
+          ) {
+            const dest = state.steerTarget;
+            steerCampTarget = null;
+            camp.enterCampRest(false, targetFire);
+            if (distTo(hero, dest) > 8 && camp.isInsideCampZone(targetFire, dest.x, dest.z, 4)) {
+              state.campTarget = dest;
+              heroRunning = spawner.move(hero, dest.x, dest.z, heroSpeed, dt);
             }
           }
           if (state.steerTarget) {
@@ -1692,7 +1732,7 @@ async function play() {
                 state.lastRow = 3420;
                 spawner.respawnAllEnemies(state.stretch);
                 state.ep = Math.min(state.maxEp, state.ep + 15);
-                const bearCount = state.enemies.filter(e => e.kind === "bear").length;
+                const bearCount = state.enemies.filter(e => baseSpecies(e.kind) === "bear").length;
                 hud.showToast(STRINGS.run.stretchAdvance(state.stretch, state.enemies.length, bearCount), 2.8);
               } else {
                 const nextRow = isEditorMode ? Math.max(MAP_MIN_ROW + 180, curRow - 64) : curRow - 64;
@@ -1868,16 +1908,14 @@ async function play() {
           cancelEatingFood(state);
         } else {
           if (time >= eating.nextBiteAt) {
-            sfx.play("eat_bite", 0.72);
-            eating.nextBiteAt =
-              eating.nextBiteAt <= eating.startedAt + 0.2
-                ? eating.startedAt + 1.45
-                : Number.POSITIVE_INFINITY;
+            sfx.playEatMunch(eating.biteStep++);
+            eating.nextBiteAt = time + 0.26;
           }
           if (time - eating.startedAt >= eating.duration) {
             const itemId = eating.itemId;
             const slotUid = eating.slotUid;
             state.eating = null;
+            sfx.playEatFinish();
             const def = LOOT[itemId];
             let removed = 0;
             if (slotUid !== undefined && state.bag.findByUid(slotUid)?.id === itemId) {
@@ -1990,7 +2028,78 @@ async function play() {
     spawner.tickCoinHudIcon(time);
     spawner.tickDrops(dropCallbacks);
 
+    if (hero.hp > 0 && !hud.isUnlockPopupOpen()) {
+      if (state.bag.has("loot-lantern") && !state.seenTutorials.has("lantern")) {
+        hud.maybeShowItemTutorial("loot-lantern");
+      } else if (state.bag.has("loot-gold-shot") && !state.seenTutorials.has("goldShots")) {
+        hud.maybeShowItemTutorial("loot-gold-shot");
+      }
+    }
+
     const skyState = fire.getSkyState();
+
+    // Improvised Lantern: auto-lights mid-evening (1 Kindling/Wood Scraps) and passively burns Lard at night
+    // (pausing Lard burn while resting beside a lit campfire).
+    if (!state.paused && hero.hp > 0) {
+      const ownsLantern = state.bag.has("loot-lantern");
+      const isEveningOrNight = skyState.nightFactor >= 0.45;
+      const isDaytime = skyState.nightFactor < 0.25;
+      if (!ownsLantern || isDaytime) {
+        if (state.lanternLit) state.lanternLit = false;
+        if (isDaytime) state.lanternWarnedNight = false;
+      } else if (isEveningOrNight && !state.lanternLit) {
+        const hasLard = state.bag.has("loot-lard");
+        const kindlingOrder = [
+          "loot-wood-scraps",
+          "loot-dry-grass",
+          "loot-scraps",
+          "loot-scraps-2",
+          "loot-scraps-3",
+        ] as const;
+        const kindlingId = kindlingOrder.find(id => state.bag.has(id));
+        if (hasLard && kindlingId) {
+          state.bag.removeById(kindlingId, 1);
+          state.lanternLit = true;
+          state.lanternBurnSec = 0;
+          state.lanternWarnedNight = false;
+          sfx.playFireLight();
+          hud.showToast("Lantern lit", 1.8, "./equipment/icons/loot-lantern.png");
+          if (inventory.isOpen()) inventory.refresh();
+          hud.updateRunHud();
+        } else if (!state.lanternWarnedNight) {
+          state.lanternWarnedNight = true;
+          hud.showToast(
+            hasLard ? "Lantern needs Kindling to light" : "Lantern needs Lard fuel",
+            2.1,
+            "./equipment/icons/loot-lantern.png"
+          );
+        }
+      } else if (state.lanternLit && dt > 0) {
+        const restingAtLitCamp = Boolean(
+          state.atCamp && state.activeCampFire && state.activeCampFire.burnRemaining > 0
+        );
+        if (!restingAtLitCamp) {
+          if (!state.bag.has("loot-lard")) {
+            state.lanternLit = false;
+            hud.showToast("Lantern out of Lard", 2.0, "./equipment/icons/loot-lard.png");
+          } else {
+            const durPerLard = lanternBurnDurationPerLard(state);
+            state.lanternBurnSec += dt;
+            if (state.lanternBurnSec >= durPerLard) {
+              state.lanternBurnSec -= durPerLard;
+              state.bag.removeById("loot-lard", 1);
+              if (inventory.isOpen()) inventory.refresh();
+              hud.updateRunHud();
+              if (!state.bag.has("loot-lard")) {
+                state.lanternLit = false;
+                hud.showToast("Lantern out of Lard", 2.0, "./equipment/icons/loot-lard.png");
+              }
+            }
+          }
+        }
+      }
+    }
+
     const tFog0 = performance.now();
     let nearestFogFire: { x: number; z: number; range: number; embers: boolean } | null = null;
     let nearestFogFireD = Infinity;
@@ -2121,12 +2230,12 @@ async function play() {
     if (!isEditorMode && state.pendingLocationCue && !state.paused && hero.hp > 0 && heroRunning) {
       const cue = state.pendingLocationCue;
       cue.runSec += dt;
-      if (!cue.revealed && cue.runSec >= 30.0) {
+      if (!cue.revealed && cue.runSec >= 15.0) {
         cue.revealed = true;
         hud.triggerLocationReveal(cue.title, cue.kind);
         sfx.playLocationReveal(cue.kind);
       }
-      if (cue.revealed && !cue.musicStarted && cue.runSec >= 42.5) {
+      if (cue.revealed && !cue.musicStarted && cue.runSec >= 27.5) {
         cue.musicStarted = true;
         sfx.playLocationMusic(cue.kind);
         state.pendingLocationCue = null;
@@ -2152,7 +2261,12 @@ async function play() {
     hud.updateRunHud();
     hud.tickToast(t0);
     const tFire0 = performance.now();
-    fire.update(time, weatherState);
+    fire.update(time, weatherState, {
+      lit: state.lanternLit && state.bag.has("loot-lantern") && hero.hp > 0,
+      x: hero.x,
+      z: hero.z,
+      radius: lanternLightRadius(state),
+    });
     const tRender0 = performance.now();
     scene.render();
     vfx.flushDisposedParticles();

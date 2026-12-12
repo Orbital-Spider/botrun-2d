@@ -697,13 +697,19 @@ export function getItemPrice(id: string): number {
 export function rollShopStock(tab: ShopCategory, count = 6, ctx?: DiscoveryCtx): string[] {
   if (tab === "misc") {
     const pool = [
-      "loot-firewood", "loot-firewood", "loot-dry-grass", "loot-cow-milk",
-      "loot-pork-cooked-2", "loot-wolf-cooked-2", "loot-slime-gel", "loot-feather",
+      "loot-firewood", "loot-firewood", "loot-dry-grass", "loot-lard", "loot-lard", "loot-gold-shot", "loot-gold-shot",
+      "loot-cow-milk", "loot-pork-cooked-2", "loot-wolf-cooked-2", "loot-slime-gel", "loot-feather",
       "ammo-arrow-0", "chest-wooden", "chest-wooden", "chest-iron", "chest-red", "chest-prismatic",
     ];
     const items = Array.from({ length: count }, () => pick(pool));
     const luckMult = Math.max(1, ctx?.luckMult ?? 1);
     const usedSlots = new Set<number>();
+    // Reliable Gold Shot 5-pack availability at Goblin Trader
+    if (count > 0 && !items.includes("loot-gold-shot") && Math.random() < 0.68) {
+      const idx = Math.floor(Math.random() * count);
+      items[idx] = "loot-gold-shot";
+      usedSlots.add(idx);
+    }
     const art = pickDiscoverableArtifact(ctx);
     if (art && count > 0 && Math.random() < 0.035 * luckMult) {
       const idx = Math.floor(Math.random() * count);
@@ -714,6 +720,13 @@ export function rollShopStock(tab: ShopCategory, count = 6, ctx?: DiscoveryCtx):
       let idx = Math.floor(Math.random() * count);
       if (usedSlots.has(idx) && count > 1) idx = (idx + 1) % count;
       items[idx] = "loot-grace-feather";
+      usedSlots.add(idx);
+    }
+    if (count > 0 && Math.random() < 0.16 * luckMult) {
+      let idx = Math.floor(Math.random() * count);
+      while (usedSlots.has(idx) && usedSlots.size < count) idx = (idx + 1) % count;
+      items[idx] = "loot-lantern";
+      usedSlots.add(idx);
     }
     return items;
   }
@@ -814,6 +827,7 @@ export function isProtectedFromAutoSell(
   const loot = LOOT[id];
   if (!loot) return false;
   if (loot.grantGrace) return true;
+  if (loot.isLantern || loot.isGoldShot) return true;
   if (loot.unlockAbility && !unlocked?.[loot.unlockAbility]) return true;
   return false;
 }

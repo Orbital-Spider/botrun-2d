@@ -308,10 +308,14 @@ export function tryStampAuthoredArea(opts: {
   northRow: number;
   evalRoadX: (row: number) => number;
   epbMult: number;
+  allowCampStamps?: boolean;
 }): boolean {
-  const { acc, rng, biome, chunkIndex, southRow, northRow, evalRoadX, epbMult } = opts;
+  const { acc, rng, biome, chunkIndex, southRow, northRow, evalRoadX, epbMult, allowCampStamps = true } = opts;
   const eligible = AUTHORED_AREA_STAMPS.filter(
-    s => s.biomes.includes(biome) && (s.minChunk === undefined || chunkIndex >= s.minChunk)
+    s =>
+      s.biomes.includes(biome) &&
+      (s.minChunk === undefined || chunkIndex >= s.minChunk) &&
+      (allowCampStamps || !s.camps || s.camps.length === 0)
   );
   if (eligible.length === 0) return false;
 

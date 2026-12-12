@@ -502,7 +502,7 @@ export const FIRE_MAX_BURN_SEC=300;
 export const FIRE_WOOD_SEC=90;
 export const FIRE_LOW_EMBER_SEC=35;
 export type FireVisualState="roaring"|"embers"|"cold";
-export type FireSpot={key:string,x:number,row:number,sx:number,sy:number,burnRemaining:number,visualState:FireVisualState,chunkId?:number,isOverrun?:boolean};
+export type FireSpot={key:string,x:number,row:number,sx:number,sy:number,burnRemaining:number,visualState:FireVisualState,chunkId?:number,rx?:number,ry?:number,isOverrun?:boolean,isHidden?:boolean};
 export const isCampfireKey=(key:string)=>key===FIRE_ROARING_KEY||key===FIRE_EMBERS_KEY||key===FIRE_COLD_KEY;
 export const litFire=(key:string)=>woodland.scenery.some(p=>p.id===key&&p.family.includes("campfire")&&!("abandoned" in p&&p.abandoned));
 function visualForBurn(burn:number):FireVisualState{
@@ -1435,7 +1435,10 @@ async function scenery(){
         burnRemaining:burn,
         visualState:vs,
         chunkId:plan.chunkIndex,
+        rx:c.rx,
+        ry:c.ry,
         isOverrun:c.isOverrun,
+        isHidden:c.isHidden,
       });
     }
 

@@ -50,6 +50,22 @@ export const FLASK_COST_TIERS = [
   { sipCost: GOLDEN_POTION_MIN_COST, upgradeCost: null },
 ] as const;
 
+export const LANTERN_BASE_BURN_SEC = 40;
+
+export const LANTERN_RADIUS_TIERS = [
+  { radius: 138, burnMult: 1.0, upgradeCost: 35 },
+  { radius: 158, burnMult: 1.22, upgradeCost: 70 },
+  { radius: 178, burnMult: 1.46, upgradeCost: 135 },
+  { radius: 196, burnMult: 1.72, upgradeCost: null },
+] as const;
+
+export const LANTERN_EFF_TIERS = [
+  { burnMult: 1.0, upgradeCost: 40 },
+  { burnMult: 0.8, upgradeCost: 85 },
+  { burnMult: 0.64, upgradeCost: 160 },
+  { burnMult: 0.5, upgradeCost: null },
+] as const;
+
 export const STARTER_BAG = [
   "chest-wooden",
   "loot-firewood",
@@ -177,6 +193,8 @@ export interface Actor {
   zBucket?: number;
   /** Elite / Boss / Horde Leader flag (always shows HP bar & reserves unique ActorSheetPool slot in hordes). */
   isLeader?: boolean;
+  /** Visual-only skin-tone palette index for Human Bandits (`0..4`: fair, warm tan, olive, sun-bronzed, deep umber). */
+  skinTone?: number;
   /** Spawned by Dev Horde Stress Test (`clearStressMobs` disposes these cleanly). */
   isStressMob?: boolean;
   /** Assigned to guard the stretch's Bandit-overrun camp (`state.overrunCampFire`). */
@@ -249,6 +267,8 @@ export interface EatingState {
   startedAt: number;
   duration: number;
   nextBiteAt: number;
+  biteStep: number;
+  cancelTapAt: number;
   startX: number;
   startZ: number;
   startedAtCamp: boolean;
@@ -328,6 +348,11 @@ export interface RunState {
   potionReadyAt: number;
   flaskPotencyLvl: number;
   flaskCostLvl: number;
+  lanternLit: boolean;
+  lanternBurnSec: number;
+  lanternRadiusLvl: number;
+  lanternEffLvl: number;
+  lanternWarnedNight: boolean;
   w1ReadyAt: number;
   w2ReadyAt: number;
   lastCastHand: "w1" | "w2";
@@ -412,6 +437,11 @@ export function createRunState(hero: Actor, goblinTrader: Actor, traderMule: Act
     potionReadyAt: 0,
     flaskPotencyLvl: 0,
     flaskCostLvl: 0,
+    lanternLit: false,
+    lanternBurnSec: 0,
+    lanternRadiusLvl: 0,
+    lanternEffLvl: 0,
+    lanternWarnedNight: false,
     w1ReadyAt: 0,
     w2ReadyAt: 0,
     lastCastHand: "w1",
@@ -518,10 +548,14 @@ export function startEatingFood(state: RunState, itemId: string, slotUid?: numbe
     startedAt: state.time,
     duration: def.eatDurationSec ?? FOOD_EAT_DURATION_SEC,
     nextBiteAt: state.time,
+    biteStep: 0,
+    cancelTapAt: -999,
     startX: state.hero.x,
     startZ: state.hero.z,
     startedAtCamp: state.atCamp,
   };
+  state.campTarget = null;
+  state.steerTarget = null;
   return true;
 }
 
@@ -556,6 +590,11 @@ export function formatExactBuffTime(remSec: number): string {
   return `${s}s`;
 }
 
+export const goldShotCount = (state: RunState): number => state.bag.count("loot-gold-shot");
+
+export const consumeGoldShot = (state: RunState): boolean =>
+  state.bag.removeById("loot-gold-shot", 1) > 0;
+
 export const goldShotCost = (state: RunState): number =>
   1 + Math.floor((Math.max(1, state.level) - 1) / 5);
 
@@ -567,6 +606,19 @@ export const goldenPotionCost = (state: RunState): number => {
 export const goldenPotionRestore = (state: RunState): { hp: number; ep: number } => {
   const idx = Math.min(FLASK_POTENCY_TIERS.length - 1, Math.max(0, state.flaskPotencyLvl));
   return { hp: FLASK_POTENCY_TIERS[idx].hp, ep: FLASK_POTENCY_TIERS[idx].ep };
+};
+
+export const lanternLightRadius = (state: RunState): number => {
+  const idx = Math.min(LANTERN_RADIUS_TIERS.length - 1, Math.max(0, state.lanternRadiusLvl));
+  return LANTERN_RADIUS_TIERS[idx].radius;
+};
+
+/** Seconds of night lighting provided by 1 unit of Lard after Radius & Efficiency upgrades. */
+export const lanternBurnDurationPerLard = (state: RunState): number => {
+  const rIdx = Math.min(LANTERN_RADIUS_TIERS.length - 1, Math.max(0, state.lanternRadiusLvl));
+  const eIdx = Math.min(LANTERN_EFF_TIERS.length - 1, Math.max(0, state.lanternEffLvl));
+  const rateMult = LANTERN_RADIUS_TIERS[rIdx].burnMult * LANTERN_EFF_TIERS[eIdx].burnMult;
+  return LANTERN_BASE_BURN_SEC / Math.max(0.25, rateMult);
 };
 
 /** Ability in a HUD weapon slot: a two-handed bow puts its regular Shot into W2. */

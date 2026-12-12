@@ -246,7 +246,6 @@ export function initContainerSprites(): Promise<void> {
 export type HudArtifactKey = "goldShots" | "goldenPotion" | "rescueStrike";
 
 export const ARTIFACT_ORDER: readonly { id: string; key: HudArtifactKey }[] = [
-  { id: "artifact-gold-shots", key: "goldShots" },
   { id: "artifact-golden-potion", key: "goldenPotion" },
   { id: "artifact-rescue-strike", key: "rescueStrike" },
 ];
@@ -290,6 +289,11 @@ export interface LootDef {
   powerBoostSec?: number;
   isFuel?: boolean;
   isKindling?: boolean;
+  isLantern?: boolean;
+  isLanternFuel?: boolean;
+  isGoldShot?: boolean;
+  /** Number of units bought per Trader purchase for stackable packs (defaults to 1). */
+  shopBuyQty?: number;
   unlockAbility?: HudArtifactKey;
   grantGrace?: number;
   tutorialTitle?: string;
@@ -715,6 +719,42 @@ export const LOOT: Record<string, LootDef> = {
     speedBoostSec: 600,
     description: "10m Frenzy (+5 PWR & Haste)",
   },
+  "loot-gold-shot": {
+    id: "loot-gold-shot",
+    name: "Gold Shot",
+    icon: "./hud/gold-shot.png",
+    price: 4,
+    sellPrice: 2,
+    shopBuyQty: 5,
+    isGoldShot: true,
+    tutorialTitle: "GOLD SHOTS",
+    tutorialBody:
+      "Consumable golden charges that empower your attacks for 2× damage (spends 1 Gold Shot per hit). Toggle Gold Shots ON/OFF on your lower HUD anytime.",
+    tutorialHint: "Buy stacks of 5 from the Goblin Trader (MISC) or loot them from Bandits, Bears & Chests.",
+    description: "Consumable · 2× attack damage (1 charge per hit) · Buy stacks of 5 at Trader",
+  },
+  "loot-lantern": {
+    id: "loot-lantern",
+    name: "Improvised Lantern",
+    icon: "./equipment/icons/loot-lantern.png",
+    price: 60,
+    sellPrice: 26,
+    isLantern: true,
+    tutorialTitle: "IMPROVISED LANTERN",
+    tutorialBody:
+      "Automatically lights itself mid-evening using 1 Kindling (Wood Scraps or Cloth) and passively burns Lard to illuminate the dark around your Bot.",
+    tutorialHint: "Pauses Lard burn while resting by a lit campfire · Upgrade Radius & Fuel Efficiency at the Goblin Trader.",
+    description: "Auto-lights mid-evening (1 Kindling) · Burns Lard for a warm night light sphere · Upgrade at Trader",
+  },
+  "loot-lard": {
+    id: "loot-lard",
+    name: "Lard",
+    icon: "./equipment/icons/loot-lard.png",
+    price: 6,
+    sellPrice: 3,
+    isLanternFuel: true,
+    description: "Rendered animal fat · Passive fuel for Improvised Lantern at night (Sell 3G)",
+  },
 };
 
 export function isLoot(id: string): boolean {
@@ -771,5 +811,16 @@ export function rollEnemyDiscoveryDrop(tier: EnemyDropTier, ctx: DiscoveryCtx): 
   const graceChance =
     (tier === "boss" ? 0.12 : tier === "bandit" ? 0.05 : tier === "mid" ? 0.012 : 0.005) * luckMult;
   if (Math.random() < graceChance) return "loot-grace-feather";
+
+  const hasLantern = ctx.bag.has("loot-lantern") || Boolean(ctx.groundIds?.includes("loot-lantern"));
+  if (!hasLantern) {
+    const lanternChance =
+      (tier === "boss" ? 0.08 : tier === "bandit" ? 0.032 : tier === "mid" ? 0.009 : 0.003) * luckMult;
+    if (Math.random() < lanternChance) return "loot-lantern";
+  }
+
+  const goldShotChance =
+    (tier === "boss" ? 0.24 : tier === "bandit" ? 0.14 : tier === "mid" ? 0.045 : 0.015) * luckMult;
+  if (Math.random() < Math.min(0.65, goldShotChance)) return "loot-gold-shot";
   return null;
 }

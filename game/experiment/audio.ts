@@ -862,6 +862,69 @@ class AudioEngine {
     return line.text;
   }
 
+  /** Continuous Minecraft-style crisp crunch/munch bite fired rapidly during the 3s eating channel. */
+  playEatMunch(step = 0) {
+    if (this.muted || this.backgrounded || document.hidden) return;
+    if (step % 2 === 0) {
+      this.play("eat_bite", 0.62);
+    }
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const dur = 0.11;
+    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    // Double-transient crispy chew envelope
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const env1 = Math.exp(-Math.pow((t - 0.18) / 0.14, 2));
+      const env2 = 0.72 * Math.exp(-Math.pow((t - 0.62) / 0.16, 2));
+      const grit = Math.random() * 2 - 1;
+      data[i] = grit * (env1 + env2);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    const pitchJitter = 0.86 + ((step * 37) % 11) * 0.032 + (Math.random() - 0.5) * 0.08;
+    bp.frequency.setValueAtTime(1150 * pitchJitter, now);
+    bp.frequency.exponentialRampToValueAtTime(620 * pitchJitter, now + dur);
+    bp.Q.value = 1.6;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.32, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.master);
+    src.start(now);
+    src.stop(now + dur + 0.02);
+  }
+
+  /** Cozy swallow pop when finishing a channeled meal. */
+  playEatFinish() {
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 0.075);
+    osc.frequency.exponentialRampToValueAtTime(280, now + 0.14);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.18, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+    osc.connect(g);
+    g.connect(this.master);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  }
+
   /** Warm whoosh + crackle burst when lighting or stoking a campfire. */
   playFireLight() {
     if (this.muted || this.backgrounded || document.hidden) return;
