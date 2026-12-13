@@ -19,6 +19,7 @@ import {
   type NpcSpecialCast,
   PARRY_QTE_HORDE_CD_SEC,
   PARRY_QTE_WINDOW_SEC,
+  PRAYER_FORTUNE_XP_GOLD_MULT,
   type RunState,
   type StatusDotKind,
   applyBuff,
@@ -217,6 +218,7 @@ export function createCombatSystem(opts: {
         weaponId &&
           (weaponId.startsWith("weapon-shank") ||
             weaponId.startsWith("weapon-axe") ||
+            weaponId === "weapon-hatchet" ||
             weaponId.startsWith("weapon-sword") ||
             weaponId.startsWith("weapon-spear"))
       ) ||
@@ -282,7 +284,10 @@ export function createCombatSystem(opts: {
 
   function awardXp(amount: number) {
     if (amount <= 0) return;
-    state.xp += amount;
+    const gain = hasBuff(state, "prayer_fortune")
+      ? Math.max(1, Math.round(amount * (1 + PRAYER_FORTUNE_XP_GOLD_MULT)))
+      : amount;
+    state.xp += gain;
     let xpNeed = getNextLevelExp(state.level);
     let levelsGained = 0;
     while (state.xp >= xpNeed) {
@@ -351,9 +356,9 @@ export function createCombatSystem(opts: {
           sfx.play("parry_clang");
           vfx.spawnParryDeflectVfx(target.x, target.z, attacker?.x ?? target.x, attacker?.z ?? target.z);
           vfx.spawnFloatingText(target.x, 45, target.z, STRINGS.combat.parry, "gold", target);
-          if (target === hero && t >= state.parryQteCooldownUntil) {
+          if (target === hero && t >= state.parryQteCooldownUntil && attacker && attacker.hp > 0 && !attacker.friendly) {
             state.parryQte = {
-              target: attacker && attacker.hp > 0 && !attacker.friendly ? attacker : null,
+              target: attacker,
               startedAt: t,
               until: t + PARRY_QTE_WINDOW_SEC,
               duration: PARRY_QTE_WINDOW_SEC,
@@ -438,6 +443,10 @@ export function createCombatSystem(opts: {
     if (target.hp <= 0) {
       clearActorStatuses(target);
       if (target !== hero) {
+        if (state.parryQte?.target === target) {
+          state.parryQte = null;
+          opts.updateRunHud();
+        }
         const heroParticipated = attacker === hero || (target.provokedUntil > 0 && t < target.provokedUntil + 6);
         spawner.handleEnemyDeath(
           target,
@@ -479,7 +488,18 @@ export function createCombatSystem(opts: {
   /** Free (`0 EP`, off-GCD) instant `100%` Critical Riposte triggered by `#parry-qte-btn` or `KeyC`. */
   function triggerParryCounter(): boolean {
     const { hero, time, parryQte } = state;
-    if (!parryQte || time >= parryQte.until || hero.hp <= 0 || state.paused || opts.isRunOver()) {
+    if (
+      !parryQte ||
+      time >= parryQte.until ||
+      hero.hp <= 0 ||
+      state.paused ||
+      opts.isRunOver() ||
+      (parryQte.target && (parryQte.target.hp <= 0 || parryQte.target.friendly))
+    ) {
+      if (parryQte && parryQte.target && (parryQte.target.hp <= 0 || parryQte.target.friendly)) {
+        state.parryQte = null;
+        opts.updateRunHud();
+      }
       return false;
     }
     state.parryQte = null;
@@ -1001,7 +1021,7 @@ export function createCombatSystem(opts: {
             originZ: isLine ? en.z : originZ,
             radius: ab.aoeRadius ? ab.aoeRadius + 2 : 28,
             lineLength: ab.range + 30,
-            lineHalfWidth: 15,
+            lineHalfWidth: ab.aoeWidth ?? 15,
           };
           en.specialCast = cast;
           en.dir = face(cast.aimX - en.x, cast.aimZ - en.z);
@@ -1358,7 +1378,7 @@ export function createCombatSystem(opts: {
         speed: boltSpeed,
         maxRange: ab.range + 42,
         ttl: 0.9,
-        radius: 14,
+        radius: ab.aoeWidth ?? 14,
         pierce: 48 + st.pierceCount,
         damage: dmg,
         arrowBonus,

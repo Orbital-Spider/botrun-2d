@@ -768,8 +768,10 @@ output .loot-chip small{
   z-index:27;display:flex;flex-direction:column;align-items:center;gap:10px;
   pointer-events:auto;transition:opacity .18s ease,transform .18s ease;
 }
+#sp-choice-ui.sp-left{left:8px;right:auto}
 #sp-choice-ui[hidden]{display:none}
 #sp-choice-ui.closing{opacity:0;transform:translateX(12px) scale(.94);pointer-events:none}
+#sp-choice-ui.sp-left.closing{transform:translateX(-12px) scale(.94)}
 .sp-choice-head{
   width:94px;height:34px;flex:0 0 34px;box-sizing:border-box;
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:0 6px;border-radius:10px;
@@ -1206,10 +1208,11 @@ output .loot-chip small{
 <div id="menu-pop" hidden>
   <button id="mode" type="button">Mode: Play</button>
   <button id="dev-seed" type="button" hidden>Seed: #000000 · Ch.0</button>
-  <button id="dev-gear" type="button" hidden>Load 3★ Test Gear</button>
+  <button id="dev-gear" type="button" hidden>Load All Test Gear (×3)</button>
   <button id="dev-horde" type="button" hidden>Horde Test: Off</button>
   <button id="dev-bullets" type="button" hidden>Bullet Wave (600)</button>
   <button id="loot-pickup-mode" type="button">Loot: Both</button>
+  <button id="sp-side-mode" type="button">SP Picker: Right</button>
   <button id="res" type="button">Res</button>
   <button id="fullscreen" type="button">Full screen</button>
   <button id="night" type="button">Time: Day</button>

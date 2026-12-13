@@ -63,6 +63,10 @@ export interface ItemDef {
   /** Physical material + condition used to pick matching scraps when destroyed on death */
   material: ItemMaterial;
   star: 0 | 1 | 2 | 3;
+  /** Unstarred starter/utility gear (e.g. stump-found Woodcutter's Hatchet): hides all star badges & text. */
+  noStar?: boolean;
+  /** Marks rustic tools (like Woodcutter's Hatchet) that unlock tree woodcutting without a combat-axe star tier. */
+  isWoodcuttingTool?: boolean;
   nextId?: string;
   stats: ItemStats;
   price: number;
@@ -84,6 +88,8 @@ export interface WeaponAbility {
   damageMult: number;
   range: number;
   aoeRadius?: number;
+  /** Half-width of line AoE abilities (e.g. 2H Bow Piercing Shot = 28px, 2× standard width). */
+  aoeWidth?: number;
   icon: string;
   description: string;
 }
@@ -203,8 +209,8 @@ const MELEE_LINE_SPECS: readonly MeleeLineSpec[] = [
     icons: [
       "./equipment/icons/weapon-club.png",
       "./equipment/icons/weapon-club-1.png",
-      "./equipment/icons/weapon-club-1.png",
-      "./equipment/icons/weapon-club-1.png",
+      "./equipment/icons/weapon-club-2.png",
+      "./equipment/icons/weapon-club-3.png",
     ],
     stats: [
       { power: 4 },
@@ -229,8 +235,8 @@ const MELEE_LINE_SPECS: readonly MeleeLineSpec[] = [
     icons: [
       "./equipment/icons/weapon-shank.png",
       "./equipment/icons/weapon-dagger.png",
-      "./equipment/icons/weapon-dagger.png",
-      "./equipment/icons/weapon-dagger.png",
+      "./equipment/icons/weapon-shank-2.png",
+      "./equipment/icons/weapon-shank-3.png",
     ],
     stats: [
       { power: 3, speed: 2 },
@@ -254,9 +260,9 @@ const MELEE_LINE_SPECS: readonly MeleeLineSpec[] = [
     materials: ["wood", "metal", "metal", "metal"],
     icons: [
       "./equipment/icons/weapon-hammer.png",
-      "./equipment/icons/weapon-hammer.png",
-      "./equipment/icons/weapon-hammer.png",
-      "./equipment/icons/weapon-hammer.png",
+      "./equipment/icons/weapon-hammer-1.png",
+      "./equipment/icons/weapon-hammer-2.png",
+      "./equipment/icons/weapon-hammer-3.png",
     ],
     stats: [
       { power: 6, hp: 8 },
@@ -280,9 +286,9 @@ const MELEE_LINE_SPECS: readonly MeleeLineSpec[] = [
     materials: ["metal", "metal", "metal", "metal"],
     icons: [
       "./equipment/icons/weapon-mace.png",
-      "./equipment/icons/weapon-mace.png",
-      "./equipment/icons/weapon-mace.png",
-      "./equipment/icons/weapon-mace.png",
+      "./equipment/icons/weapon-mace-1.png",
+      "./equipment/icons/weapon-mace-2.png",
+      "./equipment/icons/weapon-mace-3.png",
     ],
     stats: [
       { power: 6, ep: 4 },
@@ -306,9 +312,9 @@ const MELEE_LINE_SPECS: readonly MeleeLineSpec[] = [
     materials: ["metal", "metal", "metal", "metal"],
     icons: [
       "./equipment/icons/weapon-axe.png",
-      "./equipment/icons/weapon-axe.png",
-      "./equipment/icons/weapon-axe.png",
-      "./equipment/icons/weapon-axe.png",
+      "./equipment/icons/weapon-axe-1.png",
+      "./equipment/icons/weapon-axe-2.png",
+      "./equipment/icons/weapon-axe-3.png",
     ],
     stats: [
       { power: 5, speed: 1 },
@@ -332,9 +338,9 @@ const MELEE_LINE_SPECS: readonly MeleeLineSpec[] = [
     materials: ["metal", "metal", "metal", "metal"],
     icons: [
       "./equipment/icons/weapon-sword.png",
-      "./equipment/icons/weapon-sword.png",
-      "./equipment/icons/weapon-sword.png",
-      "./equipment/icons/weapon-sword.png",
+      "./equipment/icons/weapon-sword-1.png",
+      "./equipment/icons/weapon-sword-2.png",
+      "./equipment/icons/weapon-sword-3.png",
     ],
     stats: [
       { power: 5, speed: 2 },
@@ -360,9 +366,9 @@ const MELEE_LINE_SPECS: readonly MeleeLineSpec[] = [
     materials: ["metal", "metal", "metal", "metal"],
     icons: [
       "./equipment/icons/weapon-trident.png",
-      "./equipment/icons/weapon-trident.png",
-      "./equipment/icons/weapon-trident.png",
-      "./equipment/icons/weapon-trident.png",
+      "./equipment/icons/weapon-trident-1.png",
+      "./equipment/icons/weapon-trident-2.png",
+      "./equipment/icons/weapon-trident-3.png",
     ],
     stats: [
       { power: 6, ep: 6 },
@@ -431,15 +437,50 @@ const BOW_ITEMS: Record<string, ItemDef> = {
   },
 };
 
+const STARTER_TOOL_ITEMS: Record<string, ItemDef> = {
+  "weapon-hatchet": {
+    id: "weapon-hatchet",
+    name: "Woodcutter's Hatchet",
+    slot: "weapon1",
+    category: "weapon",
+    grade: "cloth",
+    material: "wood",
+    star: 0,
+    noStar: true,
+    isWoodcuttingTool: true,
+    stats: { power: 2 },
+    price: 4,
+    sellPrice: 2,
+    icon: "./equipment/icons/weapon-hatchet.png",
+    palette: ["#a8aeb3", "#6f757b", "#593e25"],
+  },
+};
+
 const WEAPON_ITEMS: Record<string, ItemDef> = {
   ...buildMeleeWeapons(),
   ...BOW_ITEMS,
+  ...STARTER_TOOL_ITEMS,
 };
 
 export const ITEMS: Record<string, ItemDef> = {
   ...buildClothItems(),
   ...WEAPON_ITEMS,
 };
+
+/**
+ * Returns woodcutting tier for any axe/hatchet item:
+ * - `0..3` for starred battle axes (`weapon-axe-0..3`, granting bonus wood/scraps)
+ * - `-1` for the no-star stump-found `weapon-hatchet` (enables tree chopping with baseline yield)
+ * - `null` for non-axe items
+ */
+export function getAxeWoodcuttingTier(itemId?: string): number | null {
+  if (!itemId) return null;
+  const item = ITEMS[itemId];
+  if (!item) return null;
+  if (itemId.startsWith("weapon-axe-")) return item.star;
+  if (item.isWoodcuttingTool) return -1;
+  return null;
+}
 
 export function isTwoHanded(weaponId?: string): boolean {
   return Boolean(weaponId && ITEMS[weaponId]?.twoHanded);
@@ -467,16 +508,47 @@ export function getBowTiming(weaponId?: string): { aim: number; draw: number; re
 
 export function getWeaponAbility(weaponId?: string): WeaponAbility | null {
   if (!weaponId || !ITEMS[weaponId]) return null;
+  const twoH = Boolean(ITEMS[weaponId].twoHanded);
   if (weaponId.startsWith("weapon-club") || weaponId.startsWith("weapon-hammer") || weaponId.startsWith("weapon-mace")) {
-    return { name: "Crushing Blow", epCost: 60, cooldown: 6, kind: "slam", damageMult: 2.1, range: 36, aoeRadius: 48, icon: "./hud/ab-slam.png", description: "AoE slam hitting nearby enemies" };
+    return {
+      name: "Crushing Blow",
+      epCost: 60,
+      cooldown: 6,
+      kind: "slam",
+      damageMult: 2.1,
+      range: twoH ? 64 : 36,
+      aoeRadius: twoH ? 96 : 48,
+      icon: "./hud/ab-slam.png",
+      description: twoH ? "Broad 2H AoE slam (2× radius)" : "AoE slam hitting nearby enemies",
+    };
   }
   if (weaponId.startsWith("weapon-shank")) {
     return { name: "Flurry Stab", epCost: 42, cooldown: 4, kind: "flurry", damageMult: 2.4, range: 30, icon: "./hud/ab-flurry.png", description: "Rapid burst + 3s haste" };
   }
   if (weaponId.startsWith("weapon-bow")) {
-    return { name: "Piercing Shot", epCost: 48, cooldown: 4.5, kind: "volley", damageMult: 2.2, range: 155, icon: "./hud/ab-volley.png", description: "Piercing arrow hits every foe in a line · uses 1 arrow" };
+    return {
+      name: "Piercing Shot",
+      epCost: 48,
+      cooldown: 4.5,
+      kind: "volley",
+      damageMult: 2.2,
+      range: 155,
+      aoeWidth: 28,
+      icon: "./hud/ab-volley.png",
+      description: "Broad 2H piercing shot (2× width) hits every foe in a line · uses 1 arrow",
+    };
   }
-  return { name: "Whirlwind Cleave", epCost: 54, cooldown: 5, kind: "cleave", damageMult: 2.0, range: 36, aoeRadius: 46, icon: "./hud/ab-cleave.png", description: "Sweeping cleave around the Bot" };
+  return {
+    name: "Whirlwind Cleave",
+    epCost: 54,
+    cooldown: 5,
+    kind: "cleave",
+    damageMult: 2.0,
+    range: twoH ? 64 : 36,
+    aoeRadius: twoH ? 92 : 46,
+    icon: "./hud/ab-cleave.png",
+    description: twoH ? "Broad 2H sweeping cleave (2× radius)" : "Sweeping cleave around the Bot",
+  };
 }
 
 export function getItemIcon(id: string): string | undefined {
@@ -509,6 +581,7 @@ function bagSortTuple(id: string): [number, number, number, string] {
       return [3, 0, -(loot.arrowBonusDmg ?? 0) * 10 - loot.arrowStar, loot.name];
     }
     if (loot.grantGrace) return [1, 0, 0, loot.name];
+    if (loot.isEnchantMat) return [1, 1, -loot.sellPrice, loot.name];
     if (loot.isFood && !loot.cookable) return [5, 0, -(loot.healHp ?? 0), loot.name];
     if (loot.isDrink) return [5, 1, -(loot.restoreEp ?? 0), loot.name];
     if (loot.isFood && loot.cookable) return [5, 2, -(loot.healHp ?? 0), loot.name];
@@ -521,7 +594,7 @@ function bagSortTuple(id: string): [number, number, number, string] {
   if (CHESTS[id]) return [2, CHEST_SORT_RANK[id] ?? 3, 0, CHESTS[id].name];
   const item = ITEMS[id];
   if (item) {
-    if (item.category === "weapon") return [3, -10 - item.star, -item.price, item.name];
+    if (item.category === "weapon") return [3, item.noStar ? -9 : -10 - item.star, -item.price, item.name];
     return [4, ARMOR_SLOT_ORDER[item.slot] ?? 9, -item.star, item.name];
   }
   return [9, 0, 0, id];
@@ -545,7 +618,7 @@ const CLOTH_KEYS = ["head", "shoulders", "chest", "hands", "pants", "boots"] as 
 const pick = <T>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)];
 const clothId = (star: 0 | 1 | 2 | 3) => `cloth-${pick(CLOTH_KEYS)}-${star}`;
 const WEAPON_IDS_BY_STAR: readonly (readonly string[])[] = ([0, 1, 2, 3] as const).map(star =>
-  Object.values(WEAPON_ITEMS).filter(w => w.star === star).map(w => w.id)
+  Object.values(WEAPON_ITEMS).filter(w => !w.noStar && w.star === star).map(w => w.id)
 );
 const weaponId = (star: 0 | 1 | 2 | 3) => pick(WEAPON_IDS_BY_STAR[star]);
 

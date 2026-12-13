@@ -1,8 +1,19 @@
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { sfx } from "./audio";
+import type { BagInitEntry } from "./bag";
 import { type CampSystem, FOOD_STAR_COLORS } from "./camp";
 import { STRINGS, tm } from "./data/strings";
-import { ARROW_DMG_BONUS, ITEMS, LOOT, type LootDef, type WeaponAbility, getBowTiming, isBow } from "./equipment";
+import {
+  ARROW_DMG_BONUS,
+  CHESTS,
+  DEFAULT_BAG_CAPACITY,
+  ITEMS,
+  LOOT,
+  type LootDef,
+  type WeaponAbility,
+  getBowTiming,
+  isBow,
+} from "./equipment";
 import { MAX_PROJECTILES, type ProjectileSystem } from "./projectile";
 import { TRADER_INTERACT_DIST, type SpawnerSystem } from "./spawner";
 import {
@@ -14,6 +25,14 @@ import {
   FOOD_REGEN_DURATION_SEC,
   type LootPickupMode,
   type RunState,
+  PRAYER_FORTUNE_LUCK_BONUS,
+  PRAYER_FORTUNE_XP_GOLD_MULT,
+  PRAYER_WARD_BLOCK_BONUS,
+  PRAYER_WARD_HP_REGEN,
+  PRAYER_WARD_MAX_HP_MULT,
+  PRAYER_ZEAL_ENERGY_BONUS,
+  PRAYER_ZEAL_POWER_BONUS,
+  PRAYER_ZEAL_SPD_MULT,
   WELL_FED_EP_REGEN,
   WELL_FED_HP_REGEN,
   WELL_FED_MAX_HP_MULT,
@@ -31,6 +50,8 @@ import {
   goldenPotionRestore,
   handAbility,
   hasBuff,
+  lanternBurnDurationPerLard,
+  lanternLightRadius,
   recalcHeroCaps,
   spendStatPoint,
   startEatingFood,
@@ -56,7 +77,16 @@ const STAT_VFX_COLOR: Record<CoreStatKey, { hex: string; label: string; c4: Colo
   luck: { hex: "#ffd645", label: "LCK", c4: new Color4(1, 0.85, 0.28, 1) },
 };
 
-const BUFF_RENDER_ORDER: readonly BuffId[] = ["food_regen", "well_fed", "haste", "pwr", "invuln"];
+const BUFF_RENDER_ORDER: readonly BuffId[] = [
+  "food_regen",
+  "well_fed",
+  "prayer_ward",
+  "prayer_fortune",
+  "prayer_zeal",
+  "haste",
+  "pwr",
+  "invuln",
+];
 
 export interface HudInventoryAdapter {
   isOpen: () => boolean;
@@ -85,6 +115,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   const devHordeBtn = document.querySelector<HTMLButtonElement>("#dev-horde")!;
   const devBulletsBtn = document.querySelector<HTMLButtonElement>("#dev-bullets")!;
   const lootPickupBtn = document.querySelector<HTMLButtonElement>("#loot-pickup-mode")!;
+  const spSideBtn = document.querySelector<HTMLButtonElement>("#sp-side-mode")!;
   const fogBtn = document.querySelector<HTMLButtonElement>("#fog")!;
   const muteBtn = document.querySelector<HTMLButtonElement>("#mute")!;
   const muteTopBtn = document.querySelector<HTMLButtonElement>("#mute-top")!;
@@ -512,6 +543,31 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     showToast(`Loot Pickup ${tm.sep} ${tm.sp(lbl)}`, 1.5);
   };
 
+  const SP_SIDE_STORAGE_KEY = "botrun.spPickerSide";
+  let spPickerSide: "right" | "left" = (() => {
+    try {
+      return window.localStorage.getItem(SP_SIDE_STORAGE_KEY) === "left" ? "left" : "right";
+    } catch {
+      return "right";
+    }
+  })();
+  const applySpPickerSide = () => {
+    spChoiceEl.classList.toggle("sp-left", spPickerSide === "left");
+    spSideBtn.textContent = `SP Picker: ${spPickerSide === "left" ? "Left" : "Right"}`;
+  };
+  applySpPickerSide();
+  spSideBtn.onclick = () => {
+    spPickerSide = spPickerSide === "right" ? "left" : "right";
+    try {
+      window.localStorage.setItem(SP_SIDE_STORAGE_KEY, spPickerSide);
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+    applySpPickerSide();
+    sfx.play("ui_click");
+    showToast(`SP Picker ${tm.sep} ${tm.sp(spPickerSide === "left" ? "Left" : "Right")}`, 1.4);
+  };
+
   let fogModeIdx = 2;
   fogBtn.onclick = () => {
     fogModeIdx = (fogModeIdx + 1) % FOG_MODES.length;
@@ -747,9 +803,23 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     unlockIcoEl.src = loot.icon;
     unlockIcoEl.alt = loot.name;
     unlockTitleEl.textContent = loot.tutorialTitle ?? loot.name.toUpperCase();
-    unlockBodyEl.textContent = loot.tutorialBody ?? loot.description;
-    unlockHintEl.textContent = loot.tutorialHint ?? "";
-    unlockHintEl.hidden = !loot.tutorialHint;
+    if (loot.isLantern) {
+      const burnSec = Math.round(lanternBurnDurationPerLard(state));
+      const lardPerMin = (60 / Math.max(1, burnSec)).toFixed(1);
+      const radiusPx = lanternLightRadius(state);
+      const lardHave = state.bag.count("loot-lard");
+      const totalSec = lardHave * burnSec;
+      const mins = Math.floor(totalSec / 60);
+      const secs = totalSec % 60;
+      const reserveTxt = lardHave > 0 ? `${lardHave} Lard (~${mins}m ${secs}s)` : "0 Lard in Bag";
+      unlockBodyEl.textContent = `Auto-lights at evening using 1 Kindling and burns 1 Lard every ${burnSec}s (${lardPerMin}/min) for a ${radiusPx}px night light sphere.`;
+      unlockHintEl.textContent = `Current fuel: ${reserveTxt} · Pauses Lard burn beside a lit campfire · Upgrade Radius & Fuel Efficiency at the Goblin Trader.`;
+      unlockHintEl.hidden = false;
+    } else {
+      unlockBodyEl.textContent = loot.tutorialBody ?? loot.description;
+      unlockHintEl.textContent = loot.tutorialHint ?? "";
+      unlockHintEl.hidden = !loot.tutorialHint;
+    }
     unlockPopWrap.hidden = false;
   }
 
@@ -1013,6 +1083,60 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
           footText: "Granted by completing any 3★ cooked food",
         };
       }
+      if (id === "prayer_ward") {
+        const hpPct = Math.round(PRAYER_WARD_MAX_HP_MULT * 100);
+        const blkPct = Math.round(PRAYER_WARD_BLOCK_BONUS * 100);
+        return {
+          accent: "#e5c267",
+          icon: def.icon,
+          title: def.title,
+          subtitle: "ALTAR PRAYER BLESSING",
+          badgeText: timeText,
+          badgeCls: "gold",
+          chips: [
+            { text: `+${hpPct}% Max HP`, cls: "hp" },
+            { text: `+${PRAYER_WARD_HP_REGEN.toFixed(1)} HP/s`, cls: "hp" },
+            { text: `+${blkPct}% Block`, cls: "spd" },
+          ],
+          bodyHtml: `Sacred ward granting <b class="tm-hp">+${hpPct}% Max HP</b>, <b class="tm-hp">+${PRAYER_WARD_HP_REGEN.toFixed(1)} HP/s</b> steady recovery, and <b class="tm-spd">+${blkPct}% Block</b>.`,
+          footText: "Granted by praying at a roadside Altar for 3.0s",
+        };
+      }
+      if (id === "prayer_fortune") {
+        const bonusPct = Math.round(PRAYER_FORTUNE_XP_GOLD_MULT * 100);
+        return {
+          accent: "#f5d35e",
+          icon: def.icon,
+          title: def.title,
+          subtitle: "ALTAR PRAYER BLESSING",
+          badgeText: timeText,
+          badgeCls: "gold",
+          chips: [
+            { text: `+${PRAYER_FORTUNE_LUCK_BONUS} LCK`, cls: "gold" },
+            { text: `+${bonusPct}% Gold & XP`, cls: "gold" },
+          ],
+          bodyHtml: `Pilgrim's grace granting <b class="tm-gold">+${PRAYER_FORTUNE_LUCK_BONUS} Luck</b> (Crit, Drop &amp; Rare Find) and <b class="tm-gold">+${bonusPct}% Gold &amp; XP</b>.`,
+          footText: "Granted by praying at a roadside Altar for 3.0s",
+        };
+      }
+      if (id === "prayer_zeal") {
+        const spdPct = Math.round(PRAYER_ZEAL_SPD_MULT * 100);
+        return {
+          accent: "#ff9a52",
+          icon: def.icon,
+          title: def.title,
+          subtitle: "ALTAR PRAYER BLESSING",
+          badgeText: timeText,
+          badgeCls: "gold",
+          chips: [
+            { text: `+${PRAYER_ZEAL_POWER_BONUS} PWR`, cls: "dmg" },
+            { text: `+${PRAYER_ZEAL_ENERGY_BONUS} ENR`, cls: "ep" },
+            { text: `+${spdPct}% Atk & Cast SPD`, cls: "spd" },
+          ],
+          bodyHtml: `Sacred vigor surging <b class="tm-pwr">+${PRAYER_ZEAL_POWER_BONUS} Power</b>, <b class="tm-ep">+${PRAYER_ZEAL_ENERGY_BONUS} Energy</b>, and <b class="tm-spd">+${spdPct}% Attack &amp; Cast Speed</b>.`,
+          footText: "Granted by praying at a roadside Altar for 3.0s",
+        };
+      }
       if (id === "haste") {
         return {
           accent: "#5cb8ff",
@@ -1132,7 +1256,9 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     const ready = cd <= 0.05 && state.ep >= epCost && !needArrow;
     const areaLabel =
       ab.kind === "volley"
-        ? `${ab.range}px Pierce Line`
+        ? ab.aoeWidth
+          ? `${ab.range}×${ab.aoeWidth * 2}px Line`
+          : `${ab.range}px Pierce Line`
         : ab.aoeRadius
           ? `AoE ${ab.aoeRadius}px`
           : `Single (${ab.range}px)`;
@@ -1163,7 +1289,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     } else if (ab.kind === "cleave") {
       bodyHtml = `Sweeping blade arc hitting all foes within <b>${ab.aoeRadius}px</b> for <b class="tm-pwr">${ab.damageMult}× damage</b>.`;
     } else if (ab.kind === "volley") {
-      bodyHtml = `High-velocity shot dealing <b class="tm-pwr">${ab.damageMult}× damage</b> and <b>piercing every enemy</b> along a ${ab.range}px line.`;
+      bodyHtml = `High-velocity shot dealing <b class="tm-pwr">${ab.damageMult}× damage</b> and <b>piercing every enemy</b> along a broad <b>${ab.range}×${(ab.aoeWidth ?? 14) * 2}px</b> line.`;
     }
 
     return {
@@ -2391,7 +2517,9 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
 
     const pq = state.parryQte;
-    const pqActive = Boolean(pq && time < pq.until && alive && !state.paused);
+    const pqTargetAlive = !pq?.target || (pq.target.hp > 0 && !pq.target.friendly);
+    if (pq && !pqTargetAlive) state.parryQte = null;
+    const pqActive = Boolean(pq && pqTargetAlive && time < pq.until && alive && !state.paused);
     const pqFrac =
       pqActive && pq
         ? Math.max(0, Math.min(1, (pq.until - time) / Math.max(0.05, pq.duration)))
@@ -2711,40 +2839,38 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     hero.equipped.weapon1 = "weapon-sword-1";
     hero.equipped.weapon2 = "weapon-shank-1";
     invRef?.clearMarkedForSale?.();
-    bag.reset([
-      "cloth-head-0", "cloth-shoulders-0", "cloth-chest-0", "cloth-hands-0", "cloth-pants-0", "cloth-boots-0",
-      "cloth-head-1", "cloth-shoulders-1", "cloth-chest-1", "cloth-hands-1", "cloth-pants-1", "cloth-boots-1",
-      "cloth-head-2", "cloth-shoulders-2", "cloth-chest-2", "cloth-hands-2", "cloth-pants-2", "cloth-boots-2",
-      "cloth-head-0",
-      "weapon-club-0", "weapon-club-0", "weapon-club-0", "weapon-club-0", "weapon-club-0", "weapon-club-0",
-      "weapon-axe-0", "weapon-axe-0", "weapon-axe-0",
-      "weapon-spear-0", "weapon-spear-0", "weapon-spear-0",
-      "loot-bear-fur", "loot-cow-milk", "loot-slime-gel", "loot-pork-chop",
-      "loot-boar-tusk", "loot-spider-silk", "loot-shroom-cap", "weapon-bow-0", "weapon-bow-1",
-      "loot-leather-scraps", "loot-egg", "loot-raw-chicken",
-      { id: "loot-dry-grass", qty: 2 },
-      { id: "loot-grace-feather", qty: 1 },
-      { id: "loot-firewood", qty: 303 },
-      { id: "loot-feather", qty: 1200 },
-      { id: "loot-wood-scraps", qty: 102 },
-      { id: "loot-stone", qty: 102 },
-      { id: "loot-metal-scraps", qty: 102 },
-      { id: "loot-bronze", qty: 40 },
-      { id: "loot-lantern", qty: 1 },
-      { id: "loot-lard", qty: 12 },
-      { id: "loot-gold-shot", qty: 15 },
-      { id: "ammo-arrow-0", qty: 15 },
-      { id: "ammo-arrow-2", qty: 5 },
-      "chest-wooden",
-      "chest-iron",
-      "chest-red",
-      "chest-prismatic",
-      "pack-0",
-      "pack-1",
-      "pack-2",
-      "pack-3",
-    ]);
-    setGold(Math.max(state.gold, 120));
+
+    const entries: BagInitEntry[] = [];
+    // Spawn 3 copies of EVERY gear item in ITEMS (all armor & weapons across all tiers) for full combine testing.
+    for (const id of Object.keys(ITEMS)) {
+      entries.push(id, id, id);
+    }
+    // Spawn EVERY loot/consumable/material/arrow/upcoming item in LOOT (including Chaos Gem & unreleased items).
+    for (const loot of Object.values(LOOT)) {
+      let qty = 5;
+      if (loot.id === "loot-firewood") qty = 303;
+      else if (loot.id === "loot-feather") qty = 1200;
+      else if (loot.id === "loot-dry-grass") qty = 25;
+      else if (loot.id === "loot-bronze") qty = 40;
+      else if (loot.isCraftMat || loot.isKindling) qty = 102;
+      else if (loot.arrowStar !== undefined) qty = 20;
+      else if (loot.isGoldShot) qty = 25;
+      else if (loot.isLanternFuel) qty = 15;
+      else if (loot.isLantern) qty = 1;
+      else if (loot.isEnchantMat) qty = 15;
+      else if (loot.grantGrace) qty = 3;
+      else if (loot.unlockAbility) qty = 1;
+      entries.push({ id: loot.id, qty });
+    }
+    // Spawn every chest & loot bag container tier.
+    for (const chestId of Object.keys(CHESTS)) {
+      entries.push(chestId);
+    }
+
+    // Ensure bag capacity comfortably holds all 3× gear + every item + headroom to combine & open chests.
+    bag.setCapacity(Math.max(DEFAULT_BAG_CAPACITY, entries.length + 32));
+    bag.reset(entries);
+    setGold(Math.max(state.gold, 250));
     state.grace = Math.max(state.grace, 3);
     state.unspentSP = Math.max(state.unspentSP, 3);
     state.spPulseUntil = state.time + 15;
@@ -2759,7 +2885,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     menuPop.hidden = true;
     sfx.play("equip_gear");
     void hero.sheet!.compose(hero.equipped);
-    showToast(`Dev Kit ${tm.sep} ${tm.gold("120G")} ${tm.grace("3 Grace")}`, 1.7);
+    showToast(`All Gear ×3 + Chaos Gems ${tm.sep} ${tm.gold("250G")}`, 1.8);
   }
 
   modeBtn.onclick = () => setMode(state.mode === "play" ? "dev" : "play");

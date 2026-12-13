@@ -479,7 +479,9 @@ const MAX_STEP_HITS = 16;
 
 const GRID_CELL_X = 64;
 const GRID_CELL_Z = 64;
-const GRID_COLS = 21; // 21 * 64 = 1344 px across X (covers 0..1280 2x-wide chunk with margin)
+const GRID_COLS = 23; // 23 * 64 = 1472 px across X (covers 0..1280 2x-wide chunk with generous margin)
+const PROJ_WORLD_MIN_X = -160;
+const PROJ_WORLD_MAX_X = 1440;
 const GRID_ROWS = 64; // 64 * 64 = 4096 Z units centered around state.lastCamZ (±2048)
 const GRID_TOTAL_CELLS = GRID_COLS * GRID_ROWS;
 const GRID_SCAN_RADIUS_Z = 2000;
@@ -1095,8 +1097,8 @@ export function createProjectileSystem(opts: CreateProjectileSystemOpts) {
             slotTraveled[slot] += Math.hypot(abx, abz);
             if (
               (slotMaxRange[slot] > 0 && slotTraveled[slot] >= slotMaxRange[slot]) ||
-              x1 < -120 ||
-              x1 > 760 ||
+              x1 < PROJ_WORLD_MIN_X ||
+              x1 > PROJ_WORLD_MAX_X ||
               Math.abs(z1 - camZ) > 2600
             ) {
               releaseActiveAt(i);
@@ -1272,8 +1274,8 @@ export function createProjectileSystem(opts: CreateProjectileSystemOpts) {
           slotTraveled[slot] += Math.hypot(abx, abz);
           if (
             (slotMaxRange[slot] > 0 && slotTraveled[slot] >= slotMaxRange[slot]) ||
-            x1 < -120 ||
-            x1 > 760 ||
+            x1 < PROJ_WORLD_MIN_X ||
+            x1 > PROJ_WORLD_MAX_X ||
             Math.abs(z1 - camZ) > 2600
           ) {
             releaseActiveAt(i);
@@ -1321,8 +1323,8 @@ export function createProjectileSystem(opts: CreateProjectileSystemOpts) {
         slotTraveled[slot] += Math.hypot(abx, abz);
         if (
           (slotMaxRange[slot] > 0 && slotTraveled[slot] >= slotMaxRange[slot]) ||
-          x1 < -120 ||
-          x1 > 760 ||
+          x1 < PROJ_WORLD_MIN_X ||
+          x1 > PROJ_WORLD_MAX_X ||
           Math.abs(z1 - camZ) > 2600
         ) {
           releaseActiveAt(i);

@@ -396,7 +396,7 @@ function hashSquadBucket(equipped: EquippedMap, bucketCount: number): number {
   if (w1) {
     if (w1.startsWith("weapon-bow")) wFam = 1;
     else if (w1.startsWith("weapon-spear") || w1.startsWith("weapon-hammer") || w1.startsWith("weapon-mace")) wFam = 2;
-    else if (w1.startsWith("weapon-sword") || w1.startsWith("weapon-axe") || w1.startsWith("weapon-shank")) wFam = 3;
+    else if (w1.startsWith("weapon-sword") || w1.startsWith("weapon-axe") || w1 === "weapon-hatchet" || w1.startsWith("weapon-shank")) wFam = 3;
     else wFam = 0;
     starSum += ITEMS[w1]?.star ?? 0;
   }

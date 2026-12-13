@@ -7,8 +7,8 @@ Read this file when adding or tuning mobs, NPCs, drop tables, scraps, chests, go
 - **Drop pacing:** Wildlife and chest drop rates are restrained (`50%` reduced from early alpha). Any mob can drop a chest at low odds, and plain `Feather` also drops occasionally from weak/mid random loot pools and chests.
 - **Gold & pack drop scaling:** Solo baseline wildlife drops usable/tradeable loot while **Human Bandits, Brown Bears, and Walking Toadstools** always drop Gold. Under the live `EPB` spawner (`data/progression.ts`), **Lucky Treasure Mobs** also drop `~3×` Gold & `2★–3★` Chests/Loot Bags, and `Count > 1` packs scale down per-minion item/intact-gear drop odds ($1 / \text{Count}^{0.75}$) while consolidating pack value into leader Gold drops (`[Open]` exact values/sinks).
 - **`EPB` & shared 4-stat creature scaling *(see [docs/WORLD_AND_PVE.md](WORLD_AND_PVE.md))*:** All NPCs and wildlife run on `stats.ts`'s `computeActorStats()` (`Level` + `+3 SP` across `PWR/SPD/ENR/LCK` atop baseline species ranges below); humanoids shop via virtual Gold (casting `~0.6s`-telegraphed weapon specials at `1.85×` EP cost with a `≤ 3` horde cast cap), and wildlife upgrades via `1★–3★` **Mutations** (*Alpha*, *Rabid*, *Hardened*, *Venomous/Spitter*).
-- **`0★–3★` corpse chests & animal loot bags:** Defeated armed enemies drop `1` **`0★–3★` Chest** (`0★ Wooden` → `1★ Ironbound` → `2★ Red & Gold` → `3★ Prismatic`, by worn gear value); defeated wildlife drops a **`0★–3★` Loot Bag** (`LOOT` tag in Bag) holding **that creature's materials/food** (Chicken → `10–20 Feathers` + rolled `Egg`/`Raw Chicken`), pulsing inside a golden bubble aura with drop chime SFX & starburst VFX.
-  - **Pickup & Inventory opening:** Left alone, the Bot randomly grabs `50%` of containers; active players collect `100%` via `Swipe` / `Tap` (`MENU` switch `[Experiment]`). Both stack cleanly in the **Bag** and **open inside Inventory**.
+- **`0★–3★` corpse chests & animal loot bags:** Defeated armed enemies drop `1` **`0★–3★` Chest** (`0★ Wooden` → `1★ Ironbound` → `2★ Red & Gold` → `3★ Prismatic`, by worn gear value); defeated wildlife drops a **`0★–3★` Loot Bag** (`LOOT` tag in Bag) holding **that creature's materials/food** (Chicken → `10–20 Feathers` + rolled `Egg`/`Raw Chicken`), pulsing inside a white bubble aura with drop chime SFX & starburst VFX.
+  - **Pickup & Inventory opening:** The Bot collects **100%** of loot it steps over or passes in close range (`≤ 68px` melee / `≤ 230px` bow), while active players can also sweep distant drops via `Swipe` / `Tap` (`MENU` switch `[Experiment]`). Both stack cleanly in the **Bag** and **open inside Inventory**.
 
 | Creature / NPC | Zone & Spawn Role | Behavior & Combat Profile | Characteristic Drops |
 | :--- | :--- | :--- | :--- |
@@ -44,7 +44,7 @@ Visually distinct `1–2` custom PixelLab Pro Flash (`V3`, no legacy models; man
 
 ## Bandit Gear Destruction & Material Scraps
 
-At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact base → `55%` cap with `LCK`) and packs into their corpse chest as material-matched scraps. Composite wooden-hafted gear (e.g., axes, hammers, spears) also yields `Wood Scraps` when destroyed *(all scrap icons + `Bronze`, arrows, and crafting table sprites are queued for cozy semi-realistic Botrun-style regeneration via the `3`-candidate gate in Slice 4.5)*:
+At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact base → `55%` cap with `LCK`) and packs into their corpse chest as material-matched scraps. Composite wooden-hafted gear (axes, hammers, spears) also yields `Wood Scraps` when destroyed:
 
 | Material / Source | Resulting Item | Crafting & Camp Uses |
 | :--- | :--- | :--- |
@@ -67,7 +67,8 @@ At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact 
 - **Consumable `Gold Shots`, HUD Relics, Grace Feathers & Chaos Gems:**
   - **`Gold Shots` (`loot-gold-shot`, stackable consumable):** Sold in **`×5` packs for `20G`** (`4G/shot`, sells for `2G`) by Goblin Trader (`MISC` pool) and dropped in `1–4` stacks by Bandits, Bears, mid/weak lucky loot, and Chests. Auto-pausing tutorial on first acquisition; toggling `#btn-goldshot` spends `1` shot per hit for **`2×` damage** across melee, arrows, and skills (auto-disables at `0`).
   - **HUD Relics & Grace:** `Golden Flask` (`Golden Potion`) and `Divine Rescue Seal` (`Divine Rescue`) plus stackable `Grace Feather` (`+1 Grace` when tapped in bag; duplicate unlocked relics sell to Trader) drop reliably from Brown Bears, Human Bandits, and Prismatic chests (tiny lucky chance from any mob, Wooden/Red chests, and Trader `MISC`).
-  - **`Chaos Gem` (`+1` to `+3` Equipment Enchanting):** Enchants any armor piece or weapon up to **`+3`**. Higher tiers carry an **increasing chance to fail, consuming the `Chaos Gem` and losing previous enchants on that item** (resets to `+0`). Each enchant tier (`+1`, `+2`, `+3`) adds escalating **particles, animated shader, and glow** to that item's sprite layer / 3D weapon card (`[Open]` drop sources, UI, failure odds & stat bonuses).
+  - **`Chaos Gem` (`loot-chaos-gem.png`, `+1` to `+3` Enchanting):** Enchants any armor or weapon up to **`+3`**; rising fail odds **consume the gem and reset enchants to `+0`**.
+    - Renders with owner-picked **Abyssal Vortex** shader (`alpha < 0.45` discard, crimson-violet-gold plasma swirl, crystal sheen, rising ember-violet sparks & breathing aura); `+1..+3` enchants add escalating **particles, shader & glow** per piece (`[Open]` drops/UI/odds/stats).
 - **Food (`3.0s` Channeled Eat → `3.0s` `Food Regen` + `3★` `Well Fed`), Drinks & `10m` Buffs:**
   - **Eating channel & `3.0s` `Food Regen` buff (replaces instant flat HP):** Eating any food at Camp channels for **`3.0s`** with continuous rapid crunch SFX (`~0.26s` cadence + finish swallow), **locking movement** while eating (tapping again cancels eating & unlocks movement; damage also cancels free), and applies a **`3.0s` `Food Regen` (`food_regen`) buff** (`+HP/s` and/or `+EP/s` varying by food family & star tier `[Open]` exact tuning):
     - *`Pork Chops` (`Raw` → `0★–3★`):* Heavy HP-focused regen (`~90–95%` HP/s, small EP/s on `2★–3★`).
@@ -116,8 +117,8 @@ At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact 
   - *1H Melee (`24` items, dual-wieldable across `W1`/`W2`, **single-target basic attacks**, full **`0★ → 3★` combine chains** `weapon-{club|shank|hammer|mace|axe|sword}-{0..3}`):*
     - Clubs/blunt (`Wooden Club`..`Heavy Ironbound Club`, `Stone Hammer`..`Forged War Hammer`, `Spiked Mace`..`Tempered War Mace`) → single-target basic attacks + `Crushing Blow` (`60 EP`, `6s` CD, AoE slam).
     - Light blades (`Rusty Shank`..`Fine Stiletto`) → single-target basic attacks + `Flurry Stab` (`42 EP`, `4s` CD, burst + `3s` Haste); heavy 1H blades (`Iron Hatchet`..`Tempered Battle Axe`, `Shortsword`..`Tempered Knight Sword`) → single-target basic attacks + `Whirlwind Cleave` (`54 EP`, `5s` CD, AoE sweep; `Power Strike` VFX reserved).
-  - *2H Melee Polearms (`4`, `twoHanded`, `basicAttackAoe: true`, `weapon-spear-{0..3}`):* `0★ Iron Trident` → `1★ Barbed Trident` → `2★ Steel War Trident` → `3★ Champion Trident` (occupies both hands, locking `W2`; upgrades regular basic swings into **AoE Cleave** + `W1` `Whirlwind Cleave`).
-  - *2H Bows (`4`, `twoHanded`, `basicAttackAoe: false`):* `0★ Short Bow` → `1★ Recurve Bow` → `2★ Hunting Bow` → `3★ Reinforced Longbow` (3-of-a-kind combine; final `1★–3★` naming `[Open]`). **Single-target** regular `W2` `Shot` (`0 EP`, `122px`) + piercing/AoE `W1` skills like `Piercing Shot` (`48 EP`, `4.5s` CD, `155px` line).
+  - *2H Melee Polearms (`4`, `twoHanded`, `basicAttackAoe: true`, `weapon-spear-{0..3}`):* `0★ Iron Trident` → `1★ Barbed Trident` → `2★ Steel War Trident` → `3★ Champion Trident` (locks `W2`, upgrades basics to **AoE Cleave** + `W1` `Whirlwind Cleave`; `32×32` inventory icons + `64×64` Slice 7 3D weapon sprites).
+  - *2H Bows (`4`, `twoHanded`, `basicAttackAoe: false`):* `0★ Short Bow` → `1★ Recurve Bow` → `2★ Hunting Bow` → `3★ Reinforced Longbow` (`3`-of-a-kind combine; `32×32` inventory icons + `48×48` (`0★–2★`) / `64×64` (`3★` Longbow) **empty-string draw clips** where the engine renders the equipped arrow tier on the string). **Single-target** `W2` `Shot` (`0 EP`, `122px`) + `W1` `Piercing Shot` (`48 EP`, `4.5s` CD, `155px` line).
   - *Arrows (`0★–3★` + same-star **Masterwork**):* `0★` **Wood-Tipped Arrow** (`+2`, MW `+4`), `1★` **Stone-Tipped Arrow** (`+4`, MW `+6`), `2★` **Metal-Tipped Arrow** (`+7`, MW `+9`), `3★` **Bronze-Tipped Arrow** (`+10`, MW `+13`). Workbench **all-Perfect** crafts a **Masterwork** version (`ammo-arrow-mw-0..3`) at the *same* star (golden name + `MW` tag + bonus damage); stackable in `Weapons` tab, highest-damage loaded first, never combines.
 
 ## Camp Workbench Recipes (`game/experiment/crafting.ts`)
@@ -135,7 +136,7 @@ Queued on the crafting agenda for upcoming workbench updates:
 
 ## Future Offhands, Weapon Families & Elemental Arsenal `[Proposal]`
 
-Owner brainstorm notes queued for post-`EPB`/road expansion (stamping via existing `ActorSheet` hand sockets and Slice 1's `600`-projectile pool):
+Owner brainstorm notes queued for post-`EPB`/road expansion (using Slice 7's 3D Floating Weapon Cards and Slice 4's `600`-projectile pool):
 
 - **Shields (`W2` Offhand):** Grant `PWR`, primary `BlockChance`, and a `W2` defensive active — `Wood Shield` (low `PWR`/Block, `3s` HP shield), `Kite Shield` (mid `PWR`/Block, `3s` HP shield + CC resist), `Tower Shield` (mid `PWR`, high Block, `3s` immunity bubble — needs long CD/EP gate).
 - **1H & 2H Melee Identities:**

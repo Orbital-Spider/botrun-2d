@@ -5,6 +5,7 @@ import {
   ITEMS,
   LOOT,
   bagSortCompare,
+  getAxeWoodcuttingTier,
   isArrow,
   isCampFuel,
   isChest,
@@ -366,9 +367,9 @@ export class Bag {
       if (isCampFuel(id)) {
         woodCount += s.qty;
       }
-      if (id.startsWith("weapon-axe-") && ITEMS[id]) {
-        const axStar = ITEMS[id].star;
-        if (bestAxeStar === null || axStar > bestAxeStar) bestAxeStar = axStar;
+      const axTier = getAxeWoodcuttingTier(id);
+      if (axTier !== null) {
+        if (bestAxeStar === null || axTier > bestAxeStar) bestAxeStar = axTier;
       }
       const def = LOOT[id];
       if (!def) continue;

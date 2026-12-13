@@ -18,6 +18,15 @@ import {
   type ComputedStats,
   type CoreStatAllocation,
   type CoreStatKey,
+  PRAYER_BUFF_DURATION_SEC,
+  PRAYER_FORTUNE_LUCK_BONUS,
+  PRAYER_FORTUNE_XP_GOLD_MULT,
+  PRAYER_WARD_BLOCK_BONUS,
+  PRAYER_WARD_HP_REGEN,
+  PRAYER_WARD_MAX_HP_MULT,
+  PRAYER_ZEAL_ENERGY_BONUS,
+  PRAYER_ZEAL_POWER_BONUS,
+  PRAYER_ZEAL_SPD_MULT,
   WELL_FED_EP_REGEN,
   WELL_FED_HP_REGEN,
   WELL_FED_MAX_HP_MULT,
@@ -31,7 +40,20 @@ export const FOOD_REGEN_DURATION_SEC = 3;
 export const WELL_FED_DURATION_SEC = 600;
 export const PARRY_QTE_WINDOW_SEC = 1.05;
 export const PARRY_QTE_HORDE_CD_SEC = 6.5;
-export { WELL_FED_EP_REGEN, WELL_FED_HP_REGEN, WELL_FED_MAX_HP_MULT };
+export {
+  PRAYER_BUFF_DURATION_SEC,
+  PRAYER_FORTUNE_LUCK_BONUS,
+  PRAYER_FORTUNE_XP_GOLD_MULT,
+  PRAYER_WARD_BLOCK_BONUS,
+  PRAYER_WARD_HP_REGEN,
+  PRAYER_WARD_MAX_HP_MULT,
+  PRAYER_ZEAL_ENERGY_BONUS,
+  PRAYER_ZEAL_POWER_BONUS,
+  PRAYER_ZEAL_SPD_MULT,
+  WELL_FED_EP_REGEN,
+  WELL_FED_HP_REGEN,
+  WELL_FED_MAX_HP_MULT,
+};
 
 export const FLASK_POTENCY_TIERS = [
   { hp: 75, ep: 35, upgradeCost: 35 },
@@ -213,7 +235,17 @@ export interface Actor {
   disposed?: boolean;
 }
 
-export type BuffId = "haste" | "pwr" | "invuln" | "food_regen" | "well_fed";
+export type BuffId =
+  | "haste"
+  | "pwr"
+  | "invuln"
+  | "food_regen"
+  | "well_fed"
+  | "prayer_ward"
+  | "prayer_fortune"
+  | "prayer_zeal";
+
+export const PRAYER_BUFF_IDS: readonly BuffId[] = ["prayer_ward", "prayer_fortune", "prayer_zeal"];
 
 export interface BuffDef {
   id: BuffId;
@@ -257,6 +289,27 @@ export const BUFF_DEFS: Record<BuffId, BuffDef> = {
     title: "Well Fed",
     icon: "./equipment/icons/food-roast-3.png",
     desc: "+10% Max HP, +1.8 HP/s & +1.2 EP/s from a 3★ Master Meal.",
+    gold: true,
+  },
+  prayer_ward: {
+    id: "prayer_ward",
+    title: "Blessing of Iron",
+    icon: "./hud/buff-prayer-ward.png",
+    desc: "+15% Max HP, +2.0 HP/s Regen & +10% Block Chance for 10m.",
+    gold: true,
+  },
+  prayer_fortune: {
+    id: "prayer_fortune",
+    title: "Blessing of Fortune",
+    icon: "./hud/buff-prayer-fortune.png",
+    desc: "+6 LCK and +25% Bonus XP & Gold for 10m.",
+    gold: true,
+  },
+  prayer_zeal: {
+    id: "prayer_zeal",
+    title: "Blessing of Zeal",
+    icon: "./hud/buff-prayer-zeal.png",
+    desc: "+4 PWR, +4 ENR & +12% Attack/Cast Speed for 10m.",
     gold: true,
   },
 };
@@ -639,6 +692,9 @@ export function refreshHeroStats(state: RunState): ComputedStats {
   const powerBonus = getActivePowerBonus(state);
   const hasteActive = hasBuff(state, "haste");
   const wellFedActive = hasBuff(state, "well_fed");
+  const prayerWardActive = hasBuff(state, "prayer_ward");
+  const prayerFortuneActive = hasBuff(state, "prayer_fortune");
+  const prayerZealActive = hasBuff(state, "prayer_zeal");
   const hasWep = Boolean(state.hero.equipped.weapon1 || state.hero.equipped.weapon2);
   const hasMelee = hasWep && !isBow(state.hero.equipped.weapon1);
   const stats = computeHeroStats({
@@ -653,16 +709,19 @@ export function refreshHeroStats(state: RunState): ComputedStats {
     powerBuff: powerBonus,
     hasteActive,
     wellFedActive,
+    prayerWardActive,
+    prayerFortuneActive,
+    prayerZealActive,
   });
   state.heroStats = stats;
   state.hero.level = state.level;
   state.hero.actorStats = stats;
-  state.lastBuffSig = `${powerBonus}:${hasteActive ? 1 : 0}:${wellFedActive ? 1 : 0}`;
+  state.lastBuffSig = `${powerBonus}:${hasteActive ? 1 : 0}:${wellFedActive ? 1 : 0}:${prayerWardActive ? 1 : 0}:${prayerFortuneActive ? 1 : 0}:${prayerZealActive ? 1 : 0}`;
   return stats;
 }
 
 export function getLiveHeroStats(state: RunState): ComputedStats {
-  const sig = `${getActivePowerBonus(state)}:${hasBuff(state, "haste") ? 1 : 0}:${hasBuff(state, "well_fed") ? 1 : 0}`;
+  const sig = `${getActivePowerBonus(state)}:${hasBuff(state, "haste") ? 1 : 0}:${hasBuff(state, "well_fed") ? 1 : 0}:${hasBuff(state, "prayer_ward") ? 1 : 0}:${hasBuff(state, "prayer_fortune") ? 1 : 0}:${hasBuff(state, "prayer_zeal") ? 1 : 0}`;
   if (!state.heroStats || sig !== state.lastBuffSig) {
     return refreshHeroStats(state);
   }

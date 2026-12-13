@@ -1,0 +1,83 @@
+# Botrun 2D — Inventory, Trader & Gameplay HUD
+
+Read this file when working on `game/experiment/inventory.ts`, `game/experiment/hud.ts`, `game/index.html` UI layout, tooltips, toasts, the Goblin Trader shop/sell flow, or lower-HUD action slots.
+
+---
+
+## Left-Docked Portrait Inventory (`game/experiment/inventory.ts`)
+
+### Layout & Non-Pausing Behavior
+- Docks left (`min(304px, calc(100% - 76px))` wide down to `#hud-lower`) in `70%` black (`rgba(0, 0, 0, 0.7)`).
+- Keeps the right meadow, lower HUD, and auto-run/combat live while open.
+- Renders **on top of `#top-left`** distance/FPS/buffs (`#top-left` sits behind open Inventory/Equipment UI).
+- Bottom-right HUD Bag button switches to `CLOSE ×`; tapping the open right meadow also closes Inventory.
+
+### Camp Paperdoll vs Run Bag-Only
+- **At Camp (`Play` mode, or anytime in `Dev`):** Top area displays an **opaque** `[Left equip col 42px]` – `[Center panel: Bot Lv. N + exact 2×64 live Bot preview + color-coded 2×2 PWR/SPD/ENR/LCK grid]` – `[Right equip col 42px]`.
+  - Unspent SP spends exclusively via the HUD `#lvl-box` picker, never inside Inventory.
+- **Outside Camp (`Play` mode):** Shows **Bag only**.
+
+### Folder Tabs, `200`-Slot Grid & Auto-Sort
+- `4` tall (`42px`) connected folder tabs (`All`, `Armor`, `Weapons`, `Misc`; active tab merges into grid background; green dots flag combinables).
+- Below tabs: a `5-column` `1:1` square `200`-slot scrollable grid that **always displays at least `3` rows (`15` slots) even when empty** (max fitting whole rows `≥ 3` at Camp; `3` rows scrolling above `3` while running).
+- **Auto-sort order:** Relics/Grace → Chests → Weapons *(+ Arrows in `Weapons` tab)* → Armor → Food/Drinks → Firewood/Kindling → Other Loot.
+- **Stacking & UIDs:** Non-equipment stacks by ID (`×N` badge; tap uses/opens `1`; drag-to-sell sells full stack); gear stays `1`-per-slot at native `32×32` with immutable slot `uid`s.
+- **Full-bag (`200/200`) overflow:** Excess chest rewards, crafted arrows, cooked food, and unequipped `W2` off-hands spill onto the ground at the Bot's feet (`1.5s` pickup-settle guard); uncollectable ground items are skipped by auto-loot (`"Bag is full"` walk-over toast) so `Play` auto-run never stalls.
+
+### Slot Borders & Consumable Gradients
+- Regular gear uses neutral dark borders (`#5e5344`).
+- Glowing outlines are reserved for HUD Relics, Grace, unopened Chests/Loot Bags, enchanted gear, and green combinables.
+- Consumables keep neutral `#5e5344` borders with **bright soft interior gradients by type**:
+  - **Emerald Green** — Cooked HP Food
+  - **Warm Amber-Red** — Raw Uncooked Food
+  - **Mana Sky-Blue** — EP Drinks (`Fresh Milk`)
+  - **Arcane Purple** — `10m` Consumable Buffs
+
+### Gestures, Combine & Inspect
+- **Scroll vs drag:** Vertical swipe scrolls the grid; horizontal drag grabs an item to **drag-to-drop** onto the right meadow (with a `10m` / `600s` pickup-ignore guard so intentional drops stay left alone) or drag to sell.
+- **Hold-to-inspect:** Holding any item (Bag, Equipped, Shop) opens an upper-viewport (above-thumb) RPG info card (stats, stars, skill, effects, gold value).
+- **Tap-to-combine (`0★–3★`):** All armor, bows, and **all 7 melee weapon lines** (`0★–3★` chains) highlight **every** full `3×` group (`3, 6, 9…`) in green with floating sparkles — tapping any piece combines immediately with forge VFX + escalating chime SFX.
+
+### Goblin Trader Shop, Sell Area & `Mark Sell` Auto-Sell
+- Shop & Sell Area sit **below the inventory** and unlock near the Goblin Trader (`Trade` opens Inventory):
+  - Drag items down to the yellow **Sell Area**, or **tap / drag UP** on the Sell Area to roll up the `3×2` **Shop drawer** (tap again or drag DOWN to close) rolling `52/30/14/4%` `0★–3★` gear (+ `LCK`), `10G` `REFRESH`, plus **`UPGRADE`** (Flask & Lantern) upgrades.
+  - Opening or dragging the Shop never hides the `Mark Sell` bar (dims in-place only) and never resizes the Bag grid, keeping the Shop & Inventory rock-steady with zero jitter.
+- **`Mark Sell` `[Experiment]`:** Isolated Bag toggle lets players tap or drag-tag items while running (protecting unopened Chests/Loot Bags, Grace, and un-unlocked HUD Relics) and **auto-sells** them upon entering `TRADER_INTERACT_DIST`.
+
+---
+
+## Gameplay HUD (`BR_gameplay_UI_5_Concept.png` Proportions)
+
+### Upper-Left (`#top-left`) & Long-Press MMO Tooltips (`.rpg-tip`)
+- Displays `Distance · Biome`, FPS, and active buff/debuff icons with duration bars + countdowns (`10m`..`1s`).
+- **Long-pressing** any active buff **or any lower-HUD skill/feature** (`Gold Shots`, `Food`, `Drink`, `Golden Potion`, `W1`, `W2`, `Divine Rescue`, `Grace`, `Gold`, `Level` — even while locked/disabled, without triggering clicks) opens a structured, color-coded MMO tooltip: header/status badge → stat/cost/CD/range chips → effect → footer.
+
+### Upper-Right Stack
+- `MENU`: `Mode: Play/Dev`, `Load All Test Gear (×3)` / `Horde Test` / `Bullet Wave (600)` (Dev), `Loot: Both/Swipe/Tap`, `SP Picker: Right/Left`, integer-scale `Res W×H`, `Full screen`, `Time`, `Fog`, `Weather`, `Audio`.
+- `SOUND / MUTED` toggle.
+- `PAUSE / PLAY` (`P`, ducks audio to `15%`).
+
+### Lower HUD — 7-Button Action Row (Left → Right)
+1. **Gold Shots** *(stackable consumable; `×N` badge)* — Soulshot toggle for **`2×` damage** (melee, bow & skills) with ground aura + hit starburst VFX/SFX (no character body gold tint). Spends **`1` Gold Shot per hit** (bought `×5` for `20G` at Trader or looted in `1–4` stacks; auto-pausing tutorial on first acquisition; auto-off at `0`).
+2. **Food Slot** & **3. Drink Slot** — WoW-style square auto-slots loading best food (`3.0s` channeled eat → `3.0s` HP/EP `Food Regen` + `3★` `Well Fed`) and highest-EP drink (`★` + `×N`). **Hidden outside Camp** and usable **at Camp only**.
+4. **Golden Potion** *(artifact-unlocked)* — cyan-elixir emergency flask restoring flat HP & EP (`+75/+35` base up to `+310/+150`) for a **steep flat Gold use-cost** (`25G` base down to a **`14G` minimum floor**). Goblin Trader (`FLASK` tab) sells separate **Restore Amount** (`35/75/145/260G`) and **Sip Gold Cost** (`45/95/180G`) upgrades.
+5. **Weapon Special 1 (`W1`)** & **6. Weapon Special 2 (`W2`)** — larger center-right circles (`Piercing Shot` + `Shot` when using a bow), paired below with **two dedicated per-ability bars**:
+   - **Top Bar:** `W1` cast/cooldown/EP bar + `W1` ability name.
+   - **Bottom Bar:** `W2` cast/cooldown/EP bar + `W2` ability name (dimmed/blank when empty).
+7. **Divine Rescue / Rescue Strike** *(artifact-unlocked)* — Castle Fight panic starburst: spends **`1 Grace` per cast** to wipe all on-screen PvE enemies while leaving loot intact (**no per-stretch cap** — castable anytime `Grace ≥ 1`, even with `0` enemies on screen).
+
+### Resource Strip & Bottom Character Bar
+- **Resource strip:**
+  - Left: Gold coin + **centered** gold count in a steady-width (`min-width: 86px`) background pill so neighbors never shift when Food/Drink hide or show.
+  - Center: Dual `W1`/`W2` ability cast/name bars.
+  - Right: Grace feather + count.
+- **Level badge (`#lvl-box`, bottom-left):**
+  - Toggles a fixed-geometry **vertical 4-stat column** (docked **Right** or **Left** via `MENU → SP Picker`) if `UnspentSP > 0` (stays open when tapping elsewhere; zero shift while spending SP) or the full `#stats-sheet` if `0`.
+  - When `UnspentSP > 0`, pulses a golden `+` for `15s`, then settles into a shimmering outline with rising particles.
+- **Center bars:** Bot name + Green HP & Blue EP bars with independent dynamic dividers (HP `2→10` up to `1,000 HP`; EP offset `-1`, `1→9` up to `500 EP` so ticks never align) + `10`-segment XP bar.
+- **Bag button (bottom-right):** `I` / `Tab`, showing `used/200` (or `CLOSE ×` when Inventory is open).
+
+### System Messages & Mobile Screen
+- System messages (`<output>`) render as single-line **borderless** (`border: none`) pill whispers (`18×18` sprites + stat/gold tokens; pickups show **sprite-only** `34×34` chips).
+- Anchored **above `#hud-lower`** normally, and docked **below the main HUD at the very bottom of the screen** whenever Inventory is open or when above-HUD popups/buttons occupy the normal slot.
+- Mobile touch defaults to fullscreen with `wakeLock`.

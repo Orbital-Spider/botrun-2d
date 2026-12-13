@@ -99,6 +99,8 @@ export interface PrefabGroundDropSpec {
   goldValue?: number;
   itemId?: string;
   chestId?: string;
+  /** Disables ranged tap/swipe pickup so the Bot must step close (used by ambush bait chests). */
+  requireClosePickup?: boolean;
 }
 
 export interface PrefabWeirdMeta {
@@ -137,6 +139,8 @@ interface RawCatalogProp {
   kind: string;
   family: string;
   size: number;
+  width?: number;
+  height?: number;
   abandoned?: boolean;
 }
 
@@ -233,6 +237,23 @@ const BARRICADE_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "barricade").flat
   expandPropVariants(p.id)
 );
 
+// Human-scale (64px Bot reference) Grasslands & Forest improvised/hand-made prop families
+const SIGNPOST_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "signpost").map(p => p.id);
+const WARNING_STAKE_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "warning_stake").map(p => p.id);
+const TRAIL_GATE_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "trail_gate").map(p => p.id);
+const WAYSTONE_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "waystone").map(p => p.id);
+const LEANTO_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "leanto").map(p => p.id);
+const DRYING_RACK_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "drying_rack").map(p => p.id);
+const CAMP_STOOL_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "camp_stool").map(p => p.id);
+const CRATES_BARREL_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "crates_barrel").map(p => p.id);
+const WATTLE_FENCE_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "wattle_fence").map(p => p.id);
+const SCARECROW_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "scarecrow").map(p => p.id);
+const BROKEN_CART_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "broken_cart").map(p => p.id);
+const HATCHET_STUMP_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "hatchet_stump").map(p => p.id);
+const HOLLOW_LOG_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "hollow_log").map(p => p.id);
+const FOREST_TOTEM_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "forest_totem").map(p => p.id);
+const STONE_CAIRN_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "stone_cairn").map(p => p.id);
+
 function clampX(x: number, margin = 32): number {
   return Math.max(margin, Math.min(PLAY_CHUNK_WIDTH - margin, Math.round(x)));
 }
@@ -269,6 +290,36 @@ function getPropFootprintSpec(
   }
   if (kind === "barricade") {
     return { rx: 40 * sx, ry: 28 * sy, solid: true };
+  }
+  if (kind === "trail_gate") {
+    return { rx: 68 * sx, ry: 22 * sy, solid: true };
+  }
+  if (kind === "leanto") {
+    return { rx: 58 * sx, ry: 40 * sy, solid: true };
+  }
+  if (kind === "broken_cart") {
+    return { rx: 58 * sx, ry: 36 * sy, solid: true };
+  }
+  if (kind === "hollow_log") {
+    return { rx: 56 * sx, ry: 28 * sy, solid: true };
+  }
+  if (kind === "wattle_fence") {
+    return { rx: 48 * sx, ry: 24 * sy, solid: true };
+  }
+  if (kind === "drying_rack") {
+    return { rx: 38 * sx, ry: 26 * sy, solid: true };
+  }
+  if (kind === "stone_cairn") {
+    return { rx: 30 * sx, ry: 24 * sy, solid: true };
+  }
+  if (kind === "crates_barrel" || kind === "hatchet_stump" || kind === "scarecrow") {
+    return { rx: 26 * sx, ry: 20 * sy, solid: true };
+  }
+  if (kind === "camp_stool") {
+    return { rx: 26 * sx, ry: 16 * sy, solid: true };
+  }
+  if (kind === "signpost" || kind === "waystone" || kind === "warning_stake" || kind === "forest_totem") {
+    return { rx: 22 * sx, ry: 17 * sy, solid: true };
   }
   if (kind === "tree") {
     const baseR = prop.size >= 220 ? 44 : 34;
@@ -497,14 +548,26 @@ export function stampStarterHaven(
   acc.camps.push(camp);
   pushProp(acc, PREFAB_FIRE_ROARING_KEY, campX, centerRow, undefined, undefined, true);
 
-  if (TENT_IDS.length > 0) {
-    pushProp(acc, rng.pick(TENT_IDS), campX + side * 82, centerRow - 54, undefined, undefined, true);
+  if (TENT_IDS.length > 0 || LEANTO_IDS.length > 0) {
+    const shelter =
+      LEANTO_IDS.length > 0 && rng.chance(0.32) ? rng.pick(LEANTO_IDS) : rng.pick(TENT_IDS);
+    pushProp(acc, shelter, campX + side * 82, centerRow - 54, undefined, undefined, true);
+  }
+  if (CAMP_STOOL_IDS.length > 0) {
+    pushProp(acc, rng.pick(CAMP_STOOL_IDS), campX - side * 52, centerRow - 14, undefined, undefined, true);
   }
   if (FIREWOOD_IDS.length > 0) {
     pushProp(acc, rng.pick(FIREWOOD_IDS), campX - side * 50, centerRow + 44, undefined, undefined, true);
     pushProp(acc, rng.pick(FIREWOOD_IDS), campX + side * 46, centerRow + 56, undefined, undefined, true);
   }
-  if (SMALL_FENCE_IDS.length > 0) {
+  if (DRYING_RACK_IDS.length > 0 && rng.chance(0.75)) {
+    pushProp(acc, rng.pick(DRYING_RACK_IDS), campX + side * 82, centerRow + 24, undefined, undefined, true);
+  } else if (CRATES_BARREL_IDS.length > 0) {
+    pushProp(acc, rng.pick(CRATES_BARREL_IDS), campX + side * 74, centerRow + 22, undefined, undefined, true);
+  }
+  if (WATTLE_FENCE_IDS.length > 0 && rng.chance(0.68)) {
+    pushProp(acc, rng.pick(WATTLE_FENCE_IDS), campX - side * 16, centerRow - 92, undefined, undefined, true);
+  } else if (SMALL_FENCE_IDS.length > 0) {
     pushProp(acc, rng.pick(SMALL_FENCE_IDS), campX - side * 18, centerRow - 88, undefined, undefined, true);
   }
   scatterCampGatherables(acc, rng, campX, centerRow, side, true);
@@ -549,8 +612,15 @@ export function stampRoadsideCamp(
     true
   );
 
-  if (TENT_IDS.length > 0) {
-    pushProp(acc, rng.pick(TENT_IDS), campX + side * 82, centerRow - 52, undefined, undefined, true);
+  if (TENT_IDS.length > 0 || LEANTO_IDS.length > 0) {
+    const shelter =
+      LEANTO_IDS.length > 0 && (TENT_IDS.length === 0 || rng.chance(0.5))
+        ? rng.pick(LEANTO_IDS)
+        : rng.pick(TENT_IDS);
+    pushProp(acc, shelter, campX + side * 82, centerRow - 52, undefined, undefined, true);
+  }
+  if (CAMP_STOOL_IDS.length > 0 && rng.chance(0.82)) {
+    pushProp(acc, rng.pick(CAMP_STOOL_IDS), campX - side * 52, centerRow - 12, undefined, undefined, true);
   }
   if (FIREWOOD_IDS.length > 0) {
     pushProp(acc, rng.pick(FIREWOOD_IDS), campX - side * 48, centerRow + 44, undefined, undefined, true);
@@ -558,7 +628,18 @@ export function stampRoadsideCamp(
       pushProp(acc, rng.pick(FIREWOOD_IDS), campX + side * 46, centerRow + 56, undefined, undefined, true);
     }
   }
-  if (SMALL_FENCE_IDS.length > 0 && rng.chance(0.65)) {
+  if (HATCHET_STUMP_IDS.length > 0 && rng.chance(0.12)) {
+    pushProp(acc, rng.pick(HATCHET_STUMP_IDS), campX - side * 88, centerRow + 28, undefined, undefined, true);
+  }
+  if (DRYING_RACK_IDS.length > 0 && rng.chance(0.58)) {
+    pushProp(acc, rng.pick(DRYING_RACK_IDS), campX + side * 82, centerRow + 22, undefined, undefined, true);
+  }
+  if (CRATES_BARREL_IDS.length > 0 && (extraSupplies ? rng.chance(0.85) : rng.chance(0.52))) {
+    pushProp(acc, rng.pick(CRATES_BARREL_IDS), campX + side * 12, centerRow - 74, undefined, undefined, true);
+  }
+  if (WATTLE_FENCE_IDS.length > 0 && rng.chance(0.55)) {
+    pushProp(acc, rng.pick(WATTLE_FENCE_IDS), campX - side * 22, centerRow - 92, undefined, undefined, true);
+  } else if (SMALL_FENCE_IDS.length > 0 && rng.chance(0.55)) {
     pushProp(acc, rng.pick(SMALL_FENCE_IDS), campX - side * 22, centerRow - 86, undefined, undefined, true);
   } else if (WIDE_FENCE_IDS.length > 0 && rng.chance(0.35)) {
     pushProp(acc, rng.pick(WIDE_FENCE_IDS), campX + side * 14, centerRow - 98, undefined, undefined, true);
@@ -610,14 +691,27 @@ export function stampHiddenOffroadCamp(
     true
   );
 
-  if (TENT_IDS.length > 0) {
+  if (LEANTO_IDS.length > 0 && (TENT_IDS.length === 0 || rng.chance(0.75))) {
+    pushProp(acc, rng.pick(LEANTO_IDS), campX + side * 74, centerRow - 50, undefined, undefined, true);
+  } else if (TENT_IDS.length > 0) {
     pushProp(acc, rng.pick(TENT_IDS), campX + side * 74, centerRow - 48, undefined, undefined, true);
+  }
+  if (CAMP_STOOL_IDS.length > 0 && rng.chance(0.85)) {
+    pushProp(acc, rng.pick(CAMP_STOOL_IDS), campX - side * 52, centerRow - 14, undefined, undefined, true);
+  }
+  if (DRYING_RACK_IDS.length > 0 && rng.chance(0.85)) {
+    pushProp(acc, rng.pick(DRYING_RACK_IDS), campX + side * 78, centerRow + 24, undefined, undefined, true);
   }
   if (FIREWOOD_IDS.length > 0) {
     pushProp(acc, rng.pick(FIREWOOD_IDS), campX - side * 48, centerRow + 42, undefined, undefined, true);
     pushProp(acc, rng.pick(FIREWOOD_IDS), campX + side * 44, centerRow + 52, undefined, undefined, true);
   }
-  if (LOG_IDS.length > 0) {
+  if (HATCHET_STUMP_IDS.length > 0 && rng.chance(0.24)) {
+    pushProp(acc, rng.pick(HATCHET_STUMP_IDS), campX - side * 86, centerRow + 22, undefined, undefined, true);
+  }
+  if (CRATES_BARREL_IDS.length > 0 && rng.chance(0.62)) {
+    pushProp(acc, rng.pick(CRATES_BARREL_IDS), campX - side * 12, centerRow - 76, undefined, undefined, true);
+  } else if (LOG_IDS.length > 0) {
     pushProp(acc, rng.pick(LOG_IDS), campX - side * 66, centerRow - 16, undefined, undefined, true);
   }
   scatterCampGatherables(acc, rng, campX, centerRow, side, true);
@@ -670,13 +764,25 @@ export function stampBanditOverrunCamp(
 
   if (TENT_IDS.length > 0) {
     pushProp(acc, rng.pick(TENT_IDS), campX + side * 88, centerRow - 56, undefined, undefined, true);
-    if (rng.chance(0.55)) {
-      pushProp(acc, rng.pick(TENT_IDS), campX + side * 82, centerRow + 68, undefined, undefined, true);
+    if (rng.chance(0.6)) {
+      const secondShelter =
+        LEANTO_IDS.length > 0 && rng.chance(0.45) ? rng.pick(LEANTO_IDS) : rng.pick(TENT_IDS);
+      pushProp(acc, secondShelter, campX + side * 82, centerRow + 68, undefined, undefined, true);
     }
   }
   if (BARRICADE_IDS.length > 0) {
     pushProp(acc, rng.pick(BARRICADE_IDS), campX - side * 64, centerRow - 68, undefined, undefined, true);
     pushProp(acc, rng.pick(BARRICADE_IDS), campX - side * 60, centerRow + 72, undefined, undefined, true);
+  }
+  if (WARNING_STAKE_IDS.length > 0) {
+    pushProp(acc, rng.pick(WARNING_STAKE_IDS), campX - side * 86, centerRow - 32, undefined, undefined, true);
+    pushProp(acc, rng.pick(WARNING_STAKE_IDS), campX - side * 84, centerRow + 36, undefined, undefined, true);
+  }
+  if (CRATES_BARREL_IDS.length > 0) {
+    pushProp(acc, rng.pick(CRATES_BARREL_IDS), campX + side * 26, centerRow - 68, undefined, undefined, true);
+    if (rng.chance(0.65)) {
+      pushProp(acc, rng.pick(CRATES_BARREL_IDS), campX + side * 72, centerRow + 8, undefined, undefined, true);
+    }
   }
   if (FIREWOOD_IDS.length > 0) {
     pushProp(acc, rng.pick(FIREWOOD_IDS), campX + side * 16, centerRow + 54, undefined, undefined, true);
@@ -699,16 +805,19 @@ export function stampBanditOverrunCamp(
 }
 
 /**
- * 4) `narrow_ambush_pass`: Boulders/rocks + fallen logs framing the road shoulders without overlapping.
+ * 4) `narrow_ambush_pass`: Boulders/rocks, hollow mossy logs, warning stakes, and bone totems
+ * framing the road shoulders without overlapping.
  */
 export function stampNarrowAmbushPass(
   acc: StampAccumulator,
   rng: SeededRng,
   evalRoadX: (row: number) => number,
   evalPathRadius: (row: number) => number,
-  centerRow: number
+  centerRow: number,
+  biome: BiomeId = "meadow"
 ): void {
   const halfSpan = 126;
+  const isForested = biome === "woodland" || biome === "forest";
   acc.clearings.push({
     x: evalRoadX(centerRow),
     row: centerRow,
@@ -716,13 +825,47 @@ export function stampNarrowAmbushPass(
     ry: halfSpan + 32,
   });
 
+  // Warning stakes flanking the southern approach into the ambush defile.
+  if (WARNING_STAKE_IDS.length > 0) {
+    const entryRow = centerRow + halfSpan + 14;
+    const entryRx = evalRoadX(entryRow);
+    const entryRad = evalPathRadius(entryRow);
+    for (const side of [-1, 1] as const) {
+      pushProp(
+        acc,
+        rng.pick(WARNING_STAKE_IDS),
+        entryRx + side * (entryRad + rng.range(32, 48)),
+        entryRow + rng.range(-6, 8),
+        undefined,
+        undefined,
+        true
+      );
+    }
+  }
+
+  let placedTotem = false;
+  let placedCart = false;
   for (let dr = -halfSpan; dr <= halfSpan; dr += 42) {
     const r = centerRow + dr;
     const rx = evalRoadX(r);
     const rad = evalPathRadius(r);
     for (const side of [-1, 1] as const) {
       const edgeX = rx + side * (rad + rng.range(30, 52));
-      if (BOULDER_IDS.length > 0 && rng.chance(0.74)) {
+      if (isForested && !placedTotem && FOREST_TOTEM_IDS.length > 0 && Math.abs(dr) <= 44 && rng.chance(0.45)) {
+        if (pushProp(acc, rng.pick(FOREST_TOTEM_IDS), edgeX + side * 6, r, undefined, undefined, true)) {
+          placedTotem = true;
+          continue;
+        }
+      }
+      if (!isForested && !placedCart && BROKEN_CART_IDS.length > 0 && Math.abs(dr) <= 44 && rng.chance(0.28)) {
+        if (pushProp(acc, rng.pick(BROKEN_CART_IDS), rx + side * (rad + 68), r, undefined, undefined, true)) {
+          placedCart = true;
+          continue;
+        }
+      }
+      if (isForested && HOLLOW_LOG_IDS.length > 0 && rng.chance(0.28)) {
+        pushProp(acc, rng.pick(HOLLOW_LOG_IDS), edgeX + side * 24, r + rng.range(-8, 8));
+      } else if (BOULDER_IDS.length > 0 && rng.chance(0.72)) {
         pushProp(acc, rng.pick(BOULDER_IDS), edgeX, r + rng.range(-8, 8));
       } else if (LOG_IDS.length > 0) {
         pushProp(acc, rng.pick(LOG_IDS), edgeX + side * 10, r + rng.range(-8, 8));
@@ -740,6 +883,50 @@ export function stampNarrowAmbushPass(
 }
 
 /**
+ * 4b) `trail_gate`: Improvised timber archway framing the road cleanly at biome transitions,
+ * Warlord's Pass toll entries, or Wild Detour borders.
+ */
+export function stampTrailGate(
+  acc: StampAccumulator,
+  rng: SeededRng,
+  roadX: number,
+  row: number,
+  pathRadius: number,
+  style: "biome" | "elite" | "mystery"
+): void {
+  if (TRAIL_GATE_IDS.length === 0) return;
+  acc.clearings.push({ x: roadX, row, rx: 128, ry: 82 });
+  pushProp(acc, rng.pick(TRAIL_GATE_IDS), roadX, row, undefined, undefined, false);
+
+  if (style === "elite") {
+    if (WARNING_STAKE_IDS.length > 0) {
+      pushProp(acc, rng.pick(WARNING_STAKE_IDS), roadX - (pathRadius + 58), row + 26, undefined, undefined, true);
+      pushProp(acc, rng.pick(WARNING_STAKE_IDS), roadX + (pathRadius + 58), row + 26, undefined, undefined, true);
+    }
+    if (CRATES_BARREL_IDS.length > 0) {
+      const side = rng.chance(0.5) ? -1 : 1;
+      pushProp(acc, rng.pick(CRATES_BARREL_IDS), roadX + side * (pathRadius + 68), row - 28, undefined, undefined, true);
+    }
+  } else if (style === "mystery") {
+    const side = rng.chance(0.5) ? -1 : 1;
+    if (STONE_CAIRN_IDS.length > 0) {
+      pushProp(acc, rng.pick(STONE_CAIRN_IDS), roadX + side * (pathRadius + 64), row + 22, undefined, undefined, true);
+    }
+    if (FOREST_TOTEM_IDS.length > 0 && rng.chance(0.55)) {
+      pushProp(acc, rng.pick(FOREST_TOTEM_IDS), roadX - side * (pathRadius + 62), row + 18, undefined, undefined, true);
+    }
+  } else {
+    const side = rng.chance(0.5) ? -1 : 1;
+    if (WAYSTONE_IDS.length > 0) {
+      pushProp(acc, rng.pick(WAYSTONE_IDS), roadX + side * (pathRadius + 62), row + 28, undefined, undefined, true);
+    }
+    if (WATTLE_FENCE_IDS.length > 0 && rng.chance(0.5)) {
+      pushProp(acc, rng.pick(WATTLE_FENCE_IDS), roadX - side * (pathRadius + 82), row + 12, undefined, undefined, true);
+    }
+  }
+}
+
+/**
  * 5) `crossroads_plaza`: Wide-angle 2-way or 3-way crossroads junction on a `1280×2048` chunk
  * framing active lanes cleanly with waymarker islands and wildflowers while keeping every road clear.
  */
@@ -750,7 +937,8 @@ export function stampCrossroadsPlaza(
   activeLanes: readonly CrossroadLane[],
   evalRoadX: (row: number) => number,
   evalLaneX: (lane: CrossroadLane, row: number) => number,
-  evalPathRadius: (row: number) => number
+  evalPathRadius: (row: number) => number,
+  options?: readonly { lane: CrossroadLane; kind: BranchKind }[]
 ): void {
   const apexX = evalRoadX(apexRow);
   const splitRow = apexRow + 110;
@@ -779,7 +967,8 @@ export function stampCrossroadsPlaza(
     return true;
   };
 
-  // Waymarker islands between adjacent diverging lanes once they separate cleanly.
+  // Waymarker islands between adjacent diverging lanes: anchor the primary fork with a Crossroads Fingerpost!
+  let placedSignpost = false;
   const dividerRows = [apexRow - 150, apexRow - 310];
   for (let d = 0; d < dividerRows.length; d++) {
     const r = dividerRows[d];
@@ -787,25 +976,69 @@ export function stampCrossroadsPlaza(
     for (let i = 0; i + 1 < xs.length; i++) {
       const midX = Math.round((xs[i] + xs[i + 1]) * 0.5);
       if (!isClearOfActiveLanes(midX, r, 28)) continue;
-      if (d === 0 && SMALL_FENCE_IDS.length > 0) {
+      if (d === 0 && !placedSignpost && SIGNPOST_IDS.length > 0) {
+        if (pushProp(acc, rng.pick(SIGNPOST_IDS), midX, r, undefined, undefined, true)) {
+          placedSignpost = true;
+        }
+        if (FLOWER_IDS.length > 0) {
+          pushProp(acc, rng.pick(FLOWER_IDS), midX + 26, r + 20);
+        }
+      } else if (d === 0 && SMALL_FENCE_IDS.length > 0) {
         pushProp(acc, rng.pick(SMALL_FENCE_IDS), midX, r, undefined, undefined, true);
         if (FLOWER_IDS.length > 0) {
           pushProp(acc, rng.pick(FLOWER_IDS), midX + 26, r + 20);
         }
+      } else if (WAYSTONE_IDS.length > 0 && rng.chance(0.55)) {
+        pushProp(acc, rng.pick(WAYSTONE_IDS), midX, r, undefined, undefined, true);
       } else if (BOULDER_IDS.length > 0) {
         pushProp(acc, rng.pick(BOULDER_IDS), midX, r, undefined, undefined, true);
       }
     }
   }
 
-  // Approach shoulder markers south of the junction split.
+  // Visual storytelling on each outgoing fork's outer verge (Warning Stake on Warlord's Pass, Cairn/Totem on Wild Detour).
+  if (options && options.length > 0) {
+    const tellRow = apexRow - 255;
+    for (let i = 0; i < options.length; i++) {
+      const opt = options[i];
+      if (opt.kind !== "elite" && opt.kind !== "mystery") continue;
+      const lx = evalLaneX(opt.lane, tellRow);
+      const rad = evalPathRadius(tellRow);
+      const outSide = opt.lane === "left" ? -1 : opt.lane === "right" ? 1 : rng.chance(0.5) ? -1 : 1;
+      const mx = lx + outSide * (rad + 44);
+      if (!isClearOfActiveLanes(mx, tellRow, 24)) continue;
+      if (opt.kind === "elite" && WARNING_STAKE_IDS.length > 0) {
+        pushProp(acc, rng.pick(WARNING_STAKE_IDS), mx, tellRow, undefined, undefined, true);
+      } else if (opt.kind === "mystery") {
+        const marker =
+          STONE_CAIRN_IDS.length > 0 && rng.chance(0.6)
+            ? rng.pick(STONE_CAIRN_IDS)
+            : FOREST_TOTEM_IDS.length > 0
+              ? rng.pick(FOREST_TOTEM_IDS)
+              : undefined;
+        pushProp(acc, marker, mx, tellRow, undefined, undefined, true);
+      }
+    }
+  }
+
+  // Approach shoulder markers south of the junction split: Fingerpost fallback + Waystone + Wattle Fence.
   for (const r of [apexRow + 220, apexRow + 115]) {
     const rx = evalRoadX(r);
     const rad = evalPathRadius(r);
     for (const side of [-1, 1] as const) {
       const ox = rx + side * (rad + 54);
       if (!isClearOfActiveLanes(ox, r, 26)) continue;
-      if (SMALL_FENCE_IDS.length > 0 && rng.chance(0.6)) {
+      if (r === apexRow + 115 && !placedSignpost && side === 1 && SIGNPOST_IDS.length > 0) {
+        if (pushProp(acc, rng.pick(SIGNPOST_IDS), ox, r, undefined, undefined, true)) {
+          placedSignpost = true;
+          continue;
+        }
+      }
+      if (r === apexRow + 220 && side === -1 && WAYSTONE_IDS.length > 0) {
+        pushProp(acc, rng.pick(WAYSTONE_IDS), ox, r, undefined, undefined, true);
+      } else if (WATTLE_FENCE_IDS.length > 0 && rng.chance(0.55)) {
+        pushProp(acc, rng.pick(WATTLE_FENCE_IDS), ox + side * 12, r);
+      } else if (SMALL_FENCE_IDS.length > 0 && rng.chance(0.6)) {
         pushProp(acc, rng.pick(SMALL_FENCE_IDS), ox, r);
       } else if (SMALL_STONE_PROP_LIST.length > 0) {
         pushProp(acc, rng.pick(SMALL_STONE_PROP_LIST), ox, r);
@@ -828,8 +1061,10 @@ export function stampWeirdEvent(
   roadXAtCenter: number,
   centerRow: number,
   side: -1 | 1,
-  epbMult = 1
+  epbMult = 1,
+  biome: BiomeId = "meadow"
 ): PrefabWeirdMeta {
+  const isForested = biome === "woodland" || biome === "forest";
   if (eventId === "bandit_vs_bear") {
     const cx = clampX(roadXAtCenter + side * 106, 150);
     acc.dirtMasks.push({ x: cx, row: centerRow, rx: 86, ry: 70 });
@@ -837,6 +1072,15 @@ export function stampWeirdEvent(
 
     if (BARRICADE_IDS.length > 0) {
       pushProp(acc, rng.pick(BARRICADE_IDS), cx + side * 66, centerRow - 58, undefined, undefined, true);
+    }
+    if (WARNING_STAKE_IDS.length > 0) {
+      pushProp(acc, rng.pick(WARNING_STAKE_IDS), cx - side * 72, centerRow - 38, undefined, undefined, true);
+    }
+    if (CRATES_BARREL_IDS.length > 0) {
+      pushProp(acc, rng.pick(CRATES_BARREL_IDS), cx + side * 74, centerRow + 12, undefined, undefined, true);
+    }
+    if (isForested && FOREST_TOTEM_IDS.length > 0) {
+      pushProp(acc, rng.pick(FOREST_TOTEM_IDS), cx + side * 24, centerRow - 74, undefined, undefined, true);
     }
     if (LOG_IDS.length > 0) {
       pushProp(acc, rng.pick(LOG_IDS), cx - side * 58, centerRow + 54, undefined, undefined, true);
@@ -899,15 +1143,21 @@ export function stampWeirdEvent(
 
     if (TENT_IDS.length > 0) {
       pushProp(acc, TENT_IDS[0], cx + side * 86, centerRow - 54, undefined, undefined, true);
-      pushProp(
-        acc,
-        TENT_IDS[TENT_IDS.length > 1 ? 1 : 0],
-        cx - side * 12,
-        centerRow - 88,
-        undefined,
-        undefined,
-        true
-      );
+      const secondary =
+        LEANTO_IDS.length > 0 ? rng.pick(LEANTO_IDS) : TENT_IDS[TENT_IDS.length > 1 ? 1 : 0];
+      pushProp(acc, secondary, cx - side * 12, centerRow - 88, undefined, undefined, true);
+    }
+    if (CAMP_STOOL_IDS.length > 0) {
+      pushProp(acc, rng.pick(CAMP_STOOL_IDS), cx - side * 52, centerRow - 12, undefined, undefined, true);
+    }
+    if (DRYING_RACK_IDS.length > 0) {
+      pushProp(acc, rng.pick(DRYING_RACK_IDS), cx + side * 82, centerRow + 22, undefined, undefined, true);
+    }
+    if (CRATES_BARREL_IDS.length > 0) {
+      pushProp(acc, rng.pick(CRATES_BARREL_IDS), cx + side * 32, centerRow - 74, undefined, undefined, true);
+    }
+    if (HATCHET_STUMP_IDS.length > 0 && rng.chance(0.15)) {
+      pushProp(acc, rng.pick(HATCHET_STUMP_IDS), cx - side * 88, centerRow + 24, undefined, undefined, true);
     }
     if (FIREWOOD_IDS.length > 0) {
       pushProp(acc, rng.pick(FIREWOOD_IDS), cx - side * 52, centerRow + 44, undefined, undefined, true);
@@ -961,13 +1211,25 @@ export function stampWeirdEvent(
       x: chestX,
       row: chestRow,
       chestId: "chest-red",
+      requireClosePickup: true,
     });
 
-    if (BOULDER_IDS.length > 0) {
+    if (!isForested && BROKEN_CART_IDS.length > 0 && rng.chance(0.65)) {
+      pushProp(acc, rng.pick(BROKEN_CART_IDS), chestX + side * 66, chestRow - 34, undefined, undefined, true);
+    } else if (isForested && HOLLOW_LOG_IDS.length > 0 && rng.chance(0.65)) {
+      pushProp(acc, rng.pick(HOLLOW_LOG_IDS), chestX + side * 62, chestRow - 38, undefined, undefined, true);
+    } else if (BOULDER_IDS.length > 0) {
       pushProp(acc, rng.pick(BOULDER_IDS), chestX + side * 54, chestRow - 40, undefined, undefined, true);
     }
-    if (BUSH_IDS.length > 0) {
+    if (CRATES_BARREL_IDS.length > 0 && rng.chance(0.6)) {
+      pushProp(acc, rng.pick(CRATES_BARREL_IDS), chestX - side * 54, chestRow + 34, undefined, undefined, true);
+    }
+    if (isForested && FOREST_TOTEM_IDS.length > 0 && rng.chance(0.55)) {
+      pushProp(acc, rng.pick(FOREST_TOTEM_IDS), chestX - side * 58, chestRow - 42, undefined, undefined, true);
+    } else if (BUSH_IDS.length > 0) {
       pushProp(acc, rng.pick(BUSH_IDS), chestX - side * 48, chestRow - 42, undefined, undefined, true);
+    }
+    if (BUSH_IDS.length > 0) {
       pushProp(acc, rng.pick(BUSH_IDS), chestX + side * 46, chestRow + 42, undefined, undefined, true);
     }
 
@@ -1006,15 +1268,26 @@ export function stampWeirdEvent(
     acc.dirtMasks.push({ x: traderX, row: traderRow, rx: 78, ry: 62 });
     acc.clearings.push({ x: traderX, row: traderRow, rx: 148, ry: 126 });
 
-    if (BARRICADE_IDS.length > 0) {
-      pushProp(acc, rng.pick(BARRICADE_IDS), traderX - side * 56, traderRow + 56, undefined, undefined, true);
+    if (BROKEN_CART_IDS.length > 0) {
+      // Tipped merchant handcart anchors the besieged caravan scene!
+      pushProp(acc, rng.pick(BROKEN_CART_IDS), traderX + side * 66, traderRow - 48, undefined, undefined, true);
+    } else if (BARRICADE_IDS.length > 0) {
       pushProp(acc, rng.pick(BARRICADE_IDS), traderX + side * 62, traderRow - 54, undefined, undefined, true);
     }
-    if (SMALL_FENCE_IDS.length > 0) {
+    if (BARRICADE_IDS.length > 0) {
+      pushProp(acc, rng.pick(BARRICADE_IDS), traderX - side * 56, traderRow + 56, undefined, undefined, true);
+    }
+    if (CRATES_BARREL_IDS.length > 0) {
+      pushProp(acc, rng.pick(CRATES_BARREL_IDS), traderX + side * 52, traderRow + 12, undefined, undefined, true);
+      pushProp(acc, rng.pick(CRATES_BARREL_IDS), traderX + side * 12, traderRow - 62, undefined, undefined, true);
+    }
+    if (WATTLE_FENCE_IDS.length > 0) {
+      pushProp(acc, rng.pick(WATTLE_FENCE_IDS), traderX + side * 58, traderRow + 56, undefined, undefined, true);
+    } else if (SMALL_FENCE_IDS.length > 0) {
       pushProp(acc, rng.pick(SMALL_FENCE_IDS), traderX + side * 52, traderRow + 48, undefined, undefined, true);
     }
     if (FIREWOOD_IDS.length > 0) {
-      pushProp(acc, rng.pick(FIREWOOD_IDS), traderX + side * 42, traderRow - 8, undefined, undefined, true);
+      pushProp(acc, rng.pick(FIREWOOD_IDS), traderX - side * 42, traderRow - 54, undefined, undefined, true);
     }
     scatterCampGatherables(acc, rng, traderX, traderRow, side, false);
 
@@ -1058,9 +1331,13 @@ export function stampWeirdEvent(
     if (Math.abs(px - roadXAtCenter) < 42) continue;
     if (i % 2 === 0) {
       const stoneId =
-        i % 4 === 0 && BOULDER_IDS.length > 0
-          ? rng.pick(BOULDER_IDS)
-          : rng.pick(SMALL_STONE_PROP_LIST);
+        i === 6 && STONE_CAIRN_IDS.length > 0
+          ? rng.pick(STONE_CAIRN_IDS)
+          : i === 2 && WAYSTONE_IDS.length > 0
+            ? rng.pick(WAYSTONE_IDS)
+            : i % 4 === 0 && BOULDER_IDS.length > 0
+              ? rng.pick(BOULDER_IDS)
+              : rng.pick(SMALL_STONE_PROP_LIST);
       pushProp(acc, stoneId, px, pr, undefined, undefined, true);
     } else if (FLOWER_IDS.length > 0) {
       pushProp(acc, rng.pick(FLOWER_IDS), px, pr);
@@ -1246,6 +1523,60 @@ export function scatterBiomeScenery(opts: {
     }
   }
 
+  // 3b) Sparse, biome-authentic human-scale world props (waystones, pastures, hollow logs, cairns, totems).
+  if (WAYSTONE_IDS.length > 0 && rng.chance(0.68)) {
+    const wr = Math.round(southRow - rng.range(360, southRow - northRow - 360));
+    const lanes = evalForkXs(wr);
+    const anchor = lanes[Math.floor(lanes.length * 0.5)] ?? PLAY_ROAD_CENTER_X;
+    const rad = evalPathRadius(wr);
+    const side = rng.chance(0.5) ? -1 : 1;
+    const wx = clampX(anchor + side * (rad + rng.range(44, 68)), 56);
+    if (!isNearAnyRoad(wx, wr, 28) && !isInsideClearing(acc.clearings, wx, wr, 16)) {
+      pushProp(acc, rng.pick(WAYSTONE_IDS), wx, wr);
+    }
+  }
+
+  if ((biome === "grasslands" || biome === "meadow") && SCARECROW_IDS.length > 0 && rng.chance(0.58)) {
+    const sr = Math.round(southRow - rng.range(340, southRow - northRow - 340));
+    const side = rng.chance(0.5) ? -1 : 1;
+    const lanes = evalForkXs(sr);
+    const anchor = lanes[Math.floor(lanes.length * 0.5)] ?? PLAY_ROAD_CENTER_X;
+    const sx = clampX(anchor + side * rng.range(180, 390), 86);
+    if (!isNearAnyRoad(sx, sr, 96) && !isInsideClearing(acc.clearings, sx, sr, 42)) {
+      if (pushProp(acc, rng.pick(SCARECROW_IDS), sx, sr)) {
+        if (WATTLE_FENCE_IDS.length > 0 && rng.chance(0.75)) {
+          pushProp(acc, rng.pick(WATTLE_FENCE_IDS), sx + side * 66, sr + rng.range(-12, 16));
+        }
+      }
+    }
+  }
+
+  if (biome === "woodland" || biome === "forest") {
+    if (HOLLOW_LOG_IDS.length > 0) {
+      const hollowTries = biome === "forest" ? 4 : 2;
+      for (let h = 0; h < hollowTries; h++) {
+        const hr = Math.round(southRow - rng.range(240, southRow - northRow - 240));
+        const hx = rng.range(86, PLAY_CHUNK_WIDTH - 86);
+        if (isNearAnyRoad(hx, hr, 64) || isInsideClearing(acc.clearings, hx, hr, 26)) continue;
+        pushProp(acc, rng.pick(HOLLOW_LOG_IDS), hx, hr);
+      }
+    }
+    if (STONE_CAIRN_IDS.length > 0 && rng.chance(0.52)) {
+      const cr = Math.round(southRow - rng.range(320, southRow - northRow - 320));
+      const cx = rng.range(92, PLAY_CHUNK_WIDTH - 92);
+      if (!isNearAnyRoad(cx, cr, 68) && !isInsideClearing(acc.clearings, cx, cr, 28)) {
+        pushProp(acc, rng.pick(STONE_CAIRN_IDS), cx, cr);
+      }
+    }
+    if (FOREST_TOTEM_IDS.length > 0 && rng.chance(biome === "forest" ? 0.52 : 0.28)) {
+      const tr = Math.round(southRow - rng.range(300, southRow - northRow - 300));
+      const tx = rng.range(84, PLAY_CHUNK_WIDTH - 84);
+      if (!isNearAnyRoad(tx, tr, 54) && !isInsideClearing(acc.clearings, tx, tr, 24)) {
+        pushProp(acc, rng.pick(FOREST_TOTEM_IDS), tx, tr);
+      }
+    }
+  }
+
   // 4) Natural Organic Grass Colonies & Wildflower Meadows:
   //    Grasslands & Meadow get rich, dense, flowing colonies of mixed grass sprites (never grid-aligned);
   //    Woodland & Deep Forest retain forest-floor grass patches, wildflowers, and twigs between trees.
@@ -1334,8 +1665,9 @@ export function placeAuthoredProp(
 }
 
 /**
- * Stamp a varied procedural roadside micro-landmark (weathered pasture fence, mossy boulder cairn,
- * woodcutter's abandoned log pile, or wildflower glade) so even `Chunk 0` looks fresh on every Bot.
+ * Stamp a varied biome-authentic procedural roadside micro-landmark (pasture fence & scarecrow,
+ * wrecked handcart, ancient waystone, woodcutter's hatchet stump, mossy stone cairn, or predator totem)
+ * so every Bot's Grasslands & Forest road tells a distinct visual story.
  */
 export function stampProceduralRoadsideLandmark(
   acc: StampAccumulator,
@@ -1345,57 +1677,144 @@ export function stampProceduralRoadsideLandmark(
   side: -1 | 1,
   biome: BiomeId
 ): void {
-  const cx = clampX(roadX + side * rng.range(108, 168), 88);
-  acc.clearings.push({ x: cx, row, rx: 92, ry: 82 });
-  const variant = rng.int(0, 3);
+  const cx = clampX(roadX + side * rng.range(112, 174), 96);
+  acc.clearings.push({ x: cx, row, rx: 102, ry: 88 });
+  const isForested = biome === "woodland" || biome === "forest";
 
-  if (variant === 0 && SMALL_FENCE_IDS.length > 0) {
-    // Weathered roadside pasture fence + flower drift & loose gatherable stone
-    pushProp(acc, rng.pick(SMALL_FENCE_IDS), cx - side * 18, row - 22, undefined, undefined, true);
-    pushProp(acc, rng.pick(SMALL_FENCE_IDS), cx - side * 14, row + 20, undefined, undefined, true);
-    if (BUSH_IDS.length > 0) pushProp(acc, rng.pick(BUSH_IDS), cx + side * 26, row - 18, undefined, undefined, true);
-    if (FLOWER_IDS.length > 0) {
-      for (let i = 0; i < 4; i++) {
-        pushProp(acc, rng.pick(FLOWER_IDS), cx + rng.range(-36, 42), row + rng.range(-34, 34));
+  if (!isForested) {
+    const variant = rng.int(0, 5);
+    if (variant === 0 && (WATTLE_FENCE_IDS.length > 0 || SMALL_FENCE_IDS.length > 0)) {
+      // Grasslands pasture fence + improvised scarecrow + wildflowers
+      const fenceId = WATTLE_FENCE_IDS.length > 0 ? rng.pick(WATTLE_FENCE_IDS) : rng.pick(SMALL_FENCE_IDS);
+      pushProp(acc, fenceId, cx - side * 14, row - 24, undefined, undefined, true);
+      if (SCARECROW_IDS.length > 0) {
+        pushProp(acc, rng.pick(SCARECROW_IDS), cx + side * 44, row + 6, undefined, undefined, true);
+      } else if (SMALL_FENCE_IDS.length > 0) {
+        pushProp(acc, rng.pick(SMALL_FENCE_IDS), cx - side * 10, row + 24, undefined, undefined, true);
       }
+      if (FLOWER_IDS.length > 0) {
+        for (let i = 0; i < 4; i++) {
+          pushProp(acc, rng.pick(FLOWER_IDS), cx + rng.range(-40, 44), row + rng.range(-34, 38));
+        }
+      }
+      if (YELLOW_DRY_GRASS_PROP_LIST.length > 0) {
+        pushProp(acc, rng.pick(YELLOW_DRY_GRASS_PROP_LIST), cx - side * 36, row + 30);
+      }
+      return;
     }
-    if (SMALL_STONE_PROP_LIST.length > 0) {
-      pushProp(acc, rng.pick(SMALL_STONE_PROP_LIST), cx - side * 34, row + 34);
+    if (variant === 1 && BROKEN_CART_IDS.length > 0) {
+      // Tipped roadside trader handcart + spilled supply crates & loose stones
+      acc.dirtMasks.push({ x: cx, row, rx: 56, ry: 42 });
+      pushProp(acc, rng.pick(BROKEN_CART_IDS), cx + side * 6, row - 6, undefined, undefined, true);
+      if (CRATES_BARREL_IDS.length > 0) {
+        pushProp(acc, rng.pick(CRATES_BARREL_IDS), cx - side * 46, row + 26, undefined, undefined, true);
+      }
+      if (SMALL_STONE_PROP_LIST.length > 0) {
+        pushProp(acc, rng.pick(SMALL_STONE_PROP_LIST), cx + side * 48, row + 32);
+      }
+      return;
     }
-  } else if (variant === 1 && BOULDER_IDS.length > 0) {
-    // Mossy waystone boulder cairn + dry grass tufts
-    pushProp(acc, rng.pick(BOULDER_IDS), cx, row - 10, undefined, undefined, true);
-    if (BOULDER_IDS.length > 1 && rng.chance(0.65)) {
-      pushProp(acc, rng.pick(BOULDER_IDS), cx + side * 44, row + 18, undefined, undefined, true);
+    if (variant === 2 && WAYSTONE_IDS.length > 0) {
+      // Weathered roadside milepost waystone + wildflowers & dry grass
+      pushProp(acc, rng.pick(WAYSTONE_IDS), cx - side * 16, row - 8, undefined, undefined, true);
+      if (BOULDER_IDS.length > 0 && rng.chance(0.55)) {
+        pushProp(acc, rng.pick(BOULDER_IDS), cx + side * 36, row + 18, undefined, undefined, true);
+      }
+      for (let i = 0; i < 3 && FLOWER_IDS.length > 0; i++) {
+        pushProp(acc, rng.pick(FLOWER_IDS), cx + rng.range(-38, 42), row + rng.range(-32, 36));
+      }
+      for (let i = 0; i < 2 && YELLOW_DRY_GRASS_PROP_LIST.length > 0; i++) {
+        pushProp(acc, rng.pick(YELLOW_DRY_GRASS_PROP_LIST), cx + rng.range(-44, 44), row + rng.range(-30, 34));
+      }
+      return;
     }
-    for (let i = 0; i < 2 && SMALL_STONE_PROP_LIST.length > 0; i++) {
-      pushProp(acc, rng.pick(SMALL_STONE_PROP_LIST), cx - side * (28 + i * 20), row + (i === 0 ? -24 : 26));
+    if (variant === 3 && (HATCHET_STUMP_IDS.length > 0 || FIREWOOD_IDS.length > 0)) {
+      // Woodcutter's roadside chopping stump w/ embedded hatchet & firewood stack
+      acc.dirtMasks.push({ x: cx, row, rx: 48, ry: 38 });
+      if (HATCHET_STUMP_IDS.length > 0 && rng.chance(0.22)) {
+        pushProp(acc, rng.pick(HATCHET_STUMP_IDS), cx - side * 18, row - 10, undefined, undefined, true);
+      }
+      if (FIREWOOD_IDS.length > 0) {
+        pushProp(acc, rng.pick(FIREWOOD_IDS), cx + side * 24, row + 12, undefined, undefined, true);
+      }
+      if (LOG_IDS.length > 0) {
+        pushProp(acc, rng.pick(LOG_IDS), cx - side * 28, row + 30, undefined, undefined, true);
+      }
+      if (BIRCH_TREES.length > 0 && rng.chance(0.68)) {
+        pushProp(acc, rng.pick(BIRCH_TREES), cx + side * 60, row - 32, undefined, undefined, true);
+      }
+      return;
     }
-    for (let i = 0; i < 3 && YELLOW_DRY_GRASS_PROP_LIST.length > 0; i++) {
-      pushProp(acc, rng.pick(YELLOW_DRY_GRASS_PROP_LIST), cx + rng.range(-44, 44), row + rng.range(-36, 38));
-    }
-  } else if (variant === 2 && FIREWOOD_IDS.length > 0) {
-    // Woodcutter's roadside stack & fallen log
-    acc.dirtMasks.push({ x: cx, row, rx: 46, ry: 36 });
-    pushProp(acc, rng.pick(FIREWOOD_IDS), cx - side * 12, row - 8, undefined, undefined, true);
-    if (LOG_IDS.length > 0) {
-      pushProp(acc, rng.pick(LOG_IDS), cx + side * 32, row + 18, undefined, undefined, true);
-    }
-    if (BIRCH_TREES.length > 0 && rng.chance(biome === "grasslands" ? 0.55 : 0.85)) {
-      pushProp(acc, rng.pick(BIRCH_TREES), cx + side * 58, row - 32, undefined, undefined, true);
+    if (variant === 4 && STONE_CAIRN_IDS.length > 0) {
+      // Trail stone cairn + small stones & dry grass tufts
+      pushProp(acc, rng.pick(STONE_CAIRN_IDS), cx, row - 10, undefined, undefined, true);
+      for (let i = 0; i < 2 && SMALL_STONE_PROP_LIST.length > 0; i++) {
+        pushProp(acc, rng.pick(SMALL_STONE_PROP_LIST), cx - side * (32 + i * 20), row + (i === 0 ? -24 : 26));
+      }
+      for (let i = 0; i < 3 && YELLOW_DRY_GRASS_PROP_LIST.length > 0; i++) {
+        pushProp(acc, rng.pick(YELLOW_DRY_GRASS_PROP_LIST), cx + rng.range(-44, 44), row + rng.range(-36, 38));
+      }
+      return;
     }
   } else {
-    // Lone shade tree + wildflower & golden dry-grass pocket
-    const treeId = pickBiomeTree(rng, biome);
-    pushProp(acc, treeId, cx + side * 18, row - 14, undefined, undefined, true);
-    if (BUSH_IDS.length > 0) {
-      pushProp(acc, rng.pick(BUSH_IDS), cx - side * 26, row + 16, undefined, undefined, true);
+    const variant = rng.int(0, 4);
+    if (variant === 0 && (HATCHET_STUMP_IDS.length > 0 || FIREWOOD_IDS.length > 0)) {
+      // Forest woodcutter clearing: chopping stump w/ embedded hatchet, firewood & hollow mossy log
+      acc.dirtMasks.push({ x: cx, row, rx: 52, ry: 40 });
+      if (HATCHET_STUMP_IDS.length > 0 && rng.chance(0.24)) {
+        pushProp(acc, rng.pick(HATCHET_STUMP_IDS), cx - side * 16, row - 8, undefined, undefined, true);
+      }
+      if (FIREWOOD_IDS.length > 0) {
+        pushProp(acc, rng.pick(FIREWOOD_IDS), cx + side * 26, row + 14, undefined, undefined, true);
+      }
+      if (HOLLOW_LOG_IDS.length > 0) {
+        pushProp(acc, rng.pick(HOLLOW_LOG_IDS), cx + side * 18, row - 46, undefined, undefined, true);
+      }
+      return;
     }
-    for (let i = 0; i < 4 && FLOWER_IDS.length > 0; i++) {
-      pushProp(acc, rng.pick(FLOWER_IDS), cx + rng.range(-46, 46), row + rng.range(-32, 42));
+    if (variant === 1 && STONE_CAIRN_IDS.length > 0) {
+      // Mossy forest shrine / cairn + boulders & wildflowers
+      pushProp(acc, rng.pick(STONE_CAIRN_IDS), cx, row - 10, undefined, undefined, true);
+      if (BOULDER_IDS.length > 0) {
+        pushProp(acc, rng.pick(BOULDER_IDS), cx + side * 44, row + 18, undefined, undefined, true);
+      }
+      for (let i = 0; i < 3 && FLOWER_IDS.length > 0; i++) {
+        pushProp(acc, rng.pick(FLOWER_IDS), cx + rng.range(-42, 42), row + rng.range(-30, 36));
+      }
+      return;
     }
-    for (let i = 0; i < 2 && YELLOW_DRY_GRASS_PROP_LIST.length > 0; i++) {
-      pushProp(acc, rng.pick(YELLOW_DRY_GRASS_PROP_LIST), cx - side * rng.range(18, 46), row + rng.range(-28, 32));
+    if (variant === 2 && FOREST_TOTEM_IDS.length > 0) {
+      // Predator territory marker: hunter snare / bone totem + hollow mossy log & bushes
+      pushProp(acc, rng.pick(FOREST_TOTEM_IDS), cx - side * 14, row - 8, undefined, undefined, true);
+      if (HOLLOW_LOG_IDS.length > 0) {
+        pushProp(acc, rng.pick(HOLLOW_LOG_IDS), cx + side * 34, row + 24, undefined, undefined, true);
+      }
+      if (BUSH_IDS.length > 0) {
+        pushProp(acc, rng.pick(BUSH_IDS), cx - side * 42, row + 22, undefined, undefined, true);
+      }
+      return;
     }
+    if (variant === 3 && WAYSTONE_IDS.length > 0) {
+      // Ancient mossy forest waystone + hollow log & shade tree
+      pushProp(acc, rng.pick(WAYSTONE_IDS), cx - side * 16, row - 6, undefined, undefined, true);
+      if (HOLLOW_LOG_IDS.length > 0) {
+        pushProp(acc, rng.pick(HOLLOW_LOG_IDS), cx + side * 38, row + 24, undefined, undefined, true);
+      }
+      pushProp(acc, pickBiomeTree(rng, biome), cx + side * 52, row - 34, undefined, undefined, true);
+      return;
+    }
+  }
+
+  // Fallback: lone shade tree + wildflower & golden dry-grass pocket
+  const treeId = pickBiomeTree(rng, biome);
+  pushProp(acc, treeId, cx + side * 18, row - 14, undefined, undefined, true);
+  if (BUSH_IDS.length > 0) {
+    pushProp(acc, rng.pick(BUSH_IDS), cx - side * 26, row + 16, undefined, undefined, true);
+  }
+  for (let i = 0; i < 4 && FLOWER_IDS.length > 0; i++) {
+    pushProp(acc, rng.pick(FLOWER_IDS), cx + rng.range(-46, 46), row + rng.range(-32, 42));
+  }
+  for (let i = 0; i < 2 && YELLOW_DRY_GRASS_PROP_LIST.length > 0; i++) {
+    pushProp(acc, rng.pick(YELLOW_DRY_GRASS_PROP_LIST), cx - side * rng.range(18, 46), row + rng.range(-28, 32));
   }
 }

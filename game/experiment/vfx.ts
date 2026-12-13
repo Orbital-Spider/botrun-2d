@@ -1328,10 +1328,11 @@ export function createVfxSystem(state: RunState) {
 
     if (ab.kind === "slam") {
       const rad = ab.aoeRadius ?? 48;
-      spawnWeaponSwoosh(hx, hz, tx, tz, false, 52, "#ffbe55");
+      const slamScale = Math.min(1.85, rad / 48);
+      spawnWeaponSwoosh(hx, hz, tx, tz, false, Math.round(52 * slamScale), "#ffbe55");
       spawnAbilityRing(hx, hz, 16, rad * 2.25, 0.34, "#ff9d2e", 2.4, 0, 0.98, 1.3);
       spawnAbilityRing(hx, hz, 10, rad * 1.75, 0.28, "#fff2a6", -3.2, 0.045, 0.92, 1.7);
-      spawnFlashCard(hx, hy + 1.5, hz, 44, 0.32, "#ffaa33", 1.55, 0, 1.6, true);
+      spawnFlashCard(hx, hy + 1.5, hz, Math.round(44 * slamScale), 0.32, "#ffaa33", 1.55, 0, 1.6, true);
       spawnFlashCard((hx + tx) * 0.5, hy + 16, (hz + tz) * 0.5, 34, 0.24, "#fff4b8", 1.25, Math.PI / 8, -2.6);
       spawnBurst(hx, hz, new Color4(1, 0.72, 0.2, 1), 30, rad * 0.65, new Color4(1, 0.96, 0.65, 1));
       spawnBurst(hx, hz, new Color4(0.58, 0.36, 0.16, 0.95), 18, rad * 0.5, new Color4(0.95, 0.45, 0.12, 0.95));
@@ -1406,13 +1407,14 @@ export function createVfxSystem(state: RunState) {
     }
 
     if (ab.kind === "volley") {
+      const wScale = (ab.aoeWidth ?? 14) / 14;
       const dx = tx - hx;
       const dz = tz - hz;
       const len = Math.max(1, Math.hypot(dx, dz));
       const nx = dx / len;
       const nz = dz / len;
       const screenAng = Math.atan2(-dz * Math.SQRT1_2, dx);
-      spawnFlashCard(hx + nx * 10, hy + 17, hz + nz * 10, 22, 0.16, "#8ef4ff", 1.25, screenAng, 2.5);
+      spawnFlashCard(hx + nx * 10, hy + 17, hz + nz * 10, Math.round(22 * (0.7 + 0.3 * wScale)), 0.16, "#8ef4ff", 1.25, screenAng, 2.5);
       spawnAbilityStreak({
         x0: hx + nx * 8,
         y0: hy + 16,
@@ -1421,7 +1423,7 @@ export function createVfxSystem(state: RunState) {
         y1: ty + 16,
         z1: tz + nz * 38,
         length: 54,
-        thickness: 12,
+        thickness: 12 * wScale,
         angleZ: screenAng,
         flat: true,
         dur: 0.17,
@@ -1436,16 +1438,16 @@ export function createVfxSystem(state: RunState) {
         y1: ty + 17,
         z1: tz + nz * 42,
         length: 44,
-        thickness: 5.5,
+        thickness: 5.5 * wScale,
         angleZ: screenAng,
         flat: true,
         dur: 0.16,
         colorHex: "#ffffff",
         growLength: 0.15,
       });
-      spawnFlashCard(tx, ty + 18, tz, 34, 0.24, "#ffffff", 1.35, screenAng, 3.2, false, 0.05);
-      spawnFlashCard(tx + nx * 10, ty + 18, tz + nz * 10, 42, 0.28, gsTriggered ? "#ffd54a" : "#5ce6ff", 1.4, screenAng + 0.4, -2.4, false, 0.05);
-      spawnAbilityRing(tx, tz, 10, 44, 0.28, gsTriggered ? "#ffd95e" : "#6ceaff", 4, 0.05, 0.92, 1.5);
+      spawnFlashCard(tx, ty + 18, tz, Math.round(34 * (0.7 + 0.3 * wScale)), 0.24, "#ffffff", 1.35, screenAng, 3.2, false, 0.05);
+      spawnFlashCard(tx + nx * 10, ty + 18, tz + nz * 10, Math.round(42 * (0.7 + 0.3 * wScale)), 0.28, gsTriggered ? "#ffd54a" : "#5ce6ff", 1.4, screenAng + 0.4, -2.4, false, 0.05);
+      spawnAbilityRing(tx, tz, 10, Math.round(44 * Math.min(1.85, wScale)), 0.28, gsTriggered ? "#ffd95e" : "#6ceaff", 4, 0.05, 0.92, 1.5);
       if (gsTriggered) spawnGoldShotImpactVfx(tx, tz);
       else spawnBurst(tx + nx * 12, tz + nz * 12, new Color4(0.48, 0.92, 1, 1), 24, 18, new Color4(1, 1, 1, 1));
       state.shakeMag = Math.max(state.shakeMag, gsTriggered ? 3.5 : 2.4);

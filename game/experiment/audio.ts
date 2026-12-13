@@ -1242,54 +1242,87 @@ class AudioEngine {
     }
   }
 
-  /** Workbench physical crafting tap: wood shave/knock (shaft), feather/cord cinch (fletching), flint/smith seat (tip), wood slip (miss). */
-  playCraftTap(quality: "perfect" | "good" | "miss", part: string) {
+  /**
+   * Workbench crafting tap — exactly ONE consistent, recognizable sound per tap quality level:
+   * - `miss`: single dull slip (`craft-miss-1.wav`)
+   * - `good`: single steady solid timber knock (`craft-wood-1.wav`, fixed rate)
+   * - `perfect` (top tier): single crisp forged-strike (`craft-tip-1.wav`) layered with an exciting ascending golden harmonic shimmer
+   */
+  playCraftTap(quality: "perfect" | "good" | "miss", _part: string) {
     if (this.muted || this.backgrounded || document.hidden) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.master) return;
     if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
 
-    if (quality === "miss") {
-      this.play("craft_miss", 0.95);
-      return;
-    }
-
-    const sfxName: SfxName =
-      part === "tip" ? "craft_tip" : part === "shaft" ? "craft_wood" : "craft_fletch";
-    const spec = SFX_FILES[sfxName];
-    const cached = this.selectVariantBuffer(sfxName);
-    const rate = quality === "perfect" ? 1.05 : 0.97;
-    const volScale = quality === "perfect" ? 1.05 : 0.85;
+    const url =
+      quality === "miss"
+        ? SFX_FILES.craft_miss.urls[0]
+        : quality === "good"
+          ? SFX_FILES.craft_wood.urls[0]
+          : SFX_FILES.craft_tip.urls[0];
+    const rate = quality === "perfect" ? 1.14 : 1.0;
+    const vol = quality === "perfect" ? 0.64 : quality === "good" ? 0.52 : 0.48;
+    const cached = this.buffers.get(url);
 
     if (cached) {
       const src = ctx.createBufferSource();
       src.buffer = cached;
-      const jitter = (Math.random() * 2 - 1) * (spec.jitter ?? 0.03);
-      src.playbackRate.value = Math.max(0.75, rate + jitter);
+      src.playbackRate.value = rate;
       const gain = ctx.createGain();
-      gain.gain.value = Math.max(0, Math.min(1, spec.volume * volScale));
+      gain.gain.value = vol;
       src.connect(gain);
       gain.connect(this.master);
       src.start();
     } else {
-      this.play(sfxName, volScale);
+      void this.loadBuffer(url).then(buf => {
+        if (!buf || this.muted || this.backgrounded || document.hidden || !this.master) return;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.playbackRate.value = rate;
+        const gain = ctx.createGain();
+        gain.gain.value = vol;
+        src.connect(gain);
+        gain.connect(this.master);
+        src.start();
+      });
     }
 
-    // Add a subtle tactile timber-workbench thud on Perfect taps (physical weight, zero musical bell chime).
+    // Exciting top-tier Perfect signature: crisp forged impact punch + ascending golden harmonic chime shimmer.
     if (quality === "perfect") {
       const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = "triangle";
-      osc.frequency.setValueAtTime(148, now);
-      osc.frequency.exponentialRampToValueAtTime(76, now + 0.075);
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(0.18, now + 0.005);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
-      osc.connect(g);
-      g.connect(this.master);
-      osc.start(now);
-      osc.stop(now + 0.095);
+      // 1) Tactile low-mid anvil/workbench punch
+      const punch = ctx.createOscillator();
+      const punchG = ctx.createGain();
+      punch.type = "triangle";
+      punch.frequency.setValueAtTime(190, now);
+      punch.frequency.exponentialRampToValueAtTime(92, now + 0.065);
+      punchG.gain.setValueAtTime(0.0001, now);
+      punchG.gain.linearRampToValueAtTime(0.16, now + 0.004);
+      punchG.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+      punch.connect(punchG);
+      punchG.connect(this.master);
+      punch.start(now);
+      punch.stop(now + 0.085);
+
+      // 2) Bright ascending golden fifth + octave sparkle (D5 -> A5 + A6 harmonic)
+      const notes: readonly [number, number, number, number][] = [
+        [587.33, 0.0, 0.14, 0.13],
+        [880.0, 0.042, 0.19, 0.14],
+        [1760.0, 0.055, 0.16, 0.06],
+      ];
+      for (const [freq, delay, dur, peak] of notes) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = freq > 1000 ? "sine" : "triangle";
+        osc.frequency.setValueAtTime(freq, now + delay);
+        g.gain.setValueAtTime(0.0001, now + delay);
+        g.gain.linearRampToValueAtTime(peak, now + delay + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
+        osc.connect(g);
+        g.connect(this.master);
+        osc.start(now + delay);
+        osc.stop(now + delay + dur + 0.015);
+      }
     }
   }
 

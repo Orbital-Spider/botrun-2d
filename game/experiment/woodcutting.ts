@@ -1,6 +1,6 @@
 import { sfx } from "./audio";
 import { STRINGS } from "./data/strings";
-import { ITEMS, type EquippedMap } from "./equipment";
+import { getAxeWoodcuttingTier, type EquippedMap } from "./equipment";
 import type { HarvestNodeView } from "./world";
 
 export type ChopQuality = "clean" | "good";
@@ -103,10 +103,8 @@ export interface WoodcuttingUI {
 function getEquippedAxeStar(equipped: EquippedMap): number | null {
   let best: number | null = null;
   for (const id of [equipped.weapon1, equipped.weapon2]) {
-    if (id && id.startsWith("weapon-axe-") && ITEMS[id]) {
-      const st = ITEMS[id].star;
-      if (best === null || st > best) best = st;
-    }
+    const st = getAxeWoodcuttingTier(id);
+    if (st !== null && (best === null || st > best)) best = st;
   }
   return best;
 }
@@ -303,7 +301,7 @@ export function createWoodcuttingUI(opts: {
     const axeStar = resolveAxeStar();
     axePillEl.hidden = axeStar === null;
     if (axeStar !== null) {
-      axePillEl.textContent = axeStar > 0 ? `${axeStar}★ AXE +BONUS` : "AXE";
+      axePillEl.textContent = axeStar > 0 ? `${axeStar}★ AXE +BONUS` : axeStar === 0 ? "AXE +BONUS" : "HATCHET";
     }
     countEl.textContent = `${Math.min(barsDone, barsNeeded)}/${barsNeeded}`;
 
@@ -669,7 +667,7 @@ export function createWoodcuttingUI(opts: {
         wood += 1;
         scraps += 1;
       }
-      if (axeStar !== null) {
+      if (axeStar !== null && axeStar >= 0) {
         wood += 1 + (axeStar >= 2 ? 1 : 0);
         scraps += 1 + (axeStar >= 2 ? 1 : 0);
       }

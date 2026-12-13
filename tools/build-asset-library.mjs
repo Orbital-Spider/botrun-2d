@@ -54,17 +54,20 @@ for (const c of readJson(path.join(game, "woodland.json"), {}).chests || []) nam
 const uuidRe = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-(.+))?\.png$/;
 const objects = new Map();
 for (const rel of pngs.filter(p => p.startsWith("meadow/woodland/"))) {
-  const m = path.basename(rel).match(uuidRe);
-  if (!m) continue;
+  const base = path.basename(rel);
+  const m = base.match(uuidRe);
+  const namedId = !m ? path.basename(rel, ".png") : null;
+  if (!m && (!namedId || !names.has(namedId))) continue;
   claimed.add(rel);
-  const g = objects.get(m[1]) || { base: null, ambient: [], dirs: {} };
-  const suffix = m[2];
+  const objId = m ? m[1] : namedId;
+  const g = objects.get(objId) || { base: null, ambient: [], dirs: {} };
+  const suffix = m ? m[2] : null;
   if (!suffix) g.base = rel;
   else if (suffix === "ambient") g.ambientStill = rel;
   else if (/^ambient-\d+$/.test(suffix)) g.ambient[+suffix.split("-")[1]] = rel;
   else if (DIRS.includes(suffix)) g.dirs[suffix] = rel;
   else g.other = rel;
-  objects.set(m[1], g);
+  objects.set(objId, g);
 }
 for (const [id, g] of objects) {
   const meta = names.get(id);
