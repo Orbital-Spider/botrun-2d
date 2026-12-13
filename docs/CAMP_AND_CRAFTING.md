@@ -77,18 +77,22 @@ Read this file when working on camp rest, fire lighting, the Improvised Lantern,
     - **Yellow / Dry Grass Tufts only** → `Dry Grass` kindling (green grass tufts & wildflowers excluded).
     - **Camp / Roadside Firewood Stacks** → `1–3 Firewood` (visibly depletes stack).
     - **Small Loose Stones (`32×32` clusters only)** → `Stone` (feeds `1★` Stone-Tipped Arrows; `48px`/`64px` boulders are non-gatherable and reserved for Slice 8 Ore Mining).
-- **Roadside Altars / Mossy Stone Shrines (`stone_cairn`, `3.0s` Prayer Channel):**
+- **Roadside Altars / Mossy Stone Shrines (`stone_cairn`, Escalating Holy-Sign Prayer Mini-Game, `#pray-pop`):**
   - Approaching an unused Altar/Shrine (`≤ 175px`) displays a prioritized round praying-hands gathering pop-up.
-  - Tapping walks the Bot before the altar and channels a **`3.0s` uninterrupted prayer** (golden motes + ring progress; combat or moving away cancels cleanly without consuming the altar).
-  - Completing prayer consumes the altar's charge (shrine stays standing intact) and grants `1` random **10-minute (`600s`) Prayer Blessing**:
-    - **Blessing of Iron (`prayer_ward`):** `+15% Max HP`, `+2.0 HP/s` steady regen, `+10% Block Chance`.
-    - **Blessing of Fortune (`prayer_fortune`):** `+6 LCK` (Crit, Drop & Rare Find) and `+25% Bonus Gold & XP`.
-    - **Blessing of Zeal (`prayer_zeal`):** `+4 PWR`, `+4 ENR`, and `+12% Attack & Cast Speed`.
+  - **Buff cap (`max 3`) & escalating difficulty:** Players can hold up to **all `3` distinct Shrine Blessings** (never past `3`; each success rolls only from unowned blessings, and altars block with `"All 3 Shrine Blessings Active"` once all `3` are active). Each active prayer buff makes subsequent altar rituals harder:
+    - *`0` active buffs (Standard):* `3` bold holy signs (`3.0s` each), forgiving stroke corridor, `15% Max HP` smite backlash on fail.
+    - *`1` active buff (`HARD`):* `4` signs (`2.35s` each), tighter stroke precision, adds **Sacred Seal (`◇`)**, `20% Max HP` smite backlash on fail.
+    - *`2` active buffs (`TRIAL`):* `5` signs (`1.85s` each), strict stroke precision, adds **High Cross (`‡`)**, `25% Max HP` smite backlash on fail.
+  - **Strict fail rule:** Missing a sign's window or breaking a stroke fails immediately, consuming the altar and striking the Bot with non-lethal divine smite damage (Gold Shot hit SFX + impact VFX). Combat interruption closes cleanly.
+  - Completing all signs consumes the altar's charge (shrine stays standing intact) and grants `1` unowned **10-minute (`600s`) Prayer Blessing**, each with its own **heavenly Diablo-2-style shrine SFX and distinct 3D blessing VFX**:
+    - **Blessing of Iron (`prayer_ward`):** `+15% Max HP`, `+2.0 HP/s` steady regen, `+10% Block Chance` (cathedral bell + steel-cyan sanctuary rings & 4 rising ward pillars).
+    - **Blessing of Fortune (`prayer_fortune`):** `+6 LCK` (Crit, Drop & Rare Find) and `+25% Bonus Gold & XP` (celestial harp/coin chime + golden halo rings & treasure star fountain).
+    - **Blessing of Zeal (`prayer_zeal`):** `+4 PWR`, `+4 ENR`, and `+12% Attack & Cast Speed` (sacred flame brass swell + fiery whirlwind vortex & blazing pillar).
 - **Axe-gated Tree Woodcutting ("Slash-the-Notch", `#chop-pop`):**
   - Trees spawn axe pop-ups **only when owning an Axe or Woodcutter's Hatchet** (equipped or in Bag).
   - **Chopping Stump w/ Embedded Hatchet** (`48×48`, **rare** spawn in roadside camps `12%`, hidden off-road camps `24%`, abandoned camps `15%`, and woodcutter clearings `~22–24%`) spawns a prioritized round single-tap gathering pop-up to pull the **Woodcutter's Hatchet** (`weapon-hatchet`): a **no-star** (no `0★` badge or star text anywhere) improvised `1H` utility weapon (`+2 PWR`, better than unarmed but weaker than `0★` gear; unlocks Tree Chopping at baseline yield while `0★–3★` combat Axes keep their `+1/+2` bonus wood/scraps).
   - Tapping walks the Bot to the trunk and opens `#chop-pop` (`8 / 12 / 18` chop bars by tree size).
   - Uses `2×`-thick target cut-lines (`30px` corridor, `5.2px` centerline, `±3°` angle variation) and a `1.65s` rhythmic beat gauge: **quick swipe → `0.36s` hold at the end ring**.
   - Repeats strikes on one side and switches sides at most **`1 / 2 / 3` times** (`8 / 12 / 18`-bar trees).
-  - Feedback: **Green** (`+2` clean), **White** (`+1` half-good), **Red** (`-1` chop bar Miss penalty) → 3D tree topple + `34×34` loot chips (`Firewood` + `Wood Scraps`, Axe bonus yield).
+  - Feedback: **Green** (`+2` clean), **White** (`+1` half-good), **Red** (`-1` chop bar Miss penalty) with recorded `wood_chop` (`3` variants) axe-into-timber SFX + `tree_fall` (`2` variants) timber-crash SFX → 3D tree topple + `34×34` loot chips (`Firewood` + `Wood Scraps`, Axe bonus yield).
 - **Ore Veins `[Slice 8]`:** Large outcrops/veins will open the **"Peck-the-Vein"** mining minigame (`mining.ts`) for Iron, Bronze, and rare ores.

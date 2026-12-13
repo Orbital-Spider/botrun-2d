@@ -14,8 +14,15 @@ export type SfxName =
   | "level_holy"
   | "level_choir"
   | "level_thunder"
+  | "shrine_ward"
+  | "shrine_fortune"
+  | "shrine_zeal"
+  | "prayer_sign"
   | "player_death"
+  | "human_death"
   | "grace_revive"
+  | "wood_chop"
+  | "tree_fall"
   | "weapon_swoosh"
   | "unarmed_swing"
   | "hit_club"
@@ -96,8 +103,29 @@ const SFX_FILES: Record<SfxName, SfxSpec> = {
   level_holy: { urls: ["./audio/level-holy.wav"], volume: 0.07, jitter: 0.02, bassBoost: 1 },
   level_choir: { urls: ["./audio/level-choir.wav"], volume: 0.52, jitter: 0.01 },
   level_thunder: { urls: ["./audio/level-thunder.wav"], volume: 0.78, jitter: 0.05, bassBoost: 4, lowpassHz: 480 },
+  shrine_ward: { urls: ["./audio/shrine-ward.wav"], volume: 0.84, jitter: 0.01 },
+  shrine_fortune: { urls: ["./audio/shrine-fortune.wav"], volume: 0.84, jitter: 0.01 },
+  shrine_zeal: { urls: ["./audio/shrine-zeal.wav"], volume: 0.84, jitter: 0.01 },
+  prayer_sign: { urls: ["./audio/prayer-sign.wav"], volume: 0.62, jitter: 0.04 },
   player_death: { urls: ["./audio/player-death.wav"], volume: 0.85, jitter: 0.01 },
+  human_death: {
+    urls: ["./audio/human-death-1.wav", "./audio/human-death-2.wav", "./audio/human-death-3.wav"],
+    volume: 0.56,
+    jitter: 0.05,
+    combatBus: true,
+  },
   grace_revive: { urls: ["./audio/grace-revive.wav"], volume: 0.85, jitter: 0.01 },
+  wood_chop: {
+    urls: ["./audio/wood-chop-1.wav", "./audio/wood-chop-2.wav", "./audio/wood-chop-3.wav"],
+    volume: 0.74,
+    jitter: 0.08,
+  },
+  tree_fall: {
+    urls: ["./audio/tree-fall-1.wav", "./audio/tree-fall-2.wav"],
+    volume: 0.78,
+    jitter: 0.05,
+    bassBoost: 3.0,
+  },
   weapon_swoosh: {
     urls: ["./audio/weapon-swoosh.wav", "./audio/weapon-swoosh-2.wav", "./audio/weapon-swoosh-3.wav"],
     volume: 0.27,
@@ -730,6 +758,10 @@ class AudioEngine {
         "beast_spider_hurt",
         "slime_splat",
         "wolf_death",
+        "human_death",
+        "wood_chop",
+        "tree_fall",
+        "prayer_sign",
         "special_slam",
         "goldshot_hit",
         "chest_open",
@@ -1414,15 +1446,13 @@ class AudioEngine {
       tone(112, 76, 0.15, 0.02, "triangle", 0.12);
       return;
     }
-    // Woody trunk impact transient
-    tone(220, 96, 0.11, 0, "triangle", quality === "clean" ? 0.24 : 0.17);
     if (quality === "clean") {
-      // Escalating harmonic precision reward chime as player chains +2 cuts
+      // Escalating harmonic precision reward chime layered cleanly over the recorded axe wood_chop sample
       const notes = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
       const root = notes[Math.min(notes.length - 1, Math.max(0, streak))];
-      tone(root, root, 0.16, 0.02, "triangle", 0.22);
-      tone(root * 1.5, root * 1.5, 0.24, 0.07, "sine", 0.18);
-      tone(root * 2, root * 2, 0.28, 0.11, "sine", 0.11);
+      tone(root, root, 0.16, 0.02, "triangle", 0.18);
+      tone(root * 1.5, root * 1.5, 0.24, 0.07, "sine", 0.15);
+      tone(root * 2, root * 2, 0.28, 0.11, "sine", 0.09);
     }
   }
 

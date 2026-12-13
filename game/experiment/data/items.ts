@@ -655,6 +655,7 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
     const art = pickDiscoverableArtifact(ctx);
     if (art && Math.random() < 0.02 * luckMult) items.push(art);
     if (Math.random() < 0.018 * luckMult) items.push("loot-grace-feather");
+    if (Math.random() < 0.16 * luckMult) items.push(...Array<string>(3 + Math.floor(Math.random() * 3)).fill("loot-gold-shot"));
     return { items, gold };
   }
   if (chest.tier === "pack-0") {
@@ -697,6 +698,7 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
     const art = pickDiscoverableArtifact(ctx);
     if (art && Math.random() < 0.04 * luckMult) items.push(art);
     if (Math.random() < 0.035 * luckMult) items.push("loot-grace-feather");
+    if (Math.random() < 0.28 * luckMult) items.push(...Array<string>(4 + Math.floor(Math.random() * 4)).fill("loot-gold-shot"));
     return { items, gold };
   }
   if (r < 0.38) { items = [clothId(2), Math.random() < 0.4 ? weaponId(2) : clothId(2)]; gold = 6; }
@@ -707,6 +709,7 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
   const art = pickDiscoverableArtifact(ctx);
   if (art && Math.random() < 0.28 * luckMult) items.push(art);
   if (Math.random() < 0.22 * luckMult) items.push("loot-grace-feather");
+  if (Math.random() < 0.45 * luckMult) items.push(...Array<string>(6 + Math.floor(Math.random() * 5)).fill("loot-gold-shot"));
   return { items, gold };
 }
 

@@ -71,6 +71,7 @@ import {
 import { createEmptyAllocation } from "./stats";
 import { createVfxSystem } from "./vfx";
 import { createWeatherSystem } from "./weather";
+import { createPrayerUI } from "./prayer";
 import { createWoodcuttingUI } from "./woodcutting";
 import {
   type HarvestKind,
@@ -94,6 +95,7 @@ import {
   mountProceduralChunk,
   randomizeCampfires,
   rebaseWorldZ,
+  rechargeHarvestNode,
   resetChunkHarvestNodes,
   resetProceduralWorldOrigin,
   resize,
@@ -101,6 +103,7 @@ import {
   scene,
   setActiveCrossroadLaneForRoad,
   setupWorld,
+  spawnDevAltarNear,
   stepResolution,
   sunShadows,
   terrains,
@@ -544,6 +547,7 @@ async function play() {
       state.pendingLocationCue = null;
       hud.hideLocationReveal();
       woodcutting.close();
+      prayer.close();
       cancelGathering();
       camp.closeAllPopupsForce();
       inventory.close();
@@ -594,8 +598,8 @@ async function play() {
       hero.dir = face(node.x - hero.x, node.z - hero.z);
       hero.action = "attack1";
       hero.start = state.time;
-      sfx.play("weapon_swoosh", 0.9);
-      sfx.play(playerHasAxe() ? "hit_blade" : "hit_club", quality === "clean" ? 0.95 : 0.72);
+      sfx.play("weapon_swoosh", 0.52);
+      sfx.play("wood_chop", quality === "clean" ? 1.0 : 0.76);
       vfx.spawnBurst(
         node.x,
         node.z,
@@ -608,8 +612,7 @@ async function play() {
     },
     onFelled: (node, fallDir, firewoodQty, scrapsQty) => {
       toppleTreeNode(node.ref, fallDir);
-      sfx.play("special_slam", 0.75);
-      sfx.play("equip_gear", 0.8);
+      sfx.play("tree_fall", 0.95);
       state.shakeMag = Math.max(state.shakeMag, 2.8);
       const crownOffsetX = fallDir * Math.min(68, node.size * 0.26);
       vfx.spawnBurst(
@@ -633,12 +636,95 @@ async function play() {
     },
   });
 
+  const getUnownedPrayerBuffs = (): ("prayer_ward" | "prayer_fortune" | "prayer_zeal")[] =>
+    (PRAYER_BUFF_IDS as readonly ("prayer_ward" | "prayer_fortune" | "prayer_zeal")[]).filter(
+      id => !hasBuff(state, id)
+    );
+  const getActivePrayerBuffCount = (): number => PRAYER_BUFF_IDS.length - getUnownedPrayerBuffs().length;
+
+  const scheduleDevAltarRespawn = (ref: HarvestNodeKey) => {
+    if (state.mode !== "dev") return;
+    window.setTimeout(() => {
+      if (state.mode !== "dev") return;
+      const recharged = rechargeHarvestNode(ref);
+      if (recharged) {
+        nextGatherScanAt = 0;
+        vfx.spawnBurst(
+          recharged.x,
+          recharged.z,
+          new Color4(1.0, 0.88, 0.42, 1),
+          12,
+          14,
+          new Color4(1.0, 0.98, 0.85, 1),
+          true
+        );
+      }
+    }, 1000);
+  };
+
+  const prayer = createPrayerUI({
+    host: viewport,
+    isNodeAlive: ref => Boolean(getHarvestNode(ref)),
+    onLayout: () => {
+      hud.syncHudOffset();
+      hud.syncSmartUI();
+    },
+    onSignComplete: (node, signIdx) => {
+      hero.dir = face(node.x - hero.x, node.z - hero.z);
+      vfx.triggerShrineSignVfx(node.x, node.z, hero.x, hero.z, signIdx);
+    },
+    onSuccess: node => {
+      const missing = getUnownedPrayerBuffs();
+      if (missing.length === 0) {
+        hud.showToast(tm.gold("All 3 Shrine Blessings Active"), 1.8);
+        return;
+      }
+      const after = depleteHarvestNode(node.ref, 1);
+      nextGatherScanAt = 0;
+      if (!after) return;
+      hero.dir = face(node.x - hero.x, node.z - hero.z);
+      const pickedId = missing[Math.floor(Math.random() * missing.length)];
+      const def = BUFF_DEFS[pickedId];
+      applyBuff(state, pickedId, PRAYER_BUFF_DURATION_SEC);
+      recalcHeroCaps(state, true);
+      const shrineSfx =
+        pickedId === "prayer_ward"
+          ? "shrine_ward"
+          : pickedId === "prayer_fortune"
+            ? "shrine_fortune"
+            : "shrine_zeal";
+      sfx.play(shrineSfx, 0.96);
+      vfx.triggerShrineBlessingVfx(node.x, node.z, hero.x, hero.z, pickedId);
+      const ownedNow = getActivePrayerBuffCount();
+      hud.showToast(`${tm.gold(def.title)} ${tm.sep} ${tm.sp(`10m (${ownedNow}/3)`)}`, 2.8, def.icon);
+      hud.updateRunHud();
+      if (inventory.isOpen()) inventory.refresh();
+      scheduleDevAltarRespawn(node.ref);
+    },
+    onFail: (node, reason) => {
+      depleteHarvestNode(node.ref, 1);
+      nextGatherScanAt = 0;
+      const activeCount = getActivePrayerBuffCount();
+      const pct = activeCount >= 2 ? 0.25 : activeCount === 1 ? 0.2 : 0.15;
+      const dmg = Math.max(6, Math.round(hero.maxHp * pct));
+      hero.hp = Math.max(1, hero.hp - dmg);
+      sfx.play("goldshot_hit", 0.95);
+      vfx.spawnGoldShotImpactVfx(hero.x, hero.z);
+      vfx.triggerShrineFailVfx(node.x, node.z);
+      vfx.spawnFloatingText(hero.x, 42, hero.z, `-${dmg}`, "hurt", hero, dmg);
+      state.shakeMag = Math.max(state.shakeMag, 2.8);
+      const detail = reason === "missed" ? "Sign Missed" : "Sign Broken";
+      hud.showToast(`${tm.cost("Prayer Failed")} ${tm.sep} ${detail} ${tm.cost(`(-${dmg} HP)`)}`, 2.4);
+      hud.updateRunHud();
+      scheduleDevAltarRespawn(node.ref);
+    },
+  });
+
   type PendingGather = {
     ref: HarvestNodeKey;
     kind: HarvestKind;
     channelProgress: number;
     channeling: boolean;
-    nextSparkAt?: number;
   };
   let pendingGather: PendingGather | null = null;
   let steerCampTarget: ReturnType<typeof camp.findCampfireNear> = null;
@@ -688,11 +774,11 @@ async function play() {
       title: "Tap to pull Woodcutter's Hatchet",
     },
     shrine: {
-      dur: 3.0,
+      dur: 0,
       icon: () => "./hud/gather-pray.png",
       col: "#ffe078",
       liftPx: 32,
-      title: "Tap to pray at Altar (3s)",
+      title: "Tap to pray at Altar",
     },
   };
 
@@ -700,14 +786,10 @@ async function play() {
   let nextGatherScanAt = 0;
   let lastScanHadAxe = false;
 
-  function cancelGathering(reasonToast?: string) {
-    const wasPraying = Boolean(pendingGather?.kind === "shrine" && pendingGather.channeling);
+  function cancelGathering() {
     pendingGather = null;
     nextGatherScanAt = 0;
     hud.syncGatherPops([]);
-    if (wasPraying && reasonToast) {
-      hud.showToast(reasonToast, 1.35);
-    }
   }
 
   function hasActiveHostileThreat(): boolean {
@@ -760,10 +842,15 @@ async function play() {
   }
 
   hud.bindGatherPopTap((chunkId, localNodeIdx) => {
-    if (state.paused || inventory.isOpen() || woodcutting.isOpen() || hud.isRunOver() || !hero.hp) return;
+    if (state.paused || inventory.isOpen() || woodcutting.isOpen() || prayer.isOpen() || hud.isRunOver() || !hero.hp) return;
     const node = getHarvestNode({ chunkId, localNodeIdx });
     if (!node) return;
     if (node.kind === "tree" && !playerHasAxe()) return;
+    if (node.kind === "shrine" && getActivePrayerBuffCount() >= PRAYER_BUFF_IDS.length) {
+      sfx.play("ui_click", 0.45);
+      hud.showToast(tm.gold("All 3 Shrine Blessings Active"), 1.6);
+      return;
+    }
     if (hasActiveHostileThreat()) {
       sfx.play("ui_click", 0.45);
       hud.showToast(STRINGS.gather.inCombat, 1.4);
@@ -870,39 +957,30 @@ async function play() {
       }
       return;
     }
-    if (node.kind === "shrine") {
-      const pickedId = PRAYER_BUFF_IDS[Math.floor(Math.random() * PRAYER_BUFF_IDS.length)];
-      const def = BUFF_DEFS[pickedId];
-      applyBuff(state, pickedId, PRAYER_BUFF_DURATION_SEC);
-      recalcHeroCaps(state, true);
-      sfx.play("combine_upgrade", 0.85);
-      vfx.spawnBurst(
-        node.x,
-        node.z,
-        new Color4(1.0, 0.9, 0.45, 1),
-        24,
-        20,
-        new Color4(1.0, 0.98, 0.84, 1)
-      );
-      vfx.spawnBurst(
-        hero.x,
-        hero.z,
-        new Color4(1.0, 0.86, 0.36, 1),
-        18,
-        16,
-        new Color4(1.0, 0.98, 0.88, 1)
-      );
-      hud.showToast(
-        `${tm.gold(def.title)} ${tm.sep} ${tm.sp("10m")}`,
-        2.6,
-        def.icon
-      );
-      hud.updateRunHud();
-      if (inventory.isOpen()) inventory.refresh();
-    }
   }
 
-  hud.bindInteractiveSystems({ inventory, camp, spawner, projectiles });
+  hud.bindInteractiveSystems({
+    inventory,
+    camp,
+    spawner,
+    projectiles,
+    onEnterDevMode: () => {
+      const side = hero.x > worldMaxX - 120 ? -56 : 56;
+      const altar = spawnDevAltarNear(hero.x + side, hero.z + 26);
+      if (altar) {
+        nextGatherScanAt = 0;
+        vfx.spawnBurst(
+          altar.x,
+          altar.z,
+          new Color4(1.0, 0.88, 0.42, 1),
+          18,
+          16,
+          new Color4(1.0, 0.98, 0.85, 1),
+          true
+        );
+      }
+    },
+  });
 
   const CROSSROAD_TOAST_STYLE: Record<BranchKind, { fmt: (v: string) => string; icon: string }> = {
     main: { fmt: tm.gold, icon: "./hud/stat-c-move.png" },
@@ -966,6 +1044,7 @@ async function play() {
     if (isEditorMode) return;
     hud.clearHordeStress();
     woodcutting.close();
+    prayer.close();
     cancelGathering();
     steerCampTarget = null;
     leftCampBlockFire = null;
@@ -1024,6 +1103,7 @@ async function play() {
     state.lanternWarnedNight = false;
     state.tradingWithGoblin = false;
     woodcutting.close();
+    prayer.close();
     cancelGathering();
     steerCampTarget = null;
     leftCampBlockFire = null;
@@ -1105,6 +1185,10 @@ async function play() {
         woodcutting.close();
         return;
       }
+      if (prayer.isOpen()) {
+        prayer.close();
+        return;
+      }
       if (hud.handleEscapeKey()) return;
       if (camp.handleEscapeKey()) return;
       if (inventory.isOpen()) inventory.close();
@@ -1112,6 +1196,7 @@ async function play() {
       e.code === "Space" &&
       !inventory.isOpen() &&
       !woodcutting.isOpen() &&
+      !prayer.isOpen() &&
       !camp.isAnyPopupBlockingSpacebar() &&
       !state.paused &&
       !hud.isRunOver()
@@ -1165,7 +1250,7 @@ async function play() {
   }
 
   function handleCleanCanvasTap(clientX: number, clientY: number, fallbackPt: ReturnType<typeof pickTerrainPoint>) {
-    if (state.paused || inventory.isOpen() || woodcutting.isOpen() || hud.isRunOver() || !hero.hp) return;
+    if (state.paused || inventory.isOpen() || woodcutting.isOpen() || prayer.isOpen() || hud.isRunOver() || !hero.hp) return;
     const p = pickTerrainPoint(clientX, clientY) ?? fallbackPt;
     if (!p) return;
 
@@ -1270,6 +1355,13 @@ async function play() {
       if (!woodcutting.isSwiping()) {
         sfx.play("ui_click", 0.55);
         woodcutting.close();
+      }
+      return;
+    }
+    if (prayer.isOpen()) {
+      if (!prayer.isDrawing()) {
+        sfx.play("ui_click", 0.55);
+        prayer.close();
       }
       return;
     }
@@ -1484,7 +1576,7 @@ async function play() {
       }
 
       // Silent Z-coordinate rebase every ~20,000 units (exact multiple of BUCKET_Z = 512, zero visual jump).
-      if (hero.z >= 20000 && !woodcutting.isOpen()) {
+      if (hero.z >= 20000 && !woodcutting.isOpen() && !prayer.isOpen()) {
         const shiftZ = -Math.floor((hero.z - 6656) / 512) * 512;
         if (shiftZ !== 0) {
           rebaseWorldZ(shiftZ);
@@ -1572,22 +1664,28 @@ async function play() {
     }
     if (invOpen || camp.isAnyPopupBlockingSpacebar()) {
       if (woodcutting.isOpen()) woodcutting.close();
+      if (prayer.isOpen()) prayer.close();
       if (pendingGather) cancelGathering();
     }
     const hostileThreat = !state.paused && hero.hp > 0 ? hasActiveHostileThreat() : false;
     if (!state.paused && dt > 0) {
       if (hostileThreat) {
         if (woodcutting.isOpen()) woodcutting.close();
-        if (pendingGather) cancelGathering("Prayer interrupted!");
+        if (prayer.isOpen()) {
+          prayer.close();
+          hud.showToast("Prayer interrupted!", 1.4);
+        }
+        if (pendingGather) cancelGathering();
       }
       woodcutting.tick(dt);
+      prayer.tick(dt);
     }
     camp.tickCampAndCooking(dt, hud.isRunOver());
 
-    // Advance active single-tap walk-and-gather / tree woodcutting before standard auto-run movement.
+    // Advance active single-tap walk-and-gather / tree woodcutting / altar prayer before standard auto-run movement.
     let gatheringHandledMove = false;
     if (hero.hp > 0 && !state.paused && !heroStunned) {
-      if (woodcutting.isOpen()) {
+      if (woodcutting.isOpen() || prayer.isOpen()) {
         gatheringHandledMove = true;
         heroRunning = false;
       } else if (pendingGather) {
@@ -1609,31 +1707,23 @@ async function play() {
               cancelEatingFood(state);
               sfx.play("ui_click", 0.78);
               woodcutting.openForTree(node, hero.x);
+            } else if (node.kind === "shrine") {
+              pendingGather = null;
+              heroRunning = false;
+              cancelEatingFood(state);
+              const activeCount = getActivePrayerBuffCount();
+              if (activeCount >= PRAYER_BUFF_IDS.length) {
+                sfx.play("ui_click", 0.45);
+                hud.showToast(tm.gold("All 3 Shrine Blessings Active"), 1.6);
+              } else {
+                sfx.play("ui_click", 0.65);
+                prayer.openForAltar(node, activeCount);
+              }
             } else {
               if (!pendingGather.channeling) {
                 pendingGather.channeling = true;
-                if (node.kind === "shrine") {
-                  heroRunning = false;
-                  pendingGather.nextSparkAt = state.time;
-                  sfx.play("ui_click", 0.5);
-                } else {
-                  hero.action = "attack1";
-                  hero.start = state.time;
-                }
-              }
-              if (node.kind === "shrine") {
-                heroRunning = false;
-                if (state.time >= (pendingGather.nextSparkAt ?? 0)) {
-                  pendingGather.nextSparkAt = state.time + 0.36;
-                  vfx.spawnBurst(
-                    node.x,
-                    node.z,
-                    new Color4(1.0, 0.88, 0.42, 1),
-                    6,
-                    12,
-                    new Color4(1.0, 0.98, 0.82, 1)
-                  );
-                }
+                hero.action = "attack1";
+                hero.start = state.time;
               }
               const dur = Math.max(0.16, GATHER_META[node.kind].dur);
               pendingGather.channelProgress += dt / dur;
@@ -1838,6 +1928,7 @@ async function play() {
                 projectiles.clear();
                 spawner.clearDrops();
                 woodcutting.close();
+                prayer.close();
                 cancelGathering();
                 steerCampTarget = null;
                 resetChunkHarvestNodes();
@@ -2016,6 +2107,7 @@ async function play() {
           movedDist > 2.5 ||
           leftCampInPlay ||
           woodcutting.isOpen() ||
+          prayer.isOpen() ||
           camp.isAnyPopupBlockingSpacebar() ||
           pendingGather !== null ||
           state.bowShot !== null ||
@@ -2272,6 +2364,7 @@ async function play() {
       !state.paused &&
       !invOpen &&
       !woodcutting.isOpen() &&
+      !prayer.isOpen() &&
       !camp.isAnyPopupBlockingSpacebar() &&
       !hud.isRunOver() &&
       !hostileThreat
@@ -2363,6 +2456,7 @@ async function play() {
         activePlan &&
         !state.atCamp &&
         !woodcutting.isOpen() &&
+        !prayer.isOpen() &&
         !camp.isAnyPopupBlockingSpacebar() &&
         heroRow <= xr.entryRow + 90 &&
         heroRow >= xr.apexRow - 260

@@ -1754,6 +1754,214 @@ export function createVfxSystem(state: RunState) {
     }
   }
 
+  function triggerShrineSignVfx(altarX: number, altarZ: number, heroX: number, heroZ: number, stepIdx: number) {
+    const ay = height(altarX, altarZ);
+    const hy = height(heroX, heroZ);
+    const scale = 1 + stepIdx * 0.16;
+    spawnAbilityRing(altarX, altarZ, 8, Math.round(34 * scale), 0.42, "#ffe57a", 2.8, 0, 0.85, 1.4);
+    spawnAbilityRing(heroX, heroZ, 8, Math.round(28 * scale), 0.38, "#fff2b2", -2.2, 0.04, 0.72, 1.4);
+    spawnFlashCard(altarX, ay + 24, altarZ, Math.round(22 * scale), 0.32, "#fff3b8", 1.25, stepIdx * 0.6, 2.0);
+    spawnAbilityStreak({
+      x0: altarX,
+      y0: ay + 22,
+      z0: altarZ - 1.5,
+      x1: heroX,
+      y1: hy + 20,
+      z1: heroZ - 1.5,
+      length: 34,
+      thickness: 6,
+      angleZ: Math.atan2(-(heroZ - altarZ) * Math.SQRT1_2, heroX - altarX),
+      dur: 0.28,
+      colorHex: "#ffe680",
+      growLength: 0.25,
+      peakAlpha: 0.85,
+    });
+    spawnBurst(altarX, altarZ, new Color4(1, 0.9, 0.45, 1), 14, 14, new Color4(1, 0.99, 0.86, 1), true);
+  }
+
+  function triggerShrineFailVfx(altarX: number, altarZ: number) {
+    const ay = height(altarX, altarZ);
+    spawnAbilityRing(altarX, altarZ, 12, 42, 0.36, "#c9463c", -1.4, 0, 0.7, 1.3);
+    spawnFlashCard(altarX, ay + 20, altarZ, 20, 0.26, "#ff6859", 1.05, 0, -1.6);
+    spawnBurst(altarX, altarZ, new Color4(0.55, 0.52, 0.48, 0.85), 16, 14, new Color4(0.85, 0.28, 0.24, 0.9), true);
+  }
+
+  function triggerShrineBlessingVfx(
+    altarX: number,
+    altarZ: number,
+    heroX: number,
+    heroZ: number,
+    buffId: "prayer_ward" | "prayer_fortune" | "prayer_zeal"
+  ) {
+    const ay = height(altarX, altarZ);
+    const hy = height(heroX, heroZ);
+
+    if (buffId === "prayer_ward") {
+      // Blessing of Iron: Sanctuary fortress ward rings + 4 rising silver-cyan shield pillars
+      spawnAbilityRing(heroX, heroZ, 12, 86, 0.66, "#8fd4ff", 1.6, 0, 0.96, 1.5);
+      spawnAbilityRing(heroX, heroZ, 10, 52, 0.72, "#ffffff", -1.2, 0.12, 0.88, 1.7);
+      spawnAbilityRing(altarX, altarZ, 10, 62, 0.58, "#b8e4ff", 1.4, 0, 0.9, 1.4);
+      const pillarOffsets = [
+        [-14, 0],
+        [14, 0],
+        [0, -10],
+        [0, 10],
+      ] as const;
+      pillarOffsets.forEach(([ox, oz], idx) => {
+        spawnAbilityStreak({
+          x0: heroX + ox,
+          y0: hy + 18,
+          z0: heroZ + oz - 2,
+          y1: hy + 52,
+          length: 58,
+          thickness: 9,
+          angleZ: Math.PI / 2,
+          dur: 0.62,
+          colorHex: idx % 2 === 0 ? "#a6dcff" : "#eaf6ff",
+          delay: idx * 0.05,
+          growLength: 0.3,
+          peakAlpha: 0.92,
+        });
+      });
+      spawnFlashCard(heroX, hy + 22, heroZ, 36, 0.42, "#d8f0ff", 1.45, 0, 1.4);
+      spawnFlashCard(altarX, ay + 24, altarZ, 30, 0.36, "#a8dbff", 1.35, Math.PI / 4, -1.6);
+      spawnBurst(altarX, altarZ, new Color4(0.66, 0.87, 1, 1), 22, 18, new Color4(1, 1, 1, 1), true);
+      const ps = acquirePooledParticles(burstPool, true);
+      if (ps) {
+        (ps.emitter as InstanceType<typeof V>).set(heroX, hy + 6, heroZ - 2);
+        ps.minEmitBox.set(-14, 0, -6);
+        ps.maxEmitBox.set(14, 8, 6);
+        ps.direction1.set(-6, 36, -4);
+        ps.direction2.set(6, 72, 4);
+        ps.minEmitPower = 0.7;
+        ps.maxEmitPower = 1.35;
+        ps.gravity.set(0, -6, 0);
+        ps.minSize = 2.0;
+        ps.maxSize = 4.6;
+        ps.minLifeTime = 0.36;
+        ps.maxLifeTime = 0.72;
+        ps.color1.set(0.62, 0.88, 1, 1);
+        ps.color2.set(0.95, 0.99, 1, 1);
+        ps.colorDead.set(0.45, 0.75, 0.98, 0);
+        ps.blendMode = ParticleSystem.BLENDMODE_ADD;
+        startOneShotParticles(ps, 34, burstPool);
+      }
+      triggerSmiteOverlayPulse(0.18, 0.45);
+      state.shakeMag = Math.max(state.shakeMag, 1.8);
+      return;
+    }
+
+    if (buffId === "prayer_fortune") {
+      // Blessing of Fortune: Celestial golden halo rings + sun-ray link + radiant treasure star fountain
+      spawnAbilityRing(heroX, heroZ, 10, 76, 0.56, "#ffe46b", 3.6, 0, 0.98, 1.5);
+      spawnAbilityRing(heroX, heroZ, 14, 102, 0.7, "#fff5bd", -2.8, 0.1, 0.86, 1.6);
+      spawnAbilityRing(altarX, altarZ, 10, 64, 0.58, "#f7be38", 3.0, 0, 0.92, 1.4);
+      spawnAbilityStreak({
+        x0: altarX,
+        y0: ay + 24,
+        z0: altarZ - 2,
+        x1: heroX,
+        y1: hy + 22,
+        z1: heroZ - 2,
+        length: 48,
+        thickness: 12,
+        angleZ: Math.atan2(-(heroZ - altarZ) * Math.SQRT1_2, heroX - altarX),
+        dur: 0.42,
+        colorHex: "#ffe675",
+        growLength: 0.35,
+        peakAlpha: 0.95,
+      });
+      spawnFlashCard(heroX, hy + 24, heroZ, 30, 0.46, "#ffffff", 1.4, 0, 2.4);
+      spawnFlashCard(heroX, hy + 24, heroZ + 0.1, 42, 0.54, "#ffe46b", 1.55, Math.PI / 4, -2.0);
+      spawnFlashCard(heroX, hy + 1.4, heroZ, 36, 0.52, "#f5be36", 1.6, 0, 1.8, true);
+      spawnFlashCard(altarX, ay + 26, altarZ, 34, 0.44, "#fff29e", 1.4, Math.PI / 8, 2.2);
+      spawnBurst(altarX, altarZ, new Color4(1, 0.88, 0.32, 1), 24, 18, new Color4(1, 0.99, 0.86, 1), true);
+      const ps = acquirePooledParticles(burstPool, true);
+      if (ps) {
+        (ps.emitter as InstanceType<typeof V>).set(heroX, hy + 14, heroZ - 2);
+        ps.minEmitBox.set(-10, -2, -4);
+        ps.maxEmitBox.set(10, 10, 4);
+        ps.direction1.set(-28, 34, -16);
+        ps.direction2.set(28, 76, 16);
+        ps.minEmitPower = 0.85;
+        ps.maxEmitPower = 1.6;
+        ps.gravity.set(0, -34, 0);
+        ps.minSize = 2.2;
+        ps.maxSize = 5.0;
+        ps.minLifeTime = 0.38;
+        ps.maxLifeTime = 0.76;
+        ps.color1.set(1, 0.88, 0.24, 1);
+        ps.color2.set(1, 0.99, 0.86, 1);
+        ps.colorDead.set(1, 0.72, 0.12, 0);
+        ps.blendMode = ParticleSystem.BLENDMODE_ADD;
+        startOneShotParticles(ps, 36, burstPool);
+      }
+      triggerSmiteOverlayPulse(0.24, 0.55);
+      state.shakeMag = Math.max(state.shakeMag, 1.6);
+      return;
+    }
+
+    // Blessing of Zeal: Sacred flame whirlwind vortex + blazing vertical pillar + molten ember burst
+    spawnWhirlwindArc(heroX, heroZ, 32, 0, 9.5, "#ff7b29", 0.48, 0);
+    spawnWhirlwindArc(heroX, heroZ, 40, Math.PI, -8.5, "#ffd44d", 0.52, 0.1);
+    spawnWhirlwindArc(heroX, heroZ, 26, Math.PI * 0.5, 11.0, "#ff4a1c", 0.44, 0.2);
+    spawnAbilityRing(heroX, heroZ, 12, 88, 0.56, "#ff7824", 4.2, 0, 0.96, 1.5);
+    spawnAbilityRing(heroX, heroZ, 10, 62, 0.52, "#ffe066", -3.4, 0.14, 0.88, 1.7);
+    spawnAbilityRing(altarX, altarZ, 10, 58, 0.48, "#ff681f", 3.5, 0, 0.9, 1.4);
+    spawnAbilityStreak({
+      x0: heroX,
+      y0: hy + 20,
+      z0: heroZ - 2.4,
+      y1: hy + 56,
+      length: 74,
+      thickness: 18,
+      angleZ: Math.PI / 2,
+      dur: 0.56,
+      colorHex: "#ff6e1f",
+      growLength: 0.4,
+      peakAlpha: 0.95,
+    });
+    spawnAbilityStreak({
+      x0: heroX,
+      y0: hy + 22,
+      z0: heroZ - 2.6,
+      y1: hy + 60,
+      length: 66,
+      thickness: 8,
+      angleZ: Math.PI / 2,
+      dur: 0.48,
+      colorHex: "#fff2a6",
+      growLength: 0.35,
+      peakAlpha: 1,
+    });
+    spawnFlashCard(heroX, hy + 22, heroZ, 36, 0.38, "#ff9933", 1.5, 0, 3.2);
+    spawnFlashCard(heroX, hy + 22, heroZ + 0.1, 24, 0.32, "#fff4b0", 1.35, Math.PI / 4, -2.6);
+    spawnFlashCard(altarX, ay + 24, altarZ, 30, 0.36, "#ff7b29", 1.35, 0, 2.5);
+    spawnBurst(altarX, altarZ, new Color4(1, 0.48, 0.14, 1), 22, 18, new Color4(1, 0.88, 0.38, 1), true);
+    const ps = acquirePooledParticles(burstPool, true);
+    if (ps) {
+      (ps.emitter as InstanceType<typeof V>).set(heroX, hy + 8, heroZ - 2);
+      ps.minEmitBox.set(-12, 0, -5);
+      ps.maxEmitBox.set(12, 10, 5);
+      ps.direction1.set(-18, 44, -10);
+      ps.direction2.set(18, 88, 10);
+      ps.minEmitPower = 0.8;
+      ps.maxEmitPower = 1.55;
+      ps.gravity.set(0, -14, 0);
+      ps.minSize = 2.0;
+      ps.maxSize = 4.8;
+      ps.minLifeTime = 0.32;
+      ps.maxLifeTime = 0.66;
+      ps.color1.set(1, 0.42, 0.12, 1);
+      ps.color2.set(1, 0.9, 0.36, 1);
+      ps.colorDead.set(0.95, 0.2, 0.05, 0);
+      ps.blendMode = ParticleSystem.BLENDMODE_ADD;
+      startOneShotParticles(ps, 36, burstPool);
+    }
+    triggerSmiteOverlayPulse(0.25, 0.5);
+    state.shakeMag = Math.max(state.shakeMag, 2.4);
+  }
+
   function triggerGraceReviveVfx() {
     graceAnim = { born: state.time, dur: 1.45, landed: false, wx: state.hero.x, wz: state.hero.z };
     graceRedRing.isVisible = true;
@@ -2188,6 +2396,9 @@ export function createVfxSystem(state: RunState) {
     spawnGoldShotImpactVfx,
     triggerLevelUpVfx,
     clearLevelUpVfx,
+    triggerShrineSignVfx,
+    triggerShrineFailVfx,
+    triggerShrineBlessingVfx,
     triggerGraceReviveVfx,
     clearGraceReviveVfx,
     triggerSmiteScreenFlash,
