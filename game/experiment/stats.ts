@@ -63,10 +63,13 @@ export interface HeroStatInput {
   /** True when wielding a melee weapon (1H or 2H melee; false when unarmed or holding a 2H Bow). */
   hasMeleeWeapon?: boolean;
   isDualWield: boolean;
-  /** Active temporary buffs (e.g. Boar Tusk / Shroom Cap / Flurry Haste / 3★ Well Fed). */
+  /** Active temporary buffs (e.g. Boar Tusk / Shroom Cap / Flurry Haste / 3★ Well Fed / Shrine Prayers). */
   powerBuff?: number;
   hasteActive?: boolean;
   wellFedActive?: boolean;
+  prayerWardActive?: boolean;
+  prayerFortuneActive?: boolean;
+  prayerZealActive?: boolean;
   /** Optional baseline overrides used when computing shared 4-stat sheets for NPCs & wildlife. */
   speciesBase?: SpeciesStatBaseline;
 }
@@ -137,6 +140,16 @@ export const WELL_FED_MAX_HP_MULT = 0.1;
 export const WELL_FED_HP_REGEN = 1.8;
 export const WELL_FED_EP_REGEN = 1.2;
 
+export const PRAYER_BUFF_DURATION_SEC = 600;
+export const PRAYER_WARD_MAX_HP_MULT = 0.15;
+export const PRAYER_WARD_HP_REGEN = 2.0;
+export const PRAYER_WARD_BLOCK_BONUS = 0.1;
+export const PRAYER_FORTUNE_LUCK_BONUS = 6;
+export const PRAYER_FORTUNE_XP_GOLD_MULT = 0.25;
+export const PRAYER_ZEAL_POWER_BONUS = 4;
+export const PRAYER_ZEAL_ENERGY_BONUS = 4;
+export const PRAYER_ZEAL_SPD_MULT = 0.12;
+
 export const BASE_CORE_STATS: Readonly<CoreStatAllocation> = {
   power: 1,
   speed: 1,
@@ -175,7 +188,11 @@ export function computeActorStats(input: HeroStatInput, extraMods?: StatModifier
   const power = Math.round(
     evalParent(
       BASE_CORE_STATS.power,
-      allocated.power + equipStats.power + (input.powerBuff ?? 0) + (add.power ?? 0),
+      allocated.power +
+        equipStats.power +
+        (input.powerBuff ?? 0) +
+        (input.prayerZealActive ? PRAYER_ZEAL_POWER_BONUS : 0) +
+        (add.power ?? 0),
       mult.power ?? 0
     )
   );
@@ -183,10 +200,24 @@ export function computeActorStats(input: HeroStatInput, extraMods?: StatModifier
     evalParent(BASE_CORE_STATS.speed, allocated.speed + equipStats.speed + (add.speed ?? 0), mult.speed ?? 0)
   );
   const energy = Math.round(
-    evalParent(BASE_CORE_STATS.energy, allocated.energy + equipStats.energy + (add.energy ?? 0), mult.energy ?? 0)
+    evalParent(
+      BASE_CORE_STATS.energy,
+      allocated.energy +
+        equipStats.energy +
+        (input.prayerZealActive ? PRAYER_ZEAL_ENERGY_BONUS : 0) +
+        (add.energy ?? 0),
+      mult.energy ?? 0
+    )
   );
   const luck = Math.round(
-    evalParent(BASE_CORE_STATS.luck, allocated.luck + equipStats.luck + (add.luck ?? 0), mult.luck ?? 0)
+    evalParent(
+      BASE_CORE_STATS.luck,
+      allocated.luck +
+        equipStats.luck +
+        (input.prayerFortuneActive ? PRAYER_FORTUNE_LUCK_BONUS : 0) +
+        (add.luck ?? 0),
+      mult.luck ?? 0
+    )
   );
 
   // Level children (+ subtle LCK nudge on CCchance)
@@ -239,8 +270,18 @@ export function computeActorStats(input: HeroStatInput, extraMods?: StatModifier
     0.65
   );
 
-  // Speed children (nerfed reflex Block scaling from SPD; main Block comes from Shields/Hardened/Abilities)
-  const blockChance = clamp(evalChild(0.02, speed, 0.005, add.blockChance ?? 0, mult.blockChance ?? 0), 0, 0.55);
+  // Speed children (nerfed reflex Block scaling from SPD; main Block comes from Shields/Hardened/Abilities/Prayer Ward)
+  const blockChance = clamp(
+    evalChild(
+      0.02,
+      speed,
+      0.005,
+      (input.prayerWardActive ? PRAYER_WARD_BLOCK_BONUS : 0) + (add.blockChance ?? 0),
+      mult.blockChance ?? 0
+    ),
+    0,
+    0.55
+  );
   const dodgeChance = clamp(
     evalChild(0.03, speed, 0.01, luck * 0.005 + (add.dodgeChance ?? 0), mult.dodgeChance ?? 0),
     0,
@@ -261,7 +302,7 @@ export function computeActorStats(input: HeroStatInput, extraMods?: StatModifier
       speed,
       atkSpdScale,
       add.attackSpeed ?? 0,
-      (input.hasteActive ? 0.32 : 0) + (mult.attackSpeed ?? 0)
+      (input.hasteActive ? 0.32 : 0) + (input.prayerZealActive ? PRAYER_ZEAL_SPD_MULT : 0) + (mult.attackSpeed ?? 0)
     ),
     0.45,
     3.4
@@ -272,15 +313,15 @@ export function computeActorStats(input: HeroStatInput, extraMods?: StatModifier
       Math.max(0, speed - 1),
       0.035,
       add.castSpeed ?? 0,
-      (input.hasteActive ? 0.25 : 0) + (mult.castSpeed ?? 0)
+      (input.hasteActive ? 0.25 : 0) + (input.prayerZealActive ? PRAYER_ZEAL_SPD_MULT : 0) + (mult.castSpeed ?? 0)
     ),
     0.5,
     2.6
   );
 
-  // Energy children (armor HP/EP bonuses add directly as child AddMods; 3★ Well Fed adds +10% MaxHP, +1.8 HPregen, +1.2 EPregen)
-  const wellFedHpMult = input.wellFedActive ? WELL_FED_MAX_HP_MULT : 0;
-  const wellFedHpRegen = input.wellFedActive ? WELL_FED_HP_REGEN : 0;
+  // Energy children (armor HP/EP bonuses add directly as child AddMods; Well Fed & Blessing of Iron add MaxHP & HPregen)
+  const wellFedHpMult = (input.wellFedActive ? WELL_FED_MAX_HP_MULT : 0) + (input.prayerWardActive ? PRAYER_WARD_MAX_HP_MULT : 0);
+  const wellFedHpRegen = (input.wellFedActive ? WELL_FED_HP_REGEN : 0) + (input.prayerWardActive ? PRAYER_WARD_HP_REGEN : 0);
   const wellFedEpRegen = input.wellFedActive ? WELL_FED_EP_REGEN : 0;
   const hpBase = speciesBase ? speciesBase.baseHp : 90;
   const hpEnergyScale = speciesBase ? Math.max(4, Math.round(hpBase * 0.085)) : 10;

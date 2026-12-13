@@ -1,0 +1,102 @@
+# Botrun 2D — Combat, Stats, Loot Laws & Death
+
+Read this file when working on weapons, bows, skills (`W1`/`W2`), Parry/Block/Dodge, the 4-stat system, equipment/combine/enchant rules, HUD artifacts, Grace revival, or level-up presentation. For creature tables, gear catalogs, and drop odds, see [ITEMS_AND_CREATURES.md](ITEMS_AND_CREATURES.md). For enemy `EPB` spawning and NPC specials, see [WORLD_AND_PVE.md](WORLD_AND_PVE.md).
+
+---
+
+## Combat, Weapons & Bows
+
+### Classless Auto-Combat & Basic AoE
+- Weapons and armor mix freely with no class restrictions.
+- Basic attacks are **single-target by default** (unarmed, 1H weapons, and 2H Bows).
+- **Only 2H melee weapons** (e.g. `Trident` / `Pitchfork`) cleave regular basic attacks in an AoE.
+- 1H weapons and Bows pair single-target basic attacks with AoE or piercing active skills.
+
+### Dual-Wield, 2H Melee & Weapon Specials (`W1` / `W2`)
+- Equipped 1H/2H melee weapons stamp via hilt/haft hand-socket placeholders (`+5%` `CritChance` while dual-wielding).
+- 2H melee (`Trident`) locks `weapon2`, leaves `W2` blank, and cleaves regular swings in an AoE.
+- **2H weapon AoE ability scaling:** All AoE active abilities on `2H` weapons have **`2×` wider / bigger radius** than `1H` counterparts (`2H` `Whirlwind Cleave` `92px` vs `46px`, future `2H` `Crushing Blow` `96px` vs `48px`, `2H` Bow `Piercing Shot` `56px`-wide / `28px` half-width piercing corridor).
+- **2H Bows are gripped by their middle riser** across all 8 directions (curved belly facing outward).
+- **3D Floating Weapon Cards** (Slice 7, preserving middle-riser bow grip across all 8 directions) are the confirmed next weapon-visual upgrade.
+- Thumb-reachable weapon skills (`Crushing Blow`, `Flurry Stab`, `Whirlwind Cleave`, `Piercing Shot`; `Power Strike` VFX is built and reserved) cost **3× higher EP** (`42–60 EP` base, scaled by `EPcostMult`), making EP gear, `Fresh Milk`, and `Golden Potion` build-defining.
+
+### Skill Targeting & Input Rules
+- Tapping `W1`/`W2` (or bow `Shot`) fires immediately if the target is in range.
+- Otherwise, it locks the nearest **on-screen** enemy and sprints in to cast on arrival (`"No target"` toast only when no enemy is on screen).
+- Taps within the final `0.05s` of cooldown fire cleanly.
+- Arriving short on EP cancels with a `Need N EP` toast; tooltips show Power-adjusted EP cost.
+
+### Two-Handed Bows & Arrows
+- **Equip & HUD slots:**
+  - Equipping a bow empties and locks `weapon2`; equipping any 1H weapon removes the bow.
+  - Bow regular attacks (`Shot`, `W2`, `122px`, showing loaded arrow `icon` / `★` / `×N`) are **single-target** (never AoE).
+  - `W1` holds piercing/AoE bow skills like `Piercing Shot` (`155px` line hitting every enemy along its path).
+  - The Bot auto-shoots in combat; tapping `Shot` fires via skill targeting.
+- **Stop-to-shoot cycle:**
+  - Both `Shot` and `Piercing Shot` run `stop → aim → draw → release → recover` with a thin brown shot bar under the Bot.
+  - `0★` base timings: aim `0.25s`, draw `0.45s`, recover `0.2s`, plus `0.75s` inter-shot pause; higher stars shorten aim/draw and `SPD`/Haste scales all timings.
+  - EP, cooldown, and arrow are spent on release; steering away cancels free.
+  - If the target slips out of range mid-draw, the Bot steps closer (`0.6×` speed) while holding draw.
+- **Play-mode kiting, provocation & loot priority:**
+  - Ranged hits provoke targets for `8s`.
+  - When a hostile mob is within `110px` and the Bot isn't mid-draw, the Bot finishes release and retreats one committed `95px` along the road (max `1.4s`) once per shot.
+  - A threat within `80px` during `aim` cancels aim to retreat first.
+  - Bow loot-pickup radius widens (`230px` vs `54px`), and in `Play` mode the Bot loots nearby drops before firing on unprovoked passive wildlife.
+- **Arrows (`0★–3★`) & melee fallback:**
+  - Every shot (`Piercing Shot` included) spends `1` arrow, highest damage first, adding flat damage (`+2 / +4 / +7 / +10` for `0★–3★`; Masterwork `+4 / +6 / +9 / +13`).
+  - Arrows fly as pooled projectiles and benefit from `Gold Shots`.
+  - With `0` arrows, `Shot` greys out, `Piercing Shot` disables, and the Bot melee-bashes with the bow for weak damage.
+  - Arrows stack, sort after weapons in the `Weapons` tab, and never 3-of-a-kind combine.
+
+### Combat Feedback & Parry `COUNTER` QTE
+- Melee swings render a white swoosh arc + SFX; hits spawn `3×` `600`-weight 3D arcing damage numbers (`N!`, spark particles, and subtle micro-shake on crits — never a text toast).
+- **Defense roll order:** `Accuracy → Crit → Dodge (0 dmg, no QTE) → Parry (0 dmg + QTE) → Block (% dmg reduction, no QTE)`.
+- **Parry (`ParryChance` ≠ `BlockChance`):**
+  - Melee-weapon only; starts rare (`1.5%` at `Lv. 1 / SPD 1`) and scales **primarily with `SPD` (`+0.45%/SPD`) and secondarily with `Level` (`+0.15%/Lv`)**.
+  - Deflects a melee blow (`0` dmg) and pops a **circular** `1.05s` **`COUNTER`** radial-ring QTE button above `#hud-lower` (`KeyC`, `6.5s` horde CD) for a free `100%` Critical riposte; immediately disappears if the parried attacker dies before the window ends.
+
+---
+
+## 4-Stat Parent/Child System (`game/experiment/stats.ts`)
+
+Leveling grants **`+3 SP`** (`UnspentSP`), allocatable only to `PWR`, `SPD`, `ENR`, or `LCK` (`Level` is unmodified). Every NPC and animal shares this exact stat engine.
+
+- **Parent formula:** `(Base + AddMods) * (1 + MultBonus)` *(in `StatModifiers.mult`, `0.10` = `+10%`)*
+- **Child formula:** `(Base + ParentCurrent * ScalingFactor + AddMods) * (1 + MultBonus)` *(exact scaling factors & costs `[Open]` for tuning)*
+
+| Parent (Color) | Live Derived Child Stats | Notes |
+| :--- | :--- | :--- |
+| `Level` *(auto)* | `Accuracy`, `AttackEPcost`, `CCchance` | Scales passively with level (+ subtle `LCK` nudge on `CCchance`) |
+| `Power` (`PWR`, Red) | `DamageAmp`, `EPcostMult`, `CritChance`, `PierceCount`, `CCduration`, `EfctChance`, `CCbreak` | `EPcostMult` scales `>1 PWR`; dual-wield `+5%` Crit; `PierceCount` adds arrow pierce; `CCbreak` shortens incoming CC |
+| `Speed` (`SPD`, Blue) | `DodgeChance`, `ParryChance`, `BlockChance`, `MoveSpeed`, `AttackSpeed`, `CastSpeed` | `Parry` scales mostly with `SPD` (+ minor `Level`, melee-only); modest reflex `Block`; `CastSpeed` hastens bow/casts |
+| `Energy` (`ENR`, Green) | `MaxHP`, `MaxEP`, `HPregen`, `EPregen`, `EfctDuration`, `AbilityRegen` | Sustains vitals, DoT/status duration (`EfctDuration`), and `W1`/`W2` cooldown recovery (`AbilityRegen`) |
+| `Luck` (`LCK`, Yellow) | `DropRateMult`, `RareFindMult` *(+ slight `Crit`, `Dodge`, `EfctChance` & `CCchance` nudges)* | Scales drop/chest/relic/Grace odds, intact bandit gear (`30%→55%`), Golden Lucky Mobs, and lucky procs |
+| *Childless combat* | `CritDmgMult`, `BlockDmgRdct`, `MinBasicAtkDmg`, `MaxBasicAtkDmg` | Modified by weapons, shields, mutations, and buffs |
+
+---
+
+## Core Loot & Equipment Laws
+
+Full creature stats/drops, `0★–3★` Cloth/Leather/Metal catalogs, weapon/arrow tiers, scrap mappings, and recipes live in [ITEMS_AND_CREATURES.md](ITEMS_AND_CREATURES.md). Core laws:
+
+- **Visible modular equipment:** Each worn piece renders independently over the boxer-clad Bot (`10` slots, offscreen composited per human). **No physical/magical resists and no durability** — armor adds HP, EP, and Stat bonuses only.
+- **3-of-a-kind star combine (`0★–3★`, `5★` `[Deferred]`):** `3` matching gear copies at the same star (bag + equipped) combine into `1` next-star piece, upgrading stats (`[Open]` step sizes), `32×32` icon, and worn sprite (`0★` partial → `3★` thick padded). Arrows do **not** combine.
+- **Chaos Gem enchanting (`+1` to `+3`):** Equipment (armor & weapons) enchants up to **`+3`** using **`Chaos Gems`**, with rising failure odds that consume the gem and reset previous enchants on that item to `+0` (base item survives), plus escalating per-level visuals (**particles, animated shader, glow**).
+- **70% Bandit gear destruction:** Defeated Bandits destroy `70%` of worn gear into material-matched scraps (`Battle`, `Wood`, `Stone`, `Metal`, `Leather` — `Rusty Metal Scraps` retired in favor of `Stone`) at base Luck (`30%` intact base → `55%` cap with `LCK`).
+- **Corpse chests & animal loot bags:** Armed kills drop **`0★–3★` Chests**; wildlife drops **`0★–3★` Loot Bags** (`LOOT` tag). Ground containers batch via `ContainerBatch`, merge nearby same-category drops into multi-parcel containers (`0★→3★` visual upgrade, zero loss), cap translucent **white bubble auras** (`LootAuraBatch`) to the **nearest `10`**, and open stacked inside Inventory (`MENU` **`Loot: Both / Swipe / Tap`** `[Experiment]`).
+- **Goblin Trader & Pack Mule:** Spawns randomly at camps (`5–20m` stay), travels mostly off-road with occasional road crossings, plays spoken English quips, and gates Shop/Sell access by proximity.
+
+---
+
+## Death, Artifacts, Grace & Level-Up Presentation
+
+- **HUD Artifact unlocks & Grace items:**
+  - A new Bot starts with **`0 Grace`** and empty HUD slots for `Gold Shots` (fills once holding Gold Shot consumables), `Golden Potion` (`Golden Flask` relic), and `Divine Rescue` (`Divine Rescue Seal` relic).
+  - Relics and stackable `Grace Feather` items enter Bag first: tapping a relic permanently unlocks its HUD slot with an auto-pausing tutorial popup (duplicates sell to Trader); tapping a `Grace Feather` consumes `1` for `+1 Grace`.
+- **Grace revival vs permadeath:**
+  - **`1 Grace = 1 extra life`**.
+  - At `0 HP` with `Grace ≥ 1`: consumes `1 Grace` and revives with crimson-red VFX, a downward-drifting animated Grace feather sprite, and resurrection SFX (`[Open]` revival HP & position).
+  - At `0 HP` with `0 Grace`: dramatic death SFX plays, the Bot is permanently deleted, and **Bot Lost** offers **Start New Bot** (`[Open]` cross-Bot inheritance/stash).
+- **Level-up presentation & fast-level governor:**
+  - Normal level-ups play staggered volumetric **3D divine light cylinder pillars** (`outerCyl`/`coreCyl` + flare cone + dual rings + sparks + choir/fanfare/thunder).
+  - **Fast-leveling detection** (multiple level-ups within `4.5s` or `2+` levels at once) switches temporarily to **1 single lightweight 2D beam quad** + soft chime (skipping choir/thunder/particles/flash).

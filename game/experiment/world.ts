@@ -220,8 +220,8 @@ export function spriteMaterial(id:string,url:string){
   attachWorldFog(m);
   return m;
 }
-export function upright(id:string,size:number,foot:number,mat:StandardMaterial){
-  const m=MeshBuilder.CreatePlane(id,{size},scene);
+export function upright(id:string,size:number,foot:number,mat:StandardMaterial,height=size){
+  const m=MeshBuilder.CreatePlane(id,{width:size,height},scene);
   m.bakeTransformIntoVertices(Matrix.Translation(0,foot,0));
   // Upward normals (0, 1, 0) keep painted sprites evenly lit across the 360° sun/moon orbit and around campfires.
   // Only the flat ground receives shadows (receiveShadows = false on all upright cards) to eliminate self-shadowing & flicker.
@@ -412,12 +412,18 @@ export async function waitForWorldReady(onProgress?:(pct:number,label:string)=>v
 export const SHADOW_ONLY=0x10000000;
 export type ShadowSpec={depth:number,height:number};
 export const shadowSpecs=shadowTable as Record<string,ShadowSpec>;
+const propWidth=(p:{size:number,width?:number})=>p.width??p.size;
+const propHeight=(p:{size:number,height?:number})=>p.height??p.size;
 export function defaultShadow(key:string):ShadowSpec{
-  const p=props.find(q=>key.startsWith(q.id))!,f=p.family,size=p.size;
+  const p=props.find(q=>key.startsWith(q.id))!,f=p.family,size=propHeight(p);
   if(p.kind==="log"&&diagonalLogs.has(key))return {depth:0,height:1};
   if(/tent/.test(f))return {depth:Math.round(size*.05),height:1};
-  if(p.kind==="fence")return {depth:0,height:1};
+  if(p.kind==="fence"||p.kind==="wattle_fence"||p.kind==="trail_gate"||p.kind==="drying_rack")return {depth:0,height:1};
+  if(p.kind==="leanto"||p.kind==="broken_cart")return {depth:Math.round(size*.05),height:1};
+  if(p.kind==="hollow_log")return {depth:Math.round(size*.1),height:1};
   if(p.kind==="barricade")return {depth:2,height:1};
+  if(p.kind==="crates_barrel"||p.kind==="hatchet_stump"||p.kind==="camp_stool")return {depth:Math.round(size*.12),height:.9};
+  if(p.kind==="waystone"||p.kind==="stone_cairn")return {depth:Math.round(size*.12),height:.92};
   if(p.kind==="rock"||/boulder|crumbling/.test(f))return {depth:Math.round(size*.2),height:.85};
   if(/bush|sap/.test(f))return {depth:Math.round(size*.15),height:1};
   if(p.kind==="firewood")return {depth:Math.round(size*.12),height:.9};
@@ -439,10 +445,13 @@ export const shadowOf=(key:string)=>{
 // every pixel column stands on the ground where the sprite's base line is under it, set
 // back by how far that base sits above the front contact. The base line joins the columns
 // that reach lowest locally (posts, stack bottoms) so gaps under rails are bridged.
-const contourKind=(p:{kind:string,family:string})=>p.kind==="fence"||p.kind==="barricade"||p.kind==="firewood"||/tent/.test(p.family);
+const contourKind=(p:{kind:string,family:string})=>
+  p.kind==="fence"||p.kind==="wattle_fence"||p.kind==="barricade"||p.kind==="firewood"||
+  p.kind==="leanto"||p.kind==="broken_cart"||p.kind==="hollow_log"||p.kind==="trail_gate"||p.kind==="drying_rack"||
+  /tent/.test(p.family);
 const contourMeshes=new Map<string,Mesh>();
 const contourPromises:Promise<void>[]=[];
-function contourCaster(key:string,url:string,size:number,foot:number){
+function contourCaster(key:string,url:string,width:number,foot:number,height=width){
   const known=contourMeshes.get(key);if(known)return known;
   const mesh=new Mesh(key+" contour",scene);
   const blank=new VertexData();blank.positions=[0,0,0,0,0,0,0,0,0];blank.indices=[0,1,2];blank.uvs=[0,0,0,0,0,0];blank.normals=[0,0,1,0,0,1,0,0,1];
@@ -456,7 +465,7 @@ function contourCaster(key:string,url:string,size:number,foot:number){
   const p=img.decode().then(()=>{
     const c=document.createElement("canvas");c.width=img.width;c.height=img.height;
     const g=c.getContext("2d")!;g.drawImage(img,0,0);
-    const a=g.getImageData(0,0,c.width,c.height).data,W=c.width,H=c.height,k=size/W,footT=foot/k,R=Math.max(2,Math.round(W/16));
+    const a=g.getImageData(0,0,c.width,c.height).data,W=c.width,H=c.height,kx=width/W,ky=height/H,footT=foot/ky,R=Math.max(2,Math.round(W/16));
     const low=Array.from({length:W},(_,x)=>{for(let y=H-1;y>=0;y--)if(a[4*(y*W+x)+3]>=115)return y;return -1});
     const feet:number[]=[];
     for(let x=0;x<W;x++){
@@ -475,9 +484,9 @@ function contourCaster(key:string,url:string,size:number,foot:number){
     const pos:number[]=[],uv:number[]=[],idx:number[]=[],nrm:number[]=[];
     for(let x=0;x<W;x++){
       if(bottom[x]<0)continue;
-      const n=pos.length/3,b0=edge(x),b1=edge(x+1),l=-size/2+x*k,r=l+k;
-      const z0=(footT-b0)*k/slope,z1=(footT-b1)*k/slope;
-      pos.push(l,0,z0, r,0,z1, r,b1*k/slope,z1, l,b0*k/slope,z0);
+      const n=pos.length/3,b0=edge(x),b1=edge(x+1),l=-width/2+x*kx,r=l+kx;
+      const z0=(footT-b0)*ky/slope,z1=(footT-b1)*ky/slope;
+      pos.push(l,0,z0, r,0,z1, r,b1*ky/slope,z1, l,b0*ky/slope,z0);
       uv.push(x/W,1-b0/H, (x+1)/W,1-b1/H, (x+1)/W,1, x/W,1);
       nrm.push(0,0,1,0,0,1,0,0,1,0,0,1);
       idx.push(n,n+1,n+2,n,n+2,n+3);
@@ -683,7 +692,7 @@ export const fireMaterials:StandardMaterial[]=[];
 export const editable={add(_:Placement){},move(_i:number,_x:number,_row:number){},scale(_i:number,_sx:number,_sy:number){},remove(_i:number){},replace(_:Placement[]){},shadow(_key:string,_spec:ShadowSpec|null){}};
 
 // Guardrail #3: Chunk-local harvest node addressing `(chunkId, localNodeIdx)` (zero global indices or raw world Z).
-export type HarvestKind="grass"|"herb"|"firewood"|"rock"|"tree";
+export type HarvestKind="grass"|"herb"|"firewood"|"rock"|"tree"|"hatchet"|"shrine";
 export interface HarvestNodeKey{
   readonly chunkId:number;
   readonly localNodeIdx:number;
@@ -729,6 +738,8 @@ const YELLOW_DRY_GRASS_PROP_IDS=new Set<string>([
   "c64f1b17-25c3-4465-87e9-917ec84f0688",
 ]);
 function classifyHarvestKind(prop:{id:string,kind:string,family:string},sx=1,sy=1):HarvestKind|null{
+  if(prop.kind==="stone_cairn")return "shrine";
+  if(prop.kind==="hatchet_stump")return "hatchet";
   if(prop.kind==="tree")return "tree";
   if(prop.kind==="firewood")return "firewood";
   if(SMALL_STONE_PROP_IDS.has(prop.id)&&Math.max(sx,sy)<=1.2)return "rock";
@@ -808,7 +819,9 @@ async function scenery(){
   const atlasUVs=new Map<string,AtlasUV[]>();
   const isAtlasEligible=(key:string,prop:typeof props[number],kind:string)=>
     !isEditorMode &&
-    prop.size<=64 &&
+    propWidth(prop)<=64 &&
+    propHeight(prop)<=64 &&
+    !contourKind(prop) &&
     kind!=="campfire" &&
     kind!=="tent" &&
     kind!=="fence" &&
@@ -937,22 +950,23 @@ async function scenery(){
     );
     const valid=loaded.filter((e):e is NonNullable<typeof e>=>Boolean(e));
     if(valid.length>0){
-      const cells:{key:string,frame:number,frameCount:number,size:number,img:HTMLImageElement}[]=[];
+      const cells:{key:string,frame:number,frameCount:number,w:number,h:number,img:HTMLImageElement}[]=[];
       for(const e of valid){
+        const cw=propWidth(e.prop),ch=propHeight(e.prop);
         for(let f=0;f<e.frames;f++){
-          cells.push({key:e.key,frame:f,frameCount:e.frames,size:e.prop.size,img:e.img});
+          cells.push({key:e.key,frame:f,frameCount:e.frames,w:cw,h:ch,img:e.img});
         }
       }
-      cells.sort((a,b)=>b.size-a.size||a.key.localeCompare(b.key)||a.frame-b.frame);
+      cells.sort((a,b)=>b.h-a.h||b.w-a.w||a.key.localeCompare(b.key)||a.frame-b.frame);
       const PAD=2;
       const packAtlas=(atlasW:number)=>{
         const placed:{cell:typeof cells[number],px:number,py:number}[]=[];
         let ax=PAD,ay=PAD,rowH=0;
         for(const cell of cells){
-          if(ax+cell.size+PAD>atlasW){ax=PAD;ay+=rowH+PAD;rowH=0;}
+          if(ax+cell.w+PAD>atlasW){ax=PAD;ay+=rowH+PAD;rowH=0;}
           placed.push({cell,px:ax,py:ay});
-          ax+=cell.size+PAD;
-          if(cell.size>rowH)rowH=cell.size;
+          ax+=cell.w+PAD;
+          if(cell.h>rowH)rowH=cell.h;
         }
         const neededH=ay+rowH+PAD;
         const atlasH=1<<Math.ceil(Math.log2(Math.max(64,neededH)));
@@ -969,14 +983,14 @@ async function scenery(){
       for(const {cell,px,py} of placedCells){
         const fw=cell.img.width/cell.frameCount;
         const fh=cell.img.height;
-        ag.drawImage(cell.img,cell.frame*fw,0,fw,fh,px,py,cell.size,cell.size);
+        ag.drawImage(cell.img,cell.frame*fw,0,fw,fh,px,py,cell.w,cell.h);
         let arr=atlasUVs.get(cell.key);
         if(!arr){arr=new Array(cell.frameCount);atlasUVs.set(cell.key,arr);}
         arr[cell.frame]={
           u0:px/ATLAS_W,
-          u1:(px+cell.size)/ATLAS_W,
+          u1:(px+cell.w)/ATLAS_W,
           vTop:1-py/ATLAS_H,
-          vBot:1-(py+cell.size)/ATLAS_H,
+          vBot:1-(py+cell.h)/ATLAS_H,
         };
       }
       const atlasTex=await canvasToGpuTexture("SceneryAtlas",atlasCanvas,true);
@@ -1016,9 +1030,10 @@ async function scenery(){
       material.emissiveColor.set(1,1,1);
       fireMaterials.push(material);
     }
+    const pw=propWidth(prop),ph=propHeight(prop);
     const foot=(footprints as Record<string,number>)[key];
     frames=Array.from({length:rhythm?5:1},(_,frame)=>{
-      const mesh=upright(key+" frame "+frame,prop.size,(foot??Math.round(prop.size*.92))-prop.size/2,material);
+      const mesh=upright(key+" frame "+frame,pw,(foot??Math.round(ph*.92))-ph/2,material,ph);
       if(kind==="campfire"||kind==="grass"||kind==="flowers")mesh.receiveShadows=false;
       if((prop.kind==="log"&&diagonalLogs.has(key)) || kind==="tent"){
         const vertices=mesh.getVerticesData(VertexBuffer.PositionKind)!;
@@ -1065,8 +1080,9 @@ async function scenery(){
     const chunkId=explicitChunkId!==undefined?explicitChunkId:Math.max(0,Math.floor((MAP_MAX_ROW-row)/activeChunkHeight));
     const localNodeIdx=chunkLocalCounts.get(chunkId)??0;
     chunkLocalCounts.set(chunkId,localNodeIdx+1);
+    const pw=propWidth(prop),ph=propHeight(prop);
     const maxCharges=harvestKind==="firewood"?2:harvestKind?1:0;
-    const foot=footOf(key,prop.size);
+    const foot=footOf(key,ph);
     const rhythm=leafy?rhythms.tree:rhythms[kind as keyof typeof rhythms];
     const atlasFrames=atlasUVs.get(key)??null;
     const frames=atlasFrames?([] as Mesh[]):ensureFrames(key);
@@ -1076,12 +1092,12 @@ async function scenery(){
     const start=rhythm?rhythm[1]+Math.random()*(rhythm[2]-rhythm[1]):0;
     const casts=kind!=="campfire"&&kind!=="grass"&&kind!=="flowers"&&!("abandoned" in prop&&prop.abandoned);
     const shadowSpec=atlasFrames&&casts?shadowOf(key):null;
-    const contour=!atlasFrames&&casts&&contourKind(prop)?contourCaster(key,prop.file.replace(".png",key.slice(prop.id.length)+".png"),prop.size,foot):null;
+    const contour=!atlasFrames&&casts&&contourKind(prop)?contourCaster(key,prop.file.replace(".png",key.slice(prop.id.length)+".png"),pw,foot,ph):null;
     return {
       key,x,row,sx,sy,baseSx:sx,baseSy:sy,index,z,contour,shadow:null as InstancedMesh|null,casts,y:height(x,z),frames,rhythm,start,phase:Math.floor(Math.random()*5),
       atlasFrames,shadowSpec,
       instance:null as InstancedMesh|null,fireSpot,
-      isTree,treeShape,size:prop.size,foot,
+      isTree,treeShape,size:prop.size,width:pw,height:ph,foot,
       chunkId,localNodeIdx,harvestKind,isGatherSpot:false,charges:maxCharges,maxCharges,
       isFalling:false,fallProgress:0,fallDir:1,
       occluded:false,occludedTime:0,fadeAlpha:1,fadeFrame:-1,lastFrame:0,fadeMesh:null as Mesh|null,
@@ -1093,7 +1109,7 @@ async function scenery(){
   const GATHER_BUCKET_Z=512;
   const gatherBuckets=new Map<number,Item[]>();
   const indexChunkItemsForHarvest=(subset:Item[])=>{
-    const byCat:Record<HarvestKind,Item[]>={firewood:[],rock:[],tree:[],herb:[],grass:[]};
+    const byCat:Record<HarvestKind,Item[]>={shrine:[],hatchet:[],firewood:[],rock:[],tree:[],herb:[],grass:[]};
     for(const it of subset){
       it.isGatherSpot=false;
       if(!it.harvestKind)continue;
@@ -1101,7 +1117,7 @@ async function scenery(){
       const rx=road(it.row);
       const nearRoad=Math.abs(it.x-rx)<=265;
       const nearCamp=fires.some(f=>Math.hypot(it.x-f.x,it.row-f.row)<=185);
-      if(!nearRoad&&!nearCamp)continue;
+      if(it.harvestKind!=="hatchet"&&it.harvestKind!=="shrine"&&!nearRoad&&!nearCamp)continue;
       byCat[it.harvestKind].push(it);
     }
     const detHash=(it:Item)=>((Math.imul(it.chunkId*8191+it.localNodeIdx+17,2654435761))>>>0);
@@ -1130,7 +1146,9 @@ async function scenery(){
         cmap.set(cand.localNodeIdx,cand);
       }
     };
-    pickSparse(byCat.firewood,68,82);
+    pickSparse(byCat.shrine,24,48);
+    pickSparse(byCat.hatchet,24,42);
+    pickSparse(byCat.firewood,42,82);
     pickSparse(byCat.tree,74,215);
     pickSparse(byCat.rock,76,220);
     pickSparse(byCat.grass,74,210,pickedKindling);
@@ -1621,9 +1639,9 @@ async function scenery(){
         const pinned=it===pinnedItem;
         if(pinned)sawPinned=true;
         const dHero=Math.hypot(it.x-heroX,(it.z-heroZ)*slope);
-        const maxHeroDist=it.harvestKind==="tree"?285:245;
+        const maxHeroDist=it.harvestKind==="tree"?285:it.harvestKind==="shrine"?175:245;
         if(!pinned&&dHero>maxHeroDist)continue;
-        const liftPx=it.harvestKind==="tree"?34:22;
+        const liftPx=it.harvestKind==="tree"?34:it.harvestKind==="shrine"?32:22;
         const dxCam=Math.abs(it.x-camX);
         const dyCam=(it.z-camZ)*slope+liftPx;
         if(!pinned&&(dxCam>viewHalfW-20||dyCam<-viewHalfH+106||dyCam>viewHalfH-34))continue;
@@ -1633,7 +1651,8 @@ async function scenery(){
     if(pinnedItem&&!sawPinned&&pinnedItem.isGatherSpot&&pinnedItem.charges>0&&!pinnedItem.isFalling){
       scored.push({it:pinnedItem,dHero:Math.hypot(pinnedItem.x-heroX,(pinnedItem.z-heroZ)*slope),pinned:true});
     }
-    scored.sort((a,b)=>(a.pinned===b.pinned?0:a.pinned?-1:1)||a.dHero-b.dHero);
+    const isPriority=(k:HarvestKind|null)=>k==="shrine"||k==="hatchet";
+    scored.sort((a,b)=>(a.pinned===b.pinned?0:a.pinned?-1:1)||(isPriority(a.it.harvestKind)===isPriority(b.it.harvestKind)?0:isPriority(a.it.harvestKind)?-1:1)||a.dHero-b.dHero);
     const limit=Math.max(1,maxCount);
     const picked=new Set<Item>();
     const seenBuckets=new Set<string>();
@@ -1695,7 +1714,9 @@ async function scenery(){
       it.sx=+(it.baseSx*(0.68+0.32*ratio)).toFixed(2);
       it.sy=+(it.baseSy*(0.46+0.54*ratio)).toFixed(2);
     }
-    release(it);
+    if(it.harvestKind!=="shrine"){
+      release(it);
+    }
     nextUpdate=0;
     return toHarvestView(it);
   };
@@ -1759,7 +1780,7 @@ async function scenery(){
     fallingTrees.add(item);
   };
   const updateItem=(item:Item,time:number,cx:number,cz:number,viewX:number,viewZ:number,heroX?:number,heroZ?:number)=>{
-    if(item.harvestKind&&item.charges<=0){
+    if(item.harvestKind&&item.harvestKind!=="shrine"&&item.charges<=0){
       if(!item.isFalling&&(item.instance||item.fadeMesh))release(item);
       return;
     }
@@ -1790,9 +1811,9 @@ async function scenery(){
     item.lastFrame=frame;
     if(item.atlasFrames){
       const uv=item.atlasFrames[Math.min(frame,item.atlasFrames.length-1)];
-      const halfW=item.size*0.5*item.sx;
+      const halfW=item.width*0.5*item.sx;
       const x0=item.x-halfW,x1=item.x+halfW;
-      const y0=item.y+((item.foot-item.size)*item.sy)/slope;
+      const y0=item.y+((item.foot-item.height)*item.sy)/slope;
       const y1=item.y+(item.foot*item.sy)/slope;
       if(sceneryBatch){
         sceneryBatch.push(x0,x1,y0,y1,item.z,uv,item.index,frame);
@@ -1801,7 +1822,7 @@ async function scenery(){
         const spec=item.shadowSpec;
         const shH=spec?spec.height:1;
         const shD=spec?spec.depth:0;
-        const ys0=item.y+((item.foot-item.size)*item.sy*shH)/slope;
+        const ys0=item.y+((item.foot-item.height)*item.sy*shH)/slope;
         const ys1=item.y+(item.foot*item.sy*shH)/slope;
         const zS=item.z+(shD*item.sy)/slope;
         shadowBatch.push(x0,x1,ys0,ys1,zS,uv,item.index,frame);

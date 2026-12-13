@@ -19,6 +19,7 @@ import {
   type EquippedMap,
   ITEMS,
   LOOT,
+  getAxeWoodcuttingTier,
   getBowTiming,
   getItemIcon,
   hasBasicAttackAoe,
@@ -38,12 +39,16 @@ import {
 } from "./spawner";
 import {
   type Actor,
+  BUFF_DEFS,
   FLASK_COST_TIERS,
   FLASK_POTENCY_TIERS,
   FOOD_REGEN_DURATION_SEC,
   LANTERN_EFF_TIERS,
   LANTERN_RADIUS_TIERS,
   type NpcSpecialCast,
+  PRAYER_BUFF_DURATION_SEC,
+  PRAYER_BUFF_IDS,
+  PRAYER_FORTUNE_XP_GOLD_MULT,
   STARTER_BAG,
   WELL_FED_DURATION_SEC,
   applyBuff,
@@ -569,10 +574,8 @@ async function play() {
   function getPlayerAxeStar(): number | null {
     let best = state.bag.snapshot().bestAxeStar;
     for (const id of [hero.equipped.weapon1, hero.equipped.weapon2]) {
-      if (id && id.startsWith("weapon-axe-") && ITEMS[id]) {
-        const st = ITEMS[id].star;
-        if (best === null || st > best) best = st;
-      }
+      const st = getAxeWoodcuttingTier(id);
+      if (st !== null && (best === null || st > best)) best = st;
     }
     return best;
   }
@@ -635,6 +638,7 @@ async function play() {
     kind: HarvestKind;
     channelProgress: number;
     channeling: boolean;
+    nextSparkAt?: number;
   };
   let pendingGather: PendingGather | null = null;
   let steerCampTarget: ReturnType<typeof camp.findCampfireNear> = null;
@@ -676,16 +680,34 @@ async function play() {
       liftPx: 34,
       title: "Tap to chop Tree",
     },
+    hatchet: {
+      dur: 0.28,
+      icon: () => "./equipment/icons/weapon-hatchet.png",
+      col: "#e8c474",
+      liftPx: 22,
+      title: "Tap to pull Woodcutter's Hatchet",
+    },
+    shrine: {
+      dur: 3.0,
+      icon: () => "./hud/gather-pray.png",
+      col: "#ffe078",
+      liftPx: 32,
+      title: "Tap to pray at Altar (3s)",
+    },
   };
 
   let cachedNearbyGatherNodes: HarvestNodeView[] = [];
   let nextGatherScanAt = 0;
   let lastScanHadAxe = false;
 
-  function cancelGathering() {
+  function cancelGathering(reasonToast?: string) {
+    const wasPraying = Boolean(pendingGather?.kind === "shrine" && pendingGather.channeling);
     pendingGather = null;
     nextGatherScanAt = 0;
     hud.syncGatherPops([]);
+    if (wasPraying && reasonToast) {
+      hud.showToast(reasonToast, 1.35);
+    }
   }
 
   function hasActiveHostileThreat(): boolean {
@@ -710,6 +732,13 @@ async function play() {
       return {
         x: Math.max(26, Math.min(worldMaxX - 26, node.x + side * 22)),
         z: clampPlayZ(node.z - 3, 26),
+        reach: 16,
+      };
+    }
+    if (node.kind === "shrine") {
+      return {
+        x: Math.max(26, Math.min(worldMaxX - 26, node.x + side * 18)),
+        z: clampPlayZ(node.z - 6, 26),
         reach: 16,
       };
     }
@@ -813,23 +842,80 @@ async function play() {
         new Color4(0.96, 0.95, 0.88, 1)
       );
       grantGatheredLoot("loot-stone", qty);
+      return;
+    }
+    if (node.kind === "hatchet") {
+      const hadAxeBefore = playerHasAxe();
+      sfx.play("hit_blade", 0.55);
+      sfx.play("equip_gear", 0.85);
+      vfx.spawnBurst(
+        node.x,
+        node.z,
+        new Color4(0.86, 0.66, 0.36, 1),
+        14,
+        14,
+        new Color4(0.96, 0.97, 1.0, 1)
+      );
+      const { added, spilled } = state.bag.addOrSpill("weapon-hatchet", 1, spawner.spillOverflowToGround);
+      if (added > 0) {
+        const msg = hadAxeBefore
+          ? tm.gold("+1 Woodcutter's Hatchet")
+          : `${tm.gold("Woodcutter's Hatchet")} ${tm.sep} ${tm.sp("Tree Chopping Unlocked")}`;
+        hud.showToast(msg, 2.2, "./equipment/icons/weapon-hatchet.png");
+        hud.updateBagLabel();
+        hud.updateRunHud();
+        if (inventory.isOpen()) inventory.refresh();
+      } else if (spilled > 0) {
+        hud.showToast(STRINGS.run.bagFull(state.bag.length, inventory.getBagCapacity()), 1.8);
+      }
+      return;
+    }
+    if (node.kind === "shrine") {
+      const pickedId = PRAYER_BUFF_IDS[Math.floor(Math.random() * PRAYER_BUFF_IDS.length)];
+      const def = BUFF_DEFS[pickedId];
+      applyBuff(state, pickedId, PRAYER_BUFF_DURATION_SEC);
+      recalcHeroCaps(state, true);
+      sfx.play("combine_upgrade", 0.85);
+      vfx.spawnBurst(
+        node.x,
+        node.z,
+        new Color4(1.0, 0.9, 0.45, 1),
+        24,
+        20,
+        new Color4(1.0, 0.98, 0.84, 1)
+      );
+      vfx.spawnBurst(
+        hero.x,
+        hero.z,
+        new Color4(1.0, 0.86, 0.36, 1),
+        18,
+        16,
+        new Color4(1.0, 0.98, 0.88, 1)
+      );
+      hud.showToast(
+        `${tm.gold(def.title)} ${tm.sep} ${tm.sp("10m")}`,
+        2.6,
+        def.icon
+      );
+      hud.updateRunHud();
+      if (inventory.isOpen()) inventory.refresh();
     }
   }
 
   hud.bindInteractiveSystems({ inventory, camp, spawner, projectiles });
 
-  const CROSSROAD_TOAST_STYLE: Record<BranchKind, { color: string; icon: string }> = {
-    main: { color: "#ffe694", icon: "./hud/stat-c-move.png" },
-    safe: { color: "#8ff096", icon: "./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png" },
-    elite: { color: "#ff8274", icon: "./hud/xr-skull.png" },
-    mystery: { color: "#d8a8ff", icon: "./hud/stat-c-rare.png" },
+  const CROSSROAD_TOAST_STYLE: Record<BranchKind, { fmt: (v: string) => string; icon: string }> = {
+    main: { fmt: tm.gold, icon: "./hud/stat-c-move.png" },
+    safe: { fmt: tm.hp, icon: "./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png" },
+    elite: { fmt: tm.pwr, icon: "./hud/xr-skull.png" },
+    mystery: { fmt: tm.grace, icon: "./hud/stat-c-rare.png" },
   };
 
   function formatCrossroadToast(lane: CrossroadLane, kind: BranchKind, label: string): { html: string; icon: string } {
     const meta = CROSSROAD_TOAST_STYLE[kind];
     const dirTxt = lane === "left" ? "◀ Left" : lane === "right" ? "Right ▶" : "▲ Straight";
     return {
-      html: `<b style="color:${meta.color}">${dirTxt} · ${tm.esc(label)}</b>`,
+      html: `${meta.fmt(dirTxt)} ${tm.sep} ${meta.fmt(label)}`,
       icon: meta.icon,
     };
   }
@@ -1307,7 +1393,13 @@ async function play() {
   const dropCallbacks = {
     addBagItem: (id: string, parcel?: ContainerParcel) => inventory.addItem(id, parcel),
     getBagCapacity: () => inventory.getBagCapacity(),
-    addGold: (delta: number) => hud.setGold(state.gold + delta),
+    addGold: (delta: number) => {
+      const bonus =
+        delta > 0 && hasBuff(state, "prayer_fortune")
+          ? Math.max(delta + 1, Math.round(delta * (1 + PRAYER_FORTUNE_XP_GOLD_MULT)))
+          : delta;
+      hud.setGold(state.gold + bonus);
+    },
     updateBagLabel: hud.updateBagLabel,
     showToast: hud.showToast,
     showLootToast: hud.showLootToast,
@@ -1384,10 +1476,10 @@ async function play() {
 
         if (newCur.weirdEvent) {
           const meta = CROSSROAD_TOAST_STYLE.mystery;
-          hud.showToast(`<b style="color:${meta.color}">${tm.esc(newCur.weirdEvent.title)}</b>`, 2.0, meta.icon);
+          hud.showToast(meta.fmt(newCur.weirdEvent.title), 2.0, meta.icon);
         } else if (newCur.branchKind !== "main") {
           const meta = CROSSROAD_TOAST_STYLE[newCur.branchKind];
-          hud.showToast(`<b style="color:${meta.color}">${tm.esc(newCur.branchLabel)}</b>`, 1.65, meta.icon);
+          hud.showToast(meta.fmt(newCur.branchLabel), 1.65, meta.icon);
         }
       }
 
@@ -1452,7 +1544,12 @@ async function play() {
     const liveStats = getLiveHeroStats(state);
     const heroSlowMult = time < hero.slowUntil ? hero.slowFactor : 1;
     const heroStunned = hero.hp > 0 && time < hero.stunUntil;
-    if (state.parryQte && (time >= state.parryQte.until || hero.hp <= 0)) {
+    if (
+      state.parryQte &&
+      (time >= state.parryQte.until ||
+        hero.hp <= 0 ||
+        (state.parryQte.target && (state.parryQte.target.hp <= 0 || state.parryQte.target.friendly)))
+    ) {
       state.parryQte = null;
     }
     const heroSprintSpeed = liveStats.moveSpeed * heroSlowMult;
@@ -1481,7 +1578,7 @@ async function play() {
     if (!state.paused && dt > 0) {
       if (hostileThreat) {
         if (woodcutting.isOpen()) woodcutting.close();
-        if (pendingGather) cancelGathering();
+        if (pendingGather) cancelGathering("Prayer interrupted!");
       }
       woodcutting.tick(dt);
     }
@@ -1515,8 +1612,28 @@ async function play() {
             } else {
               if (!pendingGather.channeling) {
                 pendingGather.channeling = true;
-                hero.action = "attack1";
-                hero.start = state.time;
+                if (node.kind === "shrine") {
+                  heroRunning = false;
+                  pendingGather.nextSparkAt = state.time;
+                  sfx.play("ui_click", 0.5);
+                } else {
+                  hero.action = "attack1";
+                  hero.start = state.time;
+                }
+              }
+              if (node.kind === "shrine") {
+                heroRunning = false;
+                if (state.time >= (pendingGather.nextSparkAt ?? 0)) {
+                  pendingGather.nextSparkAt = state.time + 0.36;
+                  vfx.spawnBurst(
+                    node.x,
+                    node.z,
+                    new Color4(1.0, 0.88, 0.42, 1),
+                    6,
+                    12,
+                    new Color4(1.0, 0.98, 0.82, 1)
+                  );
+                }
               }
               const dur = Math.max(0.16, GATHER_META[node.kind].dur);
               pendingGather.channelProgress += dt / dur;
@@ -1694,7 +1811,7 @@ async function play() {
             }
           }
 
-          const lootRadius = heroBowArmed ? 230 : 54;
+          const lootRadius = heroBowArmed ? 230 : 68;
           let bowLoot: { x: number; z: number } | null = null;
           if (!kiting && heroBowArmed && combatTarget && combatTarget !== state.priorityTarget) {
             const hostile = distTo(hero, combatTarget) <= combatTarget.aggro || time < combatTarget.provokedUntil;
@@ -2191,7 +2308,7 @@ async function play() {
         const pt = projectNodeToViewport(node.x, node.z, meta.liftPx);
         if (!pt) continue;
         const dHero = Math.hypot(node.x - hero.x, (node.z - hero.z) * Math.SQRT1_2);
-        const maxDist = node.kind === "tree" ? 285 : 245;
+        const maxDist = node.kind === "tree" ? 285 : node.kind === "shrine" ? 175 : 245;
         const opacity = isActive
           ? 1
           : Math.max(0.36, Math.min(0.96, 1 - Math.max(0, dHero - (maxDist - 95)) / 100));

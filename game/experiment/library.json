@@ -600,5 +600,374 @@
     "family": "48x48px Warm green color grass",
     "size": 48,
     "file": "meadow/woodland/97843c4f-fd96-4d0f-920e-32cdd3285fb5.png"
+  },
+  {
+    "id": "prop-fingerpost-a",
+    "kind": "signpost",
+    "family": "crossroads fingerpost",
+    "size": 84,
+    "width": 72,
+    "height": 84,
+    "file": "meadow/woodland/prop-fingerpost-a.png"
+  },
+  {
+    "id": "prop-fingerpost-b",
+    "kind": "signpost",
+    "family": "crossroads fingerpost",
+    "size": 84,
+    "width": 72,
+    "height": 84,
+    "file": "meadow/woodland/prop-fingerpost-b.png"
+  },
+  {
+    "id": "prop-fingerpost-c",
+    "kind": "signpost",
+    "family": "crossroads fingerpost",
+    "size": 84,
+    "width": 72,
+    "height": 84,
+    "file": "meadow/woodland/prop-fingerpost-c.png"
+  },
+  {
+    "id": "prop-warning-stake-a",
+    "kind": "warning_stake",
+    "family": "warning stake danger pole",
+    "size": 76,
+    "width": 48,
+    "height": 76,
+    "file": "meadow/woodland/prop-warning-stake-a.png"
+  },
+  {
+    "id": "prop-warning-stake-b",
+    "kind": "warning_stake",
+    "family": "warning stake danger pole",
+    "size": 76,
+    "width": 48,
+    "height": 76,
+    "file": "meadow/woodland/prop-warning-stake-b.png"
+  },
+  {
+    "id": "prop-warning-stake-c",
+    "kind": "warning_stake",
+    "family": "warning stake danger pole",
+    "size": 76,
+    "width": 48,
+    "height": 76,
+    "file": "meadow/woodland/prop-warning-stake-c.png"
+  },
+  {
+    "id": "prop-trail-gate-a",
+    "kind": "trail_gate",
+    "family": "improvised trail gate arch",
+    "size": 136,
+    "width": 136,
+    "height": 104,
+    "file": "meadow/woodland/prop-trail-gate-a.png"
+  },
+  {
+    "id": "prop-trail-gate-b",
+    "kind": "trail_gate",
+    "family": "improvised trail gate arch",
+    "size": 136,
+    "width": 136,
+    "height": 104,
+    "file": "meadow/woodland/prop-trail-gate-b.png"
+  },
+  {
+    "id": "prop-trail-gate-c",
+    "kind": "trail_gate",
+    "family": "improvised trail gate arch",
+    "size": 136,
+    "width": 136,
+    "height": 104,
+    "file": "meadow/woodland/prop-trail-gate-c.png"
+  },
+  {
+    "id": "prop-waystone-a",
+    "kind": "waystone",
+    "family": "weathered waystone milepost",
+    "size": 68,
+    "width": 48,
+    "height": 68,
+    "file": "meadow/woodland/prop-waystone-a.png"
+  },
+  {
+    "id": "prop-waystone-b",
+    "kind": "waystone",
+    "family": "weathered waystone milepost",
+    "size": 68,
+    "width": 48,
+    "height": 68,
+    "file": "meadow/woodland/prop-waystone-b.png"
+  },
+  {
+    "id": "prop-waystone-c",
+    "kind": "waystone",
+    "family": "weathered waystone milepost",
+    "size": 68,
+    "width": 48,
+    "height": 68,
+    "file": "meadow/woodland/prop-waystone-c.png"
+  },
+  {
+    "id": "prop-leanto-a",
+    "kind": "leanto",
+    "family": "camp lean-to tarp shelter",
+    "size": 112,
+    "width": 112,
+    "height": 84,
+    "file": "meadow/woodland/prop-leanto-a.png"
+  },
+  {
+    "id": "prop-leanto-b",
+    "kind": "leanto",
+    "family": "camp lean-to tarp shelter",
+    "size": 112,
+    "width": 112,
+    "height": 84,
+    "file": "meadow/woodland/prop-leanto-b.png"
+  },
+  {
+    "id": "prop-leanto-c",
+    "kind": "leanto",
+    "family": "camp lean-to tarp shelter",
+    "size": 112,
+    "width": 112,
+    "height": 84,
+    "file": "meadow/woodland/prop-leanto-c.png"
+  },
+  {
+    "id": "prop-drying-rack-a",
+    "kind": "drying_rack",
+    "family": "camp drying rack",
+    "size": 72,
+    "width": 72,
+    "height": 68,
+    "file": "meadow/woodland/prop-drying-rack-a.png"
+  },
+  {
+    "id": "prop-drying-rack-b",
+    "kind": "drying_rack",
+    "family": "camp drying rack",
+    "size": 72,
+    "width": 72,
+    "height": 68,
+    "file": "meadow/woodland/prop-drying-rack-b.png"
+  },
+  {
+    "id": "prop-drying-rack-c",
+    "kind": "drying_rack",
+    "family": "camp drying rack",
+    "size": 72,
+    "width": 72,
+    "height": 68,
+    "file": "meadow/woodland/prop-drying-rack-c.png"
+  },
+  {
+    "id": "prop-camp-stool-a",
+    "kind": "camp_stool",
+    "family": "split-log camp bench stool",
+    "size": 48,
+    "width": 48,
+    "height": 32,
+    "file": "meadow/woodland/prop-camp-stool-a.png"
+  },
+  {
+    "id": "prop-camp-stool-b",
+    "kind": "camp_stool",
+    "family": "split-log camp bench stool",
+    "size": 48,
+    "width": 48,
+    "height": 32,
+    "file": "meadow/woodland/prop-camp-stool-b.png"
+  },
+  {
+    "id": "prop-camp-stool-c",
+    "kind": "camp_stool",
+    "family": "split-log camp bench stool",
+    "size": 48,
+    "width": 48,
+    "height": 32,
+    "file": "meadow/woodland/prop-camp-stool-c.png"
+  },
+  {
+    "id": "prop-crates-barrel-a",
+    "kind": "crates_barrel",
+    "family": "supply crates and banded barrel",
+    "size": 48,
+    "width": 48,
+    "height": 48,
+    "file": "meadow/woodland/prop-crates-barrel-a.png"
+  },
+  {
+    "id": "prop-crates-barrel-b",
+    "kind": "crates_barrel",
+    "family": "supply crates and banded barrel",
+    "size": 48,
+    "width": 48,
+    "height": 48,
+    "file": "meadow/woodland/prop-crates-barrel-b.png"
+  },
+  {
+    "id": "prop-crates-barrel-c",
+    "kind": "crates_barrel",
+    "family": "supply crates and banded barrel",
+    "size": 48,
+    "width": 48,
+    "height": 48,
+    "file": "meadow/woodland/prop-crates-barrel-c.png"
+  },
+  {
+    "id": "prop-wattle-fence-a",
+    "kind": "wattle_fence",
+    "family": "wattle split-rail fence",
+    "size": 96,
+    "width": 96,
+    "height": 64,
+    "file": "meadow/woodland/prop-wattle-fence-a.png"
+  },
+  {
+    "id": "prop-wattle-fence-b",
+    "kind": "wattle_fence",
+    "family": "wattle split-rail fence",
+    "size": 96,
+    "width": 96,
+    "height": 64,
+    "file": "meadow/woodland/prop-wattle-fence-b.png"
+  },
+  {
+    "id": "prop-wattle-fence-c",
+    "kind": "wattle_fence",
+    "family": "wattle split-rail fence",
+    "size": 96,
+    "width": 96,
+    "height": 64,
+    "file": "meadow/woodland/prop-wattle-fence-c.png"
+  },
+  {
+    "id": "prop-scarecrow-a",
+    "kind": "scarecrow",
+    "family": "improvised scarecrow",
+    "size": 76,
+    "width": 64,
+    "height": 76,
+    "file": "meadow/woodland/prop-scarecrow-a.png"
+  },
+  {
+    "id": "prop-scarecrow-b",
+    "kind": "scarecrow",
+    "family": "improvised scarecrow",
+    "size": 76,
+    "width": 64,
+    "height": 76,
+    "file": "meadow/woodland/prop-scarecrow-b.png"
+  },
+  {
+    "id": "prop-scarecrow-c",
+    "kind": "scarecrow",
+    "family": "improvised scarecrow",
+    "size": 76,
+    "width": 64,
+    "height": 76,
+    "file": "meadow/woodland/prop-scarecrow-c.png"
+  },
+  {
+    "id": "prop-broken-cart-a",
+    "kind": "broken_cart",
+    "family": "broken handcart mule cart",
+    "size": 112,
+    "width": 112,
+    "height": 80,
+    "file": "meadow/woodland/prop-broken-cart-a.png"
+  },
+  {
+    "id": "prop-hatchet-stump-a",
+    "kind": "hatchet_stump",
+    "family": "chopping stump with embedded hatchet",
+    "size": 48,
+    "width": 48,
+    "height": 48,
+    "file": "meadow/woodland/prop-hatchet-stump-a.png"
+  },
+  {
+    "id": "prop-hatchet-stump-b",
+    "kind": "hatchet_stump",
+    "family": "chopping stump with embedded hatchet",
+    "size": 48,
+    "width": 48,
+    "height": 48,
+    "file": "meadow/woodland/prop-hatchet-stump-b.png"
+  },
+  {
+    "id": "prop-hatchet-stump-c",
+    "kind": "hatchet_stump",
+    "family": "chopping stump with embedded hatchet",
+    "size": 48,
+    "width": 48,
+    "height": 48,
+    "file": "meadow/woodland/prop-hatchet-stump-c.png"
+  },
+  {
+    "id": "prop-hollow-log-a",
+    "kind": "hollow_log",
+    "family": "hollow mossy log root arch",
+    "size": 112,
+    "width": 112,
+    "height": 64,
+    "file": "meadow/woodland/prop-hollow-log-a.png"
+  },
+  {
+    "id": "prop-hollow-log-b",
+    "kind": "hollow_log",
+    "family": "hollow mossy log root arch",
+    "size": 112,
+    "width": 112,
+    "height": 64,
+    "file": "meadow/woodland/prop-hollow-log-b.png"
+  },
+  {
+    "id": "prop-hollow-log-c",
+    "kind": "hollow_log",
+    "family": "hollow mossy log root arch",
+    "size": 112,
+    "width": 112,
+    "height": 64,
+    "file": "meadow/woodland/prop-hollow-log-c.png"
+  },
+  {
+    "id": "prop-forest-totem-b",
+    "kind": "forest_totem",
+    "family": "hunter snare bone totem",
+    "size": 72,
+    "width": 48,
+    "height": 72,
+    "file": "meadow/woodland/prop-forest-totem-b.png"
+  },
+  {
+    "id": "prop-stone-cairn-a",
+    "kind": "stone_cairn",
+    "family": "trail stone cairn mossy shrine",
+    "size": 80,
+    "width": 64,
+    "height": 80,
+    "file": "meadow/woodland/prop-stone-cairn-a.png"
+  },
+  {
+    "id": "prop-stone-cairn-b",
+    "kind": "stone_cairn",
+    "family": "trail stone cairn mossy shrine",
+    "size": 80,
+    "width": 64,
+    "height": 80,
+    "file": "meadow/woodland/prop-stone-cairn-b.png"
+  },
+  {
+    "id": "prop-stone-cairn-c",
+    "kind": "stone_cairn",
+    "family": "trail stone cairn mossy shrine",
+    "size": 80,
+    "width": 64,
+    "height": 80,
+    "file": "meadow/woodland/prop-stone-cairn-c.png"
   }
 ]

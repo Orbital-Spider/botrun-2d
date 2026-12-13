@@ -26,6 +26,7 @@ import {
   stampProceduralRoadsideLandmark,
   stampRoadsideCamp,
   stampStarterHaven,
+  stampTrailGate,
   stampWeirdEvent,
 } from "./data/prefabs";
 import { type GroundStubRoadSpan, PLAY_CHUNK_HEIGHT, PLAY_CHUNK_WIDTH, PLAY_ROAD_CENTER_X } from "./ground";
@@ -113,6 +114,7 @@ export interface PlannedGroundDrop {
   goldValue?: number;
   itemId?: string;
   chestId?: string;
+  requireClosePickup?: boolean;
 }
 
 export interface WeirdEventPlan {
@@ -994,7 +996,8 @@ export function generateChunkPlan(opts: {
       activeCrossroadLanes,
       evalRoadX,
       evalLaneX,
-      evalPathRadius
+      evalPathRadius,
+      crossroads.options
     );
   } else {
     if (weirdEventId !== null) {
@@ -1008,7 +1011,8 @@ export function generateChunkPlan(opts: {
         evalRoadX(eventRow),
         eventRow,
         eventSide,
-        mod.epbMult
+        mod.epbMult,
+        biome
       );
     }
 
@@ -1058,8 +1062,31 @@ export function generateChunkPlan(opts: {
         const pr = candidateRows[i];
         if (!isInsideClearing(acc.clearings, evalRoadX(pr), pr, 125)) {
           narrowPassCenterRow = pr;
-          stampNarrowAmbushPass(acc, stampRng, evalRoadX, evalPathRadius, pr);
+          stampNarrowAmbushPass(acc, stampRng, evalRoadX, evalPathRadius, pr, biome);
           break;
+        }
+      }
+    }
+
+    // Improvised Trail Gate archway on biome border entries, Warlord's Pass toll roads, or occasional Wild Detours.
+    if (chunkIndex >= 1) {
+      const prevBiome = resolveBiomeAndShade(runSeed, chunkIndex - 1).biome;
+      const isBiomeEntry =
+        (biome === "woodland" && prevBiome !== "woodland" && prevBiome !== "forest") ||
+        (biome === "forest" && prevBiome !== "forest");
+      const gateStyle: "biome" | "elite" | "mystery" | null =
+        isBiomeEntry
+          ? "biome"
+          : branchKind === "elite" && stampRng.chance(0.68)
+            ? "elite"
+            : branchKind === "mystery" && stampRng.chance(0.45)
+              ? "mystery"
+              : null;
+      if (gateStyle) {
+        const gateRow = southRow - stampRng.int(220, 360);
+        const gx = evalRoadX(gateRow);
+        if (!isInsideClearing(acc.clearings, gx, gateRow, 90)) {
+          stampTrailGate(acc, stampRng, gx, gateRow, evalPathRadius(gateRow), gateStyle);
         }
       }
     }

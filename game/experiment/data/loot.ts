@@ -307,6 +307,8 @@ export interface LootDef {
   isMasterwork?: boolean;
   /** Crafting material (feathers, stone, bronze, etc.), sorted with other materials. */
   isCraftMat?: boolean;
+  /** Rare enchanting catalyst (Chaos Gem, Slice 7). */
+  isEnchantMat?: boolean;
   description: string;
 }
 
@@ -754,6 +756,15 @@ export const LOOT: Record<string, LootDef> = {
     sellPrice: 3,
     isLanternFuel: true,
     description: "Rendered animal fat · Passive fuel for Improvised Lantern at night (Sell 3G)",
+  },
+  "loot-chaos-gem": {
+    id: "loot-chaos-gem",
+    name: "Chaos Gem",
+    icon: "./equipment/icons/loot-chaos-gem.png",
+    price: 85,
+    sellPrice: 38,
+    isEnchantMat: true,
+    description: "Enchanting catalyst (+1..+3 gear, upcoming Slice 7) · Risk of resetting enchants on fail",
   },
 };
 

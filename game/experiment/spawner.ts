@@ -2543,6 +2543,7 @@ export function createSpawnerSystem(
     parcels: ContainerParcel[];
     unqueuedCount: number;
     botAutoCollect: boolean;
+    requireClosePickup?: boolean;
     chunkId?: number;
   };
   type AnyDrop = GoldDrop | ItemDrop | ChestDrop;
@@ -2754,12 +2755,13 @@ export function createSpawnerSystem(
     guardUntil = 0,
     parcel?: ContainerParcel,
     botAutoCollect = true,
-    chunkId?: number
+    chunkId?: number,
+    requireClosePickup = false
   ): { drop: ChestDrop; merged: boolean } {
     const isPack = isMaterialPack(chestId);
     const newStar = (CHESTS[chestId]?.star ?? 0) as 0 | 1 | 2 | 3;
 
-    if (guardUntil <= 0 && chunkId === undefined) {
+    if (guardUntil <= 0 && chunkId === undefined && !requireClosePickup) {
       const existing = findNearbyMergeableContainer(x, z, isPack);
       if (existing) {
         if (parcel) {
@@ -2799,6 +2801,7 @@ export function createSpawnerSystem(
       parcels: parcel ? [parcel] : [],
       unqueuedCount: parcel ? 0 : 1,
       botAutoCollect,
+      requireClosePickup: requireClosePickup || undefined,
       chunkId,
     });
     return { drop: created, merged: false };
@@ -2811,9 +2814,10 @@ export function createSpawnerSystem(
     guardUntil = 0,
     parcel?: ContainerParcel,
     botAutoCollect = true,
-    chunkId?: number
+    chunkId?: number,
+    requireClosePickup = false
   ): ChestDrop {
-    return dropChestWithMerge(chestId, x, z, guardUntil, parcel, botAutoCollect, chunkId).drop;
+    return dropChestWithMerge(chestId, x, z, guardUntil, parcel, botAutoCollect, chunkId, requireClosePickup).drop;
   }
 
   function clearDrops() {
@@ -2876,13 +2880,17 @@ export function createSpawnerSystem(
       if (!bucket) continue;
       for (let i = 0; i < bucket.length; i++) {
         const d = bucket[i];
-        if (d.kind === "chest" && !d.botAutoCollect) continue;
         if (d.kind !== "gold") {
           if (d.guardUntil && time < d.guardUntil) continue;
           const reqId = d.kind === "item" ? d.itemId : d.chestId;
           if (!bag.canAdd(reqId, 1)) continue;
         }
-        const maxD = d.kind === "chest" ? searchRadius : radius;
+        const maxD =
+          d.kind === "chest"
+            ? d.requireClosePickup
+              ? Math.min(radius, 64)
+              : searchRadius
+            : radius;
         const dist = Math.hypot(hero.x - d.x, (hero.z - d.z) * Math.SQRT1_2);
         if (dist < maxD && dist < bestD) {
           bestD = dist;
@@ -2943,6 +2951,9 @@ export function createSpawnerSystem(
     }
 
     if (addedCount > 0) {
+      if (d.requireClosePickup && d.chunkId !== undefined) {
+        springChunkAmbush(d.chunkId);
+      }
       const cDef = CHESTS[d.chestId];
       sfx.play(cDef.star >= 2 ? "combine_upgrade" : "coin_pickup", cDef.star >= 2 ? 0.7 : 0.9);
       callbacks.updateBagLabel();
@@ -2984,6 +2995,14 @@ export function createSpawnerSystem(
     };
   }
 
+  const CLOSE_CHEST_PICKUP_DIST = 56;
+  let nextCloseChestToastAt = 0;
+  function isBlockedByCloseChest(d: AnyDrop): boolean {
+    if (d.kind !== "chest" || !d.requireClosePickup) return false;
+    const dist = Math.hypot(state.hero.x - d.x, (state.hero.z - d.z) * Math.SQRT1_2);
+    return dist > CLOSE_CHEST_PICKUP_DIST;
+  }
+
   /** Active player single-point touch/tap pickup in screen CSS pixels (collects closest hit drop without moving the Bot). */
   function collectDropsAtClient(
     clientX: number,
@@ -2998,6 +3017,7 @@ export function createSpawnerSystem(
     let bestDistSq = radiusCssPx * radiusCssPx;
     for (const d of enabledDrops) {
       if (d.kind !== "gold" && time < d.activeGuardUntil) continue;
+      if (isBlockedByCloseChest(d)) continue;
       const pt = projectDropClientPos(d, vpRect);
       if (!pt) continue;
       const dx = pt.cx - clientX;
@@ -3030,6 +3050,7 @@ export function createSpawnerSystem(
     const rSq = radiusCssPx * radiusCssPx;
     const candidates = Array.from(enabledDrops);
     let collected = 0;
+    let blockedCloseChest = false;
     for (let i = 0; i < candidates.length; i++) {
       const d = candidates[i];
       if (!enabledDrops.has(d)) continue;
@@ -3045,8 +3066,16 @@ export function createSpawnerSystem(
       const dx = pt.cx - nearX;
       const dy = pt.cy - nearY;
       if (dx * dx + dy * dy <= rSq) {
+        if (isBlockedByCloseChest(d)) {
+          blockedCloseChest = true;
+          continue;
+        }
         if (collectDropInstance(d, callbacks, true)) collected++;
       }
+    }
+    if (blockedCloseChest && collected === 0 && time >= nextCloseChestToastAt) {
+      nextCloseChestToastAt = time + 1.8;
+      callbacks.showToast("Step closer to open this chest", 1.5, CHESTS["chest-red"].frames[0]);
     }
     return collected;
   }
@@ -3085,22 +3114,21 @@ export function createSpawnerSystem(
       }
     }
 
-    // 2) Check Bot walk-over pickup in the 1–2 Z-buckets overlapping the hero (`O(1)` spatial pickup) before batching.
-    //    Containers with `botAutoCollect === false` (50% of enemy drops) are ignored by the Bot for active Swipe/Tap play.
-    const hb0 = bucketOf(hero.z - 40);
-    const hb1 = Math.min(dropBuckets.length - 1, bucketOf(hero.z + 40));
+    // 2) Check Bot step-over & close-range pickup in the 1–2 Z-buckets overlapping the hero (`O(1)` spatial pickup).
+    //    The Bot collects ALL loot it steps over or passes closely (never deliberately misses drops).
+    const hb0 = bucketOf(hero.z - 52);
+    const hb1 = Math.min(dropBuckets.length - 1, bucketOf(hero.z + 52));
     for (let b = hb0; b <= hb1; b++) {
       const bucket = dropBuckets[b];
       if (!bucket) continue;
       for (let i = bucket.length - 1; i >= 0; i--) {
         const d = bucket[i];
-        if (d.kind === "chest" && !d.botAutoCollect) continue;
         const dist = Math.hypot(hero.x - d.x, (hero.z - d.z) * Math.SQRT1_2);
         if (d.kind === "gold") {
-          if (dist < 16) collectDropInstance(d, callbacks, false);
+          if (dist < 24) collectDropInstance(d, callbacks, false);
           continue;
         }
-        if (time < d.guardUntil || dist >= 18) continue;
+        if (time < d.guardUntil || dist >= 26) continue;
         collectDropInstance(d, callbacks, false);
       }
     }
@@ -3505,7 +3533,7 @@ export function createSpawnerSystem(
     if (isTreasure && containerId === "chest-wooden") containerId = "chest-red";
     if (isTreasure && containerId === "chest-iron") containerId = "chest-red";
     if (isTreasure && (containerId === "pack-0" || containerId === "pack-1")) containerId = "pack-2";
-    const botAutoCollect = Math.random() < 0.5;
+    const botAutoCollect = true;
     const minDropZ = isEditorMode ? 24 : depth(state.southClampRow + 40);
     const dropZ = Math.max(minDropZ, b.z - 6);
     const { merged } = dropChestWithMerge(
@@ -3707,7 +3735,8 @@ export function createSpawnerSystem(
           0,
           buildPlacedChestParcel(gd.chestId, plan, i),
           true,
-          plan.chunkIndex
+          plan.chunkIndex,
+          Boolean(gd.requireClosePickup)
         );
       }
     }
