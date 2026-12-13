@@ -194,6 +194,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       splatter: "blood",
       deathVfx: "blood",
       deathSplatterCount: 28,
+      deathSfx: "human_death",
     },
     loot: {
       discoveryTier: "bandit",

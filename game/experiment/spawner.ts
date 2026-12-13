@@ -3503,10 +3503,10 @@ export function createSpawnerSystem(
       if (discoveryDrop === "loot-gold-shot") {
         const stackQty =
           def.loot.discoveryTier === "boss"
-            ? 2 + Math.floor(Math.random() * 3)
+            ? 5 + Math.floor(Math.random() * 4)
             : def.loot.discoveryTier === "bandit"
-              ? 1 + Math.floor(Math.random() * 3)
-              : 1 + Math.floor(Math.random() * 2);
+              ? 3 + Math.floor(Math.random() * 3)
+              : 2 + Math.floor(Math.random() * 3);
         for (let k = 0; k < stackQty; k++) parcelItems.push(discoveryDrop);
       } else {
         parcelItems.push(discoveryDrop);

@@ -753,6 +753,8 @@ const harvestApi={
   deplete(_ref:HarvestNodeKey,_amount=1):HarvestNodeView|null{return null;},
   toppleTree(_ref:HarvestNodeKey,_fallDir:number):boolean{return false;},
   resetChunk(_chunkId?:number):void{},
+  recharge(_ref:HarvestNodeKey):HarvestNodeView|null{return null;},
+  spawnDevAltar(_wx:number,_wz:number):HarvestNodeView|null{return null;},
 };
 export const findHarvestNodeAt=(worldX:number,worldZ:number,allowTrees=true)=>harvestApi.findAt(worldX,worldZ,allowTrees);
 export const listNearbyGatherNodes=(
@@ -770,6 +772,8 @@ export const getHarvestNode=(ref:HarvestNodeKey)=>harvestApi.get(ref);
 export const depleteHarvestNode=(ref:HarvestNodeKey,amount=1)=>harvestApi.deplete(ref,amount);
 export const toppleTreeNode=(ref:HarvestNodeKey,fallDir:number)=>harvestApi.toppleTree(ref,fallDir);
 export const resetChunkHarvestNodes=(chunkId?:number)=>harvestApi.resetChunk(chunkId);
+export const rechargeHarvestNode=(ref:HarvestNodeKey)=>harvestApi.recharge(ref);
+export const spawnDevAltarNear=(worldX:number,worldZ:number)=>harvestApi.spawnDevAltar(worldX,worldZ);
 const worldStreamApi={
   mountChunk(_slotIdx:number,_plan:ChunkPlan,_prevShade:number,_immediate:boolean):void{},
   tickPainter():void{},
@@ -1746,6 +1750,52 @@ async function scenery(){
       }
     }
     nextUpdate=0;
+  };
+  harvestApi.recharge=ref=>{
+    const it=lookupHarvestItem(ref);
+    if(!it||!it.harvestKind)return null;
+    it.charges=Math.max(1,it.maxCharges);
+    it.isFalling=false;
+    it.fallProgress=0;
+    it.sx=it.baseSx;
+    it.sy=it.baseSy;
+    nextUpdate=0;
+    return toHarvestView(it);
+  };
+  let devAltarVariantIdx=0;
+  harvestApi.spawnDevAltar=(wx,wz)=>{
+    const shrines=props.filter(p=>p.kind==="stone_cairn");
+    if(!shrines.length)return null;
+    for(let i=0;i<gatherSpots.length;i++){
+      const g=gatherSpots[i];
+      if(g.harvestKind==="shrine"&&g.charges>0&&Math.hypot(g.x-wx,(g.z-wz)*slope)<=120){
+        return toHarvestView(g);
+      }
+    }
+    const prop=shrines[devAltarVariantIdx++%shrines.length];
+    const clampedX=Math.round(Math.max(58,Math.min(activeChunkWidth-58,wx)));
+    const row=Math.round(rowFromZ(wz));
+    const chunkId=99900;
+    const it=makeItem([prop.id,clampedX,row,1,1],nextItemSerial++,chunkId);
+    it.harvestKind="shrine";
+    it.isGatherSpot=true;
+    it.charges=1;
+    it.maxCharges=1;
+    items.push(it);
+    const b=Math.floor(it.z/BUCKET_Z);
+    let blist=buckets.get(b);
+    if(!blist){blist=[];buckets.set(b,blist);}
+    blist.push(it);
+    gatherSpots.push(it);
+    const gb=Math.floor(it.z/GATHER_BUCKET_Z);
+    let glist=gatherBuckets.get(gb);
+    if(!glist){glist=[];gatherBuckets.set(gb,glist);}
+    glist.push(it);
+    let cmap=chunkHarvestMap.get(it.chunkId);
+    if(!cmap){cmap=new Map();chunkHarvestMap.set(it.chunkId,cmap);}
+    cmap.set(it.localNodeIdx,it);
+    nextUpdate=0;
+    return toHarvestView(it);
   };
   const itemToFallingMesh=(item:Item)=>{
     const frame=Math.max(0,item.lastFrame);

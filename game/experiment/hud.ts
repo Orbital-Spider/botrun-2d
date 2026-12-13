@@ -642,6 +642,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     const invOpen = viewport.classList.contains("inv-open");
     const craftPopEl = document.getElementById("craft-pop");
     const chopPopEl = document.getElementById("chop-pop");
+    const prayPopEl = document.getElementById("pray-pop");
 
     const normalZoneBlocked = [
       campActionsEl,
@@ -652,6 +653,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       cookPopEl,
       craftPopEl,
       chopPopEl,
+      prayPopEl,
     ].some(panel => Boolean(panel && !panel.hidden && panel.offsetHeight > 0));
 
     const charRect = charFrameEl?.getBoundingClientRect();
@@ -2808,6 +2810,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
   }
 
+  let onDevModeEnterCb: (() => void) | null = null;
+
   function setMode(next: "play" | "dev") {
     state.mode = next;
     modeBtn.textContent = next === "play" ? "Mode: Play" : "Mode: Dev";
@@ -2820,6 +2824,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     state.steerTarget = null;
     if (isDev) {
       campRef?.leaveCampForAction();
+      onDevModeEnterCb?.();
     } else {
       clearHordeStress();
     }
@@ -2898,9 +2903,11 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     camp: CampSystem;
     spawner: SpawnerSystem;
     projectiles: ProjectileSystem;
+    onEnterDevMode?: () => void;
   }) {
     invRef = refs.inventory;
     campRef = refs.camp;
+    onDevModeEnterCb = refs.onEnterDevMode ?? null;
     spawnerRef = refs.spawner;
     projectilesRef = refs.projectiles;
 

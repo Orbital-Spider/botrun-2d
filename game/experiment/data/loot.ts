@@ -412,18 +412,6 @@ function buildCookedTiers(
 }
 
 export const LOOT: Record<string, LootDef> = {
-  "artifact-gold-shots": {
-    id: "artifact-gold-shots",
-    name: "Gold Shots Relic",
-    icon: "./hud/gold-shot.png",
-    price: 60,
-    sellPrice: 22,
-    unlockAbility: "goldShots",
-    tutorialTitle: "GOLD SHOTS UNLOCKED",
-    tutorialBody: "Toggle Gold Shots on your lower HUD to deal 2× attack damage at a small gold cost per hit.",
-    tutorialHint: "Switch it ON for tough fights and OFF when saving gold.",
-    description: "HUD Artifact · Tap in bag to permanently unlock Gold Shots on this Bot",
-  },
   "artifact-golden-potion": {
     id: "artifact-golden-potion",
     name: "Golden Flask",

@@ -171,7 +171,7 @@ const STYLES = `
 .inv-slot.relic-slot{
   border-color:#ffd44d;border-radius:8px;
   background:radial-gradient(circle at 50% 50%,rgba(92,66,12,0.78),rgba(14,10,4,0.75));
-  animation:chestPulse 1.9s ease-in-out infinite;
+  box-shadow:inset 0 0 8px #ffd44d44;
 }
 .inv-slot.grace-slot{
   border-color:#ef5d54;border-radius:8px;
@@ -213,27 +213,26 @@ const STYLES = `
   background:#5ce03c;box-shadow:0 0 5px #5ce03c;pointer-events:none;
 }
 .inv-bag-tab.active .inv-tab-dot{background:#6ef250;box-shadow:0 0 6px #5ce03c}
-/* Loot Chest & Animal Material Pack shimmer + floating particle VFX */
+/* Loot Chest & Animal Material Pack shimmer + single-canvas particle VFX (zero per-slot CSS repaint loops) */
 .inv-slot.chest-slot{
   border-color:#f7c948;
   background:radial-gradient(circle at 50% 55%,rgba(84,58,14,0.7),rgba(10,8,4,0.7));
-  animation:chestPulse 1.8s ease-in-out infinite;
+  box-shadow:inset 0 0 8px #ffd44d44;
 }
 .inv-slot.chest-iron{
   border-color:#b8cde0;
   background:radial-gradient(circle at 50% 55%,rgba(44,58,74,0.74),rgba(10,12,16,0.74));
-  box-shadow:inset 0 0 10px rgba(176,208,238,0.28),0 0 6px rgba(154,192,226,0.32);
-  animation:none;
+  box-shadow:inset 0 0 8px rgba(176,208,238,0.28);
 }
-.inv-slot.chest-iron .chest-spark{background:#dceeff;box-shadow:0 0 6px #9ac6f0,0 0 2px #fff}
 .inv-slot.chest-red{
   border-color:#ff7b4a;
   background:radial-gradient(circle at 50% 55%,rgba(96,26,14,0.7),rgba(14,6,4,0.7));
+  box-shadow:inset 0 0 8px rgba(255,123,74,0.34);
 }
 .inv-slot.chest-prism{
   border-color:#9be8ff;
   background:radial-gradient(circle at 50% 55%,rgba(56,34,94,0.7),rgba(10,14,26,0.7));
-  animation:chestPrism 2.2s linear infinite;
+  box-shadow:inset 0 0 10px #6ef0ff55;
 }
 .inv-slot.pack-slot{
   border-radius:7px;
@@ -271,45 +270,25 @@ const STYLES = `
   box-shadow:inset 0 0 11px rgba(235,84,142,0.36),0 0 6px rgba(176,54,196,0.28);
 }
 .inv-cons-tag.chaos{color:#ffb8e6;border:1px solid #d84b7aaa;background:rgba(44,10,36,0.88)}
-.chest-spark{
-  position:absolute;width:4px;height:4px;border-radius:50%;pointer-events:none;z-index:3;
-  background:#fff4a8;box-shadow:0 0 6px #ffd44d,0 0 2px #fff;
-  animation:chestSparkFloat 1.6s ease-out infinite;
-}
-.chest-spark.s1{left:14%;bottom:18%;animation-delay:0s}
-.chest-spark.s2{right:14%;bottom:24%;animation-delay:.55s;width:3px;height:3px}
-.chest-spark.s3{left:48%;bottom:10%;animation-delay:1.1s;width:3.5px;height:3.5px}
-.inv-slot.chest-prism .chest-spark{background:#b8f5ff;box-shadow:0 0 7px #d08aff,0 0 3px #fff}
-@keyframes chestPulse{
-  0%,100%{box-shadow:inset 0 0 8px #ffd44d44,0 0 5px #f7c94855}
-  50%{box-shadow:inset 0 0 14px #ffe47a88,0 0 11px #ffd44daa}
-}
-@keyframes chestPrism{
-  0%{box-shadow:inset 0 0 10px #6ef0ff66,0 0 9px #c97bffaa;border-color:#8ae8ff}
-  50%{box-shadow:inset 0 0 14px #ff9be888,0 0 11px #75d6ffaa;border-color:#f0a3ff}
-  100%{box-shadow:inset 0 0 10px #6ef0ff66,0 0 9px #c97bffaa;border-color:#8ae8ff}
-}
-@keyframes chestSparkFloat{
-  0%{opacity:0;transform:translateY(2px) scale(.5)}
-  25%{opacity:1;transform:translateY(-5px) scale(1.15)}
-  100%{opacity:0;transform:translateY(-20px) scale(.3)}
-}
 .inv-slot.match{
   border-color:#5ce03c;
-  box-shadow:inset 0 0 10px #5ce03c55,0 0 8px #5ce03c77;
-  animation:combinePulse 1.5s ease-in-out infinite;
+  box-shadow:inset 0 0 8px #5ce03c44;
+}
+.inv-paperdoll .inv-slot.match{
+  box-shadow:inset 0 0 8px #5ce03c44,0 0 6px #5ce03c66;
 }
 .combine-spark{
   position:absolute;width:4px;height:4px;border-radius:50%;pointer-events:none;z-index:3;
-  background:#b8ffa8;box-shadow:0 0 6px #4ff035,0 0 2px #fff;
+  background:#b8ffa8;box-shadow:0 0 4px #4ff035;
   animation:chestSparkFloat 1.35s ease-out infinite;
 }
 .combine-spark.s1{left:15%;bottom:14%;animation-delay:0s}
 .combine-spark.s2{right:15%;bottom:22%;animation-delay:.45s;width:3px;height:3px}
 .combine-spark.s3{left:48%;bottom:8%;animation-delay:.9s;width:3.5px;height:3.5px}
-@keyframes combinePulse{
-  0%,100%{box-shadow:inset 0 0 8px #5ce03c44,0 0 6px #5ce03c66}
-  50%{box-shadow:inset 0 0 14px #7cff5e88,0 0 12px #5ce03caa}
+@keyframes chestSparkFloat{
+  0%{opacity:0;transform:translateY(2px) scale(.5)}
+  25%{opacity:1;transform:translateY(-5px) scale(1.15)}
+  100%{opacity:0;transform:translateY(-20px) scale(.3)}
 }
 @keyframes combinePop{
   0%{transform:scale(1);filter:brightness(1)}
@@ -365,6 +344,13 @@ const STYLES = `
   min-height:28px;font:900 12px/1 system-ui;letter-spacing:.4px;text-shadow:none;
   border-radius:5px;cursor:pointer;flex-shrink:0;box-shadow:0 2px 0 #16360e;width:100%;
 }
+.inv-grid-wrap{
+  position:relative;width:100%;flex:0 0 auto;min-height:0;
+}
+.inv-vfx-canvas{
+  position:absolute;left:0;top:0;width:100%;height:100%;
+  pointer-events:none;z-index:5;display:block;
+}
 .inv-grid{
   display:grid;grid-template-columns:repeat(5,var(--bag-slot-sz,50px));
   grid-auto-rows:var(--bag-slot-sz,50px);
@@ -373,7 +359,7 @@ const STYLES = `
   overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
   touch-action:pan-y;scrollbar-width:thin;scrollbar-color:#7d6644 rgba(0,0,0,0.45);
   padding:5px 4px 4px;background:rgba(0,0,0,0.7);border:1px solid #6b563c;border-top:none;border-radius:0 0 4px 4px;
-  box-sizing:border-box;position:relative;z-index:2;
+  box-sizing:border-box;position:relative;z-index:2;contain:layout style paint;
 }
 .inv-grid::-webkit-scrollbar{width:5px}
 .inv-grid::-webkit-scrollbar-track{background:rgba(0,0,0,0.35);border-radius:3px}
@@ -381,6 +367,7 @@ const STYLES = `
 .inv-grid .inv-slot{
   width:var(--bag-slot-sz,50px);height:var(--bag-slot-sz,50px);
   aspect-ratio:auto;min-width:0;min-height:0;touch-action:pan-y;
+  contain:layout style paint;
 }
 
 /* Yellow Sell Area sitting cleanly above the Bag stage */
@@ -730,7 +717,10 @@ export function createInventoryUI(options: {
             <button type="button" class="inv-bag-tab" data-bag-tab="weapons" role="tab" aria-selected="false">Weapons</button>
             <button type="button" class="inv-bag-tab" data-bag-tab="misc" role="tab" aria-selected="false">Misc</button>
           </div>
-          <div class="inv-grid"></div>
+          <div class="inv-grid-wrap">
+            <div class="inv-grid"></div>
+            <canvas class="inv-vfx-canvas"></canvas>
+          </div>
         </div>
         <div class="shop-drawer" data-shop hidden>
           <button type="button" class="shop-handle" data-shop-close aria-label="Close shop">▼</button>
@@ -788,6 +778,8 @@ export function createInventoryUI(options: {
   const bagTabs = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-bag-tab]"));
   const bagStage = root.querySelector<HTMLElement>("[data-bag-stage]")!;
   const gridEl = root.querySelector<HTMLElement>(".inv-grid")!;
+  const vfxCanvas = root.querySelector<HTMLCanvasElement>(".inv-vfx-canvas")!;
+  const vfxCtx = vfxCanvas.getContext("2d")!;
   const sellBar = root.querySelector<HTMLElement>("[data-sellbar]")!;
   const sellLeft = root.querySelector<HTMLElement>("[data-sell-left]")!;
   const sellRight = root.querySelector<HTMLElement>("[data-sell-right]")!;
@@ -837,18 +829,26 @@ export function createInventoryUI(options: {
   function advanceChestSpins() {
     if (root.hidden) return;
     spinFrame = (spinFrame + 1) % 8;
+    const gTop = gridEl.scrollTop - 48;
+    const gBot = gridEl.scrollTop + gridEl.clientHeight + 48;
     const imgs = root.querySelectorAll<HTMLImageElement>("img[data-chest]");
     for (const img of imgs) {
+      const slot = img.parentElement;
+      if (slot && slot.parentElement === gridEl) {
+        if (slot.offsetTop + slot.offsetHeight < gTop || slot.offsetTop > gBot) continue;
+      }
       const chest = CHESTS[img.dataset.chest!];
       if (chest && chest.frames.length > 1) {
         img.src = chest.frames[spinFrame % chest.frames.length];
       }
     }
-    coinTick = (coinTick + 1) % 24;
-    const coinSrc = COIN_FRAMES[Math.min(8, coinTick)];
-    const coins = root.querySelectorAll<HTMLImageElement>("img[data-coin]");
-    for (const img of coins) {
-      if (img.src !== coinSrc) img.src = coinSrc;
+    if (shopOpen) {
+      coinTick = (coinTick + 1) % 24;
+      const coinSrc = COIN_FRAMES[Math.min(8, coinTick)];
+      const coins = root.querySelectorAll<HTMLImageElement>("img[data-coin]");
+      for (const img of coins) {
+        if (img.src !== coinSrc) img.src = coinSrc;
+      }
     }
   }
   window.setInterval(advanceChestSpins, 160);
@@ -949,8 +949,10 @@ export function createInventoryUI(options: {
       subParts.push(
         loot.unlockAbility
           ? "HUD Artifact"
-          : loot.grantGrace
-            ? "Sacred Grace · Stackable"
+          : loot.isGoldShot
+            ? "Combat Consumable"
+            : loot.grantGrace
+              ? "Sacred Grace · Stackable"
             : loot.isFuel
               ? "Campfire Fuel"
               : loot.isKindling
@@ -1205,6 +1207,7 @@ export function createInventoryUI(options: {
     markBarEl.classList.toggle("shop-dim", open);
     syncSellBarShopState(open);
     if (open) {
+      stopBagVfxLoop();
       renderShop();
       const wasHidden = shopDrawer.hidden;
       shopDrawer.hidden = false;
@@ -1235,12 +1238,14 @@ export function createInventoryUI(options: {
       shopDrawer.style.transform = "";
       shopDrawer.hidden = true;
       shopCloseBtn.textContent = "▼";
+      if (!root.hidden) rebuildBagVfxCache();
       return;
     }
 
     const travel = getShopTravel();
     shopDrawer.classList.add("animating");
     applyShopOffset(travel, travel);
+    if (!root.hidden) rebuildBagVfxCache();
     const finishClose = () => {
       if (token !== shopAnimToken) return;
       shopDrawer.classList.remove("animating");
@@ -2169,9 +2174,18 @@ export function createInventoryUI(options: {
     const snappedGridH = displayRows * slotSz + Math.max(0, displayRows - 1) * gap + gridPadY;
     gridEl.style.height = `${snappedGridH}px`;
     gridEl.style.maxHeight = `${snappedGridH}px`;
+    const cw = Math.max(1, Math.round(gridEl.clientWidth || innerW + 8));
+    const ch = Math.max(1, Math.round(snappedGridH));
+    if (vfxCanvas.width !== cw || vfxCanvas.height !== ch) {
+      vfxCanvas.width = cw;
+      vfxCanvas.height = ch;
+    }
   }
   window.addEventListener("resize", () => {
-    if (!root.hidden) sizePreviewTo2xGamePixels();
+    if (!root.hidden) {
+      sizePreviewTo2xGamePixels();
+      rebuildBagVfxCache();
+    }
   });
 
   let lastStatsSig = "";
@@ -2294,12 +2308,6 @@ export function createInventoryUI(options: {
           tag.className = "inv-cons-tag pack";
           tag.textContent = "LOOT";
           btn.appendChild(tag);
-        } else {
-          for (const cls of ["s1", "s2", "s3"]) {
-            const sp = document.createElement("span");
-            sp.className = `chest-spark ${cls}`;
-            btn.appendChild(sp);
-          }
         }
         const star = document.createElement("span");
         star.className = "inv-star";
@@ -2464,7 +2472,6 @@ export function createInventoryUI(options: {
         btn.dataset.bagItem = id;
         if (isMatched) {
           btn.classList.add("match");
-          appendCombineSparks(btn);
         }
         btn.title = isMatched
           ? `${itemDisplayName(item)} — Tap to COMBINE 3× into ${item.star + 1}★!`
@@ -2517,6 +2524,7 @@ export function createInventoryUI(options: {
     }
     gridEl.replaceChildren(...cells);
     gridEl.scrollTop = prevScrollTop;
+    rebuildBagVfxCache();
     if (pendingCombineVfx) {
       const target = pendingCombineVfx;
       pendingCombineVfx = null;
@@ -2531,12 +2539,146 @@ export function createInventoryUI(options: {
     if (shopOpen) renderShop();
   }
 
+  type BagVfxKind = "combine" | "chest" | "iron" | "prism" | "relic" | "chaos";
+  interface BagVfxEntry {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    kind: BagVfxKind;
+    phase: number;
+  }
+  const bagVfxEntries: BagVfxEntry[] = [];
+  let bagVfxRaf = 0;
+  let bagVfxLastDraw = 0;
+  gridEl.addEventListener(
+    "scroll",
+    () => {
+      bagVfxLastDraw = 0;
+    },
+    { passive: true }
+  );
+
+  function stopBagVfxLoop() {
+    if (bagVfxRaf) {
+      cancelAnimationFrame(bagVfxRaf);
+      bagVfxRaf = 0;
+    }
+    vfxCtx.clearRect(0, 0, vfxCanvas.width, vfxCanvas.height);
+  }
+
+  function rebuildBagVfxCache() {
+    bagVfxEntries.length = 0;
+    if (root.hidden) {
+      stopBagVfxLoop();
+      return;
+    }
+    const cw = Math.max(1, Math.round(gridEl.clientWidth));
+    const ch = Math.max(1, Math.round(gridEl.clientHeight));
+    if (cw > 1 && ch > 1 && (vfxCanvas.width !== cw || vfxCanvas.height !== ch)) {
+      vfxCanvas.width = cw;
+      vfxCanvas.height = ch;
+    }
+    const children = gridEl.children;
+    for (let i = 0; i < children.length; i++) {
+      const el = children[i] as HTMLElement;
+      let kind: BagVfxKind | null = null;
+      if (el.classList.contains("match")) kind = "combine";
+      else if (el.classList.contains("chest-prism")) kind = "prism";
+      else if (el.classList.contains("chest-iron")) kind = "iron";
+      else if (el.classList.contains("chest-slot")) kind = "chest";
+      else if (el.classList.contains("relic-slot")) kind = "relic";
+      else if (el.classList.contains("chaos-slot")) kind = "chaos";
+      if (!kind) continue;
+      bagVfxEntries.push({
+        x: el.offsetLeft,
+        y: el.offsetTop,
+        w: el.offsetWidth,
+        h: el.offsetHeight,
+        kind,
+        phase: (i * 0.37) % 1,
+      });
+    }
+    if (bagVfxEntries.length === 0 || shopOpen) {
+      stopBagVfxLoop();
+      return;
+    }
+    if (!bagVfxRaf) {
+      bagVfxRaf = requestAnimationFrame(renderBagVfxFrame);
+    }
+  }
+
+  function renderBagVfxFrame(nowMs: number) {
+    bagVfxRaf = 0;
+    if (root.hidden || shopOpen || bagVfxEntries.length === 0) {
+      vfxCtx.clearRect(0, 0, vfxCanvas.width, vfxCanvas.height);
+      return;
+    }
+    bagVfxRaf = requestAnimationFrame(renderBagVfxFrame);
+    // Crisp 30fps cap for subtle bag sparkles/glow — ~0.08ms/frame, zero DOM repaints
+    if (nowMs - bagVfxLastDraw < 33) return;
+    bagVfxLastDraw = nowMs;
+
+    const W = vfxCanvas.width;
+    const H = vfxCanvas.height;
+    vfxCtx.clearRect(0, 0, W, H);
+
+    const scrollTop = gridEl.scrollTop;
+    const t = nowMs * 0.001;
+
+    for (let i = 0; i < bagVfxEntries.length; i++) {
+      const e = bagVfxEntries[i];
+      const sy = e.y - scrollTop;
+      if (sy + e.h < -2 || sy > H + 2) continue;
+
+      const pulse = 0.5 + 0.5 * Math.sin(t * 4.2 + e.phase * 6.283);
+      let borderCol: string;
+      let sparkCol: string;
+      if (e.kind === "combine") {
+        borderCol = `rgba(128,255,98,${(0.28 + pulse * 0.42).toFixed(2)})`;
+        sparkCol = "#b8ffa8";
+      } else if (e.kind === "prism") {
+        borderCol = pulse > 0.5 ? `rgba(138,232,255,${(0.38 + pulse * 0.4).toFixed(2)})` : `rgba(240,163,255,${(0.38 + (1 - pulse) * 0.4).toFixed(2)})`;
+        sparkCol = "#d4f7ff";
+      } else if (e.kind === "iron") {
+        borderCol = `rgba(184,216,246,${(0.24 + pulse * 0.3).toFixed(2)})`;
+        sparkCol = "#e4f2ff";
+      } else if (e.kind === "chaos") {
+        borderCol = `rgba(242,96,178,${(0.3 + pulse * 0.45).toFixed(2)})`;
+        sparkCol = "#ffb8f0";
+      } else {
+        borderCol = `rgba(255,222,110,${(0.3 + pulse * 0.42).toFixed(2)})`;
+        sparkCol = "#fff3a8";
+      }
+
+      // Lightweight breathing inner rim highlight
+      vfxCtx.strokeStyle = borderCol;
+      vfxCtx.lineWidth = 1.5;
+      vfxCtx.strokeRect(e.x + 1, sy + 1, e.w - 2, e.h - 2);
+
+      // 2 rising pixel sparks strictly inside the visible slot
+      vfxCtx.fillStyle = sparkCol;
+      for (let s = 0; s < 2; s++) {
+        const life = (t * 0.72 + e.phase + s * 0.5) % 1;
+        const alpha = life < 0.25 ? life / 0.25 : 1 - (life - 0.25) / 0.75;
+        if (alpha <= 0.04) continue;
+        const px = e.x + e.w * (s === 0 ? 0.22 : 0.76) + Math.sin(life * 5 + e.phase * 6) * 2.5;
+        const py = sy + e.h * (0.82 - life * 0.58);
+        const sz = life < 0.5 ? 3 : 2;
+        vfxCtx.globalAlpha = alpha * 0.92;
+        vfxCtx.fillRect(Math.round(px), Math.round(py), sz, sz);
+      }
+      vfxCtx.globalAlpha = 1;
+    }
+  }
+
   sheet.onUpdate(() => {
     if (!root.hidden) sheet.drawSouthIdle(previewCtx, preview.width, preview.height);
   });
 
   const setInvVisible = (open: boolean) => {
     if (!open) {
+      stopBagVfxLoop();
       markSellMode = false;
       closeItemCard();
       setShopOpen(false);
