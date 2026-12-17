@@ -35,7 +35,7 @@ Read this file when working on camp rest, fire lighting, the Improvised Lantern,
 ## Improvised Lantern & `Lard` Fuel
 
 - **Acquisition & inventory display:** Bought for `60G` at Goblin Trader (or rare loot/chest drop). Sits in Bag with a warm subtle gold radial glow background and triggers an auto-pausing tutorial popup on first pickup/buy.
-- **Night light & auto-lighting:** Casts a `2×`-brighter soft distance-fading warm light sphere around the Bot at night. Auto-lights mid-evening by spending `1` Kindling (`Dry Grass`/`Battle Scraps`/`Wood Scraps`).
+- **Night light, `2×` overall radius & auto-lighting:** Casts a `2×`-brighter, **`2×`-wider overall radius (`276 / 316 / 356 / 392 px` across base + `3` Trader upgrades, up from `138..196 px`, doubling 3D fog carving in tandem)** soft distance-fading warm light sphere around the Bot at night. Auto-lights mid-evening by spending `1` Kindling (`Dry Grass`/`Battle Scraps`/`Wood Scraps`).
 - **Fuel, live info & upgrades:** Burns **`Lard`** passively while lit at night and **pauses Lard burn while resting beside a lit campfire**. The Lantern inspect card & tutorial popup display live material consumption (`1 Kindling / night`, exact `1 Lard / Xs` burn rate, and remaining `Lard` reserve). Goblin Trader sells separate **Light Radius** and **Fuel Efficiency** upgrades (`[Open]` prices/tiers; see [ITEMS_AND_CREATURES.md](ITEMS_AND_CREATURES.md)).
 
 ---
@@ -90,9 +90,11 @@ Read this file when working on camp rest, fire lighting, the Improvised Lantern,
     - **Blessing of Zeal (`prayer_zeal`):** `+4 PWR`, `+4 ENR`, and `+12% Attack & Cast Speed` (sacred flame brass swell + fiery whirlwind vortex & blazing pillar).
 - **Axe-gated Tree Woodcutting ("Slash-the-Notch", `#chop-pop`):**
   - Trees spawn axe pop-ups **only when owning an Axe or Woodcutter's Hatchet** (equipped or in Bag).
-  - **Chopping Stump w/ Embedded Hatchet** (`48×48`, **rare** spawn in roadside camps `12%`, hidden off-road camps `24%`, abandoned camps `15%`, and woodcutter clearings `~22–24%`) spawns a prioritized round single-tap gathering pop-up to pull the **Woodcutter's Hatchet** (`weapon-hatchet`): a **no-star** (no `0★` badge or star text anywhere) improvised `1H` utility weapon (`+2 PWR`, better than unarmed but weaker than `0★` gear; unlocks Tree Chopping at baseline yield while `0★–3★` combat Axes keep their `+1/+2` bonus wood/scraps).
+  - **Chopping Stump w/ Embedded Hatchet** (`48×48`, **rare** spawn in roadside camps `12%`, hidden off-road camps `24%`, abandoned camps `15%`, and woodcutter clearings `~22–24%`) spawns a prioritized round single-tap gathering pop-up to pull the **Woodcutter's Hatchet** (`weapon-hatchet`).
+    - It is a **no-star** (no `0★` badge or star text anywhere) improvised `1H` utility weapon (`+2 PWR`, better than unarmed but weaker than `0★` gear) that unlocks Tree Chopping at baseline yield while `0★–3★` combat Axes keep their `+1/+2` bonus wood/scraps.
   - Tapping walks the Bot to the trunk and opens `#chop-pop` (`8 / 12 / 18` chop bars by tree size).
   - Uses `2×`-thick target cut-lines (`30px` corridor, `5.2px` centerline, `±3°` angle variation) and a `1.65s` rhythmic beat gauge: **quick swipe → `0.36s` hold at the end ring**.
   - Repeats strikes on one side and switches sides at most **`1 / 2 / 3` times** (`8 / 12 / 18`-bar trees).
   - Feedback: **Green** (`+2` clean), **White** (`+1` half-good), **Red** (`-1` chop bar Miss penalty) with recorded `wood_chop` (`3` variants) axe-into-timber SFX + `tree_fall` (`2` variants) timber-crash SFX → 3D tree topple + `34×34` loot chips (`Firewood` + `Wood Scraps`, Axe bonus yield).
 - **Ore Veins `[Slice 8]`:** Large outcrops/veins will open the **"Peck-the-Vein"** mining minigame (`mining.ts`) for Iron, Bronze, and rare ores.
+- **Undead Forest Grave Robbing (`#grave-pop`):** Intact graves in graveyard mini-locations spawn a gather pop-up rolling buried treasure and/or `1–3` ambush Undead (full rules in [BIOMES_AND_BOSSES.md](BIOMES_AND_BOSSES.md)).

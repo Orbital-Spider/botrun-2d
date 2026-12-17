@@ -105,9 +105,9 @@ export function campfire(){
   // Dedicated shadowless Improvised Lantern PointLight (always enabled at 0 during day => zero shader recompile).
   const lanternLight = new PointLight("LanternLight", new V(640, 26, 0), scene);
   lanternLight.diffuse = new Color3(1.0, 0.72, 0.34);
-  lanternLight.range = 138;
+  lanternLight.range = 276;
   lanternLight.intensity = 0;
-  const lanternState = { active: false, x: 640, z: 0, range: 138, glow: 0 };
+  const lanternState = { active: false, x: 640, z: 0, range: 276, glow: 0 };
   // Crisp 128×128 6-face cube shadow map (4× less night cubemap fillrate, matching pixel-art shadows).
   const sharedShadows = new ShadowGenerator(128, sharedLight);
   sharedShadows.bias = 0.002;
@@ -391,7 +391,7 @@ export function campfire(){
     if (lantern?.lit && nightVis > 0.01) {
       const lx = lantern.x;
       const lz = lantern.z;
-      const lr = Math.max(108, lantern.radius);
+      const lr = Math.max(216, lantern.radius);
       const lFlicker = 1.52 + 0.08 * Math.sin(time * 9.5) + 0.05 * Math.sin(time * 16.3);
       lanternLight.position.set(lx, height(lx, lz) + 28, lz);
       lanternLight.range = lr;

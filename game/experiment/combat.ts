@@ -5,6 +5,7 @@ import { type Action, CREATURES, baseSpecies } from "./data/creatures";
 import { STRINGS } from "./data/strings";
 import {
   ARROW_DMG_BONUS,
+  ITEMS,
   LOOT,
   getBowTiming,
   getWeaponAbility,
@@ -258,6 +259,9 @@ export function createCombatSystem(opts: {
     if (a !== state.hero) {
       const epRegen = a.actorStats?.epRegen ?? 2.8;
       a.ep = Math.min(a.maxEp, a.ep + epRegen * dt);
+      if (a.isTestDummy && a.hp < a.maxHp && t >= a.hitFlashUntil + 0.75) {
+        a.hp = Math.min(a.maxHp, a.hp + a.maxHp * 0.6 * dt);
+      }
     }
     if (a.slowUntil > 0 && t >= a.slowUntil) {
       a.slowUntil = 0;
@@ -336,7 +340,7 @@ export function createCombatSystem(opts: {
     let finalDamage = rawDamage;
     let blocked = false;
     const isMelee = dmgOpts?.isMelee !== false;
-    const canDefend = !dmgOpts?.skipDefense && !dmgOpts?.isDoT && rawDamage > 0 && rawDamage < 5000;
+    const canDefend = !target.isTestDummy && !dmgOpts?.skipDefense && !dmgOpts?.isDoT && rawDamage > 0 && rawDamage < 5000;
 
     if (canDefend) {
       const st = resolveActorStats(target);
@@ -382,8 +386,12 @@ export function createCombatSystem(opts: {
     if (!dmgOpts?.isDoT) {
       target.hitFlashUntil = t + (isCrit ? 0.14 : 0.09);
     }
-    if (attacker === hero && target !== hero) target.provokedUntil = t + 8;
-    target.hp = Math.max(0, target.hp - finalDamage);
+    if (attacker === hero && target !== hero && !target.isTestDummy) target.provokedUntil = t + 8;
+    if (target.isTestDummy) {
+      target.hp = Math.max(Math.round(target.maxHp * 0.25), target.hp - finalDamage);
+    } else {
+      target.hp = Math.max(0, target.hp - finalDamage);
+    }
 
     if (target !== hero) {
       if (finalDamage < 5000) {
@@ -543,9 +551,21 @@ export function createCombatSystem(opts: {
       }
     }
 
+    cancelEatingFood(state);
     hero.dir = face(mainTarget.x - hero.x, mainTarget.z - hero.z);
-    hero.action = "attack1";
-    hero.start = time;
+    const heroArmed = Boolean(hero.equipped.weapon1 || hero.equipped.weapon2);
+    if (!heroArmed) {
+      hero.action = "attack1";
+      hero.start = time;
+    } else if (hero.action === "attack1" || hero.action === "attack2") {
+      hero.action = "idle";
+    }
+    hero.lastSwing = {
+      hand: hero.equipped.weapon1 ? "w1" : "w2",
+      kind: "counter",
+      startedAt: time,
+      duration: 0.42,
+    };
 
     sfx.play("parry_counter");
     if (gsTriggered) vfx.spawnGoldShotImpactVfx(mainTarget.x, mainTarget.z);
@@ -606,7 +626,13 @@ export function createCombatSystem(opts: {
       a.dir = face(b.x - a.x, b.z - a.z);
     }
     const heroBowBash = a === hero && !bow && isBow(a.equipped.weapon1);
-    const armedWeaponId = a.equipped.weapon1 || a.equipped.weapon2;
+    const isDualArmed = Boolean(a.equipped.weapon1 && a.equipped.weapon2 && !ITEMS[a.equipped.weapon1]?.twoHanded);
+    const swingHand: "w1" | "w2" = isDualArmed
+      ? (a.lastSwing?.hand === "w1" ? "w2" : "w1")
+      : a.equipped.weapon1
+        ? "w1"
+        : "w2";
+    const armedWeaponId = (swingHand === "w1" ? a.equipped.weapon1 : a.equipped.weapon2) || a.equipped.weapon1 || a.equipped.weapon2;
     const hasWeapon = Boolean(armedWeaponId);
     const attack: Action = a.kind === "human" && !hasWeapon && Math.random() < 0.5 ? "attack2" : "attack1";
     const st = resolveActorStats(a);
@@ -617,9 +643,44 @@ export function createCombatSystem(opts: {
       : (1 / (attack === "attack2" && mobCombat.attack2Cd ? mobCombat.attack2Cd : mobCombat.attackCd)) * slowMult;
     const baseCd = 1 / Math.max(0.28, rawAtkSpd);
     if (!bow) {
-      a.action = attack;
-      a.start = t;
+      const suppressBodyAttack = a.kind === "human" && hasWeapon;
+      if (!suppressBodyAttack) {
+        a.action = attack;
+        a.start = t;
+      } else if (a.action === "attack1" || a.action === "attack2") {
+        a.action = "idle";
+      }
       a.next = t + baseCd;
+      if (hasWeapon && armedWeaponId) {
+        const nextAlt: 0 | 1 = a.lastSwing?.alt === 0 ? 1 : 0;
+        const isBlunt1H =
+          armedWeaponId.startsWith("weapon-club") ||
+          armedWeaponId.startsWith("weapon-hammer") ||
+          armedWeaponId.startsWith("weapon-mace");
+        const is2HMelee = Boolean(ITEMS[armedWeaponId]?.twoHanded && !isBow(armedWeaponId));
+        const swingKind =
+          heroBowBash || (!bow && isBow(armedWeaponId))
+            ? "bowbash"
+            : is2HMelee
+              ? (nextAlt === 0 ? "sweep2h" : "lunge2h")
+              : armedWeaponId.startsWith("weapon-shank")
+                ? "thrust"
+                : isBlunt1H && nextAlt === 1
+                  ? "smash1h"
+                  : "slash";
+        a.lastSwing = {
+          hand: swingHand,
+          kind: swingKind,
+          startedAt: t,
+          duration:
+            swingKind === "bowbash"
+              ? 0.34
+              : is2HMelee
+                ? Math.min(0.50, Math.max(0.38, baseCd * 0.78))
+                : Math.min(0.52, Math.max(0.34, baseCd * 0.78)),
+          alt: nextAlt,
+        };
+      }
     }
     let totalDamage = st ? rollBasicAttackDamage(st) : damage + a.equipStats.power;
     if (bow) totalDamage += bow.bonus;
@@ -653,10 +714,8 @@ export function createCombatSystem(opts: {
         }
       }
       const isMelee = !bow;
-      const isDual = Boolean(a.equipped.weapon1 && a.equipped.weapon2);
       if (isMelee) {
         if (hasWeapon) {
-          vfx.spawnWeaponSwoosh(hero.x, hero.z, b.x, b.z, isDual, cleaveBasic ? 42 : 30);
           sfx.play("weapon_swoosh", 0.85);
         } else {
           vfx.spawnWeaponSwoosh(hero.x, hero.z, b.x, b.z, false, 20);
@@ -840,8 +899,14 @@ export function createCombatSystem(opts: {
     const cdScale = enStats ? Math.max(0.4, enStats.abilityRegen) : 1;
     en.specialReadyAt = t + (cast.ability.cooldown * 1.45) / cdScale;
     en.dir = face(cast.aimX - en.x, cast.aimZ - en.z);
-    en.action = "attack1";
-    en.start = t;
+    const enArmed = en.kind === "human" && Boolean(en.equipped.weapon1 || en.equipped.weapon2);
+    if (!enArmed) {
+      en.action = "attack1";
+      en.start = t;
+    } else if (en.action === "attack1" || en.action === "attack2") {
+      en.action = "idle";
+    }
+    if (cast.ability.kind === "volley") en.lastBowShotAt = t;
     en.next = t + 0.65;
 
     const rawBase = enStats ? rollBasicAttackDamage(enStats) : en.baseDmg + en.equipStats.power;
@@ -879,6 +944,21 @@ export function createCombatSystem(opts: {
     }
 
     sfx.play("special_slam", 0.86);
+    if (en.kind === "human") {
+      en.lastSwing = {
+        hand: en.equipped.weapon1 ? "w1" : "w2",
+        kind:
+          cast.ability.kind === "flurry"
+            ? "thrust"
+            : cast.ability.kind === "slam"
+              ? "slam"
+              : cast.ability.kind === "cleave"
+                ? "cleave"
+                : "slash",
+        startedAt: t,
+        duration: cast.ability.kind === "cleave" ? 0.46 : 0.40,
+      };
+    }
     const heroInZone =
       hero.hp > 0 &&
       distTo(hero, { x: cast.originX, z: cast.originZ }) <= cast.radius;
@@ -910,6 +990,10 @@ export function createCombatSystem(opts: {
   ): { blocksMove: boolean; blocksMelee: boolean } {
     const t = state.time;
     tickActorStatuses(en, dt, t);
+    if (en.isTestDummy) {
+      en.specialCast = null;
+      return { blocksMove: true, blocksMelee: true };
+    }
     if (en.hp <= 0) {
       en.specialCast = null;
       return { blocksMove: false, blocksMelee: true };
@@ -1044,8 +1128,13 @@ export function createCombatSystem(opts: {
         en.rangedReadyAt = t + cd;
         en.next = t + cd * 0.6;
         en.dir = face(state.hero.x - en.x, state.hero.z - en.z);
-        en.action = "attack1";
-        en.start = t;
+        if (enemyBow) {
+          en.lastBowShotAt = t;
+          if (en.action === "attack1" || en.action === "attack2") en.action = "idle";
+        } else {
+          en.action = "attack1";
+          en.start = t;
+        }
         const projDmg = Math.max(
           2,
           Math.round((enStats ? rollBasicAttackDamage(enStats) : en.baseDmg) * (enemySpitter ? 0.85 : 0.92))
@@ -1096,7 +1185,7 @@ export function createCombatSystem(opts: {
     let threat = null as Actor | null;
     let threatD = within;
     spawner.forEachEnemyNearZ(state.hero.z, within * Math.SQRT2 + 32, en => {
-      if (en.hp <= 0 || en.friendly) return;
+      if (en.hp <= 0 || en.friendly || en.isTestDummy) return;
       const dd = distTo(state.hero, en);
       const hostile = dd <= en.aggro || state.time < en.provokedUntil;
       if (hostile && dd < threatD) {
@@ -1216,8 +1305,7 @@ export function createCombatSystem(opts: {
       spawnArrowProjectile(shot.target, bonus);
       state.bowShotCount++;
       sfx.play("bow_shot", 0.8);
-      hero.action = "attack1";
-      hero.start = time;
+      if (hero.action === "attack1" || hero.action === "attack2") hero.action = "idle";
       shot.phase = "recover";
       shot.until = time + timing.recover * scale;
       return;
@@ -1318,8 +1406,12 @@ export function createCombatSystem(opts: {
     state.lastCastTotal = cdSec;
 
     hero.dir = face(mainTarget.x - hero.x, mainTarget.z - hero.z);
-    hero.action = "attack1";
-    hero.start = time;
+    if (!hero.equipped.weapon1 && !hero.equipped.weapon2) {
+      hero.action = "attack1";
+      hero.start = time;
+    } else if (hero.action === "attack1" || hero.action === "attack2") {
+      hero.action = "idle";
+    }
     hero.next = Math.max(hero.next, time + 0.55 / Math.max(0.5, st.castSpeed));
 
     let dmg = Math.round((rollBasicAttackDamage(st) + arrowBonus) * ab.damageMult);
@@ -1343,6 +1435,19 @@ export function createCombatSystem(opts: {
     const usedWeaponId = hand === "w1" ? hero.equipped.weapon1 : hero.equipped.weapon2;
     if (ab.kind !== "volley") {
       sfx.play("weapon_swoosh", 0.95);
+      hero.lastSwing = {
+        hand,
+        kind:
+          ab.kind === "flurry"
+            ? "thrust"
+            : ab.kind === "slam"
+              ? "slam"
+              : ab.kind === "cleave"
+                ? "cleave"
+                : "slash",
+        startedAt: time,
+        duration: ab.kind === "cleave" ? 0.52 : 0.46,
+      };
     }
     if (ab.aoeRadius) {
       const hitList: Actor[] = [];
@@ -1463,7 +1568,7 @@ export function createCombatSystem(opts: {
     const camFocusZ = camera.position.z + 800;
     const onScreen: Actor[] = [];
     spawner.forEachEnemyNearZ(camFocusZ, (camera.orthoTop! + 80) * Math.SQRT2, en => {
-      if (en.hp <= 0 || en.friendly) return;
+      if (en.hp <= 0 || en.friendly || en.isTestDummy) return;
       const dx = Math.abs(en.x - camera.position.x);
       const dz = Math.abs(en.z - camFocusZ) * Math.SQRT1_2;
       if (dx <= camera.orthoRight! + 40 && dz <= camera.orthoTop! + 50) {

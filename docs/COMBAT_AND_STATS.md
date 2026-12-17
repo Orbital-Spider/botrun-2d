@@ -13,11 +13,12 @@ Read this file when working on weapons, bows, skills (`W1`/`W2`), Parry/Block/Do
 - 1H weapons and Bows pair single-target basic attacks with AoE or piercing active skills.
 
 ### Dual-Wield, 2H Melee & Weapon Specials (`W1` / `W2`)
-- Equipped 1H/2H melee weapons stamp via hilt/haft hand-socket placeholders (`+5%` `CritChance` while dual-wielding).
-- 2H melee (`Trident`) locks `weapon2`, leaves `W2` blank, and cleaves regular swings in an AoE.
-- **2H weapon AoE ability scaling:** All AoE active abilities on `2H` weapons have **`2×` wider / bigger radius** than `1H` counterparts (`2H` `Whirlwind Cleave` `92px` vs `46px`, future `2H` `Crushing Blow` `96px` vs `48px`, `2H` Bow `Piercing Shot` `56px`-wide / `28px` half-width piercing corridor).
-- **2H Bows are gripped by their middle riser** across all 8 directions (curved belly facing outward).
-- **3D Floating Weapon Cards** (Slice 7, preserving middle-riser bow grip across all 8 directions) are the confirmed next weapon-visual upgrade.
+- **3D Floating Weapon Cards (`weapon-cards.ts`):**
+  - `1H` melee weapons (`W1`/`W2`) mount on true `45°`-turned rigid 3D quads locked per frame to the `8×7` idle/running hand sockets (`HAND_3D_W1`/`HAND_3D_W2`, with `HAND_3D_W2` also ready for future `1H` shields), pointing **parallel to the character's 3D facing/run direction** (`+5%` `CritChance` while dual-wielding).
+  - Armed humans suppress bare-fist jab/kick body animations while attacking so the 3D weapon card owns the strike cleanly (unarmed humans keep punch/kick); weapon families vary strikes (alternating forehand/backhand `1H` slashes, diagonal overhead-to-low blunt smashes, and dynamic dagger thrusts) with crisp white blade-tip swooshes.
+  - `2H` melee (`Trident`, future Greatswords/`2H` Hammers) locks `weapon2`, leaves `W2` blank, uses a non-clipping full-front **3D cross-body front carry** across the torso between both hands with frame-locked stride pump (zero extra run clips), and alternates broad `2H` front sweeps and heavy `2H` forward lunges on basic AoE attacks (reserving full `360°` orbital spin for `Whirlwind Cleave`).
+  - **2H weapon AoE ability scaling:** All AoE active abilities on `2H` weapons have **`2×` wider / bigger radius** than `1H` counterparts (`2H` `Whirlwind Cleave` `92px` vs `46px`, future `2H` `Crushing Blow` `96px` vs `48px`, `2H` Bow `Piercing Shot` `56px`-wide / `28px` half-width piercing corridor).
+  - **2H Bows** grip the middle leather handle one-handed in the frame-locked **Right Hand (`HAND_3D_W1`)** (tilting horizontally during East/West side-running and clearing well forward on North with zero back-clipping), raise forward into a **`~40°`-canted 3D draw** aimed at the target with a coplanar nocked arrow pinned to the pulled string when stopping to shoot, and swing a 3D bow-limb bash when out of arrows.
 - Thumb-reachable weapon skills (`Crushing Blow`, `Flurry Stab`, `Whirlwind Cleave`, `Piercing Shot`; `Power Strike` VFX is built and reserved) cost **3× higher EP** (`42–60 EP` base, scaled by `EPcostMult`), making EP gear, `Fresh Milk`, and `Golden Potion` build-defining.
 
 ### Skill Targeting & Input Rules
@@ -80,7 +81,7 @@ Leveling grants **`+3 SP`** (`UnspentSP`), allocatable only to `PWR`, `SPD`, `EN
 Full creature stats/drops, `0★–3★` Cloth/Leather/Metal catalogs, weapon/arrow tiers, scrap mappings, and recipes live in [ITEMS_AND_CREATURES.md](ITEMS_AND_CREATURES.md). Core laws:
 
 - **Visible modular equipment:** Each worn piece renders independently over the boxer-clad Bot (`10` slots, offscreen composited per human). **No physical/magical resists and no durability** — armor adds HP, EP, and Stat bonuses only.
-- **3-of-a-kind star combine (`0★–3★`, `5★` `[Deferred]`):** `3` matching gear copies at the same star (bag + equipped) combine into `1` next-star piece, upgrading stats (`[Open]` step sizes), `32×32` icon, and worn sprite (`0★` partial → `3★` thick padded). Arrows do **not** combine.
+- **3-of-a-kind star combine (`0★–3★`, `5★` `[Deferred]`):** `3` matching gear copies sharing the same item, star, **and exact same enchant level (`+0..+3`)** (bag + equipped) combine into `1` next-star piece preserving that enchant level (mixed enchant tiers cannot combine; arrows do **not** combine).
 - **Chaos Gem enchanting (`+1` to `+3`):** Equipment (armor & weapons) enchants up to **`+3`** using **`Chaos Gems`**, with rising failure odds that consume the gem and reset previous enchants on that item to `+0` (base item survives), plus escalating per-level visuals (**particles, animated shader, glow**).
 - **70% Bandit gear destruction:** Defeated Bandits destroy `70%` of worn gear into material-matched scraps (`Battle`, `Wood`, `Stone`, `Metal`, `Leather` — `Rusty Metal Scraps` retired in favor of `Stone`) at base Luck (`30%` intact base → `55%` cap with `LCK`).
 - **Corpse chests & animal loot bags:** Armed kills drop **`0★–3★` Chests**; wildlife drops **`0★–3★` Loot Bags** (`LOOT` tag). Ground containers batch via `ContainerBatch`, merge nearby same-category drops into multi-parcel containers (`0★→3★` visual upgrade, zero loss), cap translucent **white bubble auras** (`LootAuraBatch`) to the **nearest `10`**, and open stacked inside Inventory (`MENU` **`Loot: Both / Swipe / Tap`** `[Experiment]`).

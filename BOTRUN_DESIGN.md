@@ -13,7 +13,8 @@ Owner's latest decisions override older notes. Untagged rules are **confirmed cu
 | [docs/COMBAT_AND_STATS.md](docs/COMBAT_AND_STATS.md) | Weapons, bows, `W1`/`W2` skills, Parry `COUNTER` QTE, 4-stat engine, loot/combine/enchant laws, death & Grace | When working on combat, bows, skills, stats, enchanting, artifacts, Grace revival, or level-up VFX |
 | [docs/CAMP_AND_CRAFTING.md](docs/CAMP_AND_CRAFTING.md) | Camp rest/lighting, `#camp-actions`, Lantern, cooking, `3s` Food Regen/`Well Fed`, workbench crafting, gathering & woodcutting | When working on camps, fires, Lantern, cooking, food buffs, crafting, world gathering, or woodcutting |
 | [docs/UI_AND_HUD.md](docs/UI_AND_HUD.md) | Left-docked portrait Inventory, Trader shop/sell/`Mark Sell`, lower HUD 7-button row, tooltips, SP picker & toasts | When working on `inventory.ts`, `hud.ts`, `index.html`, Trader UI, tooltips, or HUD layout |
-| [docs/WORLD_AND_PVE.md](docs/WORLD_AND_PVE.md) | Seamless `2×`-wide 3-chunk road, biomes, Crossroads, `EPB` progression, NPC specials, `0★–3★` chests/bags, `150`-mob horde caps | When working on terrain/road gen, biomes, Crossroads, `EPB` spawning, mutations, containers, or horde batching |
+| [docs/WORLD_AND_PVE.md](docs/WORLD_AND_PVE.md) | Seamless `2×`-wide 3-chunk road, Crossroads, `EPB` progression, NPC specials, `0★–3★` chests/bags, `150`-mob horde caps | When working on terrain/road gen, Crossroads, `EPB` spawning, mutations, containers, or horde batching |
+| [docs/BIOMES_AND_BOSSES.md](docs/BIOMES_AND_BOSSES.md) | Boss fights (`auto-run` halt, `≥2×64px`, `#boss-hud`, 2-concept pixel gate), Biome catalog (`Undead` first, `Sakura`, SFW `Blood`), static mini-locations & Grave Robbing | When working on Bosses, `#boss-hud`, new Biomes, modular static mini-location stamps, or Grave Robbing |
 | [docs/ITEMS_AND_CREATURES.md](docs/ITEMS_AND_CREATURES.md) | Creature/variant drop table, `0★–3★` Cloth/Leather/Metal & weapons catalog, 70% scrap matrix, chests, recipes | When adding or tuning mobs, items, loot odds, scraps, gear tiers, buffs, or recipes |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Module layout, Babylon.js camera/lighting/shadow/batching invariants, dev server & deploy handoff | Before modifying TypeScript code, shaders, rendering, or builds |
 | [docs/ART_AND_PIXELLAB.md](docs/ART_AND_PIXELLAB.md) | Visual identity, `/library/` style markers, 5–6 clip human animation budget, scenery & ambient motion | Before packing art, equipment sheets, or editing map scenery |
@@ -30,12 +31,14 @@ Owner's latest decisions override older notes. Untagged rules are **confirmed cu
 - **`Play` vs `Dev` mode (toggled in `MENU`):**
   - **`Play` (default):** Endless northbound auto-run and auto-combat via the unified canvas gesture router (`< 16px` short tap = container pickup in `Both/Tap`, else target-lock or ground-steer; `≥ 12px` drag = Loot Swipe in `Both/Swipe` keeping Bow draw). Out of combat, sparse single-tap gather pop-ups (plus axe-gated tree woodcutting) spawn automatically.
   - **`Play` starter loadout:** `Lv. 1`, naked (boxers) & **unarmed**; bag holds `1× Wooden Chest (0★)` and minimal fire-lighting fuel (`1× Firewood`, `5× Dry Grass`); `25G`, `0 Grace`, and all 3 HUD artifact slots empty.
-  - **`Dev`:** Direct tap-to-move, unrestricted equipping anywhere, and `MENU → Load All Test Gear (×3)` (`3×` of every gear piece in `ITEMS` for full combine testing, every loot/material/container + upcoming items like `Chaos Gem`, expanded bag headroom, `250G`, `3 Grace`).
+  - **`Dev`:** Direct tap-to-move, unrestricted equipping anywhere, `Test Dummy` human rig, and `MENU → Load All Test Gear (+0..+3)` (`1×` of every equipment type & star at each enchant level `+0..+3`, every loot/material/container + `25× Chaos Gems`, expanded bag headroom, `250G`, `3 Grace`).
+  - **Branch rule (`main` vs Great Plan):** Great Plan working branches auto-boot in `Dev` mode with the `Test Dummy` active; pushing/building on `main` automatically turns OFF default `Dev` mode (boots in `Play`) and disables the `Test Dummy`.
 - **Jog vs Sprint pacing:**
   - Out of combat, the Bot and all NPCs/wildlife travel at **Jog** (`60%` of sprint: Bot base `55 px/s` jog vs `92 px/s` sprint).
   - Entering aggro/engage range shifts both the Bot and aggroing NPCs into **Sprint** (matching clip speed and footstep cadence); `SPD` scales Jog and Sprint proportionally.
-- **World, PvE & Horde overview *(full specs in [docs/WORLD_AND_PVE.md](docs/WORLD_AND_PVE.md))*:**
-  - Rolling `3 × 1280×2048` (`2×`-wide, road width unchanged) ring with fresh per-Bot seeds from `Ch. 0`, `Grasslands → Forest → Randomized`, Weird Event Deck, and **`2/3`-way AFK-safe Crossroads** (`15s` Dark Souls reveal → `27.5s` location music).
+- **World, PvE, Biomes & Bosses overview *(full specs in [docs/WORLD_AND_PVE.md](docs/WORLD_AND_PVE.md) & [docs/BIOMES_AND_BOSSES.md](docs/BIOMES_AND_BOSSES.md))*:**
+  - Rolling `3 × 1280×2048` (`2×`-wide, road width unchanged) ring with fresh per-Bot seeds, procedural terrain + modular static mini-locations (`Sakura`, SFW `Blood`, and `Undead` Forests queued), Weird Event Deck, and **`2/3`-way AFK-safe Crossroads** (`15s` Dark Souls reveal → `27.5s` location music).
+  - **Bosses** (`≥ 2×64px`, 3-concept owner gate first) halt northbound auto-run until defeated and display a top-center pixel-art Boss HP HUD (`#boss-hud`) with subtly animated accessories.
   - Grounded creature strength (no invisible distance-level scaling), `2–3×` slower road ramp via species mix, pack `Count`, visually recolored **Mutations** (overhead mutation text), `18` custom V3 creature variants, and gear-scaled humanoids with `0.6s`-telegraphed weapon specials.
   - Armed kills drop **`0★–3★` Chests**; wildlife drops **`0★–3★` Loot Bags** (`50%` idle Bot auto-grab, `100%` via `Swipe/Tap`, opened in Inventory).
   - Mobile horde ceiling `[Experiment]`: up to `150` on-screen mobs + `500–600` pooled projectiles via `SpriteBatch`es and adaptive `ActorSheetPool ≤ 6`.
@@ -84,12 +87,13 @@ Owner's latest decisions override older notes. Untagged rules are **confirmed cu
 
 ## Current Work
 
-**Great Plan Slices 1–6 complete ([docs/BUILD_LOG.md](docs/BUILD_LOG.md)); Slice 5 pushed (`a5e1fca`); Slice 6 + Round-2 refinements awaiting playtest (`2026-12-11`–`12-12`).**
+**Great Plan Slices 1–7 complete ([docs/BUILD_LOG.md](docs/BUILD_LOG.md)); Slice 7 + `2×` Lantern Radius ready for owner playtest (`2026-12-17`).**
 
-- **Built in Slice 6 (+ `2026-12-12` polish):**
-  - `2×`-wide `3 × 1280×2048` ground ring, per-Bot roads, `15s` `#location-reveal` → `27.5s` branch music.
-  - Edge-trigger Camp Rest with free walk & auto-exit, `#camp-actions` pyramid (`Trade` hides `Equip`).
-  - `2×`-brighter `Improvised Lantern` (tutorial popup + gold radial BG + `Lard` fuel) and consumable `Gold Shots` (`×5` for `20G`).
-  - Locked eating + tap-cancel + continuous crunch SFX, right-vertical SP picker, `18` V3 mob variants + Bandit skin tones, and fixed overhead nameplate UV batching.
-- **Art status (Phase 1 100% complete):** All `32×32` loot & `0★–3★` weapon inventory icons (`Club`, `Dagger`, `Hammer`, `Mace`, `Axe`, `Sword`, `Trident`, `Bow`, `Raw Chicken`, `Egg`, `Chaos Gem`) are saved & wired (`0` placeholders); Chaos Gem shader (`Abyssal Vortex`), all 4 animated empty-string `2H` Bow draw sheets (`0★–2★` `48×48`, `3★` `64×64`), and all 4 `64×64` `2H` Trident world sprites are locked for Slice 7.
-- **Next ([docs/GREAT_PLAN_SLICED.md](docs/GREAT_PLAN_SLICED.md)):** `Slice 7` 3D Floating Weapon Cards & `+1..+3` Chaos Gem Enchanting (or Phase 2 art: `8`-dir Skeleton PoC, Leather/Metal armor & Ore Veins under `3`-candidate gate) → `Slice 8` Multi-Biome Streaming, Skeletons, Leather/Metal & Ore Mining.
+- **Built in Slice 7 (+ `2×` Lantern Radius + Dev Weapon Sandbox):**
+  - *Branch-gated Dev playtest default:* Great Plan branches boot in **`Dev`** mode (`MENU` can still switch to `Play`) with the unkillable, non-attacking **`Test Dummy`** rig and `Load All Test Gear (+0..+3)` (`1×` per item/star at `+0..+3`); pushing/building on **`main`** turns both OFF (`Play` mode, no dummy).
+  - `2×` Overall Lantern Radius (`276 / 316 / 356 / 392 px` across radius tiers; `216 px` clamp in `fire.ts`).
+  - **3D Floating Weapon Cards (`weapon-cards.ts`):** `512×512` packed atlas rendered in `1` visible + `1` `SHADOW_ONLY` draw call for all armed humans (frame-locked `8×7` `1H` quads parallel to facing/run direction, `2H` cross-body front carry + alternating sweep/lunge basics, right-hand `45°`/`40°`-canted 3D Bows + coplanar nocked arrows, bare-fist jab suppressed when armed, crisp white blade-tip swooshes, and `+2`/`+3` sparks).
+  - **`+1..+3` Chaos Gem Enchanting:** Works anywhere via tapping a Chaos Gem or Hold-to-Inspect `✨ Enchant`; `80% / 55% / 32%` (+ Luck on `+3`) with fail-reset to `+0`, same-enchant-only 3-of-a-kind combining, per-armor-piece alpha-tagged `EnchantArmorPlugin` (zero skin bleed), `WeaponEnchantPlugin`, `AbyssalVortexPlugin`, forge/shatter SFX, and `25×` gems in Dev Test Gear.
+- **Art status (Phase 1 complete + Boss/Undead static picks shelved):**
+  - *Shelved (`[Deferred]`):* `38` owner-picked static Boss, `8`-dir Skeleton (`415ecdec`), `#boss-hud`, and Undead Forest assets are shelved in `art-drafts/shelved-bosses-and-undead/` ([docs/BIOMES_AND_BOSSES.md](docs/BIOMES_AND_BOSSES.md) — unpicked deleted, not implemented yet).
+- **Next ([docs/GREAT_PLAN_SLICED.md](docs/GREAT_PLAN_SLICED.md) & [docs/BIOMES_AND_BOSSES.md](docs/BIOMES_AND_BOSSES.md)):** Owner playtest of Slice 7 → `Slice 8` Dual-Atlas Multi-Biome Streaming, `8`-dir Skeletons (`415ecdec`, `Lead Jab`), `0★–3★` Leather/Metal Armor (`3`-Candidate Gate) & Ore Mining → Bosses & `Sakura / Blood / Undead` Forest expansion.
