@@ -1,9 +1,25 @@
+import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+function resolveGitBranch() {
+  const envBranch = (process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME || "").trim();
+  if (envBranch) return envBranch;
+  try {
+    return execSync("git rev-parse --abbrev-ref HEAD", {
+      cwd: path.join(here, ".."),
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .toString()
+      .trim();
+  } catch {
+    return process.env.GITHUB_ACTIONS === "true" ? "main" : "great-plan";
+  }
+}
+const isMainBranch = resolveGitBranch() === "main";
 const placements = path.join(here, "experiment", "placements.json");
 const backups = path.join(here, "..", ".botrun-editor", "placement-backups");
 // Test saves go here, never to the live map. It starts as a copy of the live map.
@@ -73,4 +89,9 @@ function mapEditor() {
   };
 }
 
-export default { plugins: [mapEditor()] };
+export default {
+  define: {
+    __BOTRUN_DEV_SANDBOX__: JSON.stringify(!isMainBranch),
+  },
+  plugins: [mapEditor()],
+};

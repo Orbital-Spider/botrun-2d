@@ -1044,6 +1044,105 @@ class AudioEngine {
     });
   }
 
+  /** Ascending crystalline forge chime + arcane harmonic shimmer when a Chaos Gem enchant succeeds (+1..+3). */
+  playEnchantSuccess(tier: 1 | 2 | 3) {
+    this.play("combine_upgrade", tier >= 3 ? 0.95 : 0.78);
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const base = tier === 3 ? 783.99 : tier === 2 ? 659.25 : 523.25;
+    const ratios = tier === 3 ? [1, 1.25, 1.5, 2.0, 2.5] : tier === 2 ? [1, 1.25, 1.5, 2.0] : [1, 1.25, 1.5];
+
+    // Resonant arcane forge impact
+    const sub = ctx.createOscillator();
+    const subG = ctx.createGain();
+    sub.type = "triangle";
+    sub.frequency.setValueAtTime(220 + tier * 28, now);
+    sub.frequency.exponentialRampToValueAtTime(84, now + 0.18);
+    subG.gain.setValueAtTime(0.0001, now);
+    subG.gain.linearRampToValueAtTime(0.24, now + 0.012);
+    subG.gain.exponentialRampToValueAtTime(0.0001, now + 0.20);
+    sub.connect(subG);
+    subG.connect(this.master);
+    sub.start(now);
+    sub.stop(now + 0.22);
+
+    ratios.forEach((r, idx) => {
+      const t0 = now + idx * 0.048;
+      const osc = ctx.createOscillator();
+      const over = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      over.type = "triangle";
+      osc.frequency.setValueAtTime(base * r, t0);
+      over.frequency.setValueAtTime(base * r * 2, t0);
+      const peak = idx === ratios.length - 1 ? 0.22 : 0.14;
+      const tail = idx === ratios.length - 1 ? 0.56 : 0.28;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(peak, t0 + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + tail);
+      osc.connect(g);
+      over.connect(g);
+      g.connect(this.master!);
+      osc.start(t0);
+      over.start(t0);
+      osc.stop(t0 + tail + 0.02);
+      over.stop(t0 + tail + 0.02);
+    });
+  }
+
+  /** Crystalline fracture + descending anvil thud when a Chaos Gem enchant fails (heavier shatter when resetting +1/+2 -> +0). */
+  playEnchantFail(wasReset: boolean) {
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+
+    // 1) Crisp crystalline crackle/shatter noise burst
+    const dur = wasReset ? 0.34 : 0.18;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const k = i / len;
+      const env = Math.pow(1 - k, wasReset ? 1.8 : 2.4);
+      const shard = Math.random() < (wasReset ? 0.06 : 0.025) ? 1.8 : 0.55;
+      d[i] = (Math.random() * 2 - 1) * env * shard;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.setValueAtTime(wasReset ? 1850 : 1400, now);
+    const ng = ctx.createGain();
+    ng.gain.value = wasReset ? 0.36 : 0.20;
+    src.connect(hp);
+    hp.connect(ng);
+    ng.connect(this.master);
+    src.start(now);
+
+    // 2) Descending dissonant glass / anvil drop
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = wasReset ? "sawtooth" : "triangle";
+    osc.frequency.setValueAtTime(wasReset ? 320 : 280, now);
+    osc.frequency.exponentialRampToValueAtTime(wasReset ? 68 : 132, now + (wasReset ? 0.36 : 0.18));
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(wasReset ? 920 : 680, now);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(wasReset ? 0.24 : 0.15, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + (wasReset ? 0.38 : 0.20));
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(this.master);
+    osc.start(now);
+    osc.stop(now + (wasReset ? 0.40 : 0.22));
+  }
+
   /** Bright airy rising harp chime when the stat choice or full stats UI opens. */
   playStatUiOpen() {
     if (this.muted || this.backgrounded || document.hidden) return;

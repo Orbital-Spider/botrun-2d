@@ -5,6 +5,7 @@ import {
   BOW_SHOT_ABILITY,
   DEFAULT_BAG_CAPACITY,
   type DiscoveryCtx,
+  type EquippedEnchantsMap,
   type EquippedMap,
   type HudArtifactKey,
   type ItemStats,
@@ -34,6 +35,11 @@ import {
   createEmptyAllocation,
 } from "./stats";
 import { type FireSpot, depth } from "./world";
+
+declare const __BOTRUN_DEV_SANDBOX__: boolean | undefined;
+/** Auto-enable Dev mode & Test Dummy on Great Plan working branches; auto-disable when pushed/built on `main`. */
+export const DEV_SANDBOX_DEFAULT: boolean =
+  typeof __BOTRUN_DEV_SANDBOX__ === "boolean" ? __BOTRUN_DEV_SANDBOX__ : false;
 
 export const FOOD_EAT_DURATION_SEC = 3;
 export const FOOD_REGEN_DURATION_SEC = 3;
@@ -75,10 +81,10 @@ export const FLASK_COST_TIERS = [
 export const LANTERN_BASE_BURN_SEC = 40;
 
 export const LANTERN_RADIUS_TIERS = [
-  { radius: 138, burnMult: 1.0, upgradeCost: 35 },
-  { radius: 158, burnMult: 1.22, upgradeCost: 70 },
-  { radius: 178, burnMult: 1.46, upgradeCost: 135 },
-  { radius: 196, burnMult: 1.72, upgradeCost: null },
+  { radius: 276, burnMult: 1.0, upgradeCost: 35 },
+  { radius: 316, burnMult: 1.22, upgradeCost: 70 },
+  { radius: 356, burnMult: 1.46, upgradeCost: 135 },
+  { radius: 392, burnMult: 1.72, upgradeCost: null },
 ] as const;
 
 export const LANTERN_EFF_TIERS = [
@@ -150,6 +156,15 @@ export interface ParryQteState {
   duration: number;
 }
 
+export interface ActorSwingState {
+  hand: "w1" | "w2";
+  kind: "slash" | "smash1h" | "thrust" | "slam" | "cleave" | "counter" | "sweep2h" | "lunge2h" | "bowbash";
+  startedAt: number;
+  duration: number;
+  /** Alternating combo parity (0 or 1) for natural consecutive strikes. */
+  alt?: 0 | 1;
+}
+
 export interface Actor {
   uid: number;
   name: string;
@@ -157,7 +172,11 @@ export interface Actor {
   spec: MobSheetSpec;
   sheet: ActorSheet | null;
   equipped: EquippedMap;
+  equippedEnchants?: EquippedEnchantsMap;
   equipStats: Required<ItemStats>;
+  equipFlatDmgBonus?: number;
+  lastSwing?: ActorSwingState | null;
+  lastBowShotAt?: number;
   cell: number;
   spawnRow: number;
   /** Hit by the Bot (e.g. an arrow from outside aggro range): chase the Bot until this time. */
@@ -215,10 +234,14 @@ export interface Actor {
   zBucket?: number;
   /** Elite / Boss / Horde Leader flag (always shows HP bar & reserves unique ActorSheetPool slot in hordes). */
   isLeader?: boolean;
+  /** True Boss actor (always drops 1..3 Chaos Gems; distinct from regular pack leaders & stress-test leaders). */
+  isBoss?: boolean;
   /** Visual-only skin-tone palette index for Human Bandits (`0..4`: fair, warm tan, olive, sun-bronzed, deep umber). */
   skinTone?: number;
   /** Spawned by Dev Horde Stress Test (`clearStressMobs` disposes these cleanly). */
   isStressMob?: boolean;
+  /** Stationary, unkillable, non-hostile human mannequin spawned near start for weapon animation testing. */
+  isTestDummy?: boolean;
   /** Assigned to guard the stretch's Bandit-overrun camp (`state.overrunCampFire`). */
   isCampGuard?: boolean;
   /** Procedural chunk index owning this actor (`undefined` for persistent actors or stress mobs). */
@@ -450,7 +473,7 @@ export interface RunState {
 
 export function createRunState(hero: Actor, goblinTrader: Actor, traderMule: Actor): RunState {
   return {
-    mode: "play",
+    mode: DEV_SANDBOX_DEFAULT ? "dev" : "play",
     lootPickupMode: "both",
     paused: false,
     unlockAutoPaused: false,
@@ -697,31 +720,36 @@ export function refreshHeroStats(state: RunState): ComputedStats {
   const prayerZealActive = hasBuff(state, "prayer_zeal");
   const hasWep = Boolean(state.hero.equipped.weapon1 || state.hero.equipped.weapon2);
   const hasMelee = hasWep && !isBow(state.hero.equipped.weapon1);
-  const stats = computeHeroStats({
-    level: state.level,
-    exp: state.xp,
-    unspentSP: state.unspentSP,
-    allocated: state.allocatedStats,
-    equipStats: state.hero.equipStats,
-    hasWeapon: hasWep,
-    hasMeleeWeapon: hasMelee,
-    isDualWield: Boolean(state.hero.equipped.weapon1 && state.hero.equipped.weapon2),
-    powerBuff: powerBonus,
-    hasteActive,
-    wellFedActive,
-    prayerWardActive,
-    prayerFortuneActive,
-    prayerZealActive,
-  });
+  const flatDmg = state.hero.equipFlatDmgBonus ?? 0;
+  const stats = computeHeroStats(
+    {
+      level: state.level,
+      exp: state.xp,
+      unspentSP: state.unspentSP,
+      allocated: state.allocatedStats,
+      equipStats: state.hero.equipStats,
+      hasWeapon: hasWep,
+      hasMeleeWeapon: hasMelee,
+      isDualWield: Boolean(state.hero.equipped.weapon1 && state.hero.equipped.weapon2),
+      powerBuff: powerBonus,
+      hasteActive,
+      wellFedActive,
+      prayerWardActive,
+      prayerFortuneActive,
+      prayerZealActive,
+    },
+    flatDmg > 0 ? { add: { minBasicAtkDmg: flatDmg, maxBasicAtkDmg: flatDmg } } : undefined
+  );
   state.heroStats = stats;
   state.hero.level = state.level;
   state.hero.actorStats = stats;
-  state.lastBuffSig = `${powerBonus}:${hasteActive ? 1 : 0}:${wellFedActive ? 1 : 0}:${prayerWardActive ? 1 : 0}:${prayerFortuneActive ? 1 : 0}:${prayerZealActive ? 1 : 0}`;
+  state.lastBuffSig = `${powerBonus}:${hasteActive ? 1 : 0}:${wellFedActive ? 1 : 0}:${prayerWardActive ? 1 : 0}:${prayerFortuneActive ? 1 : 0}:${prayerZealActive ? 1 : 0}:${flatDmg}`;
   return stats;
 }
 
 export function getLiveHeroStats(state: RunState): ComputedStats {
-  const sig = `${getActivePowerBonus(state)}:${hasBuff(state, "haste") ? 1 : 0}:${hasBuff(state, "well_fed") ? 1 : 0}:${hasBuff(state, "prayer_ward") ? 1 : 0}:${hasBuff(state, "prayer_fortune") ? 1 : 0}:${hasBuff(state, "prayer_zeal") ? 1 : 0}`;
+  const flatDmg = state.hero.equipFlatDmgBonus ?? 0;
+  const sig = `${getActivePowerBonus(state)}:${hasBuff(state, "haste") ? 1 : 0}:${hasBuff(state, "well_fed") ? 1 : 0}:${hasBuff(state, "prayer_ward") ? 1 : 0}:${hasBuff(state, "prayer_fortune") ? 1 : 0}:${hasBuff(state, "prayer_zeal") ? 1 : 0}:${flatDmg}`;
   if (!state.heroStats || sig !== state.lastBuffSig) {
     return refreshHeroStats(state);
   }
@@ -729,8 +757,9 @@ export function getLiveHeroStats(state: RunState): ComputedStats {
 }
 
 export function recalcHeroCaps(state: RunState, keepRatio = false): void {
-  const eq = sumEquipmentStats(state.hero.equipped);
+  const eq = sumEquipmentStats(state.hero.equipped, state.hero.equippedEnchants);
   state.hero.equipStats = eq;
+  state.hero.equipFlatDmgBonus = eq.flatDmgBonus;
   const prevMaxHp = state.hero.maxHp;
   const prevMaxEp = state.maxEp;
   const st = refreshHeroStats(state);
@@ -781,6 +810,8 @@ export function resetActorRuntimeState(state: RunState, e: Actor): void {
   e.ep = e.maxEp;
   e.specialReadyAt = state.time + 1.2 + Math.random() * 2.4;
   e.rangedReadyAt = state.time + 0.4 + Math.random() * 0.8;
+  e.lastSwing = null;
+  e.lastBowShotAt = 0;
   clearActorStatuses(e);
 }
 
@@ -799,5 +830,7 @@ export function resetHeroCombatTransientState(state: RunState): void {
   state.priorityTarget = null;
   state.steerTarget = null;
   state.devTarget = null;
+  state.hero.lastSwing = null;
+  state.hero.lastBowShotAt = 0;
   clearActorStatuses(state.hero);
 }

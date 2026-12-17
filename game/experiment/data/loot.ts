@@ -749,10 +749,10 @@ export const LOOT: Record<string, LootDef> = {
     id: "loot-chaos-gem",
     name: "Chaos Gem",
     icon: "./equipment/icons/loot-chaos-gem.png",
-    price: 85,
-    sellPrice: 38,
+    price: 75,
+    sellPrice: 24,
     isEnchantMat: true,
-    description: "Enchanting catalyst (+1..+3 gear, upcoming Slice 7) · Risk of resetting enchants on fail",
+    description: "Tap to imbue any Weapon or Armor (+1..+3) · Failure resets enchants to +0 (never destroys gear)",
   },
 };
 

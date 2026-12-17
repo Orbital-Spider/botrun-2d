@@ -48,12 +48,13 @@ Read this file when working on `game/experiment/inventory.ts`, `game/experiment/
 
 ## Gameplay HUD (`BR_gameplay_UI_5_Concept.png` Proportions)
 
-### Upper-Left (`#top-left`) & Long-Press MMO Tooltips (`.rpg-tip`)
+### Upper-Left (`#top-left`), Top-Center Boss Bar (`#boss-hud`) & Long-Press MMO Tooltips (`.rpg-tip`)
 - Displays `Distance · Biome`, FPS, and active buff/debuff icons with duration bars + countdowns (`10m`..`1s`).
+- **Top-Center Boss Health Bar (`#boss-hud`):** Active Boss fights mount an ornamental pixel-art Boss HP bar with subtly animated accessories at top-center, clearing `#top-left` and upper-right controls (full spec in [BIOMES_AND_BOSSES.md](BIOMES_AND_BOSSES.md)).
 - **Long-pressing** any active buff **or any lower-HUD skill/feature** (`Gold Shots`, `Food`, `Drink`, `Golden Potion`, `W1`, `W2`, `Divine Rescue`, `Grace`, `Gold`, `Level` — even while locked/disabled, without triggering clicks) opens a structured, color-coded MMO tooltip: header/status badge → stat/cost/CD/range chips → effect → footer.
 
 ### Upper-Right Stack
-- `MENU`: `Mode: Play/Dev`, `Load All Test Gear (×3)` / `Horde Test` / `Bullet Wave (600)` (Dev), `Loot: Both/Swipe/Tap`, `SP Picker: Right/Left`, integer-scale `Res W×H`, `Full screen`, `Time`, `Fog`, `Weather`, `Audio`.
+- `MENU`: `Mode: Play/Dev`, `Load All Test Gear (+0..+3)` / `Horde Test` / `Bullet Wave (600)` (Dev), `Loot: Both/Swipe/Tap`, `SP Picker: Right/Left`, integer-scale `Res W×H`, `Full screen`, `Time`, `Fog`, `Weather`, `Audio`.
 - `SOUND / MUTED` toggle.
 - `PAUSE / PLAY` (`P`, ducks audio to `15%`).
 

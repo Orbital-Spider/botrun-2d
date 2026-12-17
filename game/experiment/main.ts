@@ -399,16 +399,22 @@ async function play() {
     spawner.spawnGoblinTrader(state.time);
     spawner.spawnChunkEntities(plan0);
     spawner.spawnChunkEntities(plan1);
+    spawner.spawnTestDummy();
   }
 
   if (isEditorMode) {
     spawner.spawnGoblinTrader(0);
     spawner.spawnInitialEnemies();
+    spawner.spawnTestDummy();
   } else {
     const urlSeedRaw = new URLSearchParams(location.search).get("seed");
     const parsedSeed = urlSeedRaw ? Number.parseInt(urlSeedRaw.replace(/^#/, ""), 16) : Number.NaN;
     const initialSeed = Number.isFinite(parsedSeed) && parsedSeed > 0 ? parsedSeed >>> 0 : createRunSeed();
     mountInitialProceduralRoad(initialSeed);
+  }
+  if (state.mode === "dev") {
+    const side = hero.x > worldMaxX - 120 ? -56 : 56;
+    spawnDevAltarNear(hero.x + side, hero.z + 26);
   }
 
   setLoadProgress(0.74, "Dressing characters & gear…");
@@ -436,6 +442,7 @@ async function play() {
   const inventory = createInventoryUI({
     mount: viewport,
     equipped: hero.equipped,
+    equippedEnchants: (hero.equippedEnchants ??= {}),
     bag: state.bag,
     sheet: hero.sheet!,
     getDiscoveryCtx: () => getDiscoveryCtx(state),
@@ -444,16 +451,16 @@ async function play() {
       recalcHeroCaps(state, true);
       hud.updateBagLabel();
       hud.updateRunHud();
-      void hero.sheet!.compose(hero.equipped);
+      void hero.sheet!.compose(hero.equipped, 0, hero.equippedEnchants);
     },
     onGoldChange: delta => {
       hud.setGold(state.gold + delta);
       hud.updateRunHud();
     },
     onConsume: hud.handleInventoryConsume,
-    onDropItem: (itemId, count, parcels) => {
+    onDropItem: (itemId, count, parcels, meta) => {
       const label = ITEMS[itemId]?.name ?? CHESTS[itemId]?.name ?? LOOT[itemId]?.name ?? itemId;
-      spawner.spawnDropsAroundHero(itemId, count, 600, parcels);
+      spawner.spawnDropsAroundHero(itemId, count, 600, parcels, meta);
       sfx.play("equip_gear", 0.55);
       hud.showToast(`Dropped ${tm.esc(label)}${count > 1 ? ` ×${count}` : ""}`, 1.5, getItemIcon(itemId));
     },
@@ -596,8 +603,19 @@ async function play() {
     },
     onSwing: (node, quality) => {
       hero.dir = face(node.x - hero.x, node.z - hero.z);
-      hero.action = "attack1";
-      hero.start = state.time;
+      if (hero.equipped.weapon1 || hero.equipped.weapon2) {
+        const axeHand: "w1" | "w2" =
+          hero.equipped.weapon1 && (hero.equipped.weapon1.startsWith("weapon-axe") || hero.equipped.weapon1 === "weapon-hatchet")
+            ? "w1"
+            : hero.equipped.weapon2
+              ? "w2"
+              : "w1";
+        hero.lastSwing = { hand: axeHand, kind: "slash", startedAt: state.time, duration: 0.34 };
+        if (hero.action === "attack1" || hero.action === "attack2") hero.action = "idle";
+      } else {
+        hero.action = "attack1";
+        hero.start = state.time;
+      }
       sfx.play("weapon_swoosh", 0.52);
       sfx.play("wood_chop", quality === "clean" ? 1.0 : 0.76);
       vfx.spawnBurst(
@@ -798,7 +816,7 @@ async function play() {
     if (state.atCamp) return false;
     let hostile = false;
     spawner.forEachEnemyNearZ(hero.z, 175 * Math.SQRT2, en => {
-      if (hostile || en.hp <= 0 || en.friendly) return;
+      if (hostile || en.hp <= 0 || en.friendly || en.isTestDummy) return;
       const d = distTo(hero, en);
       const aggroTriggered = en.kind === "chicken" || en.kind === "speckled_hen" ? d <= 32 : d <= en.aggro;
       if (aggroTriggered || state.time < en.provokedUntil) {
@@ -1064,7 +1082,8 @@ async function play() {
   });
   hud.setGold(25);
   inventory.setLevel(state.level);
-  inventory.setCanEquip(false);
+  inventory.setCanEquip(state.mode === "dev");
+  inventory.setCanTrade(state.mode === "dev");
   recalcHeroCaps(state, false);
   hero.hp = hero.maxHp;
   state.ep = state.maxEp;
@@ -1111,8 +1130,8 @@ async function play() {
     inventory.clearMarkedForSale();
     camp.closeAllPopupsForce();
     inventory.close();
-    inventory.setCanEquip(false);
-    inventory.setCanTrade(false);
+    inventory.setCanEquip(state.mode === "dev");
+    inventory.setCanTrade(state.mode === "dev");
     inventory.restockShop();
     vfx.clearLevelUpVfx();
     vfx.clearGraceReviveVfx();
@@ -1126,6 +1145,9 @@ async function play() {
     inventory.setBagCapacity(DEFAULT_BAG_CAPACITY);
     hud.setPaused(false);
     for (const k of Object.keys(hero.equipped) as (keyof EquippedMap)[]) delete hero.equipped[k];
+    if (hero.equippedEnchants) {
+      for (const k of Object.keys(hero.equippedEnchants) as (keyof EquippedMap)[]) delete hero.equippedEnchants[k];
+    }
     state.bag.reset(STARTER_BAG);
     hud.setGold(25);
     state.unspentSP = 0;
@@ -1142,6 +1164,7 @@ async function play() {
       hero.x = road(3380);
       hero.z = depth(3380);
       spawner.respawnAllEnemies(1);
+      spawner.spawnTestDummy();
     } else {
       // Clear any URL `?seed=` pin after death so every new Bot gets a fresh procedural road.
       if (location.search.includes("seed=")) {
@@ -1162,7 +1185,7 @@ async function play() {
     inventory.refresh();
     sfx.onNewRun();
     sfx.play("ui_click");
-    void hero.sheet!.compose(hero.equipped);
+    void hero.sheet!.compose(hero.equipped, 0, hero.equippedEnchants);
     hud.showToast(STRINGS.run.newBot);
   }
   hud.onNewBotClick(resetBotRun);
@@ -1257,11 +1280,6 @@ async function play() {
     cancelGathering();
     steerCampTarget = null;
 
-    if (state.mode === "dev") {
-      state.devTarget = p;
-      return;
-    }
-
     let tappedEnemy = null as Actor | null;
     let bestDist = 28;
     spawner.forEachEnemyNearZ(p.z, 64, en => {
@@ -1272,6 +1290,44 @@ async function play() {
         tappedEnemy = en;
       }
     });
+
+    if (state.mode === "dev") {
+      if (tappedEnemy) {
+        if (state.eating) cancelEatingFood(state);
+        state.priorityTarget = tappedEnemy;
+        if (state.pendingSpecial) state.pendingSpecial.target = tappedEnemy;
+        const bowNow = isBow(hero.equipped.weapon1) && state.bag.snapshot().arrowCount > 0;
+        const reachNow = bowNow
+          ? getBowTiming(hero.equipped.weapon1).range
+          : hasBasicAttackAoe(hero.equipped.weapon1)
+            ? 28
+            : 24;
+        const curD = distTo(hero, tappedEnemy);
+        if (curD > reachNow - 3) {
+          const stopDist = Math.max(16, reachNow - 4);
+          const dx = hero.x - tappedEnemy.x;
+          const dzScr = (hero.z - tappedEnemy.z) * Math.SQRT1_2;
+          const len = Math.hypot(dx, dzScr) || 1;
+          state.devTarget = {
+            x: Math.max(24, Math.min(worldMaxX - 24, tappedEnemy.x + (dx / len) * stopDist)),
+            z: clampPlayZ(tappedEnemy.z + ((dzScr / len) * stopDist) * Math.SQRT2, 24),
+          };
+        } else {
+          state.devTarget = null;
+        }
+        sfx.play("ui_click", 0.7);
+        hud.showToast(STRINGS.combat.priorityTarget(tappedEnemy.name.replace(/\s+\d+$/, "")), 1.4);
+      } else {
+        state.priorityTarget = null;
+        state.pendingSpecial = null;
+        state.bowShot = null;
+        state.pendingBowSpecial.hand = null;
+        state.bowKite = null;
+        state.devTarget = p;
+      }
+      return;
+    }
+
     if (tappedEnemy) {
       if (state.eating) cancelEatingFood(state);
       if (state.atCamp) {
@@ -1483,7 +1539,8 @@ async function play() {
   let perfMaxFrame = 0;
 
   const dropCallbacks = {
-    addBagItem: (id: string, parcel?: ContainerParcel) => inventory.addItem(id, parcel),
+    addBagItem: (id: string, parcel?: ContainerParcel, meta?: Record<string, unknown>) =>
+      inventory.addItem(id, parcel, meta),
     getBagCapacity: () => inventory.getBagCapacity(),
     addGold: (delta: number) => {
       const bonus =
@@ -1625,7 +1682,7 @@ async function play() {
         heroThreatNearby = true;
       } else {
         spawner.forEachEnemyNearZ(hero.z, Math.max(engageRange, 160) * Math.SQRT2 + 32, en => {
-          if (heroThreatNearby || en.hp <= 0) return;
+          if (heroThreatNearby || en.hp <= 0 || en.isTestDummy) return;
           const d = distTo(hero, en);
           if (d <= engageRange || d <= en.aggro) {
             heroThreatNearby = true;
@@ -1783,7 +1840,7 @@ async function play() {
         }
       } else if (camp.hasCampUiHold(invOpen)) {
         heroRunning = false;
-      } else if (state.bowShot && state.bowShot.phase !== "recover") {
+      } else if (state.bowShot && state.bowShot.phase !== "recover" && !(state.mode === "dev" && state.devTarget !== null)) {
         combatTarget = state.bowShot.target;
         const reach = combat.bowShotRange(state.bowShot);
         heroRunning =
@@ -1939,6 +1996,7 @@ async function play() {
                 hero.z = depth(3420);
                 state.lastRow = 3420;
                 spawner.respawnAllEnemies(state.stretch);
+                spawner.spawnTestDummy();
                 state.ep = Math.min(state.maxEp, state.ep + 15);
                 const bearCount = state.enemies.filter(e => baseSpecies(e.kind) === "bear").length;
                 hud.showToast(STRINGS.run.stretchAdvance(state.stretch, state.enemies.length, bearCount), 2.8);
@@ -1986,7 +2044,9 @@ async function play() {
       const canAggro = en.hp > 0 && hero.hp > 0 && !state.paused && !state.atCamp;
       const provokeRange = en.isStressMob ? 640 : 320;
       const inAggro =
-        canAggro && ((!inColdCampMenu && d <= en.aggro) || (time < en.provokedUntil && d <= provokeRange));
+        !en.isTestDummy &&
+        canAggro &&
+        ((!inColdCampMenu && d <= en.aggro) || (time < en.provokedUntil && d <= provokeRange));
 
       const enemyAct = !state.paused
         ? combat.tickEnemyCombat(en, d, canAggro, inAggro, dt, activeNpcTelegraphs)
@@ -2066,12 +2126,23 @@ async function play() {
       nearestInRange
     ) {
       if (heroBowArmed) {
+        const devWalkSkip = state.mode === "dev" && state.devTarget !== null;
+        const devUntargetedDummy =
+          state.mode === "dev" && Boolean(nearestInRange.isTestDummy) && state.priorityTarget !== nearestInRange;
         const passiveTarget =
           nearestInRange !== state.priorityTarget &&
           distTo(hero, nearestInRange) > nearestInRange.aggro &&
           time >= nearestInRange.provokedUntil;
         const lootFirst = state.mode === "play" && passiveTarget && spawner.findNearestDrop(230) !== null;
-        if (!state.bowShot && !state.bowKite && !state.bowKiteHold && time >= state.bowReadyAt && !lootFirst) {
+        if (
+          !devWalkSkip &&
+          !devUntargetedDummy &&
+          !state.bowShot &&
+          !state.bowKite &&
+          !state.bowKiteHold &&
+          time >= state.bowReadyAt &&
+          !lootFirst
+        ) {
           combat.startBowShot(nearestInRange);
         }
       } else {
@@ -2112,7 +2183,8 @@ async function play() {
           pendingGather !== null ||
           state.bowShot !== null ||
           state.pendingSpecial !== null ||
-          isAttack(hero.action);
+          isAttack(hero.action) ||
+          Boolean(hero.lastSwing && time - hero.lastSwing.startedAt < hero.lastSwing.duration);
         if (interrupted) {
           cancelEatingFood(state);
         } else {

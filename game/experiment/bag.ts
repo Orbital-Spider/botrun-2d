@@ -6,6 +6,7 @@ import {
   LOOT,
   bagSortCompare,
   getAxeWoodcuttingTier,
+  getSlotEnchant,
   isArrow,
   isCampFuel,
   isChest,
@@ -91,9 +92,9 @@ export class Bag {
     return Boolean(ITEMS[id] || CHESTS[id] || LOOT[id]);
   }
 
-  /** Sort slots in-place by RPG category order while preserving each slot's immutable `uid`. */
+  /** Sort slots in-place by RPG category order (higher enchant first on identical gear) while preserving each slot's immutable `uid`. */
   sort(): void {
-    this.slots.sort((a, b) => bagSortCompare(a.id, b.id) || a.uid - b.uid);
+    this.slots.sort((a, b) => bagSortCompare(a.id, b.id) || getSlotEnchant(b.meta) - getSlotEnchant(a.meta) || a.uid - b.uid);
     this.touch();
   }
 
@@ -216,13 +217,13 @@ export class Bag {
   addOrSpill(
     id: string,
     qty: number,
-    onSpill?: (itemId: string, count: number) => void,
+    onSpill?: (itemId: string, count: number, meta?: Record<string, unknown>) => void,
     meta?: Record<string, unknown>
   ): { added: number; spilled: number } {
     const total = Math.max(0, Math.floor(qty));
     const added = this.add(id, total, meta);
     const spilled = total - added;
-    if (spilled > 0) onSpill?.(id, spilled);
+    if (spilled > 0) onSpill?.(id, spilled, meta);
     return { added, spilled };
   }
 

@@ -212,6 +212,7 @@ export interface RolledUnitSpec {
   aggro: number;
   xp: number;
   isLeader: boolean;
+  isBoss?: boolean;
   isTreasureMob: boolean;
   mutation: BeastMutationInfo | null;
   visualScale: number;
@@ -618,6 +619,7 @@ export function rollEpbEncounterGroup(opts: {
   shortRoadSparse?: boolean;
   forceTreasure?: boolean;
   forceLeader?: boolean;
+  isBoss?: boolean;
   customTitle?: string;
 }): RolledUnitSpec[] {
   const { kind, zoneProgress01, stretch } = opts;
@@ -803,6 +805,7 @@ export function rollEpbEncounterGroup(opts: {
       aggro: def.stats.aggro + (mutation?.kind === "spitter" || isBow(equipped.weapon1) ? 28 : 0),
       xp,
       isLeader: isLeader || isTreasureMob || (mutation !== null && mutation.star >= 3),
+      ...(opts.isBoss && i === 0 ? { isBoss: true } : {}),
       isTreasureMob,
       mutation,
       visualScale,
@@ -819,6 +822,33 @@ export function rollEpbEncounterGroup(opts: {
 export function getPackItemDropScale(packCount = 1): number {
   if (packCount <= 1) return 1;
   return 1 / Math.pow(packCount, 0.75);
+}
+
+/**
+ * Strength-scaled base Chaos Gem drop chance for non-boss wildlife loot bags:
+ * - Weak unmutated farm critters (`cost < 8`, `0★` mutation, `discoveryTier === "weak"`) return `0`.
+ * - Tougher mobs (`boar`, `shroom`, `spider`, `wolf`, `pasture_bull`, `feral_mudback`, `bog_slime`, `amber_ooze`,
+ *   V2/V3 variants, mutated beasts, and `bear`..`scarred_war_bear`) scale smoothly upward with `SPECIES_BASE_COST`,
+ *   mutation stars (`1★–3★`), `danger`, and elite/leader status.
+ */
+export function computeWildlifeChaosGemChance(opts: {
+  kind: MobKind;
+  mutationStar: 0 | 1 | 2 | 3;
+  danger: number;
+  isLeader: boolean;
+}): number {
+  const cost = SPECIES_BASE_COST[opts.kind] ?? 6;
+  const def = CREATURES[opts.kind];
+  if (cost < 8 && opts.mutationStar === 0 && def.loot.discoveryTier === "weak") {
+    return 0;
+  }
+  const speciesBase =
+    cost >= 28
+      ? 0.045 + (cost - 28) * 0.0025
+      : 0.006 + Math.max(0, cost - 7) * 0.0024;
+  const mutBonus = opts.mutationStar * 0.008;
+  const dangerBonus = Math.max(0, opts.danger - 0.25) * 0.018 + (opts.isLeader ? 0.018 : 0);
+  return speciesBase + mutBonus + dangerBonus;
 }
 
 /**
@@ -919,6 +949,7 @@ export function rollOverrunCampGarrison(opts: {
       aggro: isBoss ? 142 : 136,
       xp: Math.max(8, Math.round(rawXp * (isBoss ? 1.85 : 0.85))),
       isLeader: isBoss,
+      isBoss,
       isTreasureMob: false,
       mutation: null,
       visualScale: isBoss ? 1.1 : 1,

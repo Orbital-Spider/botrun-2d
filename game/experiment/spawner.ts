@@ -35,8 +35,10 @@ import {
 } from "./data/creatures";
 import {
   type RolledUnitSpec,
+  SPECIES_BASE_COST,
   allocateNpcStatPoints,
   computeNpcOrBeastStats,
+  computeWildlifeChaosGemChance,
   getPackItemDropScale,
   rollBeastMutation,
   rollEpbEncounterGroup,
@@ -46,25 +48,30 @@ import { STRINGS } from "./data/strings";
 import {
   ActorSheet,
   ActorSheetPool,
+  CHEST_CHAOS_GEM_CHANCE,
   CHESTS,
   type EquippedMap,
   HUMAN_SKIN_TONE_COUNT,
   ITEMS,
   LOOT,
+  PACK_CHAOS_GEM_CHANCE,
   drawPrototypeIcon,
   getItemIcon,
   hasWoodenHaft,
   initContainerSprites,
   isMaterialPack,
+  rollBossChaosGemCount,
   rollDestroyedScrapId,
   rollEnemyDiscoveryDrop,
   rollNpcEquipment,
   sumEquipmentStats,
 } from "./equipment";
+import { createWeaponCardSystem } from "./weapon-cards";
 import { road } from "./ground";
 import additions from "./library.json";
 import {
   type Actor,
+  DEV_SANDBOX_DEFAULT,
   DIRECTIONS,
   type RunState,
   distTo,
@@ -621,6 +628,201 @@ function attachGoldenMobShader(mat: StandardMaterial): void {
   new GoldenMobPlugin(mat);
 }
 
+/**
+ * Per-armor-piece +1..+3 enchant shader plugin for human `ActorSheet` batches.
+ * Decodes exact alpha tags written per-layer in `ActorSheet` (`252`=+1 cyan, `248`=+2 violet, `244`=+3 abyssal crimson/gold),
+ * forces `baseColor.a = 1.0`, and never bleeds onto bare skin (`255`) or unenchanted armor pieces (`255`).
+ */
+class EnchantArmorPlugin extends MaterialPluginBase {
+  static readonly Name = "EnchantArmorTier";
+
+  constructor(material: StandardMaterial) {
+    super(material, EnchantArmorPlugin.Name, 172, undefined, true, false);
+    this.registerForExtraEvents = true;
+    this.doNotSerialize = true;
+    this._enable(true);
+  }
+
+  override isCompatible(shaderLanguage: ShaderLanguage): boolean {
+    return shaderLanguage === ShaderLanguage.GLSL;
+  }
+
+  override getClassName(): string {
+    return "EnchantArmorPlugin";
+  }
+
+  override getUniforms() {
+    return {
+      externalUniforms: ["uEnchantTime"],
+    };
+  }
+
+  private bindUniforms(subMesh: SubMesh): void {
+    subMesh.effect?.setFloat("uEnchantTime", worldFogState.time);
+  }
+
+  override bindForSubMesh(
+    _uniformBuffer: UniformBuffer,
+    _scene: Scene,
+    _engine: AbstractEngine,
+    subMesh: SubMesh
+  ): void {
+    this.bindUniforms(subMesh);
+  }
+
+  override hardBindForSubMesh(
+    _uniformBuffer: UniformBuffer,
+    _scene: Scene,
+    _engine: AbstractEngine,
+    subMesh: SubMesh
+  ): void {
+    this.bindUniforms(subMesh);
+  }
+
+  override getCustomCode(shaderType: string, shaderLanguage = ShaderLanguage.GLSL) {
+    if (shaderType !== "fragment" || shaderLanguage !== ShaderLanguage.GLSL) return null;
+    return {
+      CUSTOM_FRAGMENT_DEFINITIONS: `
+uniform float uEnchantTime;
+`,
+      CUSTOM_FRAGMENT_MAIN_BEGIN: `
+vec3 eaRawRgb = vec3(0.0);
+float eaRawAlpha = 1.0;
+`,
+      CUSTOM_FRAGMENT_UPDATE_ALPHA: `
+eaRawRgb = baseColor.rgb;
+eaRawAlpha = baseColor.a;
+if (eaRawAlpha >= 0.45 && eaRawAlpha < 0.994) {
+  baseColor.a = 1.0;
+}
+`,
+      CUSTOM_FRAGMENT_UPDATE_DIFFUSE: `
+#if defined(DIFFUSE) && defined(VERTEXCOLOR)
+if (vColor.r <= 3.0 && eaRawAlpha >= 0.45 && eaRawAlpha < 0.994) {
+  float eaLum = clamp(dot(eaRawRgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+  vec3 eaLit = max(vColor.rgb, vec3(0.42, 0.40, 0.46));
+  if (eaRawAlpha >= 0.980) {
+    float eaPhase = (vPositionW.x * 0.12 + vPositionW.y * 0.14) - uEnchantTime * 3.0;
+    float eaBand = pow(0.5 + 0.5 * sin(eaPhase), 7.0);
+    float eaRim = 0.08 + 0.05 * sin(uEnchantTime * 3.6 + vPositionW.y * 0.08);
+    vec3 eaTint = mix(eaRawRgb, vec3(0.40, 0.90, 1.00), 0.16 + eaRim * 0.4);
+    baseColor.rgb = eaTint * vColor.rgb + vec3(0.32, 0.90, 1.00) * (eaBand * (0.28 + 0.36 * eaLum)) * eaLit;
+  } else if (eaRawAlpha >= 0.964) {
+    float eaPhase = (vPositionW.x * 0.11 + vPositionW.y * 0.15) - uEnchantTime * 4.2;
+    float eaBand = pow(0.5 + 0.5 * sin(eaPhase), 6.0);
+    float eaPulse = 0.5 + 0.5 * sin(uEnchantTime * 5.0 + vPositionW.y * 0.10);
+    vec3 eaTint = mix(eaRawRgb, vec3(0.76, 0.38, 1.00), 0.24 + 0.10 * eaPulse);
+    baseColor.rgb = eaTint * vColor.rgb + (vec3(0.76, 0.34, 1.00) * (0.14 + 0.12 * eaPulse) + vec3(0.98, 0.78, 1.00) * eaBand * (0.45 + 0.42 * eaLum)) * eaLit;
+  } else {
+    float eaPhase1 = (vPositionW.x * 0.13 + vPositionW.y * 0.16) - uEnchantTime * 5.2;
+    float eaPhase2 = (vPositionW.x * 0.16 - vPositionW.y * 0.13) + uEnchantTime * 4.1;
+    float eaBand = pow(0.5 + 0.5 * sin(eaPhase1), 5.0);
+    float eaGold = pow(0.5 + 0.5 * sin(eaPhase2), 10.0);
+    float eaPulse = 0.5 + 0.5 * sin(uEnchantTime * 6.4);
+    vec3 eaShift = mix(vec3(0.95, 0.16, 0.54), vec3(0.66, 0.20, 1.00), 0.5 + 0.5 * sin(uEnchantTime * 3.4 + vPositionW.y * 0.12));
+    vec3 eaTint = mix(eaRawRgb, eaShift, 0.30 + 0.12 * eaPulse);
+    vec3 eaGlow = eaShift * (0.20 + 0.16 * eaPulse) + vec3(1.00, 0.46, 0.76) * eaBand * (0.50 + 0.45 * eaLum) + vec3(1.00, 0.88, 0.36) * eaGold * (0.55 + 0.45 * eaLum);
+    baseColor.rgb = eaTint * vColor.rgb + eaGlow * max(vColor.rgb, vec3(0.58, 0.50, 0.58));
+  }
+}
+#endif
+`,
+    };
+  }
+}
+
+function attachEnchantArmorShader(mat: StandardMaterial): void {
+  if (mat.pluginManager?.getPlugin(EnchantArmorPlugin.Name)) return;
+  new EnchantArmorPlugin(mat);
+}
+
+/**
+ * Abyssal Vortex shader plugin for dropped Chaos Gems (`loot-chaos-gem`).
+ * Strictly respects sprite transparency (`avRawAlpha < 0.45` discard).
+ */
+class AbyssalVortexPlugin extends MaterialPluginBase {
+  static readonly Name = "AbyssalVortexGem";
+
+  constructor(material: StandardMaterial) {
+    super(material, AbyssalVortexPlugin.Name, 174, undefined, true, false);
+    this.registerForExtraEvents = true;
+    this.doNotSerialize = true;
+    this._enable(true);
+  }
+
+  override isCompatible(shaderLanguage: ShaderLanguage): boolean {
+    return shaderLanguage === ShaderLanguage.GLSL;
+  }
+
+  override getClassName(): string {
+    return "AbyssalVortexPlugin";
+  }
+
+  override getUniforms() {
+    return {
+      externalUniforms: ["uVortexTime"],
+    };
+  }
+
+  private bindUniforms(subMesh: SubMesh): void {
+    subMesh.effect?.setFloat("uVortexTime", worldFogState.time);
+  }
+
+  override bindForSubMesh(
+    _uniformBuffer: UniformBuffer,
+    _scene: Scene,
+    _engine: AbstractEngine,
+    subMesh: SubMesh
+  ): void {
+    this.bindUniforms(subMesh);
+  }
+
+  override hardBindForSubMesh(
+    _uniformBuffer: UniformBuffer,
+    _scene: Scene,
+    _engine: AbstractEngine,
+    subMesh: SubMesh
+  ): void {
+    this.bindUniforms(subMesh);
+  }
+
+  override getCustomCode(shaderType: string, shaderLanguage = ShaderLanguage.GLSL) {
+    if (shaderType !== "fragment" || shaderLanguage !== ShaderLanguage.GLSL) return null;
+    return {
+      CUSTOM_FRAGMENT_DEFINITIONS: `
+uniform float uVortexTime;
+`,
+      CUSTOM_FRAGMENT_MAIN_BEGIN: `
+vec3 avRawRgb = vec3(0.0);
+float avRawAlpha = 0.0;
+`,
+      CUSTOM_FRAGMENT_UPDATE_ALPHA: `
+avRawRgb = baseColor.rgb;
+avRawAlpha = baseColor.a;
+`,
+      CUSTOM_FRAGMENT_UPDATE_DIFFUSE: `
+#ifdef DIFFUSE
+if (avRawAlpha < 0.45) discard;
+vec2 avP = vDiffuseUV - vec2(0.5, 0.5);
+float avR = length(avP);
+float avAng = atan(avP.y, avP.x);
+float avSpiral = 0.5 + 0.5 * sin(avAng * 3.0 - avR * 18.0 + uVortexTime * 5.2);
+float avRing = exp(-pow((avR - 0.24) * 9.0, 2.0));
+float avCore = exp(-avR * 5.5);
+float avPulse = 0.82 + 0.24 * sin(uVortexTime * 5.8);
+vec3 avCol = mix(vec3(0.76, 0.14, 0.96), vec3(1.00, 0.20, 0.56), avSpiral);
+baseColor.rgb = avRawRgb * (0.95 + 0.22 * avPulse) + avCol * (avSpiral * 0.36 + avRing * 0.48) + vec3(1.00, 0.86, 0.42) * avCore * 0.35;
+#endif
+`,
+    };
+  }
+}
+
+function attachAbyssalVortexShader(mat: StandardMaterial): void {
+  if (mat.pluginManager?.getPlugin(AbyssalVortexPlugin.Name)) return;
+  new AbyssalVortexPlugin(mat);
+}
+
 export function createActorFactory(
   textures: PreloadedEntityTextures,
   fireTint: (color: Color3, x: number, z: number) => void
@@ -640,7 +842,7 @@ export function createActorFactory(
 
   const scratchTint = new Color3(1, 1, 1);
 
-  function makeActorBatchMaterial(name: string, tex: Texture): StandardMaterial {
+  function makeActorBatchMaterial(name: string, tex: Texture, enableEnchant = false): StandardMaterial {
     const m = new StandardMaterial(name, scene);
     m.diffuseTexture = tex;
     m.diffuseTexture.hasAlpha = true;
@@ -651,6 +853,7 @@ export function createActorFactory(
     m.backFaceCulling = false;
     m.twoSidedLighting = true;
     attachGoldenMobShader(m);
+    if (enableEnchant) attachEnchantArmorShader(m);
     attachWorldFog(m);
     return m;
   }
@@ -667,7 +870,7 @@ export function createActorFactory(
     };
   }
 
-  const heroMat = makeActorBatchMaterial("HeroBatchMat", textures.baseHumanTex);
+  const heroMat = makeActorBatchMaterial("HeroBatchMat", textures.baseHumanTex, true);
   const heroPair = makeBatchPair("HeroBatch", heroMat, 2);
   const baseHumanPair = makeBatchPair(
     "HumanBaseBatch",
@@ -677,7 +880,7 @@ export function createActorFactory(
   const humanSlotPairs: BatchPair[] = Array.from({ length: npcSheetPool.maxSlots }, (_, idx) =>
     makeBatchPair(
       `HumanSquadBatch_${idx}`,
-      makeActorBatchMaterial(`HumanSquadMat_${idx}`, npcSheetPool.getSlotTexture(idx)!),
+      makeActorBatchMaterial(`HumanSquadMat_${idx}`, npcSheetPool.getSlotTexture(idx)!, true),
       32
     )
   );
@@ -732,6 +935,8 @@ export function createActorFactory(
     128,
     true
   );
+  const weaponCards = createWeaponCardSystem();
+  void weaponCards.preload();
 
   // 1-draw-call HpBarBatch (4x4 solid white DynamicTexture + per-quad RGB ColorKind; damaged/leader/target/hero only).
   const hpWhiteTex = new DynamicTexture(
@@ -966,6 +1171,7 @@ export function createActorFactory(
     friendly?: boolean;
     registerBucket?: boolean;
     isLeader?: boolean;
+    isBoss?: boolean;
     isStressMob?: boolean;
     level?: number;
     allocatedStats?: Actor["allocatedStats"];
@@ -1010,6 +1216,7 @@ export function createActorFactory(
       spec,
       sheet: actorSheet,
       equipped,
+      ...(isPlayer ? { equippedEnchants: {} } : {}),
       equipStats,
       cell: -1,
       spawnRow: options.row,
@@ -1063,6 +1270,7 @@ export function createActorFactory(
       wandering: false,
       friendly: Boolean(options.friendly ?? def.friendly),
       ...(options.isLeader ? { isLeader: true } : {}),
+      ...(options.isBoss ? { isBoss: true } : {}),
       ...(options.isStressMob ? { isStressMob: true } : {}),
       ...(options.kind === "human" && !isPlayer
         ? { skinTone: Math.floor(Math.random() * HUMAN_SKIN_TONE_COUNT) }
@@ -1195,6 +1403,7 @@ export function createActorFactory(
     contactShadowBatch.begin();
     hpBarBatch.begin();
     nameTagBatch.begin();
+    weaponCards.begin(state.time);
 
     const hero = state.hero;
     const heroX = hero.x;
@@ -1383,6 +1592,9 @@ export function createActorFactory(
         g = Math.min(1.25, g + shimmer * 0.92);
         b = Math.min(1.15, b + shimmer * 0.65);
       }
+      const rawWepR = r;
+      const rawWepG = g;
+      const rawWepB = b;
       if (a.isTreasureMob) {
         if (a.hp <= 0) {
           r *= 0.82;
@@ -1405,6 +1617,26 @@ export function createActorFactory(
       }
 
       pair.vis.pushUpright(x0, x1, y0, y1, zTie, u0, u1, vBot, vTop, r, g, b);
+
+      if (a.kind === "human" && a.hp > 0 && (a.equipped.weapon1 || a.equipped.weapon2)) {
+        weaponCards.pushActorWeapons({
+          actor: a,
+          isHero: a === hero,
+          safeRow,
+          col,
+          t,
+          x,
+          y,
+          zTie,
+          vScale,
+          extraLift,
+          r: rawWepR,
+          g: rawWepG,
+          b: rawWepB,
+          castSunShadow: bufSunShadow[i] === 1,
+          state,
+        });
+      }
 
       if (bufSunShadow[i] === 1) {
         pair.shad.pushShadowUpright(x0, x1, y0, y1, zTie, u0, u1, vBot, vTop);
@@ -1432,6 +1664,7 @@ export function createActorFactory(
           (!a.friendly &&
             (a.hp < a.maxHp ||
               a === priorityTarget ||
+              Boolean(a.isTestDummy) ||
               Boolean(a.isLeader) ||
               Boolean(a.isTreasureMob) ||
               Boolean(a.mutation) ||
@@ -1493,7 +1726,10 @@ export function createActorFactory(
         if (!isHero) {
           let tagText = "";
           let tagColor = "#ffe27a";
-          if (a.isTreasureMob) {
+          if (a.isTestDummy) {
+            tagText = "Test Dummy";
+            tagColor = "#a8e6ff";
+          } else if (a.isTreasureMob) {
             tagText = "Golden";
             tagColor = "#ffe36e";
           } else if (a.mutation) {
@@ -1552,6 +1788,7 @@ export function createActorFactory(
     contactShadowBatch.commit();
     hpBarBatch.commit();
     nameTagBatch.commit();
+    weaponCards.commit();
 
     hordeStats.visibleMobs = visibleMobs;
     hordeStats.visibleHumans = visibleHumans;
@@ -1594,6 +1831,8 @@ export function createActorFactory(
     commitActorFrame,
     getHordeStats,
     setMinWorldZ,
+    preloadWeaponCards: weaponCards.preload,
+    rebaseWeaponCardsZ: weaponCards.rebaseZ,
   };
 }
 
@@ -1908,6 +2147,7 @@ export function createSpawnerSystem(
     en.maxEp = u.actorStats.maxEp;
     en.ep = en.maxEp;
     en.isLeader = u.isLeader;
+    en.isBoss = Boolean(u.isBoss);
     en.isTreasureMob = u.isTreasureMob;
     en.treasureAnnounced = false;
     en.mutation = u.mutation;
@@ -1954,6 +2194,7 @@ export function createSpawnerSystem(
       xp: u.xp,
       registerBucket: true,
       isLeader: u.isLeader,
+      isBoss: u.isBoss,
       level: u.level,
       allocatedStats: u.allocatedStats,
       actorStats: u.actorStats,
@@ -2010,6 +2251,51 @@ export function createSpawnerSystem(
     return out;
   }
 
+  function spawnTestDummy() {
+    const { enemies, hero } = state;
+    let write = 0;
+    for (let i = 0; i < enemies.length; i++) {
+      const en = enemies[i];
+      if (en.isTestDummy) {
+        clearActorTargetRefs(en);
+        disposeActor(en);
+      } else {
+        enemies[write++] = en;
+      }
+    }
+    enemies.length = write;
+    if (!DEV_SANDBOX_DEFAULT) return;
+
+    const heroRow = Math.round(rowFromZ(hero.z));
+    const dummyRow = Math.max(MAP_MIN_ROW + 80, heroRow - 34);
+    const wx = Math.max(40, Math.min(worldMaxX - 40, hero.x + 26));
+    const wz = depth(dummyRow);
+    const offsetX = Math.round(wx - road(dummyRow));
+    const dummy = makeActor({
+      name: "Test Dummy",
+      kind: "human",
+      row: dummyRow,
+      offsetX,
+      equipped: {},
+      danger: 0,
+      baseHp: 9999,
+      baseDmg: 0,
+      speed: 0,
+      aggro: 0,
+      xp: 0,
+      registerBucket: true,
+      level: 1,
+    });
+    dummy.isTestDummy = true;
+    dummy.x = wx;
+    dummy.z = wz;
+    dummy.wanderX = wx;
+    dummy.wanderZ = wz;
+    dummy.dir = "south-west";
+    syncEnemyBucket(dummy);
+    enemies.push(dummy);
+  }
+
   function spawnInitialEnemies() {
     const packExtras: Actor[] = [];
     let stretchHasTreasure = false;
@@ -2045,7 +2331,8 @@ export function createSpawnerSystem(
       e => e.kind === "human" && Math.abs(e.z - state.hero.z) * Math.SQRT1_2 <= orthoTop + 420
     );
     await Promise.all([
-      state.hero.sheet!.compose(state.hero.equipped),
+      actorFactory.preloadWeaponCards(),
+      state.hero.sheet!.compose(state.hero.equipped, 0, state.hero.equippedEnchants),
       ...nearHumans.map(e => npcSheetPool.acquire(e)),
     ]);
   }
@@ -2063,7 +2350,7 @@ export function createSpawnerSystem(
       allowTreasure: !anyTreasureAlive,
     });
     applyRolledUnitToActor(en, u, en.spawnRow, en.offsetX);
-    if (en.sheet) void en.sheet.compose(en.equipped);
+    if (en.sheet) void en.sheet.compose(en.equipped, en.skinTone ?? 0, en.equippedEnchants);
     else if (en.kind === "human") npcSheetPool.refreshIfOwned(en);
   }
 
@@ -2128,7 +2415,7 @@ export function createSpawnerSystem(
     let activeLeaders = 0;
     for (let i = 0; i < enemies.length; i++) {
       const en = enemies[i];
-      if (en.hp <= 0 || en.friendly) continue;
+      if (en.hp <= 0 || en.friendly || en.isTestDummy) continue;
       if (distTo(hero, en) <= 680) {
         activeNearby++;
         if (en.isLeader) activeLeaders++;
@@ -2308,7 +2595,7 @@ export function createSpawnerSystem(
       });
       if (group.some(u => u.isTreasureMob)) stretchHasTreasure = true;
       applyRolledUnitToActor(e, { ...group[0], offsetXDelta: 0, rowDelta: 0 }, slot.row, slot.offsetX);
-      if (e.sheet) void e.sheet.compose(e.equipped);
+      if (e.sheet) void e.sheet.compose(e.equipped, e.skinTone ?? 0, e.equippedEnchants);
       else if (e.kind === "human") npcSheetPool.release(e);
       for (let j = 1; j < group.length; j++) {
         packExtras.push(makeActorFromRolledUnit(group[j], slot.row, slot.offsetX));
@@ -2396,6 +2683,9 @@ export function createSpawnerSystem(
       }
       m.disableLighting = true;
       m.emissiveColor = Color3.White();
+      if (itemId === "loot-chaos-gem") {
+        attachAbyssalVortexShader(m);
+      }
       itemDropMatCache.set(cacheKey, m);
     }
     return m;
@@ -2519,6 +2809,7 @@ export function createSpawnerSystem(
     z: number;
     zBucket: number;
     itemId: string;
+    meta?: Record<string, unknown>;
     mesh: ReturnType<typeof upright>;
     shine: ParticleSystem;
     baseRate: number;
@@ -2549,7 +2840,7 @@ export function createSpawnerSystem(
   type AnyDrop = GoldDrop | ItemDrop | ChestDrop;
 
   type DropPickupCallbacks = {
-    addBagItem: (id: string, parcel?: ContainerParcel) => boolean;
+    addBagItem: (id: string, parcel?: ContainerParcel, meta?: Record<string, unknown>) => boolean;
     getBagCapacity: () => number;
     addGold: (delta: number) => void;
     updateBagLabel: () => void;
@@ -2663,10 +2954,18 @@ export function createSpawnerSystem(
     });
   }
 
-  function dropItem(itemId: string, x: number, z: number, guardUntil = 0, chunkId?: number): ItemDrop {
+  function dropItem(
+    itemId: string,
+    x: number,
+    z: number,
+    guardUntil = 0,
+    chunkId?: number,
+    meta?: Record<string, unknown>
+  ): ItemDrop {
     const loot = LOOT[itemId];
     const mat = getItemDropMat(itemId);
-    const isSpecialDrop = Boolean(loot?.unlockAbility || loot?.grantGrace);
+    const isChaos = Boolean(loot?.isEnchantMat);
+    const isSpecialDrop = Boolean(loot?.unlockAbility || loot?.grantGrace || isChaos);
     const mesh = upright(
       "Dropped " + itemId,
       isSpecialDrop ? 32 : loot ? 28 : 36,
@@ -2687,15 +2986,17 @@ export function createSpawnerSystem(
     shine.maxSize = isSpecialDrop ? 4 : 3;
     shine.minLifeTime = 0.25;
     shine.maxLifeTime = 0.45;
-    const tint = loot?.unlockAbility
-      ? new Color4(1, 0.88, 0.3, 1)
-      : loot?.grantGrace
-        ? new Color4(1, 0.44, 0.36, 1)
-        : loot?.id === "loot-slime-gel"
-          ? new Color4(0.6, 1, 0.5, 1)
-          : loot?.id === "loot-wolf-meat"
-            ? new Color4(1, 0.55, 0.45, 1)
-            : new Color4(1, 1, 0.9, 1);
+    const tint = isChaos
+      ? new Color4(0.88, 0.28, 1.0, 1)
+      : loot?.unlockAbility
+        ? new Color4(1, 0.88, 0.3, 1)
+        : loot?.grantGrace
+          ? new Color4(1, 0.44, 0.36, 1)
+          : loot?.id === "loot-slime-gel"
+            ? new Color4(0.6, 1, 0.5, 1)
+            : loot?.id === "loot-wolf-meat"
+              ? new Color4(1, 0.55, 0.45, 1)
+              : new Color4(1, 1, 0.9, 1);
     shine.addColorGradient(0, new Color4(tint.r, tint.g, tint.b, 0));
     shine.addColorGradient(0.35, tint);
     shine.addColorGradient(1, new Color4(tint.r, tint.g, tint.b, 0));
@@ -2711,6 +3012,7 @@ export function createSpawnerSystem(
       z,
       zBucket: bucketOf(z),
       itemId,
+      ...(meta ? { meta: { ...meta } } : {}),
       mesh,
       shine,
       baseRate,
@@ -2843,7 +3145,8 @@ export function createSpawnerSystem(
     itemId: string,
     count: number,
     guardSec: number,
-    parcels?: readonly ContainerParcel[]
+    parcels?: readonly ContainerParcel[],
+    meta?: Record<string, unknown>
   ) {
     const guardUntil = guardSec > 0 ? state.time + guardSec : 0;
     const minZ = isEditorMode ? 24 : depth(state.southClampRow + 40);
@@ -2856,13 +3159,13 @@ export function createSpawnerSystem(
       if (CHESTS[itemId]) {
         dropChest(itemId, dx, dz, guardUntil, parcels?.[i], true);
       } else {
-        dropItem(itemId, dx, dz, guardUntil);
+        dropItem(itemId, dx, dz, guardUntil, undefined, meta);
       }
     }
   }
 
-  function spillOverflowToGround(itemId: string, count: number) {
-    spawnDropsAroundHero(itemId, count, 1.5);
+  function spillOverflowToGround(itemId: string, count: number, meta?: Record<string, unknown>) {
+    spawnDropsAroundHero(itemId, count, 1.5, undefined, meta);
   }
 
   function findNearestDrop(radius: number): { x: number; z: number } | null {
@@ -2917,9 +3220,9 @@ export function createSpawnerSystem(
       return true;
     }
     if (d.kind === "item") {
-      if (callbacks.addBagItem(d.itemId)) {
+      if (callbacks.addBagItem(d.itemId, undefined, d.meta)) {
         const loot = LOOT[d.itemId];
-        sfx.play(loot?.unlockAbility || loot?.grantGrace ? "combine_upgrade" : "equip_gear", 0.72);
+        sfx.play(loot?.unlockAbility || loot?.grantGrace || loot?.isEnchantMat ? "combine_upgrade" : "equip_gear", 0.72);
         callbacks.updateBagLabel();
         const lootIco = getItemIcon(d.itemId);
         if (lootIco) callbacks.showLootToast(lootIco, loot?.unlockAbility || loot?.grantGrace ? 2.0 : 1.4);
@@ -3382,7 +3685,7 @@ export function createSpawnerSystem(
           }
         }
         if (stripped) {
-          if (b.sheet) void b.sheet.compose(b.equipped);
+          if (b.sheet) void b.sheet.compose(b.equipped, b.skinTone ?? 0, b.equippedEnchants);
           else npcSheetPool.refreshIfOwned(b);
         }
       }
@@ -3434,7 +3737,7 @@ export function createSpawnerSystem(
         delete b.equipped[slot];
       }
       if (worn.length) {
-        if (b.sheet) void b.sheet.compose(b.equipped);
+        if (b.sheet) void b.sheet.compose(b.equipped, b.skinTone ?? 0, b.equippedEnchants);
         else npcSheetPool.refreshIfOwned(b);
       }
     }
@@ -3513,17 +3816,13 @@ export function createSpawnerSystem(
       }
     }
 
-    if (b.kind === "human" && parcelItems.length === 0) {
-      parcelItems.push("loot-scraps");
-    }
-
     const cleanSource = b.name.replace(/\s+\d+$/, "");
     const distinctTypes = new Set(parcelItems).size;
     let containerId =
       b.kind === "human"
         ? pickArmedCorpseChestId(wornGoldValue + (isTreasure ? 75 : 0), Boolean(discoveryDrop), effRareMult)
         : pickWildlifePackId(
-            isTreasure ? "boss" : def.loot.discoveryTier,
+            isTreasure || b.isBoss ? "boss" : def.loot.discoveryTier,
             b.danger,
             distinctTypes,
             goldVal,
@@ -3533,6 +3832,63 @@ export function createSpawnerSystem(
     if (isTreasure && containerId === "chest-wooden") containerId = "chest-red";
     if (isTreasure && containerId === "chest-iron") containerId = "chest-red";
     if (isTreasure && (containerId === "pack-0" || containerId === "pack-1")) containerId = "pack-2";
+
+    // Chaos Gem drops:
+    // - Bosses ALWAYS drop 1..3 Chaos Gems (higher odds of 2 or 3 on tougher bosses).
+    // - Armed corpse chests (`0★–3★`) scale with chest rarity + bandit strength.
+    // - Tougher wildlife loot bags scale smoothly with species potency, mutations, danger & elite status.
+    if (!b.isStressMob) {
+      if (b.isBoss) {
+        const bossToughness01 = Math.max(
+          0,
+          Math.min(
+            1,
+            (b.level - 2) * 0.065 +
+              Math.max(0, b.danger - 0.45) * 0.48 +
+              Math.max(0, ((SPECIES_BASE_COST[b.kind] ?? 11) - 11) * 0.01)
+          )
+        );
+        const bossGemQty = rollBossChaosGemCount(bossToughness01, effRareMult);
+        for (let k = 0; k < bossGemQty; k++) parcelItems.push("loot-chaos-gem");
+        if (b.kind === "human" && (containerId === "chest-wooden" || containerId === "chest-iron")) {
+          containerId = "chest-red";
+        } else if (b.kind !== "human" && (CHESTS[containerId]?.star ?? 0) < 3) {
+          containerId = "pack-3";
+        }
+      } else {
+        let chaosChance = 0;
+        if (isTreasure) {
+          chaosChance = Math.min(0.85, 0.5 * effRareMult);
+        } else if (b.kind === "human") {
+          const chestStar = (CHESTS[containerId]?.star ?? 0) as 0 | 1 | 2 | 3;
+          const chestBase = CHEST_CHAOS_GEM_CHANCE[chestStar];
+          const foeBonus =
+            Math.max(0, b.danger - 0.2) * 0.02 + (b.level - 1) * 0.003 + (b.isLeader ? 0.045 : 0);
+          chaosChance = Math.min(
+            0.85,
+            Math.max(chestBase * 0.55 * effRareMult, (chestBase + foeBonus) * effRareMult * packScale)
+          );
+        } else {
+          const baseChance = computeWildlifeChaosGemChance({
+            kind: b.kind,
+            mutationStar: (b.mutation?.star ?? 0) as 0 | 1 | 2 | 3,
+            danger: b.danger,
+            isLeader: Boolean(b.isLeader),
+          });
+          chaosChance = Math.min(0.85, baseChance * effRareMult * packScale);
+        }
+        if (chaosChance > 0 && Math.random() < chaosChance) {
+          parcelItems.push("loot-chaos-gem");
+          if (b.kind !== "human" && containerId === "pack-0") {
+            containerId = "pack-1";
+          }
+        }
+      }
+    }
+
+    if (b.kind === "human" && parcelItems.length === 0) {
+      parcelItems.push("loot-scraps");
+    }
     const botAutoCollect = true;
     const minDropZ = isEditorMode ? 24 : depth(state.southClampRow + 40);
     const dropZ = Math.max(minDropZ, b.z - 6);
@@ -3590,6 +3946,9 @@ export function createSpawnerSystem(
       items.push(rng.pick(foodPool));
       items.push(star >= 2 ? "loot-metal-scraps" : "loot-wood-scraps");
       if (star >= 1 || rng.chance(0.5)) items.push("loot-firewood");
+      if (PACK_CHAOS_GEM_CHANCE[star] > 0 && rng.chance(Math.min(0.65, PACK_CHAOS_GEM_CHANCE[star] * plan.rareMult))) {
+        items.push("loot-chaos-gem");
+      }
       return {
         items,
         gold: Math.round(rng.int(4, 10 + star * 6) * plan.rareMult),
@@ -3608,6 +3967,9 @@ export function createSpawnerSystem(
     }
     if (rng.chance(0.45)) {
       items.push(rng.pick(["ammo-arrow-1", "ammo-arrow-2", "loot-cow-milk"] as const));
+    }
+    if (rng.chance(Math.min(0.75, CHEST_CHAOS_GEM_CHANCE[star] * plan.rareMult))) {
+      items.push("loot-chaos-gem");
     }
     const baseGold = star >= 3 ? rng.int(28, 52) : star === 2 ? rng.int(18, 34) : star === 1 ? rng.int(11, 22) : rng.int(6, 14);
     return {
@@ -3830,6 +4192,7 @@ export function createSpawnerSystem(
   function rebaseZ(shiftZ: number) {
     if (shiftZ === 0) return;
     actorFactory.setMinWorldZ(isEditorMode ? 24 : depth(state.southClampRow + 60));
+    actorFactory.rebaseWeaponCardsZ(shiftZ);
     state.hero.z += shiftZ;
     state.hero.wanderZ += shiftZ;
     state.goblinTrader.z += shiftZ;
@@ -3884,6 +4247,7 @@ export function createSpawnerSystem(
     tickActiveEnemies,
     spawnGoblinTrader,
     tickGoblinTrader,
+    spawnTestDummy,
     spawnInitialEnemies,
     spawnChunkEntities,
     evictChunkEntities,

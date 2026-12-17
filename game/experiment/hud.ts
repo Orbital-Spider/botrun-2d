@@ -13,6 +13,7 @@ import {
   type WeaponAbility,
   getBowTiming,
   isBow,
+  withEnchantMeta,
 } from "./equipment";
 import { MAX_PROJECTILES, type ProjectileSystem } from "./projectile";
 import { TRADER_INTERACT_DIST, type SpawnerSystem } from "./spawner";
@@ -94,6 +95,7 @@ export interface HudInventoryAdapter {
   close: () => void;
   refresh: () => void;
   getBagCapacity: () => number;
+  setBagCapacity?: (cap: number) => void;
   setGold: (gold: number) => void;
   setCanEquip: (can: boolean) => void;
   setCanTrade: (can: boolean) => void;
@@ -2843,12 +2845,21 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     hero.equipped.boots = "cloth-boots-3";
     hero.equipped.weapon1 = "weapon-sword-1";
     hero.equipped.weapon2 = "weapon-shank-1";
+    if (!hero.equippedEnchants) hero.equippedEnchants = {};
+    else {
+      for (const k of Object.keys(hero.equippedEnchants) as (keyof typeof hero.equippedEnchants)[]) {
+        delete hero.equippedEnchants[k];
+      }
+    }
     invRef?.clearMarkedForSale?.();
 
     const entries: BagInitEntry[] = [];
-    // Spawn 3 copies of EVERY gear item in ITEMS (all armor & weapons across all tiers) for full combine testing.
+    // Spawn 1 copy of EVERY gear item (type & star level) at each enchant tier (+0, +1, +2, +3).
     for (const id of Object.keys(ITEMS)) {
-      entries.push(id, id, id);
+      for (const enchant of [0, 1, 2, 3] as const) {
+        const meta = withEnchantMeta(undefined, enchant);
+        entries.push(meta ? { id, qty: 1, meta } : id);
+      }
     }
     // Spawn EVERY loot/consumable/material/arrow/upcoming item in LOOT (including Chaos Gem & unreleased items).
     for (const loot of Object.values(LOOT)) {
@@ -2862,7 +2873,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       else if (loot.isGoldShot) qty = 25;
       else if (loot.isLanternFuel) qty = 15;
       else if (loot.isLantern) qty = 1;
-      else if (loot.isEnchantMat) qty = 15;
+      else if (loot.isEnchantMat) qty = 25;
       else if (loot.grantGrace) qty = 3;
       else if (loot.unlockAbility) qty = 1;
       entries.push({ id: loot.id, qty });
@@ -2872,8 +2883,10 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       entries.push(chestId);
     }
 
-    // Ensure bag capacity comfortably holds all 3× gear + every item + headroom to combine & open chests.
-    bag.setCapacity(Math.max(DEFAULT_BAG_CAPACITY, entries.length + 32));
+    // Ensure bag capacity comfortably holds all +0..+3 gear + every item + headroom to open chests.
+    const needCap = Math.max(DEFAULT_BAG_CAPACITY, entries.length + 32);
+    if (invRef?.setBagCapacity) invRef.setBagCapacity(needCap);
+    else bag.setCapacity(needCap);
     bag.reset(entries);
     setGold(Math.max(state.gold, 250));
     state.grace = Math.max(state.grace, 3);
@@ -2889,8 +2902,17 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     invRef?.refresh();
     menuPop.hidden = true;
     sfx.play("equip_gear");
-    void hero.sheet!.compose(hero.equipped);
-    showToast(`All Gear ×3 + Chaos Gems ${tm.sep} ${tm.gold("250G")}`, 1.8);
+    void hero.sheet!.compose(hero.equipped, 0, hero.equippedEnchants);
+    showToast(`All Gear (+0..+3) + Chaos Gems ${tm.sep} ${tm.gold("250G")}`, 1.8);
+  }
+
+  {
+    const initDev = state.mode === "dev";
+    modeBtn.textContent = initDev ? "Mode: Dev" : "Mode: Play";
+    devSeedBtn.hidden = !initDev;
+    devGearBtn.hidden = !initDev;
+    devHordeBtn.hidden = !initDev;
+    devBulletsBtn.hidden = !initDev;
   }
 
   modeBtn.onclick = () => setMode(state.mode === "play" ? "dev" : "play");

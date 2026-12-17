@@ -1,6 +1,14 @@
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
-import { type EquipSlot, type EquippedMap, ITEMS, type ItemDef, drawPrototypeIcon } from "./data/items";
+import {
+  type EnchantLevel,
+  type EquipSlot,
+  type EquippedEnchantsMap,
+  type EquippedMap,
+  ITEMS,
+  type ItemDef,
+  drawPrototypeIcon,
+} from "./data/items";
 import { scene } from "./world";
 
 const SHEET_COLS = 27;
@@ -10,12 +18,47 @@ const CELL = 96;
 // Row indices matching 8-dir order: 0:east 1:SE 2:south 3:SW 4:west 5:NW 6:north 7:NE
 const NORTH_ROWS = new Set([5, 6, 7]);
 
+// Slice 7: Weapons (W1/W2) are rendered as 3D floating weapon cards in weapon-cards.ts,
+// keeping ActorSheet purely armor + body (faster compositing & higher NPC pool cache hits).
 const FRONT_ORDER: readonly EquipSlot[] = [
-  "wings", "back", "pants", "boots", "chest", "shoulders", "gloves", "head", "weapon1", "weapon2",
+  "wings", "back", "pants", "boots", "chest", "shoulders", "gloves", "head",
 ];
 const BACK_ORDER: readonly EquipSlot[] = [
-  "pants", "boots", "chest", "shoulders", "gloves", "head", "weapon1", "weapon2", "back", "wings",
+  "pants", "boots", "chest", "shoulders", "gloves", "head", "back", "wings",
 ];
+
+// Per-armor-piece alpha tags decoded by EnchantArmorPlugin (strictly zero skin or unenchanted-piece bleed).
+const ENCHANT_ALPHA_TAG: readonly [number, number, number, number] = [255, 252, 248, 244];
+
+let rowScratchCanvas: HTMLCanvasElement | null = null;
+let rowScratchCtx: CanvasRenderingContext2D | null = null;
+function getRowScratchCtx(): CanvasRenderingContext2D | null {
+  if (!rowScratchCanvas) {
+    rowScratchCanvas = document.createElement("canvas");
+    rowScratchCanvas.width = SHEET_W;
+    rowScratchCanvas.height = CELL;
+    rowScratchCtx = rowScratchCanvas.getContext("2d", { willReadFrequently: true });
+    if (rowScratchCtx) rowScratchCtx.imageSmoothingEnabled = false;
+  }
+  return rowScratchCtx;
+}
+
+let previewHandCanvas: HTMLCanvasElement | null = null;
+let previewHandCtx: CanvasRenderingContext2D | null = null;
+function getPreviewHandCtx(): CanvasRenderingContext2D | null {
+  if (!previewHandCanvas) {
+    previewHandCanvas = document.createElement("canvas");
+    previewHandCanvas.width = CELL;
+    previewHandCanvas.height = CELL;
+    previewHandCtx = previewHandCanvas.getContext("2d", { willReadFrequently: true });
+    if (previewHandCtx) previewHandCtx.imageSmoothingEnabled = false;
+  }
+  return previewHandCtx;
+}
+
+const BASE_HAND_MASK_URL = "./equipment/cloth-hands-1.png";
+let cachedBaseHandMask: HTMLImageElement | null = null;
+const cachedGloveMaskSheets = new Map<string, HTMLImageElement>();
 
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
 function loadImage(url: string): Promise<HTMLImageElement | null> {
@@ -79,8 +122,9 @@ function getTintedHumanBase(baseImg: HTMLImageElement, baseUrl: string, skinTone
 }
 
 const fallbackWeaponCache = new Map<string, Promise<HTMLImageElement | null>>();
+const syncWeaponImgCache = new Map<string, HTMLImageElement>();
 
-function getFallbackWeaponImage(item: ItemDef): Promise<HTMLImageElement | null> {
+export function getFallbackWeaponImage(item: ItemDef): Promise<HTMLImageElement | null> {
   let cached = fallbackWeaponCache.get(item.id);
   if (!cached) {
     const c = document.createElement("canvas");
@@ -88,23 +132,38 @@ function getFallbackWeaponImage(item: ItemDef): Promise<HTMLImageElement | null>
     c.height = 32;
     const ctx = c.getContext("2d");
     if (ctx) drawPrototypeIcon(ctx, item);
-    cached = loadImage(c.toDataURL());
+    cached = loadImage(c.toDataURL()).then(img => {
+      if (img) syncWeaponImgCache.set(item.id, img);
+      return img;
+    });
     fallbackWeaponCache.set(item.id, cached);
   }
   return cached;
 }
 
-async function loadWeaponImage(item?: ItemDef): Promise<HTMLImageElement | null> {
+export async function loadWeaponImage(item?: ItemDef): Promise<HTMLImageElement | null> {
   if (!item) return null;
   if (item.icon) {
     const loaded = await loadImage(item.icon);
-    if (loaded) return loaded;
+    if (loaded) {
+      syncWeaponImgCache.set(item.id, loaded);
+      return loaded;
+    }
   }
   return getFallbackWeaponImage(item);
 }
 
-type HandSocket = { x: number; y: number; angle: number; dx: number; dy: number; behind: boolean };
-const HAND_SOCKETS: readonly HandSocket[] = [
+export function getCachedWeaponImage(itemId?: string): HTMLImageElement | null {
+  if (!itemId) return null;
+  const hit = syncWeaponImgCache.get(itemId);
+  if (hit) return hit;
+  const def = ITEMS[itemId];
+  if (def) void loadWeaponImage(def);
+  return null;
+}
+
+export type HandSocket = { x: number; y: number; angle: number; dx: number; dy: number; behind: boolean };
+export const HAND_SOCKETS: readonly HandSocket[] = [
   { x: 51, y: 53, angle: 34, dx: 1, dy: 0, behind: false },
   { x: 43, y: 55, angle: 66, dx: 0.7, dy: 0.6, behind: false },
   { x: 38, y: 54, angle: 122, dx: 0, dy: 0.9, behind: false },
@@ -115,7 +174,7 @@ const HAND_SOCKETS: readonly HandSocket[] = [
   { x: 56, y: 52, angle: -18, dx: 0.7, dy: -0.6, behind: false },
 ];
 
-const OFFHAND_SOCKETS: readonly HandSocket[] = [
+export const OFFHAND_SOCKETS: readonly HandSocket[] = [
   { x: 52, y: 52, angle: 22, dx: 1, dy: 0, behind: true },
   { x: 55, y: 54, angle: 36, dx: 0.7, dy: 0.6, behind: true },
   { x: 58, y: 54, angle: 58, dx: 0, dy: 0.9, behind: false },
@@ -127,8 +186,8 @@ const OFFHAND_SOCKETS: readonly HandSocket[] = [
 ];
 
 // Leading bow-hand sockets across all 8 rows (0:E, 1:SE, 2:S, 3:SW, 4:W, 5:NW, 6:N, 7:NE).
-// Bows are ALWAYS gripped by their middle leather riser (~11,11 on 32x32) with curved belly facing outward along `angle`.
-const BOW_SOCKETS: readonly HandSocket[] = [
+// Bows are ALWAYS gripped by their middle leather riser with curved belly facing outward along `angle`.
+export const BOW_SOCKETS: readonly HandSocket[] = [
   { x: 56, y: 51, angle: 0, dx: 1, dy: 0, behind: false },
   { x: 53, y: 54, angle: 45, dx: 0.7, dy: 0.6, behind: false },
   { x: 48, y: 55, angle: 84, dx: 0, dy: 0.9, behind: false },
@@ -139,83 +198,51 @@ const BOW_SOCKETS: readonly HandSocket[] = [
   { x: 55, y: 49, angle: -45, dx: 0.7, dy: -0.6, behind: true },
 ];
 
-function stampBowRow(ctx: CanvasRenderingContext2D, bowImg: HTMLImageElement, row: number) {
-  const s = BOW_SOCKETS[row];
-  const sy = row * CELL;
-  const size = 24;
-  // Middle riser anchor (11, 11) on 32x32 bow sprite; outward bow belly points toward (-1, -1) = -135 deg -> +135 deg aligns with `s.angle`.
-  const gripX = (11 / 32) * size;
-  const gripY = (11 / 32) * size;
-  const drawAt = (col: number, ox: number, oy: number, extraDeg: number) => {
-    const cx = col * CELL + s.x + ox;
-    const cy = sy + s.y + oy;
-    ctx.save();
-    ctx.translate(Math.round(cx), Math.round(cy));
-    ctx.rotate(((s.angle + extraDeg + 135) * Math.PI) / 180);
-    ctx.drawImage(bowImg, -gripX, -gripY, size, size);
-    ctx.restore();
-  };
-
-  drawAt(0, 0, 0, 0);
-  for (let f = 0; f < 6; f++) {
-    const bob = Math.sin((f / 6) * Math.PI * 2);
-    drawAt(1 + f, s.dx * bob * 1.4, Math.abs(bob) * -1.1 + s.dy * bob * 1.1, bob * 6);
-  }
-  const releasePush = [0.5, 1.5, 2.2, 1.4, 0.4, 0];
-  const releaseDeg = [-2, -4, 3, 2, 0, 0];
-  for (let f = 0; f < 6; f++) {
-    drawAt(7 + f, s.dx * releasePush[f], s.dy * releasePush[f] - (f === 2 ? 1 : 0), releaseDeg[f]);
-  }
-  for (let f = 0; f < 7; f++) {
-    const lift = f >= 2 && f <= 4 ? -2 : 0;
-    drawAt(20 + f, -s.dx * 1.2, lift, -6);
-  }
-}
-
-function stampWeaponRow(
+function drawLayerRow(
   ctx: CanvasRenderingContext2D,
-  weaponImg: HTMLImageElement,
-  row: number,
-  isOffhand = false,
-  isTwoHandMelee = false
+  img: HTMLImageElement,
+  sy: number,
+  enchant: EnchantLevel
 ) {
-  const s = isOffhand ? OFFHAND_SOCKETS[row] : HAND_SOCKETS[row];
-  const sy = row * CELL;
-  const phaseSign = isOffhand ? -1 : 1;
-  const drawAt = (col: number, ox: number, oy: number, extraDeg: number) => {
-    const cx = col * CELL + s.x + ox;
-    const cy = sy + s.y + oy;
-    ctx.save();
-    ctx.translate(Math.round(cx), Math.round(cy));
-    ctx.rotate(((s.angle + extraDeg + 45) * Math.PI) / 180);
-    const size = isTwoHandMelee ? 27 : 23;
-    const gripX = ((isTwoHandMelee ? 8 : 7) / 32) * size;
-    const gripY = ((isTwoHandMelee ? 23 : 25) / 32) * size;
-    ctx.drawImage(weaponImg, -gripX, -gripY, size, size);
-    ctx.restore();
-  };
-
-  drawAt(0, 0, 0, 0);
-  for (let f = 0; f < 6; f++) {
-    const swing = Math.sin((f / 6) * Math.PI * 2) * phaseSign;
-    drawAt(1 + f, s.dx * swing * 3, Math.abs(swing) * -1.5 + s.dy * swing * 2, swing * 18);
+  if (enchant <= 0) {
+    ctx.drawImage(img, 0, sy, SHEET_W, CELL, 0, sy, SHEET_W, CELL);
+    return;
   }
-  const punchThrust = isOffhand ? [1, 7, 10, 4, -2, -1] : [-3, -5, 9, 11, 5, 1];
-  const punchDeg = isOffhand ? [-12, 34, 48, 18, -22, -6] : [-32, -48, 42, 54, 22, 4];
-  for (let f = 0; f < 6; f++) {
-    drawAt(7 + f, s.dx * punchThrust[f], s.dy * punchThrust[f] - (f === 2 || f === 3 ? 3 : 0), punchDeg[f]);
+  const sCtx = getRowScratchCtx();
+  if (!sCtx) {
+    ctx.drawImage(img, 0, sy, SHEET_W, CELL, 0, sy, SHEET_W, CELL);
+    return;
   }
-  for (let f = 0; f < 7; f++) {
-    const lift = f >= 2 && f <= 4 ? -3 : 0;
-    drawAt(20 + f, -s.dx * 2, lift, -14 * phaseSign);
+  sCtx.clearRect(0, 0, SHEET_W, CELL);
+  sCtx.drawImage(img, 0, sy, SHEET_W, CELL, 0, 0, SHEET_W, CELL);
+  const srcData = sCtx.getImageData(0, 0, SHEET_W, CELL);
+  const dstData = ctx.getImageData(0, sy, SHEET_W, CELL);
+  const sd = srcData.data;
+  const dd = dstData.data;
+  const tagA = ENCHANT_ALPHA_TAG[enchant] ?? 255;
+  for (let i = 0; i < sd.length; i += 4) {
+    if (sd[i + 3] >= 128) {
+      dd[i] = sd[i];
+      dd[i + 1] = sd[i + 1];
+      dd[i + 2] = sd[i + 2];
+      dd[i + 3] = tagA;
+    }
   }
+  ctx.putImageData(dstData, 0, sy);
 }
 
-export function equippedSignature(equipped: EquippedMap, skinTone = 0): string {
+export function equippedSignature(
+  equipped: EquippedMap,
+  skinTone = 0,
+  enchants?: EquippedEnchantsMap
+): string {
   let out = "";
   for (const slot of FRONT_ORDER) {
     const v = equipped[slot];
-    if (v) out += `${slot}:${v}|`;
+    if (v) {
+      const ench = enchants?.[slot] ?? 0;
+      out += ench > 0 ? `${slot}:${v}+${ench}|` : `${slot}:${v}|`;
+    }
   }
   if (out && skinTone > 0) out += `skin:${skinTone}|`;
   return out;
@@ -258,9 +285,9 @@ export class ActorSheet {
     this.listeners.push(fn);
   }
 
-  compose(equipped: EquippedMap, skinTone = 0): Promise<void> {
+  compose(equipped: EquippedMap, skinTone = 0, enchants?: EquippedEnchantsMap): Promise<void> {
     if (this.disposed) return Promise.resolve();
-    const sig = equippedSignature(equipped, skinTone);
+    const sig = equippedSignature(equipped, skinTone, enchants);
     if (this.inFlightSig === sig && this.inFlightPromise) {
       return this.inFlightPromise;
     }
@@ -270,28 +297,32 @@ export class ActorSheet {
     const token = ++this.version;
     this.inFlightSig = sig;
     const snapshot: EquippedMap = { ...equipped };
-    const promise = this.runCompose(snapshot, skinTone, sig, token);
+    const enchantSnapshot: EquippedEnchantsMap = enchants ? { ...enchants } : {};
+    const promise = this.runCompose(snapshot, enchantSnapshot, skinTone, sig, token);
     this.inFlightPromise = promise;
     return promise;
   }
 
-  private async runCompose(equipped: EquippedMap, skinTone: number, sig: string, token: number): Promise<void> {
+  private async runCompose(
+    equipped: EquippedMap,
+    enchants: EquippedEnchantsMap,
+    skinTone: number,
+    sig: string,
+    token: number
+  ): Promise<void> {
     try {
       const baseImg = await loadImage(this.baseUrl);
       if (!baseImg || this.disposed || token !== this.version) return;
       const bodySource = getTintedHumanBase(baseImg, this.baseUrl, skinTone);
 
-      const weapon1Item = equipped.weapon1 ? ITEMS[equipped.weapon1] : undefined;
-      const weapon2Item = equipped.weapon2 ? ITEMS[equipped.weapon2] : undefined;
-      const [weapon1Img, weapon2Img, ...layerEntries] = await Promise.all([
-        loadWeaponImage(weapon1Item),
-        loadWeaponImage(weapon2Item),
-        ...(Object.entries(equipped) as [EquipSlot, string | undefined][]).map(async ([slot, id]) => {
+      const layerEntries = await Promise.all(
+        FRONT_ORDER.map(async slot => {
+          const id = equipped[slot];
           const sheetUrl = id ? ITEMS[id]?.sheet : undefined;
           if (!sheetUrl) return [slot, null] as const;
           return [slot, await loadImage(sheetUrl)] as const;
-        }),
-      ]);
+        })
+      );
       if (this.disposed || token !== this.version) return;
 
       const layers = new Map<EquipSlot, HTMLImageElement>();
@@ -303,23 +334,15 @@ export class ActorSheet {
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, SHEET_W, SHEET_H);
 
-      const w1IsBow = Boolean(weapon1Item?.id.startsWith("weapon-bow"));
-      const w1TwoHandMelee = Boolean(weapon1Item?.twoHanded && !w1IsBow);
       for (let row = 0; row < 8; row++) {
         const sy = row * CELL;
         const order = NORTH_ROWS.has(row) ? BACK_ORDER : FRONT_ORDER;
         const behindBase = NORTH_ROWS.has(row) ? [] : ["wings", "back"];
-        const w1Behind = w1IsBow ? BOW_SOCKETS[row].behind : HAND_SOCKETS[row].behind;
-
-        if (weapon1Img && w1Behind) {
-          if (w1IsBow) stampBowRow(ctx, weapon1Img, row);
-          else stampWeaponRow(ctx, weapon1Img, row, false, w1TwoHandMelee);
-        }
-        if (weapon2Img && OFFHAND_SOCKETS[row].behind) stampWeaponRow(ctx, weapon2Img, row, true);
 
         for (const slot of behindBase) {
-          const img = layers.get(slot as EquipSlot);
-          if (img) ctx.drawImage(img, 0, sy, SHEET_W, CELL, 0, sy, SHEET_W, CELL);
+          const eqSlot = slot as EquipSlot;
+          const img = layers.get(eqSlot);
+          if (img) drawLayerRow(ctx, img, sy, enchants[eqSlot] ?? 0);
         }
 
         ctx.drawImage(bodySource, 0, sy, SHEET_W, CELL, 0, sy, SHEET_W, CELL);
@@ -327,14 +350,8 @@ export class ActorSheet {
         for (const slot of order) {
           if (behindBase.includes(slot)) continue;
           const img = layers.get(slot);
-          if (img) ctx.drawImage(img, 0, sy, SHEET_W, CELL, 0, sy, SHEET_W, CELL);
+          if (img) drawLayerRow(ctx, img, sy, enchants[slot] ?? 0);
         }
-
-        if (weapon1Img && !w1Behind) {
-          if (w1IsBow) stampBowRow(ctx, weapon1Img, row);
-          else stampWeaponRow(ctx, weapon1Img, row, false, w1TwoHandMelee);
-        }
-        if (weapon2Img && !OFFHAND_SOCKETS[row].behind) stampWeaponRow(ctx, weapon2Img, row, true);
       }
 
       this.lastSig = sig;
@@ -350,7 +367,13 @@ export class ActorSheet {
     }
   }
 
-  drawSouthIdle(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  drawSouthIdle(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    equipped?: EquippedMap,
+    enchants?: EquippedEnchantsMap
+  ) {
     if (this.disposed) return;
     const src = (this.texture.getContext() as unknown as CanvasRenderingContext2D).canvas;
     ctx.imageSmoothingEnabled = false;
@@ -360,6 +383,100 @@ export class ActorSheet {
     const sx = Math.floor((CELL - srcW) / 2);
     const sy = 2 * CELL + Math.floor((CELL - srcH) / 2);
     ctx.drawImage(src, sx, sy, srcW, srcH, 0, 0, srcW * 2, srcH * 2);
+
+    if (!equipped) return;
+    const drawPreviewWeapon = (id: string | undefined, isOffhand: boolean, enchant: EnchantLevel) => {
+      if (!id) return;
+      const item = ITEMS[id];
+      if (!item) return;
+      const img = getCachedWeaponImage(id);
+      if (!img) {
+        void loadWeaponImage(item).then(() => {
+          for (const fn of this.listeners) fn();
+        });
+        return;
+      }
+      const isBowItem = id.startsWith("weapon-bow");
+      const is2HMelee = Boolean(item.twoHanded && !isBowItem);
+      const anchorX = isBowItem ? 37.0 : is2HMelee ? 47.5 : isOffhand ? 57.5 : 37.0;
+      const anchorY = 52.5;
+      const cx = (anchorX - sx) * 2;
+      const cy = (anchorY - (sy - 2 * CELL)) * 2;
+      const size = (isBowItem ? 24 : is2HMelee ? 32 : 23) * 2;
+      ctx.save();
+      ctx.translate(Math.round(cx), Math.round(cy));
+      if (enchant > 0) {
+        ctx.shadowColor =
+          enchant >= 3 ? "rgba(255, 76, 152, 0.92)" : enchant === 2 ? "rgba(196, 102, 255, 0.88)" : "rgba(86, 224, 255, 0.82)";
+        ctx.shadowBlur = enchant >= 3 ? 10 : enchant === 2 ? 7 : 5;
+      }
+      if (isBowItem) {
+        const gripX = (11 / 32) * size;
+        const gripY = (11 / 32) * size;
+        ctx.rotate(((102 + 135) * Math.PI) / 180);
+        ctx.drawImage(img, -gripX, -gripY, size, size);
+      } else {
+        const gripX = ((is2HMelee ? 11 : 7.5) / 32) * size;
+        const gripY = ((is2HMelee ? 21 : 24.5) / 32) * size;
+        // 1H single/dual weapons angle outward at 75° from horizontal (105° screen-left W1, 75° screen-right W2)
+        const previewAngle = is2HMelee ? 22 : isOffhand ? 75 : 105;
+        ctx.rotate(((previewAngle + 45) * Math.PI) / 180);
+        ctx.drawImage(img, -gripX, -gripY, size, size);
+      }
+      ctx.restore();
+    };
+
+    const hasPreviewWeapon = Boolean(equipped.weapon1 || equipped.weapon2);
+    drawPreviewWeapon(equipped.weapon1, false, enchants?.weapon1 ?? 0);
+    if (!ITEMS[equipped.weapon1 ?? ""]?.twoHanded) {
+      drawPreviewWeapon(equipped.weapon2, true, enchants?.weapon2 ?? 0);
+    }
+
+    // Over-stamp South-Idle hand/glove pixels from `src` so preview weapons sit cleanly behind the hands
+    // while blades and 2H shafts remain in front of the legs and torso.
+    if (hasPreviewWeapon) {
+      if (!cachedBaseHandMask) {
+        void loadImage(BASE_HAND_MASK_URL).then(img => {
+          if (img && !cachedBaseHandMask) {
+            cachedBaseHandMask = img;
+            for (const fn of this.listeners) fn();
+          }
+        });
+      }
+      const gloveSheetUrl = equipped.gloves ? ITEMS[equipped.gloves]?.sheet : undefined;
+      let gloveMaskImg: HTMLImageElement | null = null;
+      if (gloveSheetUrl) {
+        gloveMaskImg = cachedGloveMaskSheets.get(gloveSheetUrl) ?? null;
+        if (!gloveMaskImg) {
+          void loadImage(gloveSheetUrl).then(img => {
+            if (img && !cachedGloveMaskSheets.has(gloveSheetUrl)) {
+              cachedGloveMaskSheets.set(gloveSheetUrl, img);
+              for (const fn of this.listeners) fn();
+            }
+          });
+        }
+      }
+      const hCtx = cachedBaseHandMask ? getPreviewHandCtx() : null;
+      if (cachedBaseHandMask && hCtx && previewHandCanvas) {
+        hCtx.globalCompositeOperation = "source-over";
+        hCtx.clearRect(0, 0, CELL, CELL);
+        hCtx.drawImage(cachedBaseHandMask, 0, 2 * CELL, CELL, CELL, 0, 0, CELL, CELL);
+        if (gloveMaskImg) {
+          hCtx.drawImage(gloveMaskImg, 0, 2 * CELL, CELL, CELL, 0, 0, CELL, CELL);
+        }
+        hCtx.globalCompositeOperation = "source-in";
+        hCtx.drawImage(src, 0, 2 * CELL, CELL, CELL, 0, 0, CELL, CELL);
+        hCtx.globalCompositeOperation = "source-over";
+        // Normalize ENCHANT_ALPHA_TAG (252/248/244) back to opaque 255 in the tiny hand region for crisp 2D preview
+        const band = hCtx.getImageData(30, 44, 34, 16);
+        const bd = band.data;
+        for (let i = 3; i < bd.length; i += 4) {
+          if (bd[i] >= 128) bd[i] = 255;
+        }
+        hCtx.putImageData(band, 30, 44);
+        ctx.drawImage(previewHandCanvas, sx, sy - 2 * CELL, srcW, srcH, 0, 0, srcW * 2, srcH * 2);
+      }
+    }
   }
 
   dispose() {
@@ -373,6 +490,7 @@ export class ActorSheet {
 export interface PooledSheetTarget {
   uid?: number;
   equipped: EquippedMap;
+  equippedEnchants?: EquippedEnchantsMap;
   skinTone?: number;
   danger?: number;
   disposed?: boolean;
@@ -421,7 +539,13 @@ export class ActorSheetPool {
   private nextComposeAllowedMs = 0;
 
   /** Stagger runtime `2592x768` (`~8 MB`) NPC sheet Canvas2D + `gl.texImage2D` uploads (>= 180 ms apart) to prevent older mobile GPU stalls. */
-  private tryComposeSlot(slot: PoolSlot, equipped: EquippedMap, skinTone: number, wantSig: string): boolean {
+  private tryComposeSlot(
+    slot: PoolSlot,
+    equipped: EquippedMap,
+    skinTone: number,
+    wantSig: string,
+    enchants?: EquippedEnchantsMap
+  ): boolean {
     if (slot.sheet.composedSignature === wantSig) {
       slot.targetSig = wantSig;
       return true;
@@ -430,7 +554,7 @@ export class ActorSheetPool {
     if (nowMs < this.nextComposeAllowedMs) return false;
     this.nextComposeAllowedMs = nowMs + 180;
     slot.targetSig = wantSig;
-    void slot.sheet.compose(equipped, skinTone);
+    void slot.sheet.compose(equipped, skinTone, enchants);
     return true;
   }
 
@@ -469,9 +593,9 @@ export class ActorSheetPool {
         existing.isSquadTemplate = false;
         if (existing.targetSig !== wantSig) {
           existing.templateBucket = hashSquadBucket(actor.equipped, squadCount);
-          this.tryComposeSlot(existing, actor.equipped, actor.skinTone ?? 0, wantSig);
+          this.tryComposeSlot(existing, actor.equipped, actor.skinTone ?? 0, wantSig, actor.equippedEnchants);
         } else if (existing.sheet.composedSignature !== wantSig) {
-          this.tryComposeSlot(existing, actor.equipped, actor.skinTone ?? 0, wantSig);
+          this.tryComposeSlot(existing, actor.equipped, actor.skinTone ?? 0, wantSig, actor.equippedEnchants);
         }
         return existing;
       }
@@ -519,9 +643,9 @@ export class ActorSheetPool {
 
     if (chosen.targetSig !== wantSig) {
       chosen.templateBucket = hashSquadBucket(actor.equipped, squadCount);
-      this.tryComposeSlot(chosen, actor.equipped, actor.skinTone ?? 0, wantSig);
+      this.tryComposeSlot(chosen, actor.equipped, actor.skinTone ?? 0, wantSig, actor.equippedEnchants);
     } else if (chosen.sheet.composedSignature !== wantSig) {
-      this.tryComposeSlot(chosen, actor.equipped, actor.skinTone ?? 0, wantSig);
+      this.tryComposeSlot(chosen, actor.equipped, actor.skinTone ?? 0, wantSig, actor.equippedEnchants);
     }
     return chosen;
   }
@@ -535,7 +659,7 @@ export class ActorSheetPool {
       this.release(actor);
       return -1;
     }
-    const wantSig = equippedSignature(actor.equipped, actor.skinTone ?? 0);
+    const wantSig = equippedSignature(actor.equipped, actor.skinTone ?? 0, actor.equippedEnchants);
     if (!wantSig) {
       this.release(actor);
       return -1;
@@ -584,7 +708,7 @@ export class ActorSheetPool {
     }
     slot.lastTouch = ++this.clock;
     if (!slot.targetSig || !slot.isSquadTemplate || slot.templateBucket !== bucket) {
-      if (this.tryComposeSlot(slot, actor.equipped, actor.skinTone ?? 0, wantSig)) {
+      if (this.tryComposeSlot(slot, actor.equipped, actor.skinTone ?? 0, wantSig, actor.equippedEnchants)) {
         slot.isSquadTemplate = true;
         slot.templateBucket = bucket;
       }
@@ -600,7 +724,7 @@ export class ActorSheetPool {
       this.release(actor);
       return Promise.resolve();
     }
-    const wantSig = equippedSignature(actor.equipped, actor.skinTone ?? 0);
+    const wantSig = equippedSignature(actor.equipped, actor.skinTone ?? 0, actor.equippedEnchants);
     if (!wantSig) {
       this.release(actor);
       return Promise.resolve();
@@ -618,7 +742,7 @@ export class ActorSheetPool {
       if (!hasFreeOrMatch) return Promise.resolve();
     }
     const slot = this.pickUniqueSlot(actor, wantSig, 0, this.maxSlots);
-    return slot.sheet.compose(actor.equipped, actor.skinTone ?? 0);
+    return slot.sheet.compose(actor.equipped, actor.skinTone ?? 0, actor.equippedEnchants);
   }
 
   /**
@@ -628,7 +752,7 @@ export class ActorSheetPool {
    */
   refreshIfOwned(actor: PooledSheetTarget): void {
     const slot = this.byOwner.get(actor);
-    const wantSig = equippedSignature(actor.equipped, actor.skinTone ?? 0);
+    const wantSig = equippedSignature(actor.equipped, actor.skinTone ?? 0, actor.equippedEnchants);
     if (!wantSig) {
       if (slot) {
         this.byOwner.delete(actor);
@@ -640,7 +764,7 @@ export class ActorSheetPool {
       slot.targetSig = wantSig;
       slot.templateBucket = hashSquadBucket(actor.equipped, Math.max(2, this.maxSlots - 2));
       slot.lastTouch = ++this.clock;
-      void slot.sheet.compose(actor.equipped, actor.skinTone ?? 0);
+      void slot.sheet.compose(actor.equipped, actor.skinTone ?? 0, actor.equippedEnchants);
     }
   }
 

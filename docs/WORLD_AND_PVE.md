@@ -1,6 +1,8 @@
 # Botrun 2D — Procedural Road, Biomes, `EPB` Progression & Horde Rules
 
-Read this file when working on terrain/chunk streaming, procedural road generation, biomes, Crossroads, Seeded Director events, Enemy Potency Budget (`EPB`), NPC stats/abilities, corpse loot chests, or horde batching/throttling. For camp rest/gathering/woodcutting rules, see [CAMP_AND_CRAFTING.md](CAMP_AND_CRAFTING.md).
+Read this file when working on terrain/chunk streaming, procedural road generation, Crossroads, Seeded Director events, Enemy Potency Budget (`EPB`), NPC stats/abilities, corpse loot chests, or horde batching/throttling.
+- For **Boss fights (`auto-run` lock & `#boss-hud`), Biome catalogs (`Sakura`, `Blood`, `Undead Forest`), modular static mini-locations, and Grave Robbing**, see [BIOMES_AND_BOSSES.md](BIOMES_AND_BOSSES.md).
+- For camp rest, gathering, and woodcutting rules, see [CAMP_AND_CRAFTING.md](CAMP_AND_CRAFTING.md).
 
 > **Live vs Next-Up Status:** Seamless `3 × 1280×2048` (`2×`-wide) road treadmill, Seeded Director, Weird Deck, wide `2/3`-way Crossroads (`15s` reveal → `27.5s` music), `150`-mob / `600`-projectile `SpriteBatch`, `EPB` progression (Shopper, Mutations, Mu Golden Mobs), `0.6s` NPC specials, and `0★–3★` Chests/Loot Bags are **live**.
 > Slices 7–8 (3D Weapon Cards & `+1..+3` enchants; multi-biome Desert/Snow/Undead streaming, `8`-dir Skeletons, Leather/Metal armor & Ore Mining) queue next.
