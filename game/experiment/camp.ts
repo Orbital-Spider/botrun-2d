@@ -40,6 +40,10 @@ export function createCampSystem(opts: {
   inventory: CampInventoryAdapter;
   spillOverflowToGround: (itemId: string, count: number) => void;
   onBagAndHudChanged: () => void;
+  onCheckpoint?: (immediate?: boolean) => void;
+  isStashOpen?: () => boolean;
+  onToggleStash?: () => void;
+  closeStash?: () => void;
   closeStatPopups: () => void;
   hideMenuPop: () => void;
   syncHudOffset: () => void;
@@ -52,6 +56,7 @@ export function createCampSystem(opts: {
   const equipBtn = document.querySelector<HTMLButtonElement>("#equip-btn")!;
   const cookBtn = document.querySelector<HTMLButtonElement>("#cook-btn")!;
   const craftBtn = document.querySelector<HTMLButtonElement>("#craft-btn")!;
+  const stashBtn = document.querySelector<HTMLButtonElement>("#stash-btn")!;
   const fireBtn = document.querySelector<HTMLButtonElement>("#fire-btn")!;
   const fireBtnIcon = fireBtn.querySelector<HTMLImageElement>("img")!;
   const fireBtnLbl = fireBtn.querySelector<HTMLElement>("span")!;
@@ -254,6 +259,7 @@ export function createCampSystem(opts: {
     state.campTarget = null;
     state.activeCampFire = spot;
     inventory.setCanEquip(true);
+    opts.onCheckpoint?.(true);
     if (!quiet) {
       opts.showToast(STRINGS.camp.resting, 1.35, SPRITE_CAMP_REST_TOAST);
     }
@@ -504,6 +510,7 @@ export function createCampSystem(opts: {
 
   function closeNonBusyPopups() {
     closeFireUI();
+    opts.closeStash?.();
     if (!cookSizzling) closeCookingUI();
     if (crafting.isOpen() && !crafting.isBusy()) crafting.close();
   }
@@ -515,6 +522,7 @@ export function createCampSystem(opts: {
     state.activeCampFire = null;
     closeCookingUI();
     closeFireUI();
+    opts.closeStash?.();
     if (crafting.isOpen() && !crafting.isBusy()) crafting.close();
   }
 
@@ -525,8 +533,20 @@ export function createCampSystem(opts: {
     state.activeCampFire = null;
     closeCookingUI();
     closeFireUI();
+    opts.closeStash?.();
     crafting.close();
   }
+
+  stashBtn.onclick = () => {
+    if (state.hero.hp <= 0 || state.paused) return;
+    sfx.play("ui_click");
+    closeCookingUI();
+    closeFireUI();
+    if (crafting.isOpen() && !crafting.isBusy()) crafting.close();
+    opts.closeStatPopups();
+    opts.hideMenuPop();
+    opts.onToggleStash?.();
+  };
 
   // Button wiring
   tradeBtn.onclick = () => {
@@ -711,12 +731,12 @@ export function createCampSystem(opts: {
     }
   };
 
-  function tickCampAndCooking(dt: number, isRunOver: boolean) {
+  function tickCampAndCooking(dt: number, isRunOver: boolean, freezeFireBurn = false) {
     if (!state.paused && dt > 0) {
       if (state.mode === "play" && state.atCamp && state.activeCampFire && isCampContested(state.activeCampFire)) {
         leaveCampForAction();
       }
-      const extinguished = tickCampfires(dt);
+      const extinguished = freezeFireBurn ? [] : tickCampfires(dt);
       if (state.atCamp && state.activeCampFire && extinguished.includes(state.activeCampFire)) {
         closeCookingUI();
         if (firePopOpen) renderFireUI();
@@ -763,6 +783,10 @@ export function createCampSystem(opts: {
   }
 
   function handleEscapeKey(): boolean {
+    if (opts.isStashOpen?.()) {
+      opts.closeStash?.();
+      return true;
+    }
     if (firePopOpen) {
       closeFireUI();
       return true;
@@ -779,6 +803,10 @@ export function createCampSystem(opts: {
   }
 
   function handleCanvasTapDismiss(): boolean {
+    if (opts.isStashOpen?.()) {
+      opts.closeStash?.();
+      return true;
+    }
     if (firePopOpen) {
       closeFireUI();
       return true;
@@ -811,7 +839,19 @@ export function createCampSystem(opts: {
     inventory.setCanTrade(state.mode === "dev" || nearTrader);
 
     const chopPopEl = document.getElementById("chop-pop");
-    const craftOpen = crafting.isOpen() || Boolean(chopPopEl && !chopPopEl.hidden);
+    const minePopEl = document.getElementById("mine-pop");
+    const prayPopEl = document.getElementById("pray-pop");
+    const mmSetEl = document.getElementById("mm-settings-panel");
+    const mmConfEl = document.getElementById("mm-confirm");
+    const stashOpen = Boolean(opts.isStashOpen?.());
+    const craftOpen =
+      crafting.isOpen() ||
+      stashOpen ||
+      Boolean(chopPopEl && !chopPopEl.hidden) ||
+      Boolean(minePopEl && !minePopEl.hidden) ||
+      Boolean(prayPopEl && !prayPopEl.hidden) ||
+      Boolean(mmSetEl && !mmSetEl.hidden) ||
+      Boolean(mmConfEl && !mmConfEl.hidden);
     const campBase =
       state.hero.hp > 0 && !invOpen && !firePopOpen && !cookOpen && !craftOpen && !campContested
         ? inVisualCamp || state.atCamp
@@ -828,6 +868,7 @@ export function createCampSystem(opts: {
       // Trade opens Inventory with both Equip + Shop/Sell active, so Trade replaces Equip when Trader is present.
       equipBtn.hidden = campBase === "hide" || showTradeBtn;
       craftBtn.hidden = campBase === "hide";
+      stashBtn.hidden = campBase === "hide";
       if (campBase === "cold") {
         campActionsEl.hidden = false;
         cookBtn.hidden = true;
@@ -849,6 +890,7 @@ export function createCampSystem(opts: {
     const farOutsideCamp = !isInsideCampZone(fireSpotForCamp, state.hero.x, state.hero.z, 36) && campDist > 165;
     if (cookOpen && (!canCook || (campBase === "hide" && farOutsideCamp))) closeCookingUI();
     if (firePopOpen && farOutsideCamp) closeFireUI();
+    if (stashOpen && !state.atCamp && farOutsideCamp) opts.closeStash?.();
     if (crafting.isOpen() && !state.atCamp && farOutsideCamp) crafting.close();
   }
 

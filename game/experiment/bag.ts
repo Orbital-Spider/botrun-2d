@@ -34,6 +34,13 @@ export interface BagSlot {
   meta?: Record<string, unknown>;
 }
 
+export interface SavedBagSlot {
+  readonly id: string;
+  readonly qty: number;
+  readonly meta?: Record<string, unknown>;
+  readonly markedSell?: boolean;
+}
+
 export type BagInitEntry = string | { id: string; qty?: number; meta?: Record<string, unknown> };
 
 export interface BagDerivedSnapshot {
@@ -305,6 +312,92 @@ export class Bag {
     };
     this.sort();
     return nextUid;
+  }
+
+  /** Export external FIFO container parcel queues for versioned Auto-Save (Guardrail #4). */
+  exportParcels(): Record<string, ContainerParcel[]> {
+    const out: Record<string, ContainerParcel[]> = {};
+    for (const [cid, q] of this.parcelQueues.entries()) {
+      if (q.length === 0) continue;
+      out[cid] = q.map(p => ({
+        items: [...p.items],
+        gold: p.gold,
+        ...(p.source ? { source: p.source } : {}),
+      }));
+    }
+    return out;
+  }
+
+  /**
+   * Restore serialized Bag slots and external FIFO parcel queues cleanly, filtering out any removed/unknown
+   * item IDs and preserving Guardrail #4 (`parcelQueue.length <= owned container count`).
+   * Returns newly assigned `uid`s for slots that had `markedSell: true`.
+   */
+  restoreSavedState(
+    slots: readonly SavedBagSlot[],
+    parcels: Record<string, readonly ContainerParcel[]>,
+    capacity?: number
+  ): number[] {
+    const cap = Math.max(25, Math.floor(capacity ?? DEFAULT_BAG_CAPACITY), slots.length + 4);
+    this.capacity = cap;
+    this.slots.length = 0;
+    this.parcelQueues.clear();
+    const markedUids: number[] = [];
+
+    for (let i = 0; i < slots.length; i++) {
+      const entry = slots[i];
+      if (!entry || typeof entry.id !== "string" || !this.isValidId(entry.id)) continue;
+      const rawQty = Number.isFinite(entry.qty) ? Math.floor(entry.qty) : 1;
+      if (rawQty <= 0) continue;
+
+      if (ITEMS[entry.id]) {
+        const rawEnch = entry.meta && typeof entry.meta === "object" ? Number((entry.meta as { enchant?: unknown }).enchant) : 0;
+        const cleanMeta =
+          rawEnch === 1 || rawEnch === 2 || rawEnch === 3 ? { enchant: rawEnch } : undefined;
+        if (this.slots.length >= this.capacity) continue;
+        const uid = this.nextUid++;
+        this.slots.push({
+          uid,
+          id: entry.id,
+          qty: 1,
+          ...(cleanMeta ? { meta: cleanMeta } : {}),
+        });
+        if (entry.markedSell) markedUids.push(uid);
+      } else if (isStackableItem(entry.id)) {
+        const existing = this.slots.find(s => s.id === entry.id && !s.meta);
+        if (existing) {
+          existing.qty += rawQty;
+          if (entry.markedSell && !isChest(entry.id) && !markedUids.includes(existing.uid)) {
+            markedUids.push(existing.uid);
+          }
+        } else if (this.slots.length < this.capacity) {
+          const uid = this.nextUid++;
+          this.slots.push({ uid, id: entry.id, qty: rawQty });
+          if (entry.markedSell && !isChest(entry.id)) markedUids.push(uid);
+        }
+      }
+    }
+
+    this.sort();
+
+    if (parcels && typeof parcels === "object") {
+      for (const [cid, list] of Object.entries(parcels)) {
+        if (!CHESTS[cid] || !Array.isArray(list) || this.count(cid) <= 0) continue;
+        for (let i = 0; i < list.length; i++) {
+          const p = list[i];
+          if (!p || typeof p !== "object") continue;
+          const cleanItems = Array.isArray(p.items)
+            ? p.items.filter((x: unknown): x is string => typeof x === "string" && this.isValidId(x))
+            : [];
+          const cleanGold = Number.isFinite(p.gold) ? Math.max(0, Math.floor(p.gold)) : 0;
+          const cleanSrc = typeof p.source === "string" && p.source.length > 0 ? p.source.slice(0, 48) : undefined;
+          this.enqueueParcel(cid, { items: cleanItems, gold: cleanGold, ...(cleanSrc ? { source: cleanSrc } : {}) });
+        }
+        this.trimParcelQueueToOwned(cid);
+      }
+    }
+
+    return markedUids;
   }
 
   /** Replace entire bag contents cleanly (ignoring capacity only if explicitly expanding, else respecting capacity). */

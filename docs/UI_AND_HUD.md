@@ -6,9 +6,13 @@ Read this file when working on the Seamless In-World Main Menu, `game/experiment
 
 ## Seamless In-World Main Menu (`Slice 9`)
 
-- **Live 3D world backdrop (zero double-load):** Cold app boot runs `#loading-screen` once while mounting the real 3D world — either the **saved Bot** standing alive at their active road/camp stretch (wearing full gear, enchants, and 3D weapons) or a **fresh boxer-clad Bot** in the quiet Starter Haven launch clearing, with live trees, weather, and campfire lighting behind minimal pixel-art title/menu controls while gameplay HUD stays tucked away.
-- **Zero-loading-screen run transition:** Tapping **`Continue Run`** (showing `Lv. N · Distance · Biome` when a valid Auto-Save exists) or **`Run` / `New Bot`** (with overwrite confirm if a live Bot exists) **never shows a loading screen or reloads the scene** — menu UI fades/glides out (`~0.4s`), the camera eases smoothly into follow framing, `#top-left` & `#hud-lower` slide in, and the Bot immediately turns north and jogs right onto the road.
-- **Pre-run utility:** Compact `Inventory` peek and `Settings` (`Audio`, `Fog`, `Weather`, `Res`, `Full screen`, plus `Mode` on Great Plan Dev branches) sit cleanly on the menu without blocking the live Bot view.
+- **Live interactive 3D Main Menu Lobby (zero double-load):** Cold app boot runs `#loading-screen` once (`#loading-bar` aligned to `#hud-lower` / `.mm-dock`) and crossfades into `#main-menu` (`#mm-logo` `min(88%, 358px)`); both share the same concave arced top/bottom black fog caps (top arching upward under logo & draping top corners; bottom arching downward over dock/bar & draping bottom corners, keeping middle sides clear).
+  - **Chaos Gem `START RUN` / `CONTINUE` button:** Uses confirmed **`Concept B`** (`./hud/mm-run-btn.png`) with a 12-vertex crystal-clipped 30Hz `AbyssalVortex` shader + glint sweep (purple gem face only) and bold white Botrun-logo serif title (`"START RUN"` or `"CONTINUE"`, zero subtext).
+  - **New Bot (`START RUN`):** Spawns in the **Runner's Hub** (`game/experiment/data/starter-haven.json`, editable live on PC via `?editor=haven`) where the road **dead-ends at the hub** (no road coming from the bottom).
+  - **Saved Bot (`CONTINUE`):** Shows the continuous incoming road from the bottom of the screen to signify an ongoing journey.
+- **Playable Lobby:** While `#main-menu` is up, the player can freely tap-to-walk around the Lobby Camp, pray at the Shrine, gather/chop/mine, open chests, equip/combine/enchant, cook, craft, and use the `2`-slot Heirloom Stash (**`Variant B` Carved Stone & Bronze Strongbox**, `./hud/heirloom-stash.png`) directly through Lobby `#camp-actions`; unprovoked road mobs stay passive and campfire burn/long buffs pause.
+- **Two ways to start (zero loading screen):** Either **tapping `START RUN` / `CONTINUE`** or **walking north along the road** smoothly glides & fades the header/logo upward and the bottom dock downward (`~0.58s`), eases the camera (`menuCamBlend` `1 → 0`), slides HUD in (`0.12s` offset), and starts the run in stride.
+- **Streamlined HUD-aligned dock:** `.mm-dock` holds the Chaos Gem `START RUN` / `CONTINUE` button above one narrower centered side-by-side row (`New Bot` + `Settings` in beveled bronze/iron trim; `Inventory` & `Stash` bottom buttons removed; PC Dev settings include 1-click `Haven Builder`; `#camp-actions` & popups dock `8px` above `.mm-dock` via `--hud-bottom`).
 
 ---
 
@@ -62,7 +66,7 @@ Read this file when working on the Seamless In-World Main Menu, `game/experiment
 - **Long-pressing** any active buff **or any lower-HUD skill/feature** (`Gold Shots`, `Food`, `Drink`, `Golden Potion`, `W1`, `W2`, `Divine Rescue`, `Grace`, `Gold`, `Level` — even while locked/disabled, without triggering clicks) opens a structured, color-coded MMO tooltip: header/status badge → stat/cost/CD/range chips → effect → footer.
 
 ### Upper-Right Stack
-- `MENU`: `Mode: Play/Dev`, Dev tools (`Seed`, `Biome`, granular integer `Zoom [−/+]`, `Creatures [−/+]` with `All`/`Mobs` scope + pinnable top tuner, `Load All Test Gear`, `Horde Test`, `Bullet Wave (600)`), `Loot: Both/Swipe/Tap`, `SP Picker: Right/Left`, integer-scale `Res W×H`, `Full screen`, `Time`, `Fog`, `Weather`, `Audio`.
+- `MENU`: `Main Menu` (save & return to live backdrop), `Mode: Play/Dev`, Dev tools (`Seed`, `Biome`, granular integer `Zoom [−/+]`, `Creatures [−/+]` with `All`/`Mobs` scope + pinnable top tuner, `Load All Test Gear`, `Horde Test`, `Bullet Wave (600)`), `Loot: Both/Swipe/Tap`, `SP Picker: Right/Left`, integer-scale `Res W×H`, `Full screen`, `Time`, `Fog`, `Weather`, `Audio`.
 - `SOUND / MUTED` toggle.
 - `PAUSE / PLAY` (`P`, ducks audio to `15%`).
 
@@ -89,4 +93,4 @@ Read this file when working on the Seamless In-World Main Menu, `game/experiment
 ### System Messages & Mobile Screen
 - System messages (`<output>`) render as single-line **borderless** (`border: none`) pill whispers (`18×18` sprites + stat/gold tokens; pickups show **sprite-only** `34×34` chips).
 - Anchored **above `#hud-lower`** normally, and docked **below the main HUD at the very bottom of the screen** whenever Inventory is open or when above-HUD popups/buttons occupy the normal slot.
-- Mobile touch defaults to fullscreen with `wakeLock`.
+- Mobile touch defaults to fullscreen (`requestFullscreen({ navigationUI: "hide" })` on `click` in tabs; `"display": "fullscreen"` PWA via `manifest.webmanifest` when added to Home Screen so no browser exit-fullscreen card appears) with tandem keep-awake.

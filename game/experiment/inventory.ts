@@ -751,6 +751,8 @@ export interface InventoryController {
   setCanTrade(allowed: boolean): void;
   tryAutoSellNearTrader(): boolean;
   clearMarkedForSale(): void;
+  getMarkedUids(): number[];
+  setMarkedUids(uids: readonly number[]): void;
   restockShop(): void;
   refresh(): void;
 }
@@ -782,6 +784,7 @@ export function createInventoryUI(options: {
   onBuyLanternUpgrade?: (kind: "radius" | "eff") => boolean;
   getDiscoveryCtx?: () => DiscoveryCtx;
   getHeroStats?: () => ComputedStats;
+  onVisibilityChange?: (open: boolean) => void;
 }): InventoryController {
   const {
     mount,
@@ -3229,6 +3232,7 @@ export function createInventoryUI(options: {
     const hudBagCount = document.querySelector<HTMLElement>("#bag-count");
     if (hudBagCount) hudBagCount.textContent = open ? "CLOSE ×" : `${bag.length} / ${bag.getCapacity()}`;
     if (open) refresh();
+    options.onVisibilityChange?.(open);
   };
 
   // Tapping empty space inside the inventory overlay (not on slots/buttons/panels) closes it.
@@ -3328,6 +3332,22 @@ export function createInventoryUI(options: {
       markedForSaleUids.clear();
       markSellMode = false;
       if (!root.hidden) refresh();
+    },
+    getMarkedUids() {
+      pruneMarkedForSale();
+      return Array.from(markedForSaleUids);
+    },
+    setMarkedUids(uids: readonly number[]) {
+      markedForSaleUids.clear();
+      for (let i = 0; i < uids.length; i++) {
+        const uid = uids[i];
+        const slot = bag.findByUid(uid);
+        if (slot && slot.qty > 0 && !isSlotProtectedFromMark(slot.id, slot.meta)) {
+          markedForSaleUids.add(uid);
+        }
+      }
+      if (!root.hidden) refresh();
+      else syncMarkBarUI();
     },
     restockShop() {
       const ctx = getDiscoveryCtx?.();

@@ -63,10 +63,12 @@ export const camera=new FreeCamera("Meadow",new V(0,800,-800),scene);
 camera.mode=Camera.ORTHOGRAPHIC_CAMERA;
 camera.rotation.x=Math.PI/4;
 camera.minZ=1; camera.maxZ=2400;
-export const isEditorMode=import.meta.env.DEV&&new URLSearchParams(location.search).has("editor");
-const activeChunkWidth=isEditorMode?EDITOR_CHUNK_WIDTH:PLAY_CHUNK_WIDTH;
+const editorParams=new URLSearchParams(location.search);
+export const isEditorMode=import.meta.env.DEV&&editorParams.has("editor");
+export const isHavenEditorMode=isEditorMode&&editorParams.get("editor")==="haven";
+const activeChunkWidth=isEditorMode&&!isHavenEditorMode?EDITOR_CHUNK_WIDTH:PLAY_CHUNK_WIDTH;
 const activeCenterX=activeChunkWidth*0.5;
-const activeChunkHeight=isEditorMode?CHUNK_HEIGHT:PLAY_CHUNK_HEIGHT;
+const activeChunkHeight=isEditorMode&&!isHavenEditorMode?CHUNK_HEIGHT:PLAY_CHUNK_HEIGHT;
 const chunkDepth=activeChunkHeight/slope;
 export let pixelsPerUnit=1;
 export const desktopPointer=matchMedia("(hover: hover) and (pointer: fine)");
@@ -329,7 +331,7 @@ export function upright(id:string,size:number,foot:number,mat:StandardMaterial,h
 export function cast(m:Mesh|InstancedMesh){shadows.addShadowCaster(m,false)}
 export function uncast(m:Mesh|InstancedMesh){shadows.removeShadowCaster(m,false)}
 export const terrain=MeshBuilder.CreateGround("Wildflower Meadow",{width:activeChunkWidth,height:chunkDepth,subdivisions:1},scene);
-terrain.position.set(activeCenterX,0,chunkDepth/2);
+terrain.position.set(activeCenterX,0,isHavenEditorMode?depth(1600+PLAY_CHUNK_HEIGHT*0.5):chunkDepth/2);
 terrain.computeWorldMatrix(true);
 terrain.receiveShadows=true;
 export const terrains:Mesh[]=[terrain];
@@ -429,7 +431,66 @@ export async function setupWorld(onProgress?:(pct:number,label:string)=>void){
     loadOptImg("meadow/woodland/tile-undead-soil.png"),
   ]);
   registerBiomeGroundTiles({desertGround,desertRoad,snowGround,snowRoad,undeadGround,baseSheet:sheet});
-  if(isEditorMode){
+  if(isHavenEditorMode){
+    const dt=new DynamicTexture(
+      "HavenEditorGround",
+      {width:PLAY_CHUNK_WIDTH,height:PLAY_CHUNK_HEIGHT},
+      scene,
+      false,
+      Texture.NEAREST_SAMPLINGMODE
+    );
+    dt.hasAlpha=false;
+    dt.anisotropicFilteringLevel=1;
+    dt.wrapU=Texture.CLAMP_ADDRESSMODE;
+    dt.wrapV=Texture.CLAMP_ADDRESSMODE;
+    const hCtx=dt.getContext() as unknown as CanvasRenderingContext2D;
+    hCtx.imageSmoothingEnabled=false;
+    const evalHavenRoadX=()=>PLAY_ROAD_CENTER_X;
+    const makeHavenPathRad=(deadEndOrigin:boolean)=>(row:number)=>{
+      if(deadEndOrigin&&row>=3394)return 0;
+      const clamped=31;
+      if(deadEndOrigin&&row>3326){
+        const t=Math.max(0,Math.min(1,(3394-row)/68));
+        return Math.round(clamped*(t*t*(3-2*t)));
+      }
+      return clamped;
+    };
+    editable.repaintHavenGround=(dirtMasks,deadEndOrigin,minRow,maxRow)=>{
+      if(!groundTileSheet)return;
+      const evalPathRadius=makeHavenPathRad(deadEndOrigin);
+      const y0=minRow!==undefined?Math.max(0,Math.floor(minRow-1600)):0;
+      const y1=maxRow!==undefined?Math.min(PLAY_CHUNK_HEIGHT,Math.ceil(maxRow-1600)):PLAY_CHUNK_HEIGHT;
+      if(y1<=y0)return;
+      paintChunkSlice(
+        hCtx,
+        groundTileSheet,
+        {
+          width:PLAY_CHUNK_WIDTH,
+          northRow:1600,
+          height:PLAY_CHUNK_HEIGHT,
+          forestShade:0.02,
+          prevForestShade:0,
+          biome:"grasslands",
+          prevBiome:"grasslands",
+          dirtMasks,
+          evalRoadX:evalHavenRoadX,
+          evalPathRadius,
+          evalForkXs:row=>(deadEndOrigin&&evalPathRadius(row)<=1?[]:[PLAY_ROAD_CENTER_X]),
+        },
+        y0,
+        y1
+      );
+      dt.update(true);
+    };
+    onProgress?.(0.18,"Painting Starter Haven ground…");
+    await new Promise(r=>requestAnimationFrame(r));
+    editable.repaintHavenGround([],true);
+    const ground=new StandardMaterial("Haven Editor Terrain",scene);
+    ground.diffuseTexture=dt;
+    ground.specularColor=Color3.Black();
+    attachWorldFog(ground);
+    terrain.material=ground;
+  }else if(isEditorMode){
     const surface=document.createElement("canvas");surface.width=640;surface.height=CHUNK_HEIGHT;
     const sCtx=surface.getContext("2d")!;
     onProgress?.(0.18,"Painting editor region…");
@@ -723,7 +784,7 @@ function buildNorthForestPlacements():Placement[]{
   return extra;
 }
 
-const initialPlacements:Placement[]=isEditorMode?(placements as Placement[]):[];
+const initialPlacements:Placement[]=isEditorMode&&!isHavenEditorMode?(placements as Placement[]):[];
 export const fires:FireSpot[]=initialPlacements.flatMap(([key,x,row,sx=1,sy=1])=>{
   if(isEditorMode){
     if(!litFire(key))return [];
@@ -796,7 +857,20 @@ export function lightCampfire(spot:FireSpot,woodCount:number){
 }
 export const fireMaterials:StandardMaterial[]=[];
 // Live access for the dev-only map editor. Gameplay never calls these.
-export const editable={add(_:Placement){},move(_i:number,_x:number,_row:number){},scale(_i:number,_sx:number,_sy:number){},remove(_i:number){},replace(_:Placement[]){},shadow(_key:string,_spec:ShadowSpec|null){}};
+export const editable={
+  add(_:Placement){},
+  move(_i:number,_x:number,_row:number){},
+  scale(_i:number,_sx:number,_sy:number){},
+  remove(_i:number){},
+  replace(_:Placement[]){},
+  shadow(_key:string,_spec:ShadowSpec|null){},
+  repaintHavenGround(
+    _dirtMasks:readonly {x:number,row:number,rx:number,ry:number,noTurnout?:boolean}[],
+    _deadEndOrigin:boolean,
+    _minRow?:number,
+    _maxRow?:number
+  ){},
+};
 
 // Guardrail #3: Chunk-local harvest node addressing `(chunkId, localNodeIdx)` (zero global indices or raw world Z).
 export type OreVeinType="iron"|"bronze"|"gold";
@@ -2074,7 +2148,7 @@ async function scenery(){
     if(!shrines.length)return null;
     for(let i=0;i<gatherSpots.length;i++){
       const g=gatherSpots[i];
-      if(g.harvestKind==="shrine"&&g.charges>0&&Math.hypot(g.x-wx,(g.z-wz)*slope)<=120){
+      if(g.harvestKind==="shrine"&&g.charges>0&&Math.hypot(g.x-wx,(g.z-wz)*slope)<=190){
         return toHarvestView(g);
       }
     }

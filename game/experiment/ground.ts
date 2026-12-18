@@ -500,28 +500,30 @@ function populateRowLanes(spec: GroundChunkPaintSpec, worldRow: number): number 
   const lanes = spec.evalForkXs ? spec.evalForkXs(worldRow) : null;
   let count = 0;
 
-  if (lanes && lanes.length > 1) {
-    const laneRad = Math.max(21, Math.round(baseRad * 0.9));
-    const lanesNext = spec.evalForkXs ? spec.evalForkXs(worldRow + 2) : null;
-    const lanesPrev = spec.evalForkXs ? spec.evalForkXs(worldRow - 2) : null;
-    for (let i = 0; i < lanes.length && count < MAX_ROW_LANES; i++) {
-      const cx = lanes[i];
-      let slope = 0;
-      if (lanesNext && lanesPrev && i < lanesNext.length && i < lanesPrev.length) {
-        slope = (lanesNext[i] - lanesPrev[i]) * 0.25;
+  if (baseRad > 1) {
+    if (lanes && lanes.length > 1) {
+      const laneRad = Math.max(21, Math.round(baseRad * 0.9));
+      const lanesNext = spec.evalForkXs ? spec.evalForkXs(worldRow + 2) : null;
+      const lanesPrev = spec.evalForkXs ? spec.evalForkXs(worldRow - 2) : null;
+      for (let i = 0; i < lanes.length && count < MAX_ROW_LANES; i++) {
+        const cx = lanes[i];
+        let slope = 0;
+        if (lanesNext && lanesPrev && i < lanesNext.length && i < lanesPrev.length) {
+          slope = (lanesNext[i] - lanesPrev[i]) * 0.25;
+        }
+        rowLaneX[count] = cx;
+        rowLaneRad[count] = laneRad;
+        rowLaneInvHypot[count] = 1 / Math.sqrt(1 + slope * slope);
+        count++;
       }
+    } else if (count < MAX_ROW_LANES) {
+      const cx = lanes && lanes.length === 1 ? lanes[0] : spec.evalRoadX(worldRow);
+      const slope = (spec.evalRoadX(worldRow + 2) - spec.evalRoadX(worldRow - 2)) * 0.25;
       rowLaneX[count] = cx;
-      rowLaneRad[count] = laneRad;
+      rowLaneRad[count] = baseRad;
       rowLaneInvHypot[count] = 1 / Math.sqrt(1 + slope * slope);
       count++;
     }
-  } else if (count < MAX_ROW_LANES) {
-    const cx = lanes && lanes.length === 1 ? lanes[0] : spec.evalRoadX(worldRow);
-    const slope = (spec.evalRoadX(worldRow + 2) - spec.evalRoadX(worldRow - 2)) * 0.25;
-    rowLaneX[count] = cx;
-    rowLaneRad[count] = baseRad;
-    rowLaneInvHypot[count] = 1 / Math.sqrt(1 + slope * slope);
-    count++;
   }
 
   if (spec.evalStubRoads) {

@@ -3,6 +3,7 @@ import { PLAY_CHUNK_WIDTH, PLAY_ROAD_CENTER_X } from "../ground";
 import additions from "../library.json";
 import type { SeededRng } from "../rng";
 import type { MobKind } from "./creatures";
+import starterHavenJson from "./starter-haven.json";
 
 export type BiomeId = "grasslands" | "meadow" | "woodland" | "forest" | "desert" | "snow" | "undead";
 
@@ -592,57 +593,139 @@ function scatterCampGatherables(
 }
 
 /**
- * 1) `starter_haven`: Spacious, non-overlapping lit starter camp off the Grasslands road
- * with tent, 2 firewood stacks, perimeter fence, dry grass, and small stones.
+ * Authored Starter Haven stamp (`game/experiment/data/starter-haven.json`), editable live on PC
+ * via `?editor=haven` and stamped 1:1 relative to `(roadXAtCenter, centerRow)`.
+ */
+export interface StarterHavenStampData {
+  readonly version: number;
+  readonly anchorX: number;
+  readonly anchorRow: number;
+  readonly clearingRx: number;
+  readonly clearingRy: number;
+  readonly campRx: number;
+  readonly campRy: number;
+  readonly dirtMasks: readonly DirtPatchMask[];
+  readonly placements: readonly PlacementTuple[];
+  readonly deadEndPlacements: readonly PlacementTuple[];
+  readonly continuePlacements: readonly PlacementTuple[];
+}
+
+export const STARTER_HAVEN_DEFAULT: StarterHavenStampData = starterHavenJson as unknown as StarterHavenStampData;
+
+function pushExactHandAuthoredProp(
+  acc: StampAccumulator,
+  id: string,
+  x: number,
+  row: number,
+  sx?: number,
+  sy?: number
+): boolean {
+  const prop = resolveBaseProp(id);
+  if (!prop) return false;
+  const effSx = sx ?? 1;
+  const effSy = sy ?? 1;
+  const spec = getPropFootprintSpec(prop, effSx, effSy);
+  const grid = ensureFootprintGrid(acc);
+  const cx = clampX(x, 18);
+  const cr = Math.round(row);
+  registerFootprint(grid, { x: cx, row: cr, rx: spec.rx, ry: spec.ry, solid: spec.solid });
+  if (sx !== undefined && sy !== undefined && (sx !== 1 || sy !== 1)) {
+    acc.placements.push([id, cx, cr, +sx.toFixed(2), +sy.toFixed(2)]);
+  } else {
+    acc.placements.push([id, cx, cr]);
+  }
+  return true;
+}
+
+/**
+ * 1) `starter_haven`: Hand-authored Runner's Hub loaded from `starter-haven.json` (editable live on PC
+ * via `?editor=haven`), framing the dirt plaza, camp wing, Shrine sanctuary, and dead-end vs continue rim.
  */
 export function stampStarterHaven(
   acc: StampAccumulator,
-  rng: SeededRng,
+  _rng: SeededRng,
   roadXAtCenter: number,
   centerRow: number,
-  side: -1 | 1
+  _side: -1 | 1,
+  deadEndOrigin = false
 ): PrefabCampSpec {
-  const campX = clampX(roadXAtCenter + side * 168, 155);
-  const rx = 88;
-  const ry = 70;
-  acc.dirtMasks.push({ x: campX, row: centerRow, rx, ry });
-  acc.clearings.push({ x: campX, row: centerRow, rx: 168, ry: 142 });
+  const data = STARTER_HAVEN_DEFAULT;
+  const shiftX = Math.round(roadXAtCenter - data.anchorX);
+  const shiftRow = Math.round(centerRow - data.anchorRow);
+  const campRx = Math.max(48, data.campRx ?? 78);
+  const campRy = Math.max(42, data.campRy ?? 64);
 
-  const camp: PrefabCampSpec = {
-    x: campX,
-    row: centerRow,
-    startLit: true,
-    burnSec: 220,
-    rx,
-    ry,
-  };
-  acc.camps.push(camp);
-  pushProp(acc, PREFAB_FIRE_ROARING_KEY, campX, centerRow, undefined, undefined, true);
+  acc.clearings.push({
+    x: roadXAtCenter,
+    row: centerRow + 8,
+    rx: Math.max(140, data.clearingRx ?? 340),
+    ry: Math.max(120, data.clearingRy ?? 240),
+  });
 
-  if (TENT_IDS.length > 0 || LEANTO_IDS.length > 0) {
-    const shelter =
-      LEANTO_IDS.length > 0 && rng.chance(0.32) ? rng.pick(LEANTO_IDS) : rng.pick(TENT_IDS);
-    pushProp(acc, shelter, campX + side * 82, centerRow - 54, undefined, undefined, true);
+  for (let i = 0; i < data.dirtMasks.length; i++) {
+    const m = data.dirtMasks[i];
+    const mx = clampX(m.x + shiftX, 24);
+    const mr = Math.round(m.row + shiftRow);
+    acc.dirtMasks.push({
+      x: mx,
+      row: mr,
+      rx: Math.max(12, Math.round(m.rx)),
+      ry: Math.max(12, Math.round(m.ry)),
+      ...(m.noTurnout ? { noTurnout: true } : {}),
+    });
+    acc.clearings.push({
+      x: mx,
+      row: mr,
+      rx: Math.round(m.rx) + 42,
+      ry: Math.round(m.ry) + 34,
+    });
   }
-  if (CAMP_STOOL_IDS.length > 0) {
-    pushProp(acc, rng.pick(CAMP_STOOL_IDS), campX - side * 52, centerRow - 14, undefined, undefined, true);
+
+  const activeTuples: PlacementTuple[] = [
+    ...data.placements,
+    ...(deadEndOrigin ? data.deadEndPlacements : data.continuePlacements),
+  ];
+
+  let primaryCamp: PrefabCampSpec | null = null;
+  for (let i = 0; i < activeTuples.length; i++) {
+    const t = activeTuples[i];
+    const key = t[0];
+    const tx = clampX(t[1] + shiftX, 18);
+    const tr = Math.round(t[2] + shiftRow);
+    pushExactHandAuthoredProp(acc, key, tx, tr, t[3], t[4]);
+    acc.clearings.push({ x: tx, row: tr, rx: 44, ry: 36 });
+    if (
+      key === PREFAB_FIRE_ROARING_KEY ||
+      key === PREFAB_FIRE_EMBERS_KEY ||
+      key === PREFAB_FIRE_COLD_KEY
+    ) {
+      const startLit = key !== PREFAB_FIRE_COLD_KEY;
+      const burnSec = key === PREFAB_FIRE_EMBERS_KEY ? 30 : startLit ? 240 : 0;
+      const spec: PrefabCampSpec = {
+        x: tx,
+        row: tr,
+        startLit,
+        burnSec,
+        rx: campRx,
+        ry: campRy,
+      };
+      acc.camps.push(spec);
+      if (!primaryCamp) primaryCamp = spec;
+    }
   }
-  if (FIREWOOD_IDS.length > 0) {
-    pushProp(acc, rng.pick(FIREWOOD_IDS), campX - side * 50, centerRow + 44, undefined, undefined, true);
-    pushProp(acc, rng.pick(FIREWOOD_IDS), campX + side * 46, centerRow + 56, undefined, undefined, true);
+
+  if (!primaryCamp) {
+    primaryCamp = {
+      x: clampX(roadXAtCenter + 96, 120),
+      row: centerRow,
+      startLit: true,
+      burnSec: 240,
+      rx: campRx,
+      ry: campRy,
+    };
+    acc.camps.push(primaryCamp);
   }
-  if (DRYING_RACK_IDS.length > 0 && rng.chance(0.75)) {
-    pushProp(acc, rng.pick(DRYING_RACK_IDS), campX + side * 82, centerRow + 24, undefined, undefined, true);
-  } else if (CRATES_BARREL_IDS.length > 0) {
-    pushProp(acc, rng.pick(CRATES_BARREL_IDS), campX + side * 74, centerRow + 22, undefined, undefined, true);
-  }
-  if (WATTLE_FENCE_IDS.length > 0 && rng.chance(0.68)) {
-    pushProp(acc, rng.pick(WATTLE_FENCE_IDS), campX - side * 16, centerRow - 92, undefined, undefined, true);
-  } else if (SMALL_FENCE_IDS.length > 0) {
-    pushProp(acc, rng.pick(SMALL_FENCE_IDS), campX - side * 18, centerRow - 88, undefined, undefined, true);
-  }
-  scatterCampGatherables(acc, rng, campX, centerRow, side, true);
-  return camp;
+  return primaryCamp;
 }
 
 /**

@@ -4,9 +4,17 @@ Read this file only when working on `game/experiment/editor.ts`, `game/vite.conf
 
 ## Scope & access
 
-- **URL:** Open the running desktop Vite server with `?editor` (`http://127.0.0.1:4173/?editor` via `npm run phone`, or `http://127.0.0.1:5173/?editor` via `npm run dev`).
+- **URLs:** Open the running desktop Vite server with `?editor=haven` (**Starter Haven Builder**, `1280×2048` play-chunk space; also 1-click via `Settings → Haven Builder` on PC dev server) or `?editor` (legacy `640×3648` southern meadow map) at `http://127.0.0.1:5173/` (`npm run dev`) or `http://127.0.0.1:4173/` (`npm run phone`).
 - **Build exclusion:** `game/experiment/editor.ts` is lazy-loaded in dev only and excluded from production/GitHub Pages builds.
-- **Chunk scope:** `?editor` loads only the base southern meadow chunk (`640×3648`, rows `3648..0`) inside the live Babylon scene so lighting, shadows, depth and night look final.
+- **Live 3D fidelity:** Both modes run inside the live Babylon scene so lighting, shadows, campfires, rectangular prop hitboxes, and night look final.
+
+## Starter Haven Builder Mode (`?editor=haven`)
+
+- **Target file (`game/experiment/data/starter-haven.json`):** Hand-builds the Runner's Hub loaded 1:1 by `stampStarterHaven` in `prefabs.ts` (aligned to a straight north-south starter road segment `rows 3648..3156` in `director.ts`), never modifying `placements.json`.
+- **Live Dirt Plaza Sculpting (`Dirt 5` tool, key `5`):** Click to add, drag to move, or pull the 4 ellipse handles (`Rx`/`Ry`) and toggle `No road turnout bridge` to sculpt `DirtPatchMask` dirt patches directly on the `1280×2048` 3D ground with real-time band repainting and unified `Ctrl+Z`/`Ctrl+Y` undo/redo.
+- **Prop Layers & Road Mode Preview:** Assign any prop to `Always (All Bots)`, `New Bot Only (Dead-End)`, or `Continue Only`, and toggle `Road: New Bot (Dead-End)` ↔ `Road: Continue (Open South)` to preview both Lobby states live.
+- **Mobile Framing Guides (`Guides G`, on by default):** Displays the `360×675` portrait phone Main Menu safe frame (including `LOGO AREA` & `START RUN BUTTON AREA` bands), `BOT SPAWN` crosshair (`(640, 3380)`), `▲ WALK-NORTH RUN START` line (`row 3294`), and camp safe-zone rings.
+- **Local save (`/__editor/haven`):** Saves `starter-haven.json` with automatic timestamped backups in `.botrun-editor/haven-backups/`; `?editor=haven&testSave` writes only to `.botrun-editor/editor-test/starter-haven.json`.
 
 ## Palette & editing tools
 

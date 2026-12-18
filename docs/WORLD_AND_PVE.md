@@ -48,7 +48,7 @@ Read this file when working on terrain/chunk streaming, procedural road generati
   - Shift species mix toward tougher wildlife and scale pack `Count` up to natural species caps.
   - Introduce **18 visually distinct V3 creature variants** and **recolored Mutations** (always showing overhead mutation text above the HP bar).
   - Scale **Humanoids** via visibly better gear + higher `ENR`/EP to fuel their weapon specials.
-- Chunks `0–2` stay gentle & sparse (`Chunk 0` safe lit Starter Haven + solo onboarding wildlife; early **Bandit-Overrun Camp** with `Bandit Chieftain` Boss + Raiders blocking Camp Rest until liberated; later Tension/Elite chunks roll overrun camps & ambush defiles).
+- Chunks `0–2` stay gentle & sparse (`Chunk 0` **Starter Haven Runner's Hub** — large dirt plaza with lit multi-shelter camp, supplies, Mile-0 signpost, opposite-side Shrine, and dead-end trailhead origin for New Bots vs continuous incoming road for Saved Continue Bots — plus a mid-chunk roadside camp and solo wildlife; early **Bandit-Overrun Camp** with `Bandit Chieftain` Boss + Raiders blocking Camp Rest until liberated; later Tension/Elite chunks roll overrun camps & ambush defiles).
 
 ### Shared 4-Stat NPCs, Golden Mobs & Mutations
 - **Shared stat engine (`stats.ts`):** Every NPC and animal runs `computeActorStats()` with all 8 expanded child stats, runtime **CC & Status Effects** (stun, slow/frost, bleed/burn/venom DoT), and `Accuracy → Crit → Dodge → Parry (1.05s COUNTER QTE on Bot, 6.5s horde CD) → Block`.
