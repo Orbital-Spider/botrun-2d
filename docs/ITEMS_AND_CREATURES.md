@@ -21,9 +21,9 @@ Read this file when adding or tuning mobs, NPCs, drop tables, scraps, chests, go
 | **Wild Wolf** | Forest wildlife | Aggressive hunter | `Wolf Meat` *(cookable camp food)* |
 | **Forest Spider** | Forest wildlife | Forest creature | `Spider Silk` *(crafting material; non-consumable)* |
 | **Brown Bear** | Forest mini-boss | `3×` stronger; lean vs alpha variants challenge up to ~`Lv. 10` | `Bear Fur` *(high value)*, `Lard` *(lantern fuel)*, **Gold**, reliable **HUD Artifact / Grace** drop source |
-| **Human Bandit** | Rare road encounter | Wears randomized Cloth gear & starter weapons; early grassland/forest stat range | **Gold**, reliable **HUD Artifact / Grace** source, worn gear (`30%–55%` intact, else material scraps) |
+| **Human Bandit** | Rare road encounter | Wears `EPB`-budgeted `Cloth → Leather → Metal` gear & starter weapons; early-to-mid stat range | **Gold**, reliable **HUD Artifact / Grace** source, worn gear (`30%–55%` intact, else material scraps) |
 | **Goblin Trader + Mule** | Random camps (`5–20m`) & off-road crossings | Friendly shorter green goblin + separate pack-mule sprite; spoken English quips | Proximity `Trade` button enables Inventory **Shop drawer** (`52/30/14/4%` `0★–3★` gear odds + `LCK`) & **Sell Area** |
-| **Skeleton** `[Deferred]` | Post-MVP / Undead biome | Shares `96×96` 8-dir human rig & armor layers (**uses bare-fist `Lead Jab` even when armored, never `High Kick`**) | — |
+| **Skeleton** | Woodland / Forest / Undead | Standalone `8`-dir `96×96` undead enemy (`Cross Punch` bone strike, bone-chip death burst; pre-dressed equipped Skeleton variants `[Deferred]`) | **Gold**, `Battle Scraps`, `Stone`, occasional `0★–2★` Chests |
 
 ### Creature Variants, Location Exclusives & Human Skin Variety
 
@@ -54,6 +54,8 @@ At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact 
 | **Clean Iron / Metal** | `Metal Scraps` | `2★` Metal-Tipped Arrow tip |
 | **Bronze** *(low-chance drop from Bandits, Bears, Toadstools & Red/Prismatic chests; Bronze gear `[Deferred]`)* | `Bronze` (`loot-bronze`) | `3★` Bronze-Tipped Arrow tip |
 | **Leather** | `Leather Scraps` | Future leather crafting / repairs |
+| **Iron Ore** *(Iron Ore Veins via `#mine-pop`, chests)* | `Raw Iron Ore` (`loot-iron-ore`, `10G/4G`) | Trade value & Slice 10 Camp Workbench forging |
+| **Gold Ore** *(Gold-Quartz Veins via `#mine-pop`, chests)* | `Raw Gold Ore` (`loot-gold-ore`, `28G/12G`) | High trade value & Slice 10 Camp Workbench forging |
 
 ## Chests, Relics & Consumables
 
@@ -84,8 +86,8 @@ At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact 
 
 ## Equipment Grades, Weapons & Cloth Progression (`0★–3★`)
 
-- **Armor rules:** `10` equipment slots (`head`, `shoulders`, `chest`, `gloves`, `pants`, `boots`, `back`, `wings`, `weapon1`, `weapon2` — note PixelLab `character_equipment` calls map `chest/gloves/pants/boots` to `top/hands/bottoms/shoes`). **No physical/magical resists and no durability** — armor adds HP, EP, and Stat bonuses only.
-- **Grades & star combine:** Low = **Cloth** *(in game, IDs `cloth-{head|shoulders|chest|hands|pants|boots}-{0..3}`, space-separated display names)*, Mid = **Leather** `[Deferred]`, High = **Metal** `[Deferred]`. `3` matching copies at the same star (bag and/or equipped) combine into `1` next-star piece up to **`3★`** (`5★` `[Deferred]`), upgrading stats (`[Open]` step sizes), `32×32` icon, and worn sprite (`0★` partial → `1★` full → `2★` thick → `3★` thick padded):
+- **Armor rules:** `10` equipment slots (`head`, `shoulders`, `chest`, `gloves`, `pants`, `boots`, `back`, `wings`, `weapon1`, `weapon2` — PixelLab `character_equipment` maps `chest/gloves/pants/boots` to `top/hands/bottoms/shoes`; **`back`** Cloaks/Capes/Quivers/Packs & **`wings`** trophies land in `Slice 10`). **No physical/magical resists and no durability** — armor adds HP, EP, and Stat bonuses only.
+- **Grades & star combine:** Low = **Cloth** *(IDs `cloth-{slot}-{0..3}`)*, Mid = **Leather** *(IDs `leather-{slot}-{0..3}`)*, High = **Metal** *(IDs `metal-{slot}-{0..3}`)*. `3` matching copies at the same star & enchant combine into `1` next-star piece up to **`3★`** (`5★` `[Deferred — Post-Great-Plan]`), upgrading stats (`[Open]` step sizes), `32×32` icon, and worn sprite (`0★` partial → `1★` full → `2★` thick → `3★` master-fitted):
 
 | Cloth Slot (`id` key) | `0★` Base | `1★` | `2★` | `3★` |
 | :--- | :--- | :--- | :--- | :--- |
@@ -96,11 +98,11 @@ At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact 
 | **Legs** (`pants`) | `Cloth Shorts` | `Cloth Pants` | `Thick Cloth Pants` | `Thick Padded Cloth Pants` |
 | **Feet** (`boots`) | `Cloth Straps` | `Cloth Shoes` | `Thick Cloth Shoes` | `Thick Padded Cloth Shoes` |
 
-- **Mid-Grade Leather & High-Grade Metal Progression (`0★–3★` `[Deferred]` on PixelLab quota):** Confirmed semi-improvised partial-cover `0★` → clean full-cover `1★` → thick reinforced `2★` → master-fitted pro `3★` visual ladders (always show **`6`-gen standing preview** for owner approval before animating; dress `Lead Jab` as well so armored unarmed Skeletons can jab):
+- **Mid-Grade Leather & High-Grade Metal Progression (`0★–3★`, live in Slice 8):** Confirmed `0★` partial (`0★` Leather uses warm medium saddle-brown; `3★` Leather uses sleek charcoal-black hide + muted brass studs; `3★` Metal uses desaturated steel + antique bronze with zero red) → `1★` full → `2★` thick reinforced → `3★` master-fitted ladders (`48` worn `2592×768` sheets + `48` `32×32` icons).
 
 | Leather Slot | `0★` Improvised / Partial | `1★` Basic Full Cover | `2★` Thick Reinforced | `3★` Fitted Pro Armor |
 | :--- | :--- | :--- | :--- | :--- |
-| **Head** (`head`) | `Rawhide Headband` *(ears/neck bare)* | `Stitched Leather Cap` *(full coif)* | `Boiled Leather Helm` *(cheek flaps)* | `Studded Ranger Helm` *(brow & neck guard, open face)* |
+| **Head** (`head`) | `Simple Leather Cap` *(scalp cap, ears/neck bare)* | `Stitched Leather Cap` *(full coif)* | `Boiled Leather Helm` *(cheek flaps)* | `Studded Ranger Hood` *(assassin hood + face shield)* |
 | **Shoulders** (`shoulders`) | `Scrap Hide Pads` *(cord-tied patches)* | `Leather Pauldrons` *(stitched cups)* | `Layered Hide Guards` *(thick plates)* | `Studded Leather Spaulders` *(molded + brass rivets)* |
 | **Chest** (`chest`) | `Patchwork Hide Vest` *(bare arms/gaps)* | `Leather Jerkin` *(clean full torso)* | `Boiled Cuirass Jerkin` *(strapped sleeves)* | `Studded Brigandine Coat` *(fitted dark hide + brass studs)* |
 | **Hands** (`hands`) | `Hide Wrist Straps` *(fingers bare)* | `Leather Gloves` *(full stitched)* | `Thick Hunting Gauntlets` *(heavy cuffs)* | `Studded Leather Vambraces` *(riveted forearm + glove)* |
@@ -113,16 +115,18 @@ At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact 
 | **Shoulders** (`shoulders`) | `Strapped Iron Scraps` *(buckled plates)* | `Iron Shoulder Cups` *(clean forged)* | `Heavy Steel Pauldrons` *(segmented)* | `Fluted Knight Pauldrons` *(articulated + bronze edge)* |
 | **Chest** (`chest`) | `Scrap-Plate Harness` *(strapped iron)* | `Iron & Mail Hauberk` *(short-sleeve)* | `Forged Steel Breastplate` *(cuirass + mail)* | `Masterwork Knight Plate` *(fitted cuirass/tassets + bronze)* |
 | **Hands** (`hands`) | `Iron Knuckle Splints` *(fingers bare)* | `Iron-Backed Mittens` *(basic mail/iron)* | `Steel Splint Gauntlets` *(plated cuffs)* | `Articulated Knight Gauntlets` *(full plate + bronze trim)* |
-| **Legs** (`pants`) | `Strapped Shin Tins` *(bare thighs/knees)* | `Iron Mail Chausses` *(basic leg mail)* | `Forged Steel Greaves` *(thigh & shin plate)* | `Full Knight Leg-Plate` *(cuisses, poleyns & greaves)* |
+| **Legs** (`pants`) | `Scrap-Iron Breeches` *(strapped thigh & knee plates)* | `Iron Mail Chausses` *(basic leg mail)* | `Forged Steel Greaves` *(thigh & shin plate)* | `Full Knight Leg-Plate` *(cuisses, poleyns & greaves)* |
 | **Feet** (`boots`) | `Iron-Shod Clogs` *(strapped toe plates)* | `Iron-Capped Sabatons` *(basic iron boots)* | `Heavy Steel Sabatons` *(segmented foot)* | `Knight Plate Sabatons` *(articulated steel + bronze)* |
 
 - **Weapons & Arrows (`game/experiment/data/items.ts` & `data/loot.ts`):**
   - *1H Melee (`24` items, dual-wieldable across `W1`/`W2`, **single-target basic attacks**, full **`0★ → 3★` combine chains** `weapon-{club|shank|hammer|mace|axe|sword}-{0..3}`):*
     - Clubs/blunt (`Wooden Club`..`Heavy Ironbound Club`, `Stone Hammer`..`Forged War Hammer`, `Spiked Mace`..`Tempered War Mace`) → single-target basic attacks + `Crushing Blow` (`60 EP`, `6s` CD, AoE slam).
     - Light blades (`Rusty Shank`..`Fine Stiletto`) → single-target basic attacks + `Flurry Stab` (`42 EP`, `4s` CD, burst + `3s` Haste); heavy 1H blades (`Iron Hatchet`..`Tempered Battle Axe`, `Shortsword`..`Tempered Knight Sword`) → single-target basic attacks + `Whirlwind Cleave` (`54 EP`, `5s` CD, AoE sweep; `Power Strike` VFX reserved).
+  - *No-Star Utility Tools (`2`, `noStar: true`, `1H`, `+2 PWR`):* `Woodcutter's Hatchet` (`weapon-hatchet`, unlocks Tree Woodcutting) & `Miner's Pickaxe` (`weapon-pickaxe`, `Crushing Blow`, `14G/5G` in Trader `MISC` or pulled from `prop-pickaxe-rock`, unlocks Ore Mining; excluded from combat `WEAPON` shop/chest rolls).
   - *2H Melee Polearms (`4`, `twoHanded`, `basicAttackAoe: true`, `weapon-spear-{0..3}`):* `0★ Iron Trident` → `1★ Barbed Trident` → `2★ Steel War Trident` → `3★ Champion Trident` (locks `W2`, upgrades basics to **AoE Cleave** + `W1` `Whirlwind Cleave`; `32×32` inventory icons + `64×64` Slice 7 3D weapon sprites).
   - *2H Bows (`4`, `twoHanded`, `basicAttackAoe: false`):* `0★ Short Bow` → `1★ Recurve Bow` → `2★ Hunting Bow` → `3★ Reinforced Longbow` (`3`-of-a-kind combine; `32×32` inventory icons + `48×48` (`0★–2★`) / `64×64` (`3★` Longbow) **empty-string draw clips** where the engine renders the equipped arrow tier on the string). **Single-target** `W2` `Shot` (`0 EP`, `122px`) + `W1` `Piercing Shot` (`48 EP`, `4.5s` CD, `155px` line).
   - *Arrows (`0★–3★` + same-star **Masterwork**):* `0★` **Wood-Tipped Arrow** (`+2`, MW `+4`), `1★` **Stone-Tipped Arrow** (`+4`, MW `+6`), `2★` **Metal-Tipped Arrow** (`+7`, MW `+9`), `3★` **Bronze-Tipped Arrow** (`+10`, MW `+13`). Workbench **all-Perfect** crafts a **Masterwork** version (`ammo-arrow-mw-0..3`) at the *same* star (golden name + `MW` tag + bonus damage); stackable in `Weapons` tab, highest-damage loaded first, never combines.
+  - *`0★–3★` Fishing Rods & Biome Fish (`Slice 11`):* `3`-of-a-kind combinable rods (`0★ Willow` → `1★ Ashwood` → `2★ Brass-Reel` → `3★ Masterwork Bronze`) unlocking Stardew Valley-style fishing & campfire-cookable biome fish ([CAMP_AND_CRAFTING.md](CAMP_AND_CRAFTING.md)).
 
 ## Camp Workbench Recipes (`game/experiment/crafting.ts`)
 
@@ -130,16 +134,16 @@ At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact 
 | :--- | :--- | :--- | :--- |
 | **Arrow Bundle** (`5` base arrows) | `1× Firewood` *(shaft)* + `1× Tip Material` + `4× Feathers` | `Wood Scraps → 0★` (`3`); `Stone → 1★` (`4`); `Metal Scraps → 2★` (`5`); `Bronze → 3★` (`6`) | `-1` arrow per `Miss`; doing well (`0 Miss`) adds **bonus arrows**; **all Perfect** crafts same-star **Masterwork** arrows (colored name + extra damage, star unchanged) |
 
-### Planned Camp Crafting Expansion `[Open]`
+### Camp Crafting & Alchemy Expansion *(Slice 10)*
 
-Queued on the crafting agenda for upcoming workbench updates:
-- **Expanded Camp Crafting:** Broader recipe book at the Camp Workbench beyond arrows (`[Open]` stations/tabs & mini-game variants).
-- **Craftable Gold Shots:** Craft consumable `Gold Shot` stacks from scavenged materials/gold dust at camp (`[Open]` exact recipe & yield).
-- **Craftable Basic Cloth Gear:** Craft starter `0★` Cloth armor pieces from `Battle Scraps` / `Spider Silk` (`[Open]` exact recipes & combine synergy).
+Scheduled in [GREAT_PLAN_SLICED.md](GREAT_PLAN_SLICED.md) (`Slice 10`):
+- **Multi-Tab Camp Workbench:** Broader recipe book beyond arrows (`[Open]` exact recipes/yields).
+- **Craftable Gold Shots & Starter Gear:** Craft `Gold Shot` stacks plus starter `0★` Cloth/Leather/Metal pieces from `Battle`/`Leather` Scraps, `Spider Silk`, `Bronze`, and Slice 8 mined ores.
+- **Herb Alchemy:** Grass-gathered herbs (`HERB_BONUS_HOOKS`) brewed into camp tonics/elixirs.
 
-## Future Offhands, Weapon Families & Elemental Arsenal `[Proposal]`
+## Offhands, Weapon Families & Elemental Arsenal *(Slices 12, 16 & 17)*
 
-Owner brainstorm notes queued for post-`EPB`/road expansion (using Slice 7's 3D Floating Weapon Cards and Slice 4's `600`-projectile pool):
+Scheduled in [GREAT_PLAN_SLICED.md](GREAT_PLAN_SLICED.md) (`Slice 12` Shields & Elemental Staffs, `Slice 16` Expanded Melee/Bows/Crossbows, `Slice 17` Black-Powder & Magitech — all mounted on `weapon-cards.ts` + `projectile.ts`, `[Open]` exact star-tier stat/EP tuning):
 
 - **Shields (`W2` Offhand):** Grant `PWR`, primary `BlockChance`, and a `W2` defensive active — `Wood Shield` (low `PWR`/Block, `3s` HP shield), `Kite Shield` (mid `PWR`/Block, `3s` HP shield + CC resist), `Tower Shield` (mid `PWR`, high Block, `3s` immunity bubble — needs long CD/EP gate).
 - **1H & 2H Melee Identities:**
@@ -151,4 +155,4 @@ Owner brainstorm notes queued for post-`EPB`/road expansion (using Slice 7's 3D 
   - *Ice (`1.0s` cast, **Frost** speed slow → Freeze):* `Cold Staff` (toggle frost), `Nova Staff` (AoE freeze `Nova`), `Shatter Staff` (`Ice Shot` deals `3×` dmg vs frozen targets or builds Frost → Freeze).
   - *Lightning (`0.5s` cast, **Shock** `% dmg dealt/taken` + sky-lightning attraction in Storms):* `Lightning Staff` (`1–3+` chain bounce at `0.5 × Accuracy`), `Quick Staff` (`3s` atk/cast haste), `Surge Staff` (`3s` reduced EP cost + 3-target bouncing basics).
   - *Holy (`2.0s` cast):* `Smite Staff` (`1.5×` vs Undead), `Mend Staff` (`3s` HoT), `Heal Staff` (`1–3` target split heal — best suited to enemy support priests or future companions, gated by high EP cost so camp food stays core).
-- **Black-Powder & Magitech Devices `[Proposal]`:** `1H Flintlock Pistol` (haste), `1H Hand Cannon` (explosive AoE), `2H Flintlock Rifle`, `2H Two-Cannon` (shotgun cone), plus EP-fueled **Magitech** devices (`Energy Repeater` 30-shot overheat + vent skill; `Auto Cannon` rotary cannon; `Energy Accelerator` continuous EP beam + `1.5×` Overload — in PixelLab prompts, describe physical medieval materials like *wood, brass, bronze, iron + glowing rune/crystal core* rather than raw `"magitech"`).
+- **Black-Powder & Magitech Devices *(Slice 17)*:** `1H Flintlock Pistol` (haste), `1H Hand Cannon` (explosive AoE), `2H Flintlock Rifle`, `2H Two-Cannon` (shotgun cone), plus EP-fueled **Magitech** devices (`Energy Repeater` 30-shot overheat + vent skill; `Auto Cannon` rotary cannon; `Energy Accelerator` continuous EP beam + `1.5×` Overload — in PixelLab prompts, describe physical medieval materials like *wood, brass, bronze, iron + glowing rune/crystal core* rather than raw `"magitech"`).

@@ -33,7 +33,7 @@ Every upgradeable armor piece or weapon should read its star tier on both its `3
 
 | Tier | Coverage & Craftsmanship | Prompt Cues |
 | :--- | :--- | :--- |
-| **`0★`** | Rough, improvised, partial cover | `frayed`, `simple wraps`, `rough splintered wood`, `crude twine binding` |
+| **`0★`** | Rough, improvised, partial cover | `frayed`, `simple wraps`, `rough splintered wood`, `crude twine binding` *(for `0★` Leather use warm medium saddle-brown, avoiding pale skin-beige and dark `3★` umber)* |
 | **`1★`** | Full basic cover, clean construction | `clean stitched cloth/leather`, `iron-tipped`, `solid wooden haft` |
 | **`2★`** | Thick reinforced full cover | `thick layered`, `reinforced straps`, `forged iron bands` |
 | **`3★`** | Thick padded / master-fitted full cover | `thick quilted/padded`, `fitted bronze or steel trim`, `fine craftsmanship` *(stays true to base material)* |
@@ -44,13 +44,14 @@ Every upgradeable armor piece or weapon should read its star tier on both its `3
 
 ## 4. Per-Asset Tool & Canvas Checklist
 
-- **MANDATORY 3-Candidate Owner Selection Gate (ALL Sprites):** Whenever any task calls for generating a new sprite (icons, weapons, craft/UI sprites, props/veins, creatures/Skeletons, or worn armor), **always generate `3` static/standing candidates first** before animating (`animate_*`, `dress_animation`) or putting the sprite in the game.
-  - Present candidates in an interactive inline chat Sprite Picker UI (`generative_ui` `<agent-embed>` showing native `1×` + zoomed previews, pick buttons, and a comment input) so the owner picks `1` first.
+- **Mandatory Owner Selection Gate (ALL Sprites):** Never animate (`animate_*`, `dress_animation`) or ship a new sprite before owner pick:
+  - *New world/loot sprites (ores/veins, tools, weapons, biome tiles/props, creatures):* generate **`3` static candidates** first (`generative_ui` picker with `1×` + zoomed previews, pick buttons, and note input).
+  - *Worn armor equipment (`character_equipment` `make_item`):* generate **`2` clearly distinct structural variants (`A` & `B`)** (different silhouettes/construction, never near-duplicate adjective rewrites) and display **`Front` (`south`), `Diagonal` (`south-east`), `Side` (`east`), and `Back` (`north`)** views for owner pick before `dress_animation` (`2` distinct icon views `A`/`B` for approved armor `32×32` icons).
 - **V3 Pro Models Only for Icons & Items (NEVER V1 `pixflux` / `create_map_object`):** Generate `32×32` icons and `160×32` horizontal item sprites with **`create_image_pro_flash`** (or **`create_image_pro`** for `>256px` surfaces like `320×88` workbenches), passing an approved Botrun icon as `style_image` (`color_palette: false`) and **short 15–25 word prompts** (V1 `pixflux` / `create_map_object` produce noisy pixels at `32×32`).
 - **Inventory & HUD Icons (`32×32`):** `create_image_pro_flash`, `32×32`, `no_background: true`, rendered `1:1` in UI slots (zero fractional scaling).
 - **Workbench Craft Sprites (`game/public/craft/`):** Darker improvised hardwood `workbench.png` (`320×86`) paired with lighter classic-wood-shaft, white-fletched horizontal arrows (`160×32` via `create_image_pro_flash` cropped to `160×20`, simple semi-real tips left-to-right: fletching → shaft → tip).
 - **Weapons & Shields *(Hand-Socket Sprites — NEVER `character_equipment`)*:** Standalone `32×32` (or `48×48` for oversized 2H blades/mauls/staffs) sprites stamped onto per-frame hand sockets in `ActorSheet.compose()`.
-- **Worn Human/Skeleton Armor (`character_equipment`):** Target base body `e4c8a309-ec5d-464e-a370-4436361e1f7d` (`64px` figure on `96×96` cell, `8 directions`, `low top-down`, `lineless`, `low detail`, `flat shaded`; game `chest/gloves/pants/boots` → PixelLab `top/hands/bottoms/shoes`). Generate **`3` standing `make_item` (`6`-gen) candidates** first and show all 8 angles for owner pick before calling `dress_animation` (`24` gens/clip).
+- **Worn Human Armor (`character_equipment`):** Target `e4c8a309-ec5d-464e-a370-4436361e1f7d` (`64px` figure on `96×96` cell, `8` dirs, `low top-down`, `lineless`, `low detail`, `flat shaded`; `chest/gloves/pants/boots` → `top/hands/bottoms/shoes`). Generate **`2` structurally distinct `make_item` (`6`-gen) variants (`A`/`B`)** and show **`Front`, `Diagonal` (`SE`), `Side`, and `Back` (`S/SE/E/N`)** views before `3`-clip `dress_animation` (`24` gens/clip).
 - **Creatures & NPCs (`create_character`):** `low top-down`, `48–80px` canvas; `8 directions` for humanoids, big beasts, and Goblin Trader; `4 directions` for small critters (e.g., `48×48` Chicken). Always add `no face` on humanoids.
 - **Environment Props & Directional Objects:**
   - *1-dir props (`top-down`, transparent):* coins `16`, logs/twigs/bushes `32`, grass `48`, rocks `64`, trees `168` or `256` (`no ground under tree`).

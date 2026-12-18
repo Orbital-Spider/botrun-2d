@@ -634,13 +634,13 @@ export function createCombatSystem(opts: {
         : "w2";
     const armedWeaponId = (swingHand === "w1" ? a.equipped.weapon1 : a.equipped.weapon2) || a.equipped.weapon1 || a.equipped.weapon2;
     const hasWeapon = Boolean(armedWeaponId);
-    const attack: Action = a.kind === "human" && !hasWeapon && Math.random() < 0.5 ? "attack2" : "attack1";
+    const attack: Action = "attack1";
     const st = resolveActorStats(a);
     const slowMult = t < a.slowUntil ? a.slowFactor : 1;
     const mobCombat = CREATURES[a.kind].combat;
     const rawAtkSpd = st
       ? st.attackSpeed * slowMult
-      : (1 / (attack === "attack2" && mobCombat.attack2Cd ? mobCombat.attack2Cd : mobCombat.attackCd)) * slowMult;
+      : (1 / mobCombat.attackCd) * slowMult;
     const baseCd = 1 / Math.max(0.28, rawAtkSpd);
     if (!bow) {
       const suppressBodyAttack = a.kind === "human" && hasWeapon;

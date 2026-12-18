@@ -13,7 +13,6 @@ import {
   type WeaponAbility,
   getBowTiming,
   isBow,
-  withEnchantMeta,
 } from "./equipment";
 import { MAX_PROJECTILES, type ProjectileSystem } from "./projectile";
 import { TRADER_INTERACT_DIST, type SpawnerSystem } from "./spawner";
@@ -65,7 +64,16 @@ import {
   getNextLevelExp,
 } from "./stats";
 import type { VfxSystem } from "./vfx";
-import { MAP_MIN_ROW, camera, depth } from "./world";
+import {
+  MAP_MIN_ROW,
+  camera,
+  depth,
+  getCreatureScaleInfo,
+  getResolutionInfo,
+  stepCreatureScale,
+  stepDevZoom,
+  toggleCreatureScaleScope,
+} from "./world";
 
 const FOG_MODES = ["Off", "Low", "Mid", "High"] as const;
 const SOUND_ON_SVG = `<svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>`;
@@ -113,6 +121,27 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   const menuPop = document.querySelector<HTMLElement>("#menu-pop")!;
   const modeBtn = document.querySelector<HTMLButtonElement>("#mode")!;
   const devSeedBtn = document.querySelector<HTMLButtonElement>("#dev-seed")!;
+  const devBiomeBtn = document.querySelector<HTMLButtonElement>("#dev-biome")!;
+  const devZoomRow = document.querySelector<HTMLElement>("#dev-zoom-row")!;
+  const devZoomOutBtn = document.querySelector<HTMLButtonElement>("#dev-zoom-out")!;
+  const devZoomLblBtn = document.querySelector<HTMLButtonElement>("#dev-zoom-lbl")!;
+  const devZoomInBtn = document.querySelector<HTMLButtonElement>("#dev-zoom-in")!;
+  const devCScaleRow = document.querySelector<HTMLElement>("#dev-cscale-row")!;
+  const devCScaleDownBtn = document.querySelector<HTMLButtonElement>("#dev-cscale-down")!;
+  const devCScaleLblBtn = document.querySelector<HTMLButtonElement>("#dev-cscale-lbl")!;
+  const devCScaleUpBtn = document.querySelector<HTMLButtonElement>("#dev-cscale-up")!;
+  const devCScaleSub = document.querySelector<HTMLElement>("#dev-cscale-sub")!;
+  const devCScaleScopeBtn = document.querySelector<HTMLButtonElement>("#dev-cscale-scope")!;
+  const devViewPinBtn = document.querySelector<HTMLButtonElement>("#dev-view-pin")!;
+  const devViewHud = document.querySelector<HTMLElement>("#dev-view-hud")!;
+  const dvhZoomOutBtn = document.querySelector<HTMLButtonElement>("#dvh-zoom-out")!;
+  const dvhZoomLblBtn = document.querySelector<HTMLButtonElement>("#dvh-zoom-lbl")!;
+  const dvhZoomInBtn = document.querySelector<HTMLButtonElement>("#dvh-zoom-in")!;
+  const dvhCScaleDownBtn = document.querySelector<HTMLButtonElement>("#dvh-cscale-down")!;
+  const dvhCScaleLblBtn = document.querySelector<HTMLButtonElement>("#dvh-cscale-lbl")!;
+  const dvhCScaleUpBtn = document.querySelector<HTMLButtonElement>("#dvh-cscale-up")!;
+  const dvhCScaleScopeBtn = document.querySelector<HTMLButtonElement>("#dvh-cscale-scope")!;
+  const dvhCloseBtn = document.querySelector<HTMLButtonElement>("#dvh-close")!;
   const devGearBtn = document.querySelector<HTMLButtonElement>("#dev-gear")!;
   const devHordeBtn = document.querySelector<HTMLButtonElement>("#dev-horde")!;
   const devBulletsBtn = document.querySelector<HTMLButtonElement>("#dev-bullets")!;
@@ -162,6 +191,91 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   };
   let crossroadPickCb: ((lane: "left" | "main" | "right") => void) | null = null;
   let rerollSeedCb: (() => void) | null = null;
+  let devBiomeStepCb: (() => string) | null = null;
+  let devResChangedCb: (() => void) | null = null;
+  let devViewHudPinned = false;
+
+  function syncDevScaleUI() {
+    const res = getResolutionInfo();
+    const cs = getCreatureScaleInfo();
+    const ratioTxt = cs.scaleFactor === 1 ? "1×" : `${cs.scaleFactor.toFixed(2).replace(/\.?0+$/, "")}×`;
+    devZoomLblBtn.textContent = `Zoom: ${res.scale}px · ${res.artWidth}×${res.artHeight}`;
+    devZoomOutBtn.disabled = res.scale <= res.minDevScale;
+    devZoomInBtn.disabled = res.scale >= res.maxDevScale;
+
+    devCScaleLblBtn.textContent = `Creatures: ${cs.creatureTexelPx}px (${ratioTxt})`;
+    devCScaleLblBtn.classList.toggle("active", cs.offsetPx !== 0);
+    devCScaleDownBtn.disabled = cs.creatureTexelPx <= cs.minTexelPx;
+    devCScaleUpBtn.disabled = cs.creatureTexelPx >= cs.maxTexelPx;
+
+    const scopeShort = cs.scope === "all" ? "All" : "Mobs";
+    devCScaleScopeBtn.textContent = `Scope: ${scopeShort}`;
+    devCScaleScopeBtn.classList.toggle("active", cs.scope === "mobs");
+    devViewPinBtn.textContent = devViewHudPinned ? "Unpin HUD" : "Pin Tuner";
+    devViewPinBtn.classList.toggle("active", devViewHudPinned);
+
+    dvhZoomLblBtn.textContent = `Z ${res.scale}px`;
+    dvhZoomOutBtn.disabled = devZoomOutBtn.disabled;
+    dvhZoomInBtn.disabled = devZoomInBtn.disabled;
+    dvhCScaleLblBtn.textContent = `C ${cs.creatureTexelPx}px`;
+    dvhCScaleDownBtn.disabled = devCScaleDownBtn.disabled;
+    dvhCScaleUpBtn.disabled = devCScaleUpBtn.disabled;
+    dvhCScaleScopeBtn.textContent = scopeShort;
+    devViewHud.hidden = state.mode !== "dev" || !devViewHudPinned;
+  }
+
+  function applyDevZoomDelta(delta: -1 | 0 | 1) {
+    sfx.play("ui_click", 0.75);
+    const info = stepDevZoom(delta);
+    devResChangedCb?.();
+    syncDevScaleUI();
+    showToast(`Zoom ${info.scale}px/art (${info.artWidth}×${info.artHeight})`, 1.4);
+  }
+
+  function applyDevCreatureScaleDelta(delta: -1 | 0 | 1) {
+    sfx.play("ui_click", 0.75);
+    const cs = stepCreatureScale(delta);
+    devResChangedCb?.();
+    syncDevScaleUI();
+    const ratioTxt = cs.scaleFactor === 1 ? "1×" : `${cs.scaleFactor.toFixed(2).replace(/\.?0+$/, "")}×`;
+    showToast(`Creatures ${cs.creatureTexelPx}px/texel (${ratioTxt} · ${cs.scope === "all" ? "All" : "Mobs"})`, 1.5);
+  }
+
+  function applyDevCreatureScopeToggle() {
+    sfx.play("ui_click", 0.75);
+    const cs = toggleCreatureScaleScope();
+    syncDevScaleUI();
+    showToast(`Scale Scope: ${cs.scope === "all" ? "All Actors" : "Mobs Only"}`, 1.4);
+  }
+
+  devZoomOutBtn.addEventListener("click", () => applyDevZoomDelta(-1));
+  devZoomLblBtn.addEventListener("click", () => applyDevZoomDelta(0));
+  devZoomInBtn.addEventListener("click", () => applyDevZoomDelta(1));
+  devCScaleDownBtn.addEventListener("click", () => applyDevCreatureScaleDelta(-1));
+  devCScaleLblBtn.addEventListener("click", () => applyDevCreatureScaleDelta(0));
+  devCScaleUpBtn.addEventListener("click", () => applyDevCreatureScaleDelta(1));
+  devCScaleScopeBtn.addEventListener("click", applyDevCreatureScopeToggle);
+  devViewPinBtn.addEventListener("click", () => {
+    sfx.play("ui_click", 0.75);
+    devViewHudPinned = !devViewHudPinned;
+    if (devViewHudPinned) menuPop.hidden = true;
+    syncDevScaleUI();
+  });
+
+  devViewHud.addEventListener("pointerdown", e => e.stopPropagation());
+  devViewHud.addEventListener("click", e => e.stopPropagation());
+  dvhZoomOutBtn.addEventListener("click", () => applyDevZoomDelta(-1));
+  dvhZoomLblBtn.addEventListener("click", () => applyDevZoomDelta(0));
+  dvhZoomInBtn.addEventListener("click", () => applyDevZoomDelta(1));
+  dvhCScaleDownBtn.addEventListener("click", () => applyDevCreatureScaleDelta(-1));
+  dvhCScaleLblBtn.addEventListener("click", () => applyDevCreatureScaleDelta(0));
+  dvhCScaleUpBtn.addEventListener("click", () => applyDevCreatureScaleDelta(1));
+  dvhCScaleScopeBtn.addEventListener("click", applyDevCreatureScopeToggle);
+  dvhCloseBtn.addEventListener("click", () => {
+    sfx.play("ui_click", 0.75);
+    devViewHudPinned = false;
+    syncDevScaleUI();
+  });
 
   const CROSSROAD_KIND_ICONS: Record<"main" | "safe" | "elite" | "mystery", string> = {
     main: "./hud/stat-c-move.png",
@@ -211,6 +325,12 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     menuPop.hidden = true;
     rerollSeedCb?.();
   });
+  devBiomeBtn.addEventListener("click", () => {
+    sfx.play("ui_click", 0.8);
+    const label = devBiomeStepCb?.();
+    if (label) devBiomeBtn.textContent = label;
+    menuPop.hidden = true;
+  });
 
   function bindCrossroadPick(onPick: (lane: "left" | "main" | "right") => void) {
     crossroadPickCb = onPick;
@@ -218,6 +338,14 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
 
   function bindDevSeedReroll(onReroll: () => void) {
     rerollSeedCb = onReroll;
+  }
+
+  function bindDevBiomeStep(onStep: () => string) {
+    devBiomeStepCb = onStep;
+  }
+
+  function bindDevResChanged(onChanged: () => void) {
+    devResChangedCb = onChanged;
   }
 
   function syncCrossroadsUI(opts: {
@@ -644,6 +772,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     const invOpen = viewport.classList.contains("inv-open");
     const craftPopEl = document.getElementById("craft-pop");
     const chopPopEl = document.getElementById("chop-pop");
+    const minePopEl = document.getElementById("mine-pop");
     const prayPopEl = document.getElementById("pray-pop");
 
     const normalZoneBlocked = [
@@ -655,6 +784,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       cookPopEl,
       craftPopEl,
       chopPopEl,
+      minePopEl,
       prayPopEl,
     ].some(panel => Boolean(panel && !panel.hidden && panel.offsetHeight > 0));
 
@@ -678,7 +808,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       // Fallback for ultra-short desktop windows (< 580px tall) with zero bottom HUD margin: lift above active panel.
       const maxButtonLiftTop = Math.min(hudBottom + 275, vpRect.height - outH - 52);
       let desiredBottom = hudBottom + 4;
-      for (const panel of [campActionsEl, parryQteBtn, spChoiceEl, firePopEl, cookPopEl, craftPopEl, chopPopEl]) {
+      for (const panel of [campActionsEl, parryQteBtn, spChoiceEl, firePopEl, cookPopEl, craftPopEl, chopPopEl, minePopEl]) {
         if (!panel || panel.hidden || panel.offsetHeight <= 0) continue;
         const pr = panel.getBoundingClientRect();
         const topFromBottom = vpRect.bottom - pr.top;
@@ -2819,9 +2949,14 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     modeBtn.textContent = next === "play" ? "Mode: Play" : "Mode: Dev";
     const isDev = next === "dev";
     devSeedBtn.hidden = !isDev;
+    devBiomeBtn.hidden = !isDev;
+    devZoomRow.hidden = !isDev;
+    devCScaleRow.hidden = !isDev;
+    devCScaleSub.hidden = !isDev;
     devGearBtn.hidden = !isDev;
     devHordeBtn.hidden = !isDev;
     devBulletsBtn.hidden = !isDev;
+    syncDevScaleUI();
     state.devTarget = null;
     state.steerTarget = null;
     if (isDev) {
@@ -2854,14 +2989,11 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     invRef?.clearMarkedForSale?.();
 
     const entries: BagInitEntry[] = [];
-    // Spawn 1 copy of EVERY gear item (type & star level) at each enchant tier (+0, +1, +2, +3).
+    // Spawn 1 unenchanted copy of EVERY gear item (type & star level).
     for (const id of Object.keys(ITEMS)) {
-      for (const enchant of [0, 1, 2, 3] as const) {
-        const meta = withEnchantMeta(undefined, enchant);
-        entries.push(meta ? { id, qty: 1, meta } : id);
-      }
+      entries.push(id);
     }
-    // Spawn EVERY loot/consumable/material/arrow/upcoming item in LOOT (including Chaos Gem & unreleased items).
+    // Spawn EVERY loot/consumable/material/arrow/upcoming item in LOOT (including max-stack Chaos Gems).
     for (const loot of Object.values(LOOT)) {
       let qty = 5;
       if (loot.id === "loot-firewood") qty = 303;
@@ -2873,7 +3005,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       else if (loot.isGoldShot) qty = 25;
       else if (loot.isLanternFuel) qty = 15;
       else if (loot.isLantern) qty = 1;
-      else if (loot.isEnchantMat) qty = 25;
+      else if (loot.isEnchantMat) qty = 999;
       else if (loot.grantGrace) qty = 3;
       else if (loot.unlockAbility) qty = 1;
       entries.push({ id: loot.id, qty });
@@ -2883,7 +3015,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       entries.push(chestId);
     }
 
-    // Ensure bag capacity comfortably holds all +0..+3 gear + every item + headroom to open chests.
+    // Ensure bag capacity comfortably holds all gear + every item + headroom to open chests.
     const needCap = Math.max(DEFAULT_BAG_CAPACITY, entries.length + 32);
     if (invRef?.setBagCapacity) invRef.setBagCapacity(needCap);
     else bag.setCapacity(needCap);
@@ -2903,16 +3035,21 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     menuPop.hidden = true;
     sfx.play("equip_gear");
     void hero.sheet!.compose(hero.equipped, 0, hero.equippedEnchants);
-    showToast(`All Gear (+0..+3) + Chaos Gems ${tm.sep} ${tm.gold("250G")}`, 1.8);
+    showToast(`All Test Gear + 999 Chaos Gems ${tm.sep} ${tm.gold("250G")}`, 1.8);
   }
 
   {
     const initDev = state.mode === "dev";
     modeBtn.textContent = initDev ? "Mode: Dev" : "Mode: Play";
     devSeedBtn.hidden = !initDev;
+    devBiomeBtn.hidden = !initDev;
+    devZoomRow.hidden = !initDev;
+    devCScaleRow.hidden = !initDev;
+    devCScaleSub.hidden = !initDev;
     devGearBtn.hidden = !initDev;
     devHordeBtn.hidden = !initDev;
     devBulletsBtn.hidden = !initDev;
+    syncDevScaleUI();
   }
 
   modeBtn.onclick = () => setMode(state.mode === "play" ? "dev" : "play");
@@ -3041,6 +3178,9 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     syncGatherPops,
     bindCrossroadPick,
     bindDevSeedReroll,
+    bindDevBiomeStep,
+    bindDevResChanged,
+    syncDevScaleUI,
     syncCrossroadsUI,
     triggerLocationReveal,
     hideLocationReveal,

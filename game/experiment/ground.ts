@@ -20,12 +20,21 @@ export interface GroundStubRoadSpan {
   readonly radius: number;
 }
 
+export type GroundBiomeFamily = "temperate" | "desert" | "snow" | "undead";
+
+export function biomeToGroundFamily(biome?: string): GroundBiomeFamily {
+  if (biome === "desert" || biome === "snow" || biome === "undead") return biome;
+  return "temperate";
+}
+
 export interface GroundChunkPaintSpec {
   readonly width?: number;
   readonly northRow: number;
   readonly height: number;
   readonly forestShade: number;
   readonly prevForestShade?: number;
+  readonly biome?: string;
+  readonly prevBiome?: string;
   readonly dirtMasks?: readonly GroundDirtMask[];
   evalRoadX(row: number): number;
   evalPathRadius(row: number): number;
@@ -73,7 +82,129 @@ interface TilesetPixels {
   readonly grassBright32: number;
 }
 
+interface BiomeTilePack {
+  readonly ground64: Uint32Array;
+  readonly road64: Uint32Array;
+  readonly darkEarth32: number;
+  readonly turfShadow32: number;
+  readonly turfMid32: number;
+  readonly turfWarm32: number;
+  readonly turfBright32: number;
+}
+
 let cachedTileset: TilesetPixels | null = null;
+const biomeTilePacks = new Map<GroundBiomeFamily, BiomeTilePack>();
+
+function extractTile64(img: HTMLImageElement): Uint32Array {
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 64;
+  const g = c.getContext("2d", { willReadFrequently: true })!;
+  g.imageSmoothingEnabled = false;
+  g.drawImage(img, 0, 0, 64, 64);
+  return new Uint32Array(g.getImageData(0, 0, 64, 64).data.buffer);
+}
+
+function packRgba32(r: number, g: number, b: number): number {
+  const cr = Math.max(0, Math.min(255, Math.round(r)));
+  const cg = Math.max(0, Math.min(255, Math.round(g)));
+  const cb = Math.max(0, Math.min(255, Math.round(b)));
+  return (0xff << 24) | (cb << 16) | (cg << 8) | cr;
+}
+
+function avgTileRgb(tile: Uint32Array): [number, number, number] {
+  let sr = 0, sg = 0, sb = 0;
+  for (let i = 0; i < tile.length; i += 4) {
+    const px = tile[i];
+    sr += px & 0xff;
+    sg += (px >>> 8) & 0xff;
+    sb += (px >>> 16) & 0xff;
+  }
+  const n = tile.length / 4;
+  return [sr / n, sg / n, sb / n];
+}
+
+/** Register optional biome ground/road 64×64 tile sprites for Desert, Snow & Undead crossfades. */
+export function registerBiomeGroundTiles(tiles: {
+  desertGround?: HTMLImageElement | null;
+  desertRoad?: HTMLImageElement | null;
+  snowGround?: HTMLImageElement | null;
+  snowRoad?: HTMLImageElement | null;
+  undeadGround?: HTMLImageElement | null;
+  baseSheet?: HTMLImageElement | null;
+}): void {
+  const baseTs = tiles.baseSheet ? getTilesetPixels(tiles.baseSheet) : cachedTileset;
+  if (tiles.desertGround && tiles.desertRoad) {
+    const g64 = extractTile64(tiles.desertGround);
+    const r64 = extractTile64(tiles.desertRoad);
+    const [gr, gg, gb] = avgTileRgb(g64);
+    const [rr, rg, rb] = avgTileRgb(r64);
+    biomeTilePacks.set("desert", {
+      ground64: g64,
+      road64: r64,
+      darkEarth32: packRgba32(rr * 0.64, rg * 0.6, rb * 0.56),
+      turfShadow32: packRgba32(gr * 0.78, gg * 0.74, gb * 0.68),
+      turfMid32: packRgba32(gr * 0.94, gg * 0.91, gb * 0.86),
+      turfWarm32: packRgba32(gr * 1.04, gg * 1.02, gb * 0.94),
+      turfBright32: packRgba32(gr * 1.13, gg * 1.1, gb * 1.02),
+    });
+  }
+  if (tiles.snowGround && tiles.snowRoad) {
+    const g64 = extractTile64(tiles.snowGround);
+    const r64 = extractTile64(tiles.snowRoad);
+    const [gr, gg, gb] = avgTileRgb(g64);
+    const [rr, rg, rb] = avgTileRgb(r64);
+    biomeTilePacks.set("snow", {
+      ground64: g64,
+      road64: r64,
+      darkEarth32: packRgba32(rr * 0.62, rg * 0.66, rb * 0.74),
+      turfShadow32: packRgba32(gr * 0.74, gg * 0.8, gb * 0.9),
+      turfMid32: packRgba32(gr * 0.9, gg * 0.94, gb * 0.99),
+      turfWarm32: packRgba32(gr * 0.98, gg * 1.0, gb * 1.03),
+      turfBright32: packRgba32(Math.min(252, gr * 1.08), Math.min(254, gg * 1.09), Math.min(255, gb * 1.12)),
+    });
+  }
+  if (tiles.undeadGround && baseTs) {
+    const g64 = extractTile64(tiles.undeadGround);
+    const r64 = new Uint32Array(64 * 64);
+    for (let i = 0; i < r64.length; i++) {
+      const px = baseTs.dirt64[i];
+      const r = px & 0xff;
+      const g = (px >>> 8) & 0xff;
+      const b = (px >>> 16) & 0xff;
+      const lum = r * 0.32 + g * 0.52 + b * 0.16;
+      r64[i] = packRgba32(lum * 0.52 + 8, lum * 0.51 + 8, lum * 0.50 + 10);
+    }
+    const [gr, gg, gb] = avgTileRgb(g64);
+    const [rr, rg, rb] = avgTileRgb(r64);
+    biomeTilePacks.set("undead", {
+      ground64: g64,
+      road64: r64,
+      darkEarth32: packRgba32(rr * 0.58, rg * 0.58, rb * 0.62),
+      turfShadow32: packRgba32(gr * 0.72, gg * 0.76, gb * 0.74),
+      turfMid32: packRgba32(gr * 0.92, gg * 0.94, gb * 0.92),
+      turfWarm32: packRgba32(gr * 1.04, gg * 1.06, gb * 1.02),
+      turfBright32: packRgba32(gr * 1.15, gg * 1.18, gb * 1.12),
+    });
+  }
+}
+
+function getBiomeTilePack(sheet: HTMLImageElement, family: GroundBiomeFamily): BiomeTilePack {
+  const ts = getTilesetPixels(sheet);
+  if (family !== "temperate") {
+    const custom = biomeTilePacks.get(family);
+    if (custom) return custom;
+  }
+  return {
+    ground64: ts.grass64,
+    road64: ts.dirt64,
+    darkEarth32: ts.darkEarth32,
+    turfShadow32: ts.grassShadow32,
+    turfMid32: ts.grassMid32,
+    turfWarm32: ts.grassWarm32,
+    turfBright32: ts.grassBright32,
+  };
+}
 
 function getTilesetPixels(sheet: HTMLImageElement): TilesetPixels {
   if (cachedTileset && cachedTileset.sheet === sheet) {
@@ -427,8 +558,12 @@ export function paintChunkSlice(
   const y1 = Math.min(h, Math.ceil(yEnd));
   if (y0 >= y1) return;
 
-  const ts = getTilesetPixels(sheet);
-  const { grass64, dirt64, darkEarth32, grassShadow32, grassMid32, grassWarm32, grassBright32 } = ts;
+  const curFamily = biomeToGroundFamily(spec.biome);
+  const prevFamily = biomeToGroundFamily(spec.prevBiome ?? spec.biome);
+  const curPack = getBiomeTilePack(sheet, curFamily);
+  const prevPack = prevFamily === curFamily ? curPack : getBiomeTilePack(sheet, prevFamily);
+  const hasBiomeCrossfade = curPack !== prevPack;
+  const CROSSFADE_ROWS = 768; // 512–1024px smooth organic dithered biome border crossfade
   const { imgData, buf32 } = ensureSliceBuffer(ctx, w);
 
   // Prefilter dirt masks overlapping `[y0, y1)` and compute organic curved footpath turnouts.
@@ -515,7 +650,19 @@ export function paintChunkSlice(
       const outRowOff = localY * w;
       const rowShade = northShade + (southShade - northShade) * (y / Math.max(1, h));
 
-      // 1) Organic world-aligned meadow floor (breaks up 64x64 tile repeat with sun-dappled turf patches & forest soil flecks).
+      const distFromSouth = h - 1 - y;
+      const inCrossfade = hasBiomeCrossfade && distFromSouth < CROSSFADE_ROWS;
+      const tNorth = inCrossfade ? distFromSouth / CROSSFADE_ROWS : 1;
+      const pickPackAt = (pxX: number): BiomeTilePack => {
+        if (!inCrossfade) return curPack;
+        if (distFromSouth <= 2) return prevPack;
+        if (distFromSouth >= CROSSFADE_ROWS - 2) return curPack;
+        const nOrg = fbm2(pxX, worldRow, 1 / 96, 1 / 28) * 0.34;
+        const dith = (hash2(pxX >> 1, worldRow >> 1) - 0.5) * 0.14;
+        return 0.5 + nOrg + dith < tNorth ? curPack : prevPack;
+      };
+
+      // 1) Organic world-aligned biome ground floor (breaks up 64x64 tile repeat + 768px dithered border crossfade).
       const macroY1 = worldRow * (1 / 112);
       const macroY2 = worldRow * (1 / 44) - 13.7;
       const fleckY = worldRow * (1 / 13) + 5.1;
@@ -533,11 +680,12 @@ export function paintChunkSlice(
 
         const blockEnd = Math.min(w, gx + 4);
         for (let x = gx; x < blockEnd; x++) {
-          let px = grass64[grassRowOff + (x & 63)];
+          const pk = pickPackAt(x);
+          let px = pk.ground64[grassRowOff + (x & 63)];
           if (hasFleck) {
             const sub = vnoise(x * (1 / 5.5) + 3.1, worldRow * (1 / 5.5) - 2.7);
             if (sub > 0.68) {
-              px = sub > 0.78 ? dirt64[dirtRowOff + (x & 63)] : grassShadow32;
+              px = sub > 0.78 ? pk.road64[dirtRowOff + (x & 63)] : pk.turfShadow32;
             }
           }
           buf32[outRowOff + x] = dr !== 0 || dg !== 0 ? tintPixel32(px, dr, dg, db) : px;
@@ -570,13 +718,14 @@ export function paintChunkSlice(
       if (maxX >= w) maxX = w - 1;
       if (minX > maxX) continue;
 
-      // 3) Evaluate unified 2D organic dirt SDF + wagon ruts + packed firepit soil + 360-deg pixel-art grass overhangs.
+      // 3) Evaluate unified 2D organic dirt SDF + wagon ruts + packed firepit soil + 360-deg pixel-art overhangs.
       for (let x = minX; x <= maxX; x++) {
         const d = evalPixelSdf(x, worldRow, laneCount, maskCount, true);
         if (d > 5.8) continue;
+        const pk = pickPackAt(x);
 
         if (d < -3.6) {
-          let px = dirt64[dirtRowOff + (x & 63)];
+          let px = pk.road64[dirtRowOff + (x & 63)];
           // Subtle packed-earth wagon wheel ruts along the road & warm trodden earth inside camp cores.
           const roadR = sdfScratch.roadRad;
           const absOff = sdfScratch.roadCenterAbs;
@@ -588,15 +737,12 @@ export function paintChunkSlice(
               const rutMask = (1 - rutDist / 4.5) * (0.55 + 0.45 * vnoise(x * (1 / 18), worldRow * (1 / 36)));
               toneDelta -= rutMask * 11;
             } else if (absOff < roadR * 0.22) {
-              // Slightly lighter dry dusty crown along road center between ruts.
               toneDelta += (1 - absOff / (roadR * 0.22)) * 5.5;
             }
           }
           if (sdfScratch.campCoreFrac < 0.72) {
-            // Subtle warm trodden earth darkening around the heart of a campsite firepit.
             toneDelta -= (1 - sdfScratch.campCoreFrac / 0.72) * 9;
           }
-          // Gentle macro soil moisture/pebble shade variation across wide dirt areas.
           toneDelta += (vnoise(x * (1 / 34) + 14.2, worldRow * (1 / 34) - 8.6) - 0.5) * 11;
           const td = Math.round(toneDelta);
           if (td !== 0) {
@@ -608,24 +754,23 @@ export function paintChunkSlice(
 
         const dj = d + grassTuftJitter(x, worldRow);
         if (dj <= -1.35) {
-          buf32[outRowOff + x] = dirt64[dirtRowOff + (x & 63)];
+          buf32[outRowOff + x] = pk.road64[dirtRowOff + (x & 63)];
         } else {
-          // 3/4 top-down sunlight: grass on the North/West lip casts dark earth shadow & bright tuft rim.
           const dSE = evalPixelSdf(x + 2, worldRow + 2, laneCount, maskCount, false);
           const northWestOverhang = dSE < d - 0.35;
           if (dj <= 0.0) {
             buf32[outRowOff + x] =
               northWestOverhang || ((x ^ worldRow) & 1) === 0
-                ? darkEarth32
-                : dirt64[dirtRowOff + (x & 63)];
+                ? pk.darkEarth32
+                : pk.road64[dirtRowOff + (x & 63)];
           } else if (dj <= 1.35) {
-            buf32[outRowOff + x] = grassShadow32;
+            buf32[outRowOff + x] = pk.turfShadow32;
           } else if (dj <= (northWestOverhang ? 3.5 : 2.35)) {
             buf32[outRowOff + x] = northWestOverhang
               ? dj > 2.4
-                ? grassBright32
-                : grassWarm32
-              : grassMid32;
+                ? pk.turfBright32
+                : pk.turfWarm32
+              : pk.turfMid32;
           }
         }
       }
@@ -633,17 +778,34 @@ export function paintChunkSlice(
     ctx.putImageData(imgData, 0, subY0, 0, 0, w, subH);
   }
 
-  // 4) Per-slice warm sunlight glaze & smooth south->north forest canopy shade gradient inside `[y0, y1)`.
+  // 4) Per-slice biome glaze & smooth south->north canopy shade gradient inside `[y0, y1)`.
+  const glazeForFamily = (fam: GroundBiomeFamily): string =>
+    fam === "desert"
+      ? "rgba(255,196,112,.11)"
+      : fam === "snow"
+        ? "rgba(205,232,255,.10)"
+        : fam === "undead"
+          ? "rgba(28,38,44,.16)"
+          : "rgba(255,221,149,.09)";
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, y0, w, y1 - y0);
   ctx.clip();
-  ctx.fillStyle = "rgba(255,221,149,.09)";
+  if (hasBiomeCrossfade) {
+    const gGrad = ctx.createLinearGradient(0, Math.max(0, h - CROSSFADE_ROWS), 0, h);
+    gGrad.addColorStop(0, glazeForFamily(curFamily));
+    gGrad.addColorStop(1, glazeForFamily(prevFamily));
+    ctx.fillStyle = gGrad;
+  } else {
+    ctx.fillStyle = glazeForFamily(curFamily);
+  }
   ctx.fillRect(0, y0, w, y1 - y0);
-  if (northShade > 0.001 || southShade > 0.001) {
+  if ((northShade > 0.001 || southShade > 0.001) && (curFamily === "temperate" || prevFamily === "temperate")) {
+    const nAlpha = curFamily === "temperate" ? northShade * 0.16 : 0;
+    const sAlpha = prevFamily === "temperate" ? southShade * 0.16 : 0;
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, `rgba(18,36,14,${(northShade * 0.16).toFixed(3)})`);
-    grad.addColorStop(1, `rgba(18,36,14,${(southShade * 0.16).toFixed(3)})`);
+    grad.addColorStop(0, `rgba(18,36,14,${nAlpha.toFixed(3)})`);
+    grad.addColorStop(1, `rgba(18,36,14,${sAlpha.toFixed(3)})`);
     ctx.fillStyle = grad;
     ctx.fillRect(0, y0, w, y1 - y0);
   }

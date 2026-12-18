@@ -6,11 +6,13 @@ import {
   LOOT,
   bagSortCompare,
   getAxeWoodcuttingTier,
+  getHammerMiningBonusTier,
   getSlotEnchant,
   isArrow,
   isCampFuel,
   isChest,
   isLoot,
+  isPickaxeTool,
   isStackableItem,
 } from "./equipment";
 
@@ -44,6 +46,8 @@ export interface BagDerivedSnapshot {
   readonly hasRawFood: boolean;
   readonly woodCount: number;
   readonly bestAxeStar: number | null;
+  readonly hasPickaxe: boolean;
+  readonly bestHammerStar: 0 | 1 | 2 | 3 | null;
 }
 
 /**
@@ -350,6 +354,8 @@ export class Bag {
     let hasRawFood = false;
     let woodCount = 0;
     let bestAxeStar: number | null = null;
+    let hasPickaxe = false;
+    let bestHammerStar: 0 | 1 | 2 | 3 | null = null;
     let bestFood: { uid: number; id: string; qty: number } | null = null;
     let bestFoodHp = -1;
     let bestFoodStar = -1;
@@ -371,6 +377,13 @@ export class Bag {
       const axTier = getAxeWoodcuttingTier(id);
       if (axTier !== null) {
         if (bestAxeStar === null || axTier > bestAxeStar) bestAxeStar = axTier;
+      }
+      if (!hasPickaxe && isPickaxeTool(id)) {
+        hasPickaxe = true;
+      }
+      const hamTier = getHammerMiningBonusTier(id);
+      if (hamTier !== null) {
+        if (bestHammerStar === null || hamTier > bestHammerStar) bestHammerStar = hamTier;
       }
       const def = LOOT[id];
       if (!def) continue;
@@ -409,6 +422,8 @@ export class Bag {
       hasRawFood,
       woodCount,
       bestAxeStar,
+      hasPickaxe,
+      bestHammerStar,
     };
     return this.cached;
   }

@@ -36,7 +36,8 @@ export type MobKind =
   | "blackfang_wolf"
   | "ash_warhound"
   | "silverback_grizzly"
-  | "scarred_war_bear";
+  | "scarred_war_bear"
+  | "skeleton";
 
 export const SHARED_MOB_KINDS = [
   "slime",
@@ -68,6 +69,7 @@ export const SHARED_MOB_KINDS = [
   "ash_warhound",
   "silverback_grizzly",
   "scarred_war_bear",
+  "skeleton",
 ] as const;
 
 const VARIANT_BASE_MAP: Partial<Record<MobKind, MobKind>> = {
@@ -137,8 +139,8 @@ export interface CreatureDef {
     attackSfxVol?: number;
     hurtSfx?: SfxName;
     hurtSfxVol?: number;
-    splatter: "blood" | "slime";
-    deathVfx: "blood" | "slime" | "feathers";
+    splatter: "blood" | "slime" | "bone";
+    deathVfx: "blood" | "slime" | "feathers" | "bone";
     deathSplatterCount: number;
     deathSfx?: SfxName;
   };
@@ -175,13 +177,13 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       cols: 27,
       cardSize: 96,
       footY: 31 * Math.SQRT2,
-      atk2LiftY: 4 * Math.SQRT2,
+      atk2LiftY: 0,
       barY: 70 * Math.SQRT2,
       clips: {
         idle: { column: 0, count: 1, fps: 8 },
         move: { column: 1, count: 6, fps: 12 },
         attack1: { column: 7, count: 6, fps: 8 },
-        attack2: { column: 20, count: 7, fps: 8 },
+        attack2: { column: 7, count: 6, fps: 8 },
         death: { column: 13, count: 7, fps: 8 },
       },
     },
@@ -1348,6 +1350,49 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       chestBaseChance: 0.68,
     },
   },
+  skeleton: {
+    kind: "skeleton",
+    name: "Skeleton",
+    barColor: "#ef6456",
+    sheet: {
+      url: "./mobs/skeleton.png",
+      cols: 20,
+      cardSize: 96,
+      footY: 31 * Math.SQRT2,
+      barY: 70 * Math.SQRT2,
+      clips: {
+        idle: { column: 0, count: 1, fps: 8 },
+        move: { column: 1, count: 6, fps: 12 },
+        attack1: { column: 7, count: 6, fps: 8 },
+        attack2: { column: 7, count: 6, fps: 8 },
+        death: { column: 13, count: 7, fps: 8 },
+      },
+    },
+    stats: { hp: [68, 138], dmg: [10, 22], speed: [46, 56], aggro: 112, xp: [24, 54] },
+    combat: {
+      attackCd: 0.85,
+      attackSfx: "skeleton_atk",
+      attackSfxVol: 0.85,
+      hurtSfx: "skeleton_hurt",
+      hurtSfxVol: 0.85,
+      splatter: "bone",
+      deathVfx: "bone",
+      deathSplatterCount: 28,
+      deathSfx: "skeleton_death",
+    },
+    loot: {
+      discoveryTier: "mid",
+      baseGold: danger => Math.round(4 + danger * 6),
+      characteristic: [
+        { id: "loot-scraps", chance: 0.42, offsetX: 8, offsetZ: 2 },
+        { id: "loot-stone", chance: 0.28, offsetX: -6, offsetZ: 3 },
+      ],
+      woodChance: 0.14,
+      grassChance: 0,
+      bonusFeatherChance: 0,
+      chestBaseChance: 0.18,
+    },
+  },
 };
 
 export const MOB_SPECS: Record<MobKind, MobSheetSpec> = Object.fromEntries(
@@ -1403,6 +1448,6 @@ export const ENCOUNTER_SLOTS: readonly { row: number; kind: MobKind; offsetX: nu
 
 export const BIOME_SPAWN_POOLS: readonly { kinds: readonly MobKind[]; minRow: number; maxRow: number }[] = [
   { kinds: ["pig", "cow", "slime", "boar", "chicken"], minRow: 320, maxRow: 2980 },
-  { kinds: ["boar", "wolf", "spider", "shroom"], minRow: -3520, maxRow: -60 },
-  { kinds: ["wolf", "spider", "shroom", "boar"], minRow: -6820, maxRow: -3720 },
+  { kinds: ["boar", "wolf", "spider", "shroom", "skeleton"], minRow: -3520, maxRow: -60 },
+  { kinds: ["wolf", "spider", "shroom", "boar", "skeleton"], minRow: -6820, maxRow: -3720 },
 ];

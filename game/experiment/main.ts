@@ -7,6 +7,8 @@ import { createCombatSystem } from "./combat";
 import { baseSpecies } from "./data/creatures";
 import { STRINGS, tm } from "./data/strings";
 import {
+  BIOME_LABELS,
+  type BiomeId,
   type BranchKind,
   type ChunkPlan,
   type CrossroadLane,
@@ -21,9 +23,11 @@ import {
   LOOT,
   getAxeWoodcuttingTier,
   getBowTiming,
+  getHammerMiningBonusTier,
   getItemIcon,
   hasBasicAttackAoe,
   isBow,
+  isPickaxeTool,
 } from "./equipment";
 import { campfire } from "./fire";
 import { road } from "./ground";
@@ -71,6 +75,7 @@ import {
 import { createEmptyAllocation } from "./stats";
 import { createVfxSystem } from "./vfx";
 import { createWeatherSystem } from "./weather";
+import { createMiningUI } from "./mining";
 import { createPrayerUI } from "./prayer";
 import { createWoodcuttingUI } from "./woodcutting";
 import {
@@ -88,6 +93,7 @@ import {
   engine,
   fires,
   followCamera,
+  getCreatureScaleInfo,
   getHarvestNode,
   getResolutionInfo,
   isEditorMode,
@@ -106,6 +112,7 @@ import {
   spawnDevAltarNear,
   stepResolution,
   sunShadows,
+  swapVeinToRubble,
   terrains,
   tickProceduralGroundPainter,
   toppleTreeNode,
@@ -178,44 +185,187 @@ if (!desktopPointer.matches) {
   });
 }
 
-// Keep mobile screens awake while visible (Screen Wake Lock API).
+// Keep mobile screens awake during long hands-off idle runs:
+// Layer 1: Screen Wake Lock API (HTTPS / localhost) with 4s foreground heartbeat + fullscreen/visibility/gesture re-acquire.
+// Layer 2: In-<main> 70%-viewport 3.2s H.264 + digital-zero AAC-LC NoSleep <video> (stays inside Fullscreen Top Layer,
+//          exceeds Chromium's 20% area & 75% intersection thresholds, <5s so no OS media notification spawns, and satisfies WebKit).
 type WakeLockSentinelLike = {
   released?: boolean;
   release: () => Promise<void>;
   addEventListener?: (type: string, fn: () => void) => void;
 };
-type WakeLockNav = Navigator & { wakeLock?: { request: (type: "screen") => Promise<WakeLockSentinelLike> } };
+type WakeLockNav = Navigator & {
+  wakeLock?: { request: (type: "screen") => Promise<WakeLockSentinelLike> };
+  mediaSession?: { metadata: unknown };
+};
+const NOSLEEP_VIDEO_URI =
+  "data:video/mp4;base64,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";
+
 let screenWakeLock: WakeLockSentinelLike | null = null;
 let wakeLockPending = false;
-async function requestScreenWakeLock() {
-  if (document.hidden || wakeLockPending || (screenWakeLock && !screenWakeLock.released)) return;
+let noSleepVideo: HTMLVideoElement | null = null;
+let noSleepUnmutedUnlocked = false;
+
+function clearWakeMediaSession() {
+  try {
+    const ms = (navigator as WakeLockNav).mediaSession;
+    if (ms && ms.metadata) ms.metadata = null;
+  } catch {}
+}
+
+function ensureNoSleepVideo(): HTMLVideoElement | null {
+  if (noSleepVideo) return noSleepVideo;
+  if (typeof document === "undefined" || !viewport) return null;
+  const v = document.createElement("video");
+  v.src = NOSLEEP_VIDEO_URI;
+  v.muted = true;
+  v.defaultMuted = true;
+  v.volume = 0.01;
+  v.loop = true;
+  v.playsInline = true;
+  v.tabIndex = -1;
+  v.preload = "auto";
+  v.setAttribute("playsinline", "");
+  v.setAttribute("webkit-playsinline", "");
+  v.setAttribute("disablePictureInPicture", "");
+  v.setAttribute("disableRemotePlayback", "");
+  v.setAttribute("aria-hidden", "true");
+  // Mount inside <main> at 70%x70% (49% viewport area) above <canvas> so it stays inside Fullscreen Top Layer
+  // and passes Chromium VideoWakeLock (>=20% area, >=75% intersection) while remaining visually imperceptible.
+  v.style.cssText =
+    "position:absolute;left:15%;top:15%;width:70%;height:70%;opacity:0.002;pointer-events:none;z-index:1;";
+  v.addEventListener("ended", () => {
+    if (document.hidden) return;
+    v.currentTime = 0;
+    const p = v.play();
+    if (p && typeof p.catch === "function") p.catch(() => {});
+  });
+  const hostCanvas = viewport.querySelector("canvas");
+  viewport.insertBefore(v, hostCanvas ? hostCanvas.nextSibling : viewport.firstChild);
+  noSleepVideo = v;
+  return v;
+}
+
+function keepNoSleepVideoPlaying(fromUserGesture: boolean) {
+  if (document.hidden) return;
+  const isMobileTouch = !desktopPointer.matches;
+  const hasNativeLock = Boolean(screenWakeLock && !screenWakeLock.released);
+  if (!isMobileTouch && hasNativeLock) return;
+  const v = ensureNoSleepVideo();
+  if (!v) return;
+
+  if (fromUserGesture && !noSleepUnmutedUnlocked) {
+    // Synchronously unlock unmuted silent-AAC playback inside the user gesture (before any `await`).
+    v.muted = false;
+    v.defaultMuted = false;
+    v.removeAttribute("muted");
+    v.volume = 0.01;
+    const p = v.play();
+    if (p && typeof p.then === "function") {
+      p.then(() => {
+        noSleepUnmutedUnlocked = true;
+        clearWakeMediaSession();
+      }).catch(() => {
+        v.muted = true;
+        const p2 = v.play();
+        if (p2 && typeof p2.catch === "function") p2.catch(() => {});
+      });
+    } else {
+      noSleepUnmutedUnlocked = true;
+      clearWakeMediaSession();
+    }
+    return;
+  }
+
+  if (v.paused) {
+    v.muted = !noSleepUnmutedUnlocked;
+    v.volume = 0.01;
+    const p = v.play();
+    if (p && typeof p.catch === "function") {
+      p.catch(() => {
+        if (!v.muted) {
+          v.muted = true;
+          const p2 = v.play();
+          if (p2 && typeof p2.catch === "function") p2.catch(() => {});
+        }
+      });
+    }
+  }
+}
+
+function stopNoSleepFallback() {
+  if (noSleepVideo && !noSleepVideo.paused) {
+    try {
+      noSleepVideo.pause();
+    } catch {}
+  }
+}
+
+function suspendScreenWakeLock() {
+  stopNoSleepFallback();
+  const lock = screenWakeLock;
+  screenWakeLock = null;
+  void lock?.release().catch(() => {});
+}
+
+async function requestScreenWakeLock(fromUserGesture = false) {
+  if (document.hidden) return;
+  // Run synchronous <video> keep-awake BEFORE any `await` so WebKit/Blink never loses user-gesture activation.
+  keepNoSleepVideoPlaying(fromUserGesture);
+
+  if (screenWakeLock && !screenWakeLock.released) {
+    if (desktopPointer.matches) stopNoSleepFallback();
+    return;
+  }
   const api = (navigator as WakeLockNav).wakeLock;
   if (!api?.request) return;
+  if (wakeLockPending) return;
   wakeLockPending = true;
   try {
     const sentinel = await api.request("screen");
+    if (document.hidden) {
+      void sentinel.release().catch(() => {});
+      return;
+    }
     screenWakeLock = sentinel;
+    if (desktopPointer.matches) stopNoSleepFallback();
     sentinel.addEventListener?.("release", () => {
       if (screenWakeLock === sentinel) screenWakeLock = null;
     });
   } catch {
-    // Ignored when denied before gesture, in low-power mode, or on non-HTTPS LAN preview.
+    keepNoSleepVideoPlaying(false);
   } finally {
     wakeLockPending = false;
   }
 }
-void requestScreenWakeLock();
-window.addEventListener("pointerdown", () => { void requestScreenWakeLock(); }, { passive: true });
-window.addEventListener("touchend", () => { void requestScreenWakeLock(); }, { passive: true });
+
+void requestScreenWakeLock(false);
+const onWakeGesture = () => {
+  void requestScreenWakeLock(true);
+};
+window.addEventListener("pointerdown", onWakeGesture, { passive: true });
+window.addEventListener("pointerup", onWakeGesture, { passive: true });
+window.addEventListener("touchend", onWakeGesture, { passive: true });
+window.addEventListener("click", onWakeGesture, { passive: true });
+window.addEventListener("keydown", onWakeGesture, { passive: true });
+document.addEventListener("fullscreenchange", () => {
+  if (!document.hidden) void requestScreenWakeLock(false);
+});
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) void requestScreenWakeLock();
+  if (document.hidden) suspendScreenWakeLock();
+  else void requestScreenWakeLock(false);
 });
-window.addEventListener("focus", () => { void requestScreenWakeLock(); });
+window.addEventListener("focus", () => {
+  if (!document.hidden) void requestScreenWakeLock(false);
+});
 window.addEventListener("pagehide", () => {
-  const lock = screenWakeLock;
-  screenWakeLock = null;
-  void lock?.release().catch(() => {});
+  suspendScreenWakeLock();
 });
+window.setInterval(() => {
+  if (!document.hidden) {
+    void requestScreenWakeLock(false);
+  }
+}, 4_000);
 
 full.onclick = async () => {
   sfx.play("ui_click");
@@ -313,6 +463,8 @@ async function play() {
   const slotForChunk = (idx: number): 0 | 1 | 2 => (((idx % 3) + 3) % 3) as 0 | 1 | 2;
   const activeChunkPlans = new Map<number, ChunkPlan>();
   let lastArmedLocationBranchId = "";
+  let devBiomeOverride: BiomeId | null = null;
+  const DEV_BIOME_CYCLE: readonly (BiomeId | null)[] = [null, "grasslands", "forest", "desert", "snow", "undead"];
 
   function armLocationCue(branchId: string, title: string, kind: BranchKind) {
     if (lastArmedLocationBranchId === branchId) return;
@@ -374,9 +526,9 @@ async function play() {
     setActiveCrossroadLaneForRoad(-1, "main");
 
     const c0EntryX = resolveMainTrunkBoundaryX(cleanSeed, 0);
-    const planBehind = generateChunkPlan({ runSeed: cleanSeed, chunkIndex: -1, entryX: c0EntryX });
-    const plan0 = generateChunkPlan({ runSeed: cleanSeed, chunkIndex: 0, entryX: c0EntryX });
-    const plan1 = generateChunkPlan({ runSeed: cleanSeed, chunkIndex: 1, entryX: plan0.exitX });
+    const planBehind = generateChunkPlan({ runSeed: cleanSeed, chunkIndex: -1, entryX: c0EntryX, biomeOverride: devBiomeOverride });
+    const plan0 = generateChunkPlan({ runSeed: cleanSeed, chunkIndex: 0, entryX: c0EntryX, biomeOverride: devBiomeOverride });
+    const plan1 = generateChunkPlan({ runSeed: cleanSeed, chunkIndex: 1, entryX: plan0.exitX, biomeOverride: devBiomeOverride });
     activeChunkPlans.set(-1, planBehind);
     activeChunkPlans.set(0, plan0);
     activeChunkPlans.set(1, plan1);
@@ -384,9 +536,9 @@ async function play() {
     state.currentBiomeLabel = plan0.biomeLabel;
     state.southClampRow = Math.min(3616, planBehind.southRow - 160);
 
-    mountProceduralChunk(slotForChunk(-1), planBehind, 0, true);
-    mountProceduralChunk(slotForChunk(0), plan0, planBehind.forestShade, true);
-    mountProceduralChunk(slotForChunk(1), plan1, plan0.forestShade, true);
+    mountProceduralChunk(slotForChunk(-1), planBehind, 0, true, planBehind.biome);
+    mountProceduralChunk(slotForChunk(0), plan0, planBehind.forestShade, true, planBehind.biome);
+    mountProceduralChunk(slotForChunk(1), plan1, plan0.forestShade, true, plan0.biome);
     fire.sync(fires);
 
     const startRow = 3380;
@@ -421,7 +573,12 @@ async function play() {
   await spawner.composeAllHumanSheets();
 
   const hud = createHudSystem(state, vfx);
-  layoutSyncHook = () => hud.syncHudOffset();
+  layoutSyncHook = () => {
+    hud.syncHudOffset();
+    hud.syncDevScaleUI();
+  };
+  hud.bindDevResChanged(updateResButton);
+  hud.syncDevScaleUI();
 
   resBtn.onclick = () => {
     sfx.play("ui_click");
@@ -554,6 +711,7 @@ async function play() {
       state.pendingLocationCue = null;
       hud.hideLocationReveal();
       woodcutting.close();
+      mining.close();
       prayer.close();
       cancelGathering();
       camp.closeAllPopupsForce();
@@ -591,6 +749,82 @@ async function play() {
     return best;
   }
   const playerHasAxe = () => getPlayerAxeStar() !== null;
+
+  function playerHasPickaxe(): boolean {
+    if (isPickaxeTool(hero.equipped.weapon1) || isPickaxeTool(hero.equipped.weapon2)) return true;
+    return state.bag.snapshot().hasPickaxe;
+  }
+
+  function getPlayerHammerStar(): 0 | 1 | 2 | 3 | null {
+    let best = state.bag.snapshot().bestHammerStar;
+    for (const id of [hero.equipped.weapon1, hero.equipped.weapon2]) {
+      const st = getHammerMiningBonusTier(id);
+      if (st !== null && (best === null || st > best)) best = st;
+    }
+    return best;
+  }
+
+  const mining = createMiningUI({
+    host: viewport,
+    getBestHammerStar: getPlayerHammerStar,
+    getRareFindMult: () => getLiveHeroStats(state).rareFindMult,
+    isNodeAlive: ref => Boolean(getHarvestNode(ref)),
+    onLayout: () => {
+      hud.syncHudOffset();
+      hud.syncSmartUI();
+    },
+    onStrike: (node, quality) => {
+      hero.dir = face(node.x - hero.x, node.z - hero.z);
+      if (hero.equipped.weapon1 || hero.equipped.weapon2) {
+        const pickHand: "w1" | "w2" =
+          isPickaxeTool(hero.equipped.weapon1) ? "w1" : isPickaxeTool(hero.equipped.weapon2) ? "w2" : "w1";
+        hero.lastSwing = { hand: pickHand, kind: "slam", startedAt: state.time, duration: 0.3 };
+        if (hero.action === "attack1" || hero.action === "attack2") hero.action = "idle";
+      } else {
+        hero.action = "attack1";
+        hero.start = state.time;
+      }
+      if (quality === "bounce") {
+        sfx.play("hit_club", 0.65);
+        vfx.spawnBurst(
+          node.x,
+          node.z,
+          new Color4(0.95, 0.35, 0.3, 1),
+          8,
+          11,
+          new Color4(0.75, 0.78, 0.82, 1)
+        );
+        state.shakeMag = Math.max(state.shakeMag, 1.2);
+      } else {
+        sfx.play("mine_pick", quality === "crit" ? 1.0 : 0.78);
+        vfx.spawnBurst(
+          node.x,
+          node.z,
+          quality === "crit" ? new Color4(1, 0.9, 0.38, 1) : new Color4(0.84, 0.88, 0.94, 1),
+          quality === "crit" ? 16 : 9,
+          14,
+          new Color4(1, 0.96, 0.76, 1)
+        );
+        state.shakeMag = Math.max(state.shakeMag, quality === "crit" ? 1.7 : 0.9);
+      }
+    },
+    onShattered: (node, veinType, rewards) => {
+      swapVeinToRubble(node.ref);
+      nextGatherScanAt = 0;
+      sfx.play("vein_shatter", 0.95);
+      state.shakeMag = Math.max(state.shakeMag, 3.0);
+      const colA =
+        veinType === "gold"
+          ? new Color4(1, 0.88, 0.32, 1)
+          : veinType === "bronze"
+            ? new Color4(0.92, 0.62, 0.28, 1)
+            : new Color4(0.76, 0.82, 0.9, 1);
+      vfx.spawnBurst(node.x, node.z, colA, 26, 20, new Color4(0.68, 0.66, 0.62, 1));
+      for (const rew of rewards) {
+        grantGatheredLoot(rew.id, rew.qty);
+      }
+    },
+  });
 
   const woodcutting = createWoodcuttingUI({
     host: viewport,
@@ -791,6 +1025,20 @@ async function play() {
       liftPx: 22,
       title: "Tap to pull Woodcutter's Hatchet",
     },
+    pickaxe: {
+      dur: 0.28,
+      icon: () => "./equipment/icons/weapon-pickaxe.png",
+      col: "#d8c494",
+      liftPx: 24,
+      title: "Tap to pull Miner's Pickaxe",
+    },
+    ore_vein: {
+      dur: 0,
+      icon: () => "./equipment/icons/weapon-pickaxe.png",
+      col: "#ffcf58",
+      liftPx: 28,
+      title: "Tap to mine Ore Vein",
+    },
     shrine: {
       dur: 0,
       icon: () => "./hud/gather-pray.png",
@@ -803,6 +1051,7 @@ async function play() {
   let cachedNearbyGatherNodes: HarvestNodeView[] = [];
   let nextGatherScanAt = 0;
   let lastScanHadAxe = false;
+  let lastScanHadPickaxe = false;
 
   function cancelGathering() {
     pendingGather = null;
@@ -835,6 +1084,13 @@ async function play() {
         reach: 16,
       };
     }
+    if (node.kind === "ore_vein") {
+      return {
+        x: Math.max(26, Math.min(worldMaxX - 26, node.x + side * 20)),
+        z: clampPlayZ(node.z - 4, 26),
+        reach: 16,
+      };
+    }
     if (node.kind === "shrine") {
       return {
         x: Math.max(26, Math.min(worldMaxX - 26, node.x + side * 18)),
@@ -860,10 +1116,11 @@ async function play() {
   }
 
   hud.bindGatherPopTap((chunkId, localNodeIdx) => {
-    if (state.paused || inventory.isOpen() || woodcutting.isOpen() || prayer.isOpen() || hud.isRunOver() || !hero.hp) return;
+    if (state.paused || inventory.isOpen() || woodcutting.isOpen() || mining.isOpen() || prayer.isOpen() || hud.isRunOver() || !hero.hp) return;
     const node = getHarvestNode({ chunkId, localNodeIdx });
     if (!node) return;
     if (node.kind === "tree" && !playerHasAxe()) return;
+    if (node.kind === "ore_vein" && !playerHasPickaxe()) return;
     if (node.kind === "shrine" && getActivePrayerBuffCount() >= PRAYER_BUFF_IDS.length) {
       sfx.play("ui_click", 0.45);
       hud.showToast(tm.gold("All 3 Shrine Blessings Active"), 1.6);
@@ -975,6 +1232,32 @@ async function play() {
       }
       return;
     }
+    if (node.kind === "pickaxe") {
+      const hadPickBefore = playerHasPickaxe();
+      sfx.play("mine_pick", 0.8);
+      sfx.play("equip_gear", 0.85);
+      vfx.spawnBurst(
+        node.x,
+        node.z,
+        new Color4(0.84, 0.88, 0.94, 1),
+        14,
+        14,
+        new Color4(1, 0.9, 0.56, 1)
+      );
+      const { added, spilled } = state.bag.addOrSpill("weapon-pickaxe", 1, spawner.spillOverflowToGround);
+      if (added > 0) {
+        const msg = hadPickBefore
+          ? tm.gold("+1 Miner's Pickaxe")
+          : `${tm.gold("Miner's Pickaxe")} ${tm.sep} ${tm.sp("Ore Mining Unlocked")}`;
+        hud.showToast(msg, 2.2, "./equipment/icons/weapon-pickaxe.png");
+        hud.updateBagLabel();
+        hud.updateRunHud();
+        if (inventory.isOpen()) inventory.refresh();
+      } else if (spilled > 0) {
+        hud.showToast(STRINGS.run.bagFull(state.bag.length, inventory.getBagCapacity()), 1.8);
+      }
+      return;
+    }
   }
 
   hud.bindInteractiveSystems({
@@ -1042,9 +1325,10 @@ async function play() {
         branchKind: opt.kind,
         entryX: opt.targetX,
         unchosenForkExits,
+        biomeOverride: devBiomeOverride,
       });
       activeChunkPlans.set(aheadIdx, nextAhead);
-      mountProceduralChunk(slotForChunk(aheadIdx), nextAhead, curPlan.forestShade, false);
+      mountProceduralChunk(slotForChunk(aheadIdx), nextAhead, curPlan.forestShade, false, curPlan.biome);
       fire.sync(fires);
       spawner.spawnChunkEntities(nextAhead);
     }
@@ -1062,6 +1346,7 @@ async function play() {
     if (isEditorMode) return;
     hud.clearHordeStress();
     woodcutting.close();
+    mining.close();
     prayer.close();
     cancelGathering();
     steerCampTarget = null;
@@ -1079,6 +1364,33 @@ async function play() {
     void spawner.composeAllHumanSheets();
     hud.updateRunHud();
     hud.showToast(`Seed #${formatSeedHex(nextSeed)} ${tm.sep} ${tm.esc(state.currentBiomeLabel)}`, 2.0);
+  });
+
+  hud.bindDevBiomeStep(() => {
+    const idx = DEV_BIOME_CYCLE.indexOf(devBiomeOverride);
+    devBiomeOverride = DEV_BIOME_CYCLE[(idx + 1) % DEV_BIOME_CYCLE.length];
+    const lbl = devBiomeOverride ? `Biome: ${BIOME_LABELS[devBiomeOverride]}` : "Biome: Auto";
+    if (!isEditorMode) {
+      hud.clearHordeStress();
+      woodcutting.close();
+      mining.close();
+      prayer.close();
+      cancelGathering();
+      steerCampTarget = null;
+      leftCampBlockFire = null;
+      camp.closeAllPopupsForce();
+      resetHeroCombatTransientState(state);
+      hud.hideLocationReveal();
+      mountInitialProceduralRoad(state.runSeed);
+      hero.dir = "north";
+      hero.action = "idle";
+      hero.start = state.time;
+      hero.next = state.time;
+      void spawner.composeAllHumanSheets();
+      hud.updateRunHud();
+      hud.showToast(lbl, 1.8);
+    }
+    return lbl;
   });
   hud.setGold(25);
   inventory.setLevel(state.level);
@@ -1122,6 +1434,7 @@ async function play() {
     state.lanternWarnedNight = false;
     state.tradingWithGoblin = false;
     woodcutting.close();
+    mining.close();
     prayer.close();
     cancelGathering();
     steerCampTarget = null;
@@ -1208,6 +1521,10 @@ async function play() {
         woodcutting.close();
         return;
       }
+      if (mining.isOpen()) {
+        mining.close();
+        return;
+      }
       if (prayer.isOpen()) {
         prayer.close();
         return;
@@ -1219,6 +1536,7 @@ async function play() {
       e.code === "Space" &&
       !inventory.isOpen() &&
       !woodcutting.isOpen() &&
+      !mining.isOpen() &&
       !prayer.isOpen() &&
       !camp.isAnyPopupBlockingSpacebar() &&
       !state.paused &&
@@ -1273,7 +1591,7 @@ async function play() {
   }
 
   function handleCleanCanvasTap(clientX: number, clientY: number, fallbackPt: ReturnType<typeof pickTerrainPoint>) {
-    if (state.paused || inventory.isOpen() || woodcutting.isOpen() || prayer.isOpen() || hud.isRunOver() || !hero.hp) return;
+    if (state.paused || inventory.isOpen() || woodcutting.isOpen() || mining.isOpen() || prayer.isOpen() || hud.isRunOver() || !hero.hp) return;
     const p = pickTerrainPoint(clientX, clientY) ?? fallbackPt;
     if (!p) return;
 
@@ -1281,7 +1599,8 @@ async function play() {
     steerCampTarget = null;
 
     let tappedEnemy = null as Actor | null;
-    let bestDist = 28;
+    const cScaleTap = getCreatureScaleInfo();
+    let bestDist = 28 * Math.max(1, Math.min(2.2, cScaleTap.scaleFactor * 0.85));
     spawner.forEachEnemyNearZ(p.z, 64, en => {
       if (en.hp <= 0 || en.friendly) return;
       const d = Math.hypot(en.x - p.x, (en.z - p.z) * Math.SQRT1_2);
@@ -1412,6 +1731,11 @@ async function play() {
         sfx.play("ui_click", 0.55);
         woodcutting.close();
       }
+      return;
+    }
+    if (mining.isOpen()) {
+      sfx.play("ui_click", 0.55);
+      mining.close();
       return;
     }
     if (prayer.isOpen()) {
@@ -1581,9 +1905,10 @@ async function play() {
             runSeed: state.runSeed,
             chunkIndex: state.currentChunkIndex,
             entryX: newBehind.exitX,
+            biomeOverride: devBiomeOverride,
           });
           activeChunkPlans.set(state.currentChunkIndex, newCur);
-          mountProceduralChunk(slotForChunk(state.currentChunkIndex), newCur, newBehind.forestShade, true);
+          mountProceduralChunk(slotForChunk(state.currentChunkIndex), newCur, newBehind.forestShade, true, newBehind.biome);
           spawner.spawnChunkEntities(newCur);
         }
 
@@ -1617,9 +1942,10 @@ async function play() {
           branchKind: defaultOpt ? defaultOpt.kind : "main",
           entryX: defaultOpt ? defaultOpt.targetX : newCur.exitX,
           unchosenForkExits,
+          biomeOverride: devBiomeOverride,
         });
         activeChunkPlans.set(newAheadIdx, newAhead);
-        mountProceduralChunk(slotForChunk(newAheadIdx), newAhead, newCur.forestShade, false);
+        mountProceduralChunk(slotForChunk(newAheadIdx), newAhead, newCur.forestShade, false, newCur.biome);
         fire.sync(fires);
         spawner.spawnChunkEntities(newAhead);
 
@@ -1633,7 +1959,7 @@ async function play() {
       }
 
       // Silent Z-coordinate rebase every ~20,000 units (exact multiple of BUCKET_Z = 512, zero visual jump).
-      if (hero.z >= 20000 && !woodcutting.isOpen() && !prayer.isOpen()) {
+      if (hero.z >= 20000 && !woodcutting.isOpen() && !mining.isOpen() && !prayer.isOpen()) {
         const shiftZ = -Math.floor((hero.z - 6656) / 512) * 512;
         if (shiftZ !== 0) {
           rebaseWorldZ(shiftZ);
@@ -1715,12 +2041,18 @@ async function play() {
     const invOpen = inventory.isOpen();
     if (!invOpen) state.tradingWithGoblin = false;
     const hasAxeNow = playerHasAxe();
+    const hasPickaxeNow = playerHasPickaxe();
     if (!hasAxeNow) {
       if (woodcutting.isOpen()) woodcutting.close();
       if (pendingGather?.kind === "tree") cancelGathering();
     }
+    if (!hasPickaxeNow) {
+      if (mining.isOpen()) mining.close();
+      if (pendingGather?.kind === "ore_vein") cancelGathering();
+    }
     if (invOpen || camp.isAnyPopupBlockingSpacebar()) {
       if (woodcutting.isOpen()) woodcutting.close();
+      if (mining.isOpen()) mining.close();
       if (prayer.isOpen()) prayer.close();
       if (pendingGather) cancelGathering();
     }
@@ -1728,6 +2060,7 @@ async function play() {
     if (!state.paused && dt > 0) {
       if (hostileThreat) {
         if (woodcutting.isOpen()) woodcutting.close();
+        if (mining.isOpen()) mining.close();
         if (prayer.isOpen()) {
           prayer.close();
           hud.showToast("Prayer interrupted!", 1.4);
@@ -1735,14 +2068,15 @@ async function play() {
         if (pendingGather) cancelGathering();
       }
       woodcutting.tick(dt);
+      mining.tick(dt);
       prayer.tick(dt);
     }
     camp.tickCampAndCooking(dt, hud.isRunOver());
 
-    // Advance active single-tap walk-and-gather / tree woodcutting / altar prayer before standard auto-run movement.
+    // Advance active single-tap walk-and-gather / tree woodcutting / ore mining / altar prayer before standard auto-run movement.
     let gatheringHandledMove = false;
     if (hero.hp > 0 && !state.paused && !heroStunned) {
-      if (woodcutting.isOpen() || prayer.isOpen()) {
+      if (woodcutting.isOpen() || mining.isOpen() || prayer.isOpen()) {
         gatheringHandledMove = true;
         heroRunning = false;
       } else if (pendingGather) {
@@ -1764,6 +2098,11 @@ async function play() {
               cancelEatingFood(state);
               sfx.play("ui_click", 0.78);
               woodcutting.openForTree(node, hero.x);
+            } else if (node.kind === "ore_vein") {
+              pendingGather = null;
+              cancelEatingFood(state);
+              sfx.play("ui_click", 0.78);
+              mining.openForVein(node);
             } else if (node.kind === "shrine") {
               pendingGather = null;
               heroRunning = false;
@@ -2178,6 +2517,7 @@ async function play() {
           movedDist > 2.5 ||
           leftCampInPlay ||
           woodcutting.isOpen() ||
+          mining.isOpen() ||
           prayer.isOpen() ||
           camp.isAnyPopupBlockingSpacebar() ||
           pendingGather !== null ||
@@ -2391,6 +2731,11 @@ async function play() {
         nearestFogFire = f;
       }
     }
+    const activeBiomeForWeather = !isEditorMode
+      ? (activeChunkPlans.get(state.currentChunkIndex)?.biome ?? "grasslands")
+      : "grasslands";
+    const activeLanternRad =
+      state.lanternLit && state.bag.has("loot-lantern") && hero.hp > 0 ? lanternLightRadius(state) : 0;
     const weatherState = weather.update({
       dt,
       time,
@@ -2406,6 +2751,8 @@ async function play() {
       fogScale: hud.getFogScale(),
       nearestFire: nearestFogFire,
       brightFlash: vfx.getBrightestFlash(),
+      biome: activeBiomeForWeather,
+      lanternRadius: activeLanternRad,
     });
     const weatherLbl = weather.getButtonLabel();
     if (hud.hudChanged("weatherLbl", weatherLbl)) weatherBtn.textContent = weatherLbl;
@@ -2436,13 +2783,15 @@ async function play() {
       !state.paused &&
       !invOpen &&
       !woodcutting.isOpen() &&
+      !mining.isOpen() &&
       !prayer.isOpen() &&
       !camp.isAnyPopupBlockingSpacebar() &&
       !hud.isRunOver() &&
       !hostileThreat
     ) {
-      if (hasAxeNow !== lastScanHadAxe) {
+      if (hasAxeNow !== lastScanHadAxe || hasPickaxeNow !== lastScanHadPickaxe) {
         lastScanHadAxe = hasAxeNow;
+        lastScanHadPickaxe = hasPickaxeNow;
         nextGatherScanAt = 0;
       }
       if (time >= nextGatherScanAt) {
@@ -2456,7 +2805,8 @@ async function play() {
           hero.z,
           3,
           pendingGather?.ref ?? null,
-          hasAxeNow
+          hasAxeNow,
+          hasPickaxeNow
         );
       }
       const bob = Math.sin(time * 2.6) * 2.2;
@@ -2473,7 +2823,7 @@ async function play() {
         const pt = projectNodeToViewport(node.x, node.z, meta.liftPx);
         if (!pt) continue;
         const dHero = Math.hypot(node.x - hero.x, (node.z - hero.z) * Math.SQRT1_2);
-        const maxDist = node.kind === "tree" ? 285 : node.kind === "shrine" ? 175 : 245;
+        const maxDist = node.kind === "tree" ? 285 : node.kind === "ore_vein" ? 265 : node.kind === "shrine" ? 175 : 245;
         const opacity = isActive
           ? 1
           : Math.max(0.36, Math.min(0.96, 1 - Math.max(0, dHero - (maxDist - 95)) / 100));
@@ -2528,6 +2878,7 @@ async function play() {
         activePlan &&
         !state.atCamp &&
         !woodcutting.isOpen() &&
+        !mining.isOpen() &&
         !prayer.isOpen() &&
         !camp.isAnyPopupBlockingSpacebar() &&
         heroRow <= xr.entryRow + 90 &&

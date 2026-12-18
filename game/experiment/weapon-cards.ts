@@ -660,10 +660,10 @@ export function createWeaponCardSystem() {
       if (!img) continue;
       const uv = placeSmall(img);
       const isDagger = item.id.startsWith("weapon-shank");
-      const isHatchet = item.id === "weapon-hatchet";
+      const isUtilityTool = item.id === "weapon-hatchet" || item.id === "weapon-pickaxe";
       entries.set(item.id, {
         kind: "melee1h",
-        worldSize: isDagger ? 23 : isHatchet ? 25 : 27.5,
+        worldSize: isDagger ? 23 : isUtilityTool ? 25 : 27.5,
         framePx: 32,
         gx: 6.8 / 32,
         gy: 25.2 / 32,

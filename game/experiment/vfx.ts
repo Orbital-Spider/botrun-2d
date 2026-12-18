@@ -1053,7 +1053,7 @@ export function createVfxSystem(state: RunState) {
     startOneShotParticles(ps, scaledCount, burstPool);
   }
 
-  function spawnSplatter(x: number, z: number, kind: "blood" | "slime", count = 24, power = 1, priority = false) {
+  function spawnSplatter(x: number, z: number, kind: "blood" | "slime" | "bone", count = 24, power = 1, priority = false) {
     if (!priority && crowdVisibleMobs >= 24 && count < 10 && splatterPool.length < 14) return;
     const ps = acquirePooledParticles(splatterPool, priority);
     if (!ps) return;
@@ -1074,6 +1074,10 @@ export function createVfxSystem(state: RunState) {
       ps.color1.set(0.58, 0.84, 0.25, 0.95);
       ps.color2.set(0.78, 0.95, 0.42, 0.95);
       ps.colorDead.set(0.35, 0.55, 0.14, 0);
+    } else if (kind === "bone") {
+      ps.color1.set(0.86, 0.82, 0.72, 0.96);
+      ps.color2.set(0.64, 0.59, 0.50, 0.96);
+      ps.colorDead.set(0.42, 0.38, 0.32, 0);
     } else {
       ps.color1.set(0.78, 0.08, 0.08, 0.96);
       ps.color2.set(0.48, 0.03, 0.04, 0.96);

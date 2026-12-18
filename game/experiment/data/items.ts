@@ -201,6 +201,8 @@ export interface ItemDef {
   noStar?: boolean;
   /** Marks rustic tools (like Woodcutter's Hatchet) that unlock tree woodcutting without a combat-axe star tier. */
   isWoodcuttingTool?: boolean;
+  /** Marks mining tools (Miner's Pickaxe) that unlock Ore Vein pop-ups and Peck-the-Vein mining. */
+  isMiningTool?: boolean;
   nextId?: string;
   stats: ItemStats;
   price: number;
@@ -248,14 +250,32 @@ const CLOTH_PALETTES: readonly [string, string, string][] = [
 const CLOTH_PRICES = [6, 14, 28, 52] as const;
 const CLOTH_SELL = [2, 5, 11, 22] as const;
 
-interface ClothSlotSpec {
+const LEATHER_PALETTES: readonly [string, string, string][] = [
+  ["#c29263", "#8e5f36", "#54351c"],
+  ["#b57e4d", "#7d4e29", "#462813"],
+  ["#966038", "#633b1f", "#341d0e"],
+  ["#3a332e", "#b58b47", "#181412"],
+];
+const LEATHER_PRICES = [14, 30, 60, 112] as const;
+const LEATHER_SELL = [5, 12, 24, 46] as const;
+
+const METAL_PALETTES: readonly [string, string, string][] = [
+  ["#aeb6bf", "#737b85", "#434850"],
+  ["#c5ced8", "#828c98", "#484f59"],
+  ["#dbe3ec", "#949faa", "#4d5561"],
+  ["#edf4fc", "#cfa44e", "#3b424d"],
+];
+const METAL_PRICES = [26, 56, 110, 205] as const;
+const METAL_SELL = [10, 22, 45, 84] as const;
+
+interface ArmorSlotSpec {
   key: "head" | "shoulders" | "chest" | "hands" | "pants" | "boots";
   slot: EquipSlot;
   names: readonly [string, string, string, string];
   stats: readonly [ItemStats, ItemStats, ItemStats, ItemStats];
 }
 
-export const CLOTH_SPECS: readonly ClothSlotSpec[] = [
+export const CLOTH_SPECS: readonly ArmorSlotSpec[] = [
   {
     key: "head",
     slot: "head",
@@ -294,26 +314,170 @@ export const CLOTH_SPECS: readonly ClothSlotSpec[] = [
   },
 ];
 
-function buildClothItems(): Record<string, ItemDef> {
+export const LEATHER_SPECS: readonly ArmorSlotSpec[] = [
+  {
+    key: "head",
+    slot: "head",
+    names: ["Simple Leather Cap", "Stitched Leather Cap", "Boiled Leather Helm", "Studded Ranger Hood"],
+    stats: [
+      { hp: 11, ep: 6, luck: 1 },
+      { hp: 24, ep: 12, speed: 1, luck: 1 },
+      { hp: 44, ep: 20, power: 1, speed: 1, luck: 2 },
+      { hp: 74, ep: 32, power: 2, speed: 2, luck: 3 },
+    ],
+  },
+  {
+    key: "shoulders",
+    slot: "shoulders",
+    names: ["Scrap Hide Pads", "Leather Pauldrons", "Layered Hide Guards", "Studded Leather Spaulders"],
+    stats: [
+      { hp: 11, power: 1, speed: 1 },
+      { hp: 24, ep: 6, power: 2, speed: 1 },
+      { hp: 44, ep: 12, power: 4, speed: 2 },
+      { hp: 72, ep: 20, power: 6, speed: 3 },
+    ],
+  },
+  {
+    key: "chest",
+    slot: "chest",
+    names: ["Patchwork Hide Vest", "Leather Jerkin", "Boiled Cuirass Jerkin", "Studded Brigandine Coat"],
+    stats: [
+      { hp: 20, ep: 6, speed: 1 },
+      { hp: 40, ep: 14, power: 1, speed: 1 },
+      { hp: 74, ep: 24, power: 2, speed: 2, energy: 1 },
+      { hp: 124, ep: 38, power: 4, speed: 3, energy: 2 },
+    ],
+  },
+  {
+    key: "hands",
+    slot: "gloves",
+    names: ["Hide Wrist Straps", "Leather Gloves", "Thick Hunting Gauntlets", "Studded Leather Vambraces"],
+    stats: [
+      { hp: 9, speed: 1, luck: 1 },
+      { hp: 18, ep: 6, power: 1, speed: 2 },
+      { hp: 34, ep: 12, power: 2, speed: 4, luck: 1 },
+      { hp: 64, ep: 20, power: 3, speed: 6, luck: 2 },
+    ],
+  },
+  {
+    key: "pants",
+    slot: "pants",
+    names: ["Rawhide Half-Chaps", "Leather Breeches", "Reinforced Riding Pants", "Studded Cuisse Breeches"],
+    stats: [
+      { hp: 14, ep: 4, speed: 1 },
+      { hp: 30, ep: 10, speed: 2 },
+      { hp: 56, ep: 18, power: 1, speed: 3, luck: 1 },
+      { hp: 94, ep: 28, power: 2, speed: 4, luck: 2 },
+    ],
+  },
+  {
+    key: "boots",
+    slot: "boots",
+    names: ["Tied Hide Sandals", "Leather Boots", "Strapped Marcher Boots", "Studded Ranger Boots"],
+    stats: [
+      { hp: 8, speed: 3 },
+      { hp: 18, ep: 6, speed: 4, luck: 1 },
+      { hp: 34, ep: 12, speed: 6, luck: 1 },
+      { hp: 58, ep: 20, speed: 9, luck: 2 },
+    ],
+  },
+];
+
+export const METAL_SPECS: readonly ArmorSlotSpec[] = [
+  {
+    key: "head",
+    slot: "head",
+    names: ["Dented Iron Pot-Cap", "Iron Nasal Helm", "Forged Barbute Helm", "Trimmed Knight Helm"],
+    stats: [
+      { hp: 18, ep: 4, energy: 1 },
+      { hp: 38, ep: 10, power: 1, energy: 2 },
+      { hp: 70, ep: 18, power: 2, energy: 3 },
+      { hp: 116, ep: 28, power: 4, energy: 4, luck: 1 },
+    ],
+  },
+  {
+    key: "shoulders",
+    slot: "shoulders",
+    names: ["Strapped Iron Scraps", "Iron Shoulder Cups", "Heavy Steel Pauldrons", "Fluted Knight Pauldrons"],
+    stats: [
+      { hp: 18, power: 2 },
+      { hp: 38, ep: 6, power: 3, energy: 1 },
+      { hp: 68, ep: 12, power: 5, energy: 2 },
+      { hp: 112, ep: 20, power: 8, energy: 3 },
+    ],
+  },
+  {
+    key: "chest",
+    slot: "chest",
+    names: ["Scrap-Plate Harness", "Iron & Mail Hauberk", "Forged Steel Breastplate", "Masterwork Knight Plate"],
+    stats: [
+      { hp: 32, ep: 6, energy: 1 },
+      { hp: 64, ep: 14, power: 2, energy: 2 },
+      { hp: 116, ep: 24, power: 4, energy: 4 },
+      { hp: 192, ep: 38, power: 6, energy: 6 },
+    ],
+  },
+  {
+    key: "hands",
+    slot: "gloves",
+    names: ["Iron Knuckle Splints", "Iron-Backed Mittens", "Steel Splint Gauntlets", "Articulated Knight Gauntlets"],
+    stats: [
+      { hp: 14, power: 1 },
+      { hp: 30, ep: 6, power: 2, speed: 1 },
+      { hp: 54, ep: 12, power: 4, speed: 2, energy: 1 },
+      { hp: 96, ep: 20, power: 6, speed: 3, energy: 2 },
+    ],
+  },
+  {
+    key: "pants",
+    slot: "pants",
+    names: ["Scrap-Iron Breeches", "Iron Mail Chausses", "Forged Steel Greaves", "Full Knight Leg-Plate"],
+    stats: [
+      { hp: 22, ep: 4, energy: 1 },
+      { hp: 48, ep: 10, power: 1, energy: 2 },
+      { hp: 88, ep: 18, power: 2, speed: 1, energy: 3 },
+      { hp: 146, ep: 28, power: 4, speed: 2, energy: 5 },
+    ],
+  },
+  {
+    key: "boots",
+    slot: "boots",
+    names: ["Iron-Shod Clogs", "Iron-Capped Sabatons", "Heavy Steel Sabatons", "Knight Plate Sabatons"],
+    stats: [
+      { hp: 14, speed: 1, energy: 1 },
+      { hp: 30, ep: 6, power: 1, speed: 2, energy: 1 },
+      { hp: 54, ep: 12, power: 2, speed: 4, energy: 2 },
+      { hp: 92, ep: 20, power: 3, speed: 6, energy: 3 },
+    ],
+  },
+];
+
+function buildArmorItems(
+  grade: "cloth" | "leather" | "metal",
+  specs: readonly ArmorSlotSpec[],
+  prices: readonly [number, number, number, number],
+  sells: readonly [number, number, number, number],
+  palettes: readonly [string, string, string][]
+): Record<string, ItemDef> {
   const map: Record<string, ItemDef> = {};
-  for (const spec of CLOTH_SPECS) {
+  for (const spec of specs) {
     for (const star of [0, 1, 2, 3] as const) {
-      const id = `cloth-${spec.key}-${star}`;
+      const id = `${grade}-${spec.key}-${star}`;
       map[id] = {
         id,
         name: spec.names[star],
         slot: spec.slot,
         category: "armor",
-        grade: "cloth",
-        material: "cloth",
+        grade,
+        material: grade,
         star,
-        nextId: star < 3 ? `cloth-${spec.key}-${star + 1}` : undefined,
+        nextId: star < 3 ? `${grade}-${spec.key}-${star + 1}` : undefined,
         stats: spec.stats[star],
-        price: CLOTH_PRICES[star],
-        sellPrice: CLOTH_SELL[star],
+        price: prices[star],
+        sellPrice: sells[star],
         sheet: `./equipment/${id}.png`,
         icon: `./equipment/icons/${id}.png`,
-        palette: CLOTH_PALETTES[star],
+        palette: palettes[star],
       };
     }
   }
@@ -588,6 +752,22 @@ const STARTER_TOOL_ITEMS: Record<string, ItemDef> = {
     icon: "./equipment/icons/weapon-hatchet.png",
     palette: ["#a8aeb3", "#6f757b", "#593e25"],
   },
+  "weapon-pickaxe": {
+    id: "weapon-pickaxe",
+    name: "Miner's Pickaxe",
+    slot: "weapon1",
+    category: "weapon",
+    grade: "metal",
+    material: "metal",
+    star: 0,
+    noStar: true,
+    isMiningTool: true,
+    stats: { power: 2 },
+    price: 14,
+    sellPrice: 5,
+    icon: "./equipment/icons/weapon-pickaxe.png",
+    palette: ["#c2cad4", "#8a623e", "#3d2b1a"],
+  },
 };
 
 const WEAPON_ITEMS: Record<string, ItemDef> = {
@@ -597,7 +777,9 @@ const WEAPON_ITEMS: Record<string, ItemDef> = {
 };
 
 export const ITEMS: Record<string, ItemDef> = {
-  ...buildClothItems(),
+  ...buildArmorItems("cloth", CLOTH_SPECS, CLOTH_PRICES, CLOTH_SELL, CLOTH_PALETTES),
+  ...buildArmorItems("leather", LEATHER_SPECS, LEATHER_PRICES, LEATHER_SELL, LEATHER_PALETTES),
+  ...buildArmorItems("metal", METAL_SPECS, METAL_PRICES, METAL_SELL, METAL_PALETTES),
   ...WEAPON_ITEMS,
 };
 
@@ -614,6 +796,22 @@ export function getAxeWoodcuttingTier(itemId?: string): number | null {
   if (itemId.startsWith("weapon-axe-")) return item.star;
   if (item.isWoodcuttingTool) return -1;
   return null;
+}
+
+/** True when `itemId` is a Miner's Pickaxe unlocking Ore Vein pop-ups and Peck-the-Vein mining. */
+export function isPickaxeTool(itemId?: string): boolean {
+  if (!itemId) return false;
+  return itemId === "weapon-pickaxe" || Boolean(ITEMS[itemId]?.isMiningTool);
+}
+
+/**
+ * Returns combat Hammer star tier (`0..3`) for bonus ore yield while mining with a Pickaxe
+ * (`0★–1★` = +1 bonus ore, `2★–3★` = +2 bonus ore), or `null` for non-hammers.
+ */
+export function getHammerMiningBonusTier(itemId?: string): 0 | 1 | 2 | 3 | null {
+  if (!itemId || !itemId.startsWith("weapon-hammer-")) return null;
+  const item = ITEMS[itemId];
+  return item ? item.star : null;
 }
 
 export function isTwoHanded(weaponId?: string): boolean {
@@ -643,7 +841,12 @@ export function getBowTiming(weaponId?: string): { aim: number; draw: number; re
 export function getWeaponAbility(weaponId?: string): WeaponAbility | null {
   if (!weaponId || !ITEMS[weaponId]) return null;
   const twoH = Boolean(ITEMS[weaponId].twoHanded);
-  if (weaponId.startsWith("weapon-club") || weaponId.startsWith("weapon-hammer") || weaponId.startsWith("weapon-mace")) {
+  if (
+    weaponId.startsWith("weapon-club") ||
+    weaponId.startsWith("weapon-hammer") ||
+    weaponId.startsWith("weapon-mace") ||
+    weaponId === "weapon-pickaxe"
+  ) {
     return {
       name: "Crushing Blow",
       epCost: 60,
@@ -729,7 +932,7 @@ function bagSortTuple(id: string): [number, number, number, string] {
   const item = ITEMS[id];
   if (item) {
     if (item.category === "weapon") return [3, item.noStar ? -9 : -10 - item.star, -item.price, item.name];
-    return [4, ARMOR_SLOT_ORDER[item.slot] ?? 9, -item.star, item.name];
+    return [4, ARMOR_SLOT_ORDER[item.slot] ?? 9, -item.star * 1000 - item.price, item.name];
   }
   return [9, 0, 0, id];
 }
@@ -748,9 +951,13 @@ export function bagSortCompare(a: string, b: string): number {
   return ta[3].localeCompare(tb[3]);
 }
 
-const CLOTH_KEYS = ["head", "shoulders", "chest", "hands", "pants", "boots"] as const;
+const ARMOR_KEYS = ["head", "shoulders", "chest", "hands", "pants", "boots"] as const;
 const pick = <T>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)];
-const clothId = (star: 0 | 1 | 2 | 3) => `cloth-${pick(CLOTH_KEYS)}-${star}`;
+const armorId = (grade: "cloth" | "leather" | "metal", star: 0 | 1 | 2 | 3) =>
+  `${grade}-${pick(ARMOR_KEYS)}-${star}`;
+const clothId = (star: 0 | 1 | 2 | 3) => armorId("cloth", star);
+const leatherId = (star: 0 | 1 | 2 | 3) => armorId("leather", star);
+const metalId = (star: 0 | 1 | 2 | 3) => armorId("metal", star);
 const WEAPON_IDS_BY_STAR: readonly (readonly string[])[] = ([0, 1, 2, 3] as const).map(star =>
   Object.values(WEAPON_ITEMS).filter(w => !w.noStar && w.star === star).map(w => w.id)
 );
@@ -789,10 +996,10 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
   let gold = 0;
   if (chest.tier === "wooden") {
     if (r < 0.1) { items = []; gold = 0; }
-    else if (r < 0.65) { items = [clothId(0)]; gold = 1; }
-    else if (r < 0.85) { items = [clothId(1)]; gold = 2; }
+    else if (r < 0.65) { items = [Math.random() < 0.18 ? leatherId(0) : clothId(0)]; gold = 1; }
+    else if (r < 0.85) { items = [Math.random() < 0.2 ? leatherId(0) : clothId(1)]; gold = 2; }
     else if (r < 0.96) { items = [weaponId(Math.random() < 0.76 ? 0 : Math.random() < 0.9 ? 1 : 2)]; gold = 2; }
-    else { items = [r < 0.985 ? clothId(2) : clothId(3)]; gold = 3; }
+    else { items = [r < 0.985 ? (Math.random() < 0.35 ? leatherId(1) : clothId(2)) : clothId(3)]; gold = 3; }
     if (Math.random() < 0.48) items.push(Math.random() < 0.62 ? "loot-firewood" : "loot-dry-grass");
     if (Math.random() < 0.35) items.push("loot-stone");
     if (Math.random() < 0.25) items.push("loot-feather", "loot-feather");
@@ -803,12 +1010,16 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
     return { items, gold };
   }
   if (chest.tier === "iron") {
-    if (r < 0.45) { items = [clothId(Math.random() < 0.45 ? 0 : 1)]; gold = 2; }
+    if (r < 0.45) {
+      const g = Math.random();
+      items = [g < 0.14 ? metalId(0) : g < 0.56 ? leatherId(Math.random() < 0.55 ? 0 : 1) : clothId(Math.random() < 0.45 ? 0 : 1)];
+      gold = 2;
+    }
     else if (r < 0.78) { items = [weaponId(Math.random() < 0.55 ? 0 : 1)]; gold = 3; }
-    else if (r < 0.93) { items = [clothId(1), Math.random() < 0.5 ? clothId(1) : weaponId(1)]; gold = 3; }
-    else { items = [Math.random() < 0.65 ? clothId(2) : weaponId(2)]; gold = 4; }
+    else if (r < 0.93) { items = [Math.random() < 0.48 ? leatherId(1) : clothId(1), Math.random() < 0.5 ? (Math.random() < 0.3 ? metalId(0) : clothId(1)) : weaponId(1)]; gold = 3; }
+    else { items = [Math.random() < 0.65 ? (Math.random() < 0.35 ? metalId(1) : Math.random() < 0.7 ? leatherId(1) : clothId(2)) : weaponId(2)]; gold = 4; }
     if (Math.random() < 0.52) items.push(Math.random() < 0.65 ? "loot-firewood" : "loot-dry-grass");
-    if (Math.random() < 0.38) items.push(Math.random() < 0.55 ? "loot-stone" : "loot-metal-scraps");
+    if (Math.random() < 0.4) items.push(Math.random() < 0.4 ? "loot-iron-ore" : Math.random() < 0.7 ? "loot-stone" : "loot-metal-scraps");
     if (Math.random() < 0.28) items.push("loot-feather", "loot-feather");
     const art = pickDiscoverableArtifact(ctx);
     if (art && Math.random() < 0.02 * luckMult) items.push(art);
@@ -846,16 +1057,16 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
     return { items, gold: 16 };
   }
   if (chest.tier === "red") {
-    if (r < 0.4) { items = [clothId(1)]; gold = 3; }
-    else if (r < 0.72) { items = [clothId(2)]; gold = 4; }
-    else if (r < 0.88) { items = [clothId(1), weaponId(Math.random() < 0.62 ? 1 : Math.random() < 0.85 ? 2 : 3)]; gold = 4; }
-    else { items = [clothId(3)]; gold = 5; }
+    if (r < 0.4) { items = [Math.random() < 0.45 ? leatherId(1) : Math.random() < 0.7 ? metalId(0) : clothId(2)]; gold = 3; }
+    else if (r < 0.72) { items = [Math.random() < 0.45 ? leatherId(2) : Math.random() < 0.75 ? metalId(1) : clothId(2)]; gold = 4; }
+    else if (r < 0.88) { items = [Math.random() < 0.5 ? leatherId(1) : metalId(1), weaponId(Math.random() < 0.62 ? 1 : Math.random() < 0.85 ? 2 : 3)]; gold = 4; }
+    else { items = [Math.random() < 0.45 ? metalId(2) : Math.random() < 0.8 ? leatherId(2) : clothId(3)]; gold = 5; }
     if (Math.random() < 0.55) {
       items.push("loot-firewood");
       if (Math.random() < 0.45) items.push("loot-dry-grass");
     }
     if (Math.random() < 0.3) items.push("loot-feather", "loot-feather", "loot-feather");
-    if (Math.random() < 0.22) items.push("loot-bronze");
+    if (Math.random() < 0.26) items.push(Math.random() < 0.55 ? "loot-bronze" : "loot-iron-ore");
     if (Math.random() < 0.2) items.push(...Array<string>(5).fill("ammo-arrow-1"));
     const art = pickDiscoverableArtifact(ctx);
     if (art && Math.random() < 0.04 * luckMult) items.push(art);
@@ -864,11 +1075,14 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
     if (Math.random() < 0.28 * luckMult) items.push(...Array<string>(4 + Math.floor(Math.random() * 4)).fill("loot-gold-shot"));
     return { items, gold };
   }
-  if (r < 0.38) { items = [clothId(2), Math.random() < 0.4 ? weaponId(2) : clothId(2)]; gold = 6; }
-  else if (r < 0.78) { items = [Math.random() < 0.35 ? weaponId(3) : clothId(3)]; gold = 8; }
-  else { items = [clothId(3), Math.random() < 0.5 ? weaponId(2) : clothId(2)]; gold = 10; }
+  if (r < 0.38) {
+    items = [Math.random() < 0.5 ? metalId(2) : leatherId(2), Math.random() < 0.4 ? weaponId(2) : (Math.random() < 0.5 ? leatherId(2) : metalId(2))];
+    gold = 6;
+  }
+  else if (r < 0.78) { items = [Math.random() < 0.35 ? weaponId(3) : (Math.random() < 0.55 ? metalId(3) : leatherId(3))]; gold = 8; }
+  else { items = [Math.random() < 0.55 ? metalId(3) : leatherId(3), Math.random() < 0.5 ? weaponId(2) : (Math.random() < 0.5 ? metalId(2) : leatherId(2))]; gold = 10; }
   if (Math.random() < 0.6) items.push("loot-firewood", "loot-firewood");
-  if (Math.random() < 0.48) items.push("loot-bronze");
+  if (Math.random() < 0.52) items.push(Math.random() < 0.5 ? "loot-gold-ore" : "loot-bronze");
   const art = pickDiscoverableArtifact(ctx);
   if (art && Math.random() < 0.28 * luckMult) items.push(art);
   if (Math.random() < 0.22 * luckMult) items.push("loot-grace-feather");
@@ -884,7 +1098,9 @@ export function hasWoodenHaft(itemId: string): boolean {
     itemId.startsWith("weapon-axe-") ||
     itemId.startsWith("weapon-hammer-") ||
     itemId.startsWith("weapon-spear-") ||
-    itemId.startsWith("weapon-mace-")
+    itemId.startsWith("weapon-mace-") ||
+    itemId === "weapon-hatchet" ||
+    itemId === "weapon-pickaxe"
   );
 }
 
@@ -918,7 +1134,12 @@ export function rollNpcEquipment(strength = 0.35): EquippedMap {
   };
   const targetPieces = Math.min(6, Math.max(1, Math.round(1 + s * 4.5 + (Math.random() - 0.5) * 1.2)));
   const pool = [...CLOTH_SPECS].sort(() => Math.random() - 0.5).slice(0, targetPieces);
-  for (const spec of pool) equipped[spec.slot] = `cloth-${spec.key}-${rollStar()}`;
+  for (const spec of pool) {
+    const gr = Math.random();
+    const grade: "cloth" | "leather" | "metal" =
+      s >= 0.7 && gr < 0.42 ? "metal" : s >= 0.35 && gr < 0.78 ? "leather" : "cloth";
+    equipped[spec.slot] = `${grade}-${spec.key}-${rollStar()}`;
+  }
   if (Math.random() < 0.78 + s * 0.22) {
     const useHigh = s >= 0.45 && Math.random() < (s - 0.25) * 0.9;
     equipped.weapon1 = useHigh ? pick(BANDIT_WEAPONS_HIGH) : pick(BANDIT_WEAPONS_LOW);
@@ -946,7 +1167,7 @@ export function rollShopStock(tab: ShopCategory, count = 6, ctx?: DiscoveryCtx):
     const pool = [
       "loot-firewood", "loot-firewood", "loot-dry-grass", "loot-lard", "loot-lard", "loot-gold-shot", "loot-gold-shot",
       "loot-cow-milk", "loot-pork-cooked-2", "loot-wolf-cooked-2", "loot-slime-gel", "loot-feather",
-      "ammo-arrow-0", "chest-wooden", "chest-wooden", "chest-iron", "chest-red", "chest-prismatic",
+      "loot-iron-ore", "loot-bronze", "ammo-arrow-0", "chest-wooden", "chest-wooden", "chest-iron", "chest-red", "chest-prismatic",
     ];
     const items = Array.from({ length: count }, () => pick(pool));
     const luckMult = Math.max(1, ctx?.luckMult ?? 1);
@@ -955,6 +1176,13 @@ export function rollShopStock(tab: ShopCategory, count = 6, ctx?: DiscoveryCtx):
     if (count > 0 && !items.includes("loot-gold-shot") && Math.random() < 0.68) {
       const idx = Math.floor(Math.random() * count);
       items[idx] = "loot-gold-shot";
+      usedSlots.add(idx);
+    }
+    // Offer Miner's Pickaxe regularly in MISC so players can unlock Ore Mining even without a lucky roadside rock
+    if (count > 0 && !ctx?.bag.has("weapon-pickaxe") && Math.random() < 0.24 && usedSlots.size < count) {
+      let idx = Math.floor(Math.random() * count);
+      while (usedSlots.has(idx) && usedSlots.size < count) idx = (idx + 1) % count;
+      items[idx] = "weapon-pickaxe";
       usedSlots.add(idx);
     }
     const art = pickDiscoverableArtifact(ctx);
@@ -993,18 +1221,39 @@ export function rollShopStock(tab: ShopCategory, count = 6, ctx?: DiscoveryCtx):
   ];
   const byStar: ItemDef[][] = [[], [], [], []];
   for (const item of Object.values(ITEMS)) {
-    if (item.category === tab) byStar[item.star].push(item);
+    if (item.category !== tab) continue;
+    if (tab === "weapon" && item.noStar) continue;
+    byStar[item.star].push(item);
   }
   const activeStars = ([0, 1, 2, 3] as const).filter(s => byStar[s].length > 0);
   if (activeStars.length === 0) return [];
   const totalWeight = activeStars.reduce<number>((sum, s) => sum + starWeights[s], 0);
   const pickWeightedItem = (): string => {
     let roll = Math.random() * totalWeight;
+    let chosenStar: 0 | 1 | 2 | 3 = activeStars[activeStars.length - 1];
     for (const s of activeStars) {
       roll -= starWeights[s];
-      if (roll <= 0) return pick(byStar[s]).id;
+      if (roll <= 0) {
+        chosenStar = s;
+        break;
+      }
     }
-    return pick(byStar[activeStars[activeStars.length - 1]]).id;
+    const bucket = byStar[chosenStar];
+    if (tab === "armor") {
+      const gw: Record<"cloth" | "leather" | "metal", number> = {
+        cloth: 1.0,
+        leather: 0.68 + 0.15 * luckShift,
+        metal: 0.36 + 0.22 * luckShift,
+      };
+      let totalG = 0;
+      for (const it of bucket) totalG += gw[it.grade];
+      let gr = Math.random() * totalG;
+      for (const it of bucket) {
+        gr -= gw[it.grade];
+        if (gr <= 0) return it.id;
+      }
+    }
+    return pick(bucket).id;
   };
   return Array.from({ length: count }, pickWeightedItem);
 }

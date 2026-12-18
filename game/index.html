@@ -131,7 +131,8 @@ main.inv-open #top-left *{pointer-events:none}
 #pause-banner[hidden]{display:none}
 #menu-pop{
   position:absolute;right:8px;top:calc(max(8px,env(safe-area-inset-top)) + 45px);z-index:26;
-  min-width:154px;background:#1e211cf2;border:2px solid #b59b5c;border-radius:6px;
+  min-width:176px;max-height:calc(100% - max(16px,env(safe-area-inset-top)) - 54px);overflow-y:auto;
+  background:#1e211cf2;border:2px solid #b59b5c;border-radius:6px;
   padding:5px;display:flex;flex-direction:column;gap:4px;box-shadow:0 8px 20px #000c;
 }
 #menu-pop[hidden]{display:none}
@@ -141,6 +142,30 @@ main.inv-open #top-left *{pointer-events:none}
 }
 #menu-pop button:active{background:#3a4036}
 #menu-pop button.active{background:#3e2f1c;border-color:#d4b66a;color:#ffe694}
+#menu-pop .dev-step-row{display:grid;grid-template-columns:28px 1fr 28px;gap:3px;align-items:stretch}
+#menu-pop .dev-step-row[hidden],#menu-pop .dev-sub-row[hidden]{display:none}
+#menu-pop .dev-step-row button{padding:6px 4px;text-align:center;font:700 11px/1.1 system-ui;white-space:nowrap}
+#menu-pop .dev-step-row .dev-step-btn{font:900 14px/1 system-ui;color:#ffe494;padding:4px 0}
+#menu-pop .dev-step-row button:disabled{opacity:.38;cursor:default}
+#menu-pop .dev-sub-row{display:grid;grid-template-columns:1fr auto;gap:3px;align-items:stretch}
+#menu-pop .dev-sub-row button{padding:5px 7px;text-align:center;font:700 10.5px/1.1 system-ui;white-space:nowrap}
+#dev-view-hud{
+  position:absolute;left:50%;top:max(8px,env(safe-area-inset-top));transform:translateX(-50%);z-index:25;
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px;max-width:calc(100% - 122px);
+  padding:4px 6px;border-radius:6px;background:rgba(24,27,22,0.88);border:1.5px solid #b59b5c;
+  box-shadow:0 4px 14px rgba(0,0,0,0.68);pointer-events:auto;touch-action:manipulation;
+}
+#dev-view-hud[hidden]{display:none}
+#dev-view-hud .dvh-grp{display:inline-flex;align-items:center;gap:2px}
+#dev-view-hud button{
+  min-width:22px;height:22px;padding:0 5px;border-radius:4px;background:#2b3028;border:1px solid #565d50;
+  color:#fff4d8;font:700 10.5px/1 system-ui;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;
+}
+#dev-view-hud button:active{background:#3e453a}
+#dev-view-hud button:disabled{opacity:.36;cursor:default}
+#dev-view-hud .dvh-step{width:22px;padding:0;font:900 13px/1 system-ui;color:#ffe494}
+#dev-view-hud .dvh-lbl{padding:0 6px;color:#f5e6ba;font:700 10px/1 ui-monospace,monospace}
+#dev-view-hud .dvh-close{width:22px;padding:0;color:#ffb4a8;border-color:#7d4d48;background:#321d1c}
 
 /* Toast + Harmonized Camp Actions & Popups (collision-aware adaptive positioning via syncSmartUI) */
 main{--hud-bottom:168px}
@@ -1205,10 +1230,39 @@ output .loot-chip small{
   <button id="pause-btn" type="button" aria-label="Pause" title="Pause / Resume"><span data-pause-lbl>PAUSE</span><span class="p-glyph"><b></b><b></b></span></button>
 </div>
 <button id="pause-banner" type="button" hidden>PAUSED · TAP TO RESUME</button>
+<div id="dev-view-hud" hidden>
+  <span class="dvh-grp">
+    <button id="dvh-zoom-out" class="dvh-step" type="button" aria-label="Zoom out">−</button>
+    <button id="dvh-zoom-lbl" class="dvh-lbl" type="button" title="Reset Zoom">Z 3px</button>
+    <button id="dvh-zoom-in" class="dvh-step" type="button" aria-label="Zoom in">+</button>
+  </span>
+  <span class="dvh-grp">
+    <button id="dvh-cscale-down" class="dvh-step" type="button" aria-label="Smaller creatures">−</button>
+    <button id="dvh-cscale-lbl" class="dvh-lbl" type="button" title="Reset Creature Scale">C 3px</button>
+    <button id="dvh-cscale-up" class="dvh-step" type="button" aria-label="Bigger creatures">+</button>
+  </span>
+  <button id="dvh-cscale-scope" type="button" title="Toggle Creature Scale Scope">All</button>
+  <button id="dvh-close" class="dvh-close" type="button" aria-label="Unpin Dev Tuner">×</button>
+</div>
 <div id="menu-pop" hidden>
   <button id="mode" type="button">Mode: Play</button>
   <button id="dev-seed" type="button" hidden>Seed: #000000 · Ch.0</button>
-  <button id="dev-gear" type="button" hidden>Load All Test Gear (+0..+3)</button>
+  <button id="dev-biome" type="button" hidden>Biome: Auto</button>
+  <div id="dev-zoom-row" class="dev-step-row" hidden>
+    <button id="dev-zoom-out" class="dev-step-btn" type="button" aria-label="Zoom out">−</button>
+    <button id="dev-zoom-lbl" type="button" title="Tap to reset zoom">Zoom: 3px</button>
+    <button id="dev-zoom-in" class="dev-step-btn" type="button" aria-label="Zoom in">+</button>
+  </div>
+  <div id="dev-cscale-row" class="dev-step-row" hidden>
+    <button id="dev-cscale-down" class="dev-step-btn" type="button" aria-label="Smaller creatures">−</button>
+    <button id="dev-cscale-lbl" type="button" title="Tap to reset creature scale">Creatures: 3px</button>
+    <button id="dev-cscale-up" class="dev-step-btn" type="button" aria-label="Bigger creatures">+</button>
+  </div>
+  <div id="dev-cscale-sub" class="dev-sub-row" hidden>
+    <button id="dev-cscale-scope" type="button">Scope: All</button>
+    <button id="dev-view-pin" type="button">Pin Tuner</button>
+  </div>
+  <button id="dev-gear" type="button" hidden>Load All Test Gear</button>
   <button id="dev-horde" type="button" hidden>Horde Test: Off</button>
   <button id="dev-bullets" type="button" hidden>Bullet Wave (600)</button>
   <button id="loot-pickup-mode" type="button">Loot: Both</button>

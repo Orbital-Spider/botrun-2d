@@ -28,6 +28,7 @@ param(
   [string]$AshWarhoundId = "41cf74c7-5901-4e0d-ad5c-e8048d7a5b50",
   [string]$SilverbackGrizzlyId = "c4b72696-a9cf-4414-8d75-31f0bf9482ea",
   [string]$ScarredWarBearId = "b7b8a39c-509a-4693-9ca4-f6a613e53dbb",
+  [string]$SkeletonId = "415ecdec-0223-476a-b018-22f9ab889dbf",
   [string]$Only = "",
   [switch]$SkipDownload
 )
@@ -59,7 +60,8 @@ function Pack-Mob {
     [int]$Cell,
     [int]$Cols,
     [array]$Clips,
-    [string]$OutFile
+    [string]$OutFile,
+    [string]$StateSubfolder = "Idle"
   )
 
   $onlyList = if ($Only) { $Only.Split(",") | ForEach-Object { $_.Trim() } } else { @() }
@@ -74,7 +76,7 @@ function Pack-Mob {
     Expand-Archive -Path $zipPath -DestinationPath $unpackDir -Force
   }
 
-  $stateDir = Join-Path $unpackDir "Idle"
+  $stateDir = Join-Path $unpackDir $StateSubfolder
   if (-not (Test-Path $stateDir)) { $stateDir = $unpackDir }
   $rotDir = Join-Path $stateDir "rotations"
   $animRoot = Join-Path $stateDir "animations"
@@ -337,4 +339,10 @@ Pack-Mob -Name "scarred-war-bear" -CharacterId $ScarredWarBearId -Cell 0 -Cols 2
   @{ patterns = @("run*", "Run*", "running*", "Running*", "walk*", "Walk*"); col = 1; count = 6 },
   @{ patterns = @("attack*", "Attack*"); col = 7; count = 7 },
   @{ patterns = @("death*", "Death*"); col = 14; count = 8 }
+)
+
+Pack-Mob -Name "skeleton" -CharacterId $SkeletonId -StateSubfolder "Skeleton_Crypt_B" -Cell 96 -Cols 20 -OutFile "skeleton.png" -Clips @(
+  @{ patterns = @("running*", "Running*"); col = 1; count = 6 },
+  @{ patterns = @("cross_punch*", "cross-punch*", "Cross_Punch*"); col = 7; count = 6 },
+  @{ patterns = @("falling_backward*", "falling-back*", "Falling_Back*"); col = 13; count = 7 }
 )

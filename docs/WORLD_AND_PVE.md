@@ -1,11 +1,11 @@
 # Botrun 2D — Procedural Road, Biomes, `EPB` Progression & Horde Rules
 
-Read this file when working on terrain/chunk streaming, procedural road generation, Crossroads, Seeded Director events, Enemy Potency Budget (`EPB`), NPC stats/abilities, corpse loot chests, or horde batching/throttling.
+Read this file when working on terrain/chunk streaming, procedural road generation, water terrain (rivers, bridges/fords & ponds), Crossroads, Seeded Director events, Enemy Potency Budget (`EPB`), NPC stats/abilities, corpse loot chests, the Halls of Torment-style Survival Arena & `Traits/Talents` Chooser, or horde batching/throttling.
 - For **Boss fights (`auto-run` lock & `#boss-hud`), Biome catalogs (`Sakura`, `Blood`, `Undead Forest`), modular static mini-locations, and Grave Robbing**, see [BIOMES_AND_BOSSES.md](BIOMES_AND_BOSSES.md).
 - For camp rest, gathering, and woodcutting rules, see [CAMP_AND_CRAFTING.md](CAMP_AND_CRAFTING.md).
 
-> **Live vs Next-Up Status:** Seamless `3 × 1280×2048` (`2×`-wide) road treadmill, Seeded Director, Weird Deck, wide `2/3`-way Crossroads (`15s` reveal → `27.5s` music), `150`-mob / `600`-projectile `SpriteBatch`, `EPB` progression (Shopper, Mutations, Mu Golden Mobs), `0.6s` NPC specials, and `0★–3★` Chests/Loot Bags are **live**.
-> Slices 7–8 (3D Weapon Cards & `+1..+3` enchants; multi-biome Desert/Snow/Undead streaming, `8`-dir Skeletons, Leather/Metal armor & Ore Mining) queue next.
+> **Live vs Next-Up Status:** Seamless `3 × 1280×2048` (`2×`-wide) road treadmill, Seeded Director, Weird Deck, wide `2/3`-way Crossroads (`15s` reveal → `27.5s` music), `150`-mob / `600`-projectile `SpriteBatch`, `EPB` progression (Shopper, Mutations, Mu Golden Mobs), `0.6s` NPC specials, `0★–3★` Chests/Loot Bags, 3D Floating Weapon Cards & `+1..+3` Chaos Gem enchanting are **live**.
+> Slices 8–18 (Multi-Biome/Skeletons/Leather-Metal/Mining → Seamless Main Menu & Auto-Save → Camp Crafting/Alchemy/`Back`/`Wings` → Water Terrain & Stardew Fishing → Shields & Elemental Staffs → Bosses & Forest Biomes → Survival Arena & `Traits/Talents` → Off-Road Secrets & Puzzles → Expanded Melee/Xbows/Black-Powder/Magitech → Lore, Story & Cutscenes) queue next in [GREAT_PLAN_SLICED.md](GREAT_PLAN_SLICED.md).
 
 ---
 
@@ -15,6 +15,11 @@ Read this file when working on terrain/chunk streaming, procedural road generati
 - Keep `3` flat shadow-receiving ground chunks (`3 × 1280×2048` ref px; road width unchanged at `~28–34px` radius around `x = 640`) rolling ahead (`[Behind]`, `[Current]`, `[Ahead]`).
 - Paint a unified 2D world-UV dirt + smooth camp-to-road turnout + 360° pixel-art grass-tuft edge field (`21940b27`) across 16 slices (`128` rows/frame via WebGL2 `texSubImage2D` + time-sliced prop mounting).
 - Clamp southward bow-kiting above `[Behind]`'s south edge, recycle the Goblin Trader ahead when far south (`> 1.5` chunks), show `Distance · Biome` in `#top-left`, and silently rebase world `Z` every `~20,000` units.
+
+### Water Terrain: Rivers, Bridges/Fords & Ponds (`Slice 11`)
+- **2D world-UV rivers & ponds (`ground.ts`):** `paintChunkSlice` paints meandering **rivers** and roadside/wilderness **ponds** with wet bank transitions (sand/pebbles/mud → deep medieval water) plus lightweight animated shimmer/ripple glints (keeping matte `StandardMaterial` invariants).
+- **Road crossings & collision:** Wherever a road or Crossroad meets a river, `director.ts`/`prefabs.ts` stamps a **wooden plank/stone bridge or shallow cobble ford** so northbound auto-run crosses smoothly and actors path cleanly around pond & deep-river footprints.
+- **Pond scenery assets (`3`-candidate V3 Pro gate):** Dress pond clearings with reeds/cattails, lily pads, mossy shoreline stones, weathered wooden fishing docks/jetties, sunken logs, and animated splashing **Fishing Spot** rings (full fishing rules in [CAMP_AND_CRAFTING.md](CAMP_AND_CRAFTING.md)).
 
 ### Per-Bot Procedural Roads & Hand-Painted Hooks
 - Every new Bot rolls `nextDistinctRunSeed` (stripping any stale `?seed=` lock on death) with meandering `Chunk 0+` road seams, varied Starter Haven, early Bandit Boss Camp (`Chunk 1` or `2`), seeded `2–3`-chunk Crossroads cadence, and seeded `Grasslands (2–3 ch.) → Meadow/Woodland/Deep Forest (4–5 ch.) → Randomized pockets`.
@@ -86,3 +91,14 @@ Read this file when working on terrain/chunk streaming, procedural road generati
 - **Batching & Horde Governor:**
   - `SpriteBatch` shared mobs, ground containers (`≤ 10` visible white bubble auras + proximity merge), **damaged-only** HP bars, and a `600`-slot zero-GC `ProjectileSystem`.
   - Cap `192×64` floating damage texts (`≤ 24` with `0.15–0.28s` merge + static `"DODGE"`/`"MISS"` cache), use `4.5s` fast-level single-quad fallback, scale crowd particles, cap nearest crisp sun-shadow actors (`40` + `ContactShadowBatch` overflow), and limit combat SFX (`≤ 3 voices / 45ms`).
+
+---
+
+## "Halls of Torment"-Style Survival Arena & `Traits/Talents` Chooser (`Slice 14`)
+
+- **Auto-run halt & enclosed arena clearing:** Entered via a dedicated Crossroads branch (`Trial Grounds` / `Torment Ring`) or cursed stone-circle landmark. **Northbound auto-run halts** inside a wide, boundary-clamped circular arena ringed by runestones, braziers, or palisades until the survival waves & Arena Champion are defeated.
+- **Horde wave survival (`#arena-hud`):** Reuses the `150`-mob / `600`-projectile horde batcher to stream escalating `360°` perimeter waves (mixed biome mobs, Skeletons, ranged Spitters/Archers, elites, and a culminating Arena Champion) while the player freely kites in `360°` as the Bot auto-attacks and casts `W1`/`W2` & Parry `COUNTER!` QTEs.
+- **`Traits/Talents` Chooser (`#trait-picker`):**
+  - Reaching Arena wave or XP thresholds auto-pauses combat and presents a **3-card medieval pixel-art `Traits/Talents` Chooser** (`Choose 1 of 3` stackable ranks or keystone mutators keyed by combat tags: melee cleave/shockwave, projectile split/pierce, attack/move cadence, shield thorns/riposte, elemental proc spread, crit lifesteal/EP-on-hit, orbiting spectral blades).
+  - `[Open]` Tune reroll cost and whether all `Traits/Talents` persist run-wide or `1` permanent Keystone Trait/Talent is kept per cleared Arena.
+- **Victory & resumption:** Clearing the final wave / Arena Champion erupts a **Grand Arena Hoard** (`2★–3★` Chests, Chaos Gems, Gold, Trophy), drops the barrier, and smoothly resumes northbound auto-run.

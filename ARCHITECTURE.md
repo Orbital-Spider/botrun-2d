@@ -7,24 +7,26 @@ Keep this file comfortably under `32 KB` / `500 lines` with crisp, scannable bul
 ## Module & Asset Layout
 
 ### Core Loop & Procedural World
-- `game/experiment/main.ts` — slim orchestrator (`?editor` lazy-loads `editor.ts` in dev only): loading bar, mobile fullscreen & wake-lock, world/system bootstrap, shader pre-warm, 3-chunk procedural road ring controller, AFK-safe Crossroads & `Dev` seed reroll, silent `Z`-rebase (`hero.z >= 20,000`), unified canvas input router, `Play`/`Dev` loop, and DEV `__botrunPerf` telemetry.
+- `game/experiment/main.ts` — slim orchestrator (`?editor` lazy-loads `editor.ts` in dev only): loading bar, mobile fullscreen, world/system bootstrap, shader pre-warm, 3-chunk road ring, Crossroads, silent `Z`-rebase (`hero.z >= 20,000`), input router, `Play`/`Dev` loop & `__botrunPerf`:
+  - Tandem anti-dim keep-awake: `Screen Wake Lock API` + in-`<main>` `70%`-viewport `3.2s` silent-AAC `NoSleep` `<video>` (`4s` heartbeat, synchronous gesture unlock, suspended on `visibilitychange`/`pagehide`, never on transient `blur`).
 - `game/experiment/{rng,director}.ts` & `game/experiment/data/{prefabs,authored-stamps}.ts`:
   - `rng.ts` — `Mulberry32` + `nextDistinctRunSeed` PRNG.
-  - `director.ts` — per-Bot `1280×2048` `ChunkPlan` generator (`C1` meandering road, `2/3`-way Crossroads + seam tapers, `Grasslands → Forest → Randomized` curve, Camp pity floor, Weird Event Deck).
-  - `prefabs.ts` & `authored-stamps.ts` — footprint-guarded camps/colonies and `?editor` area/chunk stamps.
-- `game/experiment/world.ts` — Babylon WebGL 2 engine, 45° ortho camera, integer scale stepper (`360×675`), `3 × 1280×2048` `DynamicTexture` ring (`128`-row/frame 16-slice `texSubImage2D` + `380`-prop/frame mount, silent `Z`-rebase; `?editor` keeps `640×3648`), `2048×2048` ground-only sun shadows, campfire manager, Z-band buckets, `(chunkId, localNodeIdx)` harvest & 3D tree topple, Scenery Atlas + `SpriteBatch`es, `24%` tree fade, contour casters & `editable` hooks.
+  - `director.ts` — per-Bot `1280×2048` `ChunkPlan` generator (`C1` meandering road, `2/3`-way Crossroads + seam tapers, `Grasslands → Meadow/Woodland/Forest →` seeded 2-chunk shuffle-bag macro-pockets across `desert`/`snow`/`undead`/`forest`/`woodland` + Dev `biomeOverride`, Camp pity floor, Weird Event Deck).
+  - `prefabs.ts` & `authored-stamps.ts` — footprint-guarded camps/colonies, multi-biome flora/ore/pickaxe-rock stamping (`temperate`/`desert`/`snow`/`undead`), and `?editor` area/chunk stamps.
+- `game/experiment/world.ts` — Babylon WebGL 2 engine, 45° ortho camera, integer scale stepper (`360×675`), `3 × 1280×2048` `DynamicTexture` ring (`128`-row/frame 16-slice `texSubImage2D` + `380`-prop/frame mount, silent `Z`-rebase; `?editor` keeps `640×3648`), `2048×2048` ground-only sun shadows, campfire manager, Z-band buckets, contour casters & `editable` hooks:
+  - `(chunkId, localNodeIdx)` harvest (`pickaxe`, `ore_vein` → `swapVeinToRubble`, 3D tree topple), `24%` tree fade, and **Dual-Atlas Biome Streamer (`SceneryAtlas ≤ 2` LRU `Current` + `Incoming` with full `.dispose()`, honoring `noAmbient: true`)**.
 - `game/experiment/ground.ts` — time-sliced `1280×2048` 2D world-UV ground painter (`paintChunkSlice`) + dynamic `road(row)` / `pathRadius(row)` (`640×3648` `paint` for `?editor`):
-  - Cached `64×64` `Uint32Array` grass/dirt tiles (`21940b27`), sun-dappled meadow tones, forest soil flecks, FBM eroded shoulders, wagon ruts & grass islands, dappled camp clearings, S-curved turnouts, and 360° pixel-art grass-blade overhang.
+  - Cached `64×64` `Uint32Array` tiles across `temperate`, `desert` (`tile-desert-{sand,road}`), `snow` (`tile-snow-{ground,road}`), and `undead` (`tile-undead-soil`), **`768px` FBM+dither biome border crossfades** (`prevBiome → biome`), sun-dappled meadow/biome glazes, FBM eroded shoulders, wagon ruts, dappled camp clearings, S-curved turnouts, and 360° pixel-art grass-blade overhang.
 
 ### State, Stats, Bag & MMO Data Registries
 - `game/experiment/state.ts` — `RunState`, `Actor` (shared `actorStats`, runtime `stun`/`slow`/`dot` timers, `specialCast`, `mutation`, `isTreasureMob`), `ParryQteState` (`1.05s` `COUNTER!` window, `6.5s` horde CD), `BUFF_DEFS` (`haste`, `pwr`, `invuln`, `food_regen`, `well_fed`), `3.0s` eating channel, `O(1)` `getLiveHeroStats` cache, and reset helpers.
 - `game/experiment/stats.ts` — shared 4-stat parent/child engine (`computeActorStats`/`computeHeroStats`, `+3 SP/lvl`) with all 8 expanded children (`CCchance`, `PierceCount`, `CCduration`, `EfctChance`, `CCbreak`, `CastSpeed`, `EfctDuration`, `AbilityRegen`) and melee-weapon-gated `ParryChance`.
 - `game/experiment/bag.ts` — slot-based `Bag` (`BagSlot` `{ uid, id, qty, meta? }`, `DEFAULT_BAG_CAPACITY = 200`), external FIFO `ContainerParcel` queues (`addContainer`, `dequeueParcel`), `addOrSpill` overflow handling, UID-safe mutations (`removeByUid`, `replaceByUid`), and `O(1)` version-cached `snapshot()` for HUD/bow queries.
 - `game/experiment/data/{loot,items,creatures,progression,strings}.ts` *(re-exported via `equipment.ts`)* — pure zero-Babylon MMO registries:
-  - `loot.ts`: `CHESTS`, `LOOT`, arrows, cooked food tiers, consumables (`Gold Shots`, `Lard`, `Improvised Lantern`).
-  - `items.ts`: `ITEMS`, 24 Cloth pieces, 7 melee weapon lines (`0★–3★`), bows, combine chains, Trader shop.
-  - `creatures.ts`: `CREATURES` (base + 18 V3 variants), `ENCOUNTER_SLOTS`, `BIOME_SPAWN_POOLS`.
-  - `progression.ts`: `EPB` encounter curve, Virtual Shopper, `1★–3★` Beast Mutations & Golden Lucky Mobs.
+  - `loot.ts`: `CHESTS`, `LOOT` (incl. `loot-iron-ore`, `loot-gold-ore`), arrows, cooked food tiers, consumables (`Gold Shots`, `Lard`, `Improvised Lantern`).
+  - `items.ts`: `ITEMS`, `72` worn armor pieces (`24` Cloth + `24` Leather + `24` Metal), `7` melee weapon lines (`0★–3★`), bows, no-star tools (`weapon-hatchet`, `weapon-pickaxe`), combine chains, Trader shop.
+  - `creatures.ts`: `CREATURES` (base + standalone `skeleton` + 18 V3 variants), `ENCOUNTER_SLOTS`, `BIOME_SPAWN_POOLS`.
+  - `progression.ts`: `EPB` encounter curve, `Cloth → Leather → Metal` Virtual Shopper, `1★–3★` Beast Mutations & Golden Lucky Mobs.
   - `strings.ts`: `STRINGS` & `GOBLIN_QUIPS`.
 
 ### Rendering, Combat, Spawning & Camp Systems
@@ -36,22 +38,23 @@ Keep this file comfortably under `32 KB` / `500 lines` with crisp, scannable bul
   - `spawner.ts` — `BUCKET_Z = 512` `EPB` chunk spawner (`SharedMobBatch`, `HumanoidSquadBatch`, `GoldenMobPlugin`, per-piece `EnchantArmorPlugin`, `AbyssalVortexPlugin` on Chaos Gem drops, `ItemDrop.meta` preservation, Overrun Boss Camps, coin ambushes, sieged/recycled Trader, south eviction & `Z`-rebase, `40` sun shadows, `HpBarBatch` + overhead nameplates, `ContainerBatch` + white `LootAuraBatch`).
   - `combat.ts` — `Dodge → Parry (COUNTER QTE) → Block`, CC/DoTs, NPC brawls, bow stop-to-shoot/kiting, and `0.6s`-telegraphed NPC weapon specials.
   - `camp.ts` — dynamic per-food cooking gauge, fire lighting, Lantern lighting/fuel, and camp coordinator.
-- `game/experiment/{crafting,woodcutting,prayer}.ts` — data-driven camp `RECIPES` table + `#craft-pop` workbench timing mini-game (`crafting.ts`), `#chop-pop` rhythmic "Slash-the-Notch" tree woodcutting mini-game (`woodcutting.ts`), and `#pray-pop` `6.0s` holy-sign altar prayer mini-game (`prayer.ts`).
+- `game/experiment/{crafting,woodcutting,mining,prayer}.ts` — data-driven camp `RECIPES` table + `#craft-pop` workbench timing mini-game (`crafting.ts`), `#chop-pop` rhythmic "Slash-the-Notch" tree woodcutting mini-game (`woodcutting.ts`), `#mine-pop` "Peck-the-Vein" fracture-seam ore mining mini-game (`mining.ts`), and `#pray-pop` `6.0s` holy-sign altar prayer mini-game (`prayer.ts`).
 
 ### UI, VFX, Atmosphere, Audio & Tooling
 - `game/experiment/inventory.ts` — left-docked `70%` black portrait inventory: camp paperdoll (`2×64` Bot preview + `2×2` stats) vs run Bag-only, 4 tabs (`All`/`Armor`/`Weapons`/`Misc`), `200`-slot `5`-col grid with 30Hz visible-row `<canvas>` VFX (combine/chest/enchant sparkles + Abyssal Vortex Chaos Gem ring).
   - Supports UID-bound drag, hold-to-inspect cards, Chaos Gem Enchant Modal (`+1..+3`), spinning chests, Sell Area, `Mark Sell` (enchant-protected), and pull-up `3×2` Shop drawer.
 - `game/experiment/{hud,vfx}.ts`:
-  - `hud.ts` — `#top-left` `Distance · Biome`, `#crossroads-ui` signpost (`xr-skull.png`), `#location-reveal` Dark Souls banner, `#dev-seed`, buff/debuff chips, `#parry-qte-btn`, vertical right-docked SP picker, `#stats-sheet`, borderless toasts, `syncSmartUI`, Dev Horde Stress Test & `FPS · M · P`.
+  - `hud.ts` — `#top-left` `Distance · Biome`, `#crossroads-ui` signpost (`xr-skull.png`), `#location-reveal` Dark Souls banner, `#dev-seed`, Dev-only `#dev-biome` switcher, buff/debuff chips, `#parry-qte-btn`, vertical right-docked SP picker, `#stats-sheet`, borderless toasts, `syncSmartUI`, Dev Horde Stress Test & `FPS · M · P`.
   - `vfx.ts` — `192×64` `≤ 24` merged 3D damage texts + static word cache, pooled `0.6s` red telegraphs, crowd-scaled particles, flashes, swooshes, distinct Diablo-2-style 3D shrine blessing VFX (`triggerShrineBlessingVfx` / `triggerShrineSignVfx`), 3D volumetric cylinder level-up pillars (+ `4.5s` fast-level single-quad fallback) & `rebaseZ`.
-- `game/experiment/fire.ts` — continuous `10m` `Day/Dusk/Night/Dawn` sun/sky cycle (half-opacity Dusk/Dawn shadows + weather overcast/lightning modulation), 1 always-enabled shared campfire `PointLight` (`128×128` cube shadows at dusk/night/dawn, `refreshRate = 4`), Improvised Lantern glow, per-fire particles, dry-night fireflies, and unlit emission-masked fire shading.
-- `game/experiment/weather.ts` — `WorldFog3DPlugin` (Babylon 9 `MaterialPluginBase` for height-stratified, drifting, campfire/VFX-carved 3D fog + cloudy/rainy blue-white daytime mist), 10 depth-tested 3D mist banks, and 5-state weather (`Clear`/`Cloudy`/`Drizzle`/`Rain`/`Storm` + `Auto`) with 1-draw-call `RainBatch`, 1-draw-call `RainSplashBatch`, and storm lightning/thunder.
-- `game/experiment/audio.ts` — Web Audio engine: round-robin `SfxPool` (swings/hits, bows, unarmed, 5 beast families, 3-variant SFW `human_death`, `wood_chop`/`tree_fall`, `shrine_{ward,fortune,zeal}` + `prayer_sign`, footsteps, chests, `eat_bite`, `reveal_*`), `≤ 3 voices / 45ms` limiter (`5ms` duck), `-36%` combat mix, fire crackle, Goblin quips, ambience, thunder, travel & branch music, `15%` pause duck & teardown.
+- `game/experiment/fire.ts` — continuous `14m` (`8m Day / 1m Dusk / 4m Night / 1m Dawn`) sun/sky cycle (half-opacity Dusk/Dawn shadows + weather overcast/lightning modulation), 1 always-enabled shared campfire `PointLight` (`128×128` cube shadows at dusk/night/dawn, `refreshRate = 4`), Improvised Lantern glow, per-fire particles, dry-night fireflies, and unlit emission-masked fire shading (`activeFires` excludes hero Lantern so `uWFogFire` always carves campfires).
+- `game/experiment/weather.ts` — `WorldFog3DPlugin` (Babylon 9 `MaterialPluginBase` for height-stratified, drifting, campfire/Lantern/VFX-carved 3D fog + daytime mist), 10 depth-tested 3D mist banks, 5-state weather (`Clear`..`Storm` + `Auto`), `RainBatch`, `RainSplashBatch`, and storm lightning/thunder:
+  - Smooth **Biome Weather Modes:** `Desert` (windblown golden sand/dust & heat haze), `Snow` (continuous 3D snowflakes & cold mist), and `Undead` (low green/violet crypt fog carved by campfires & `2×` Lantern).
+- `game/experiment/audio.ts` — Web Audio engine: round-robin `SfxPool` (swings/hits, bows, unarmed, 5 beast families, `9` Skeleton bone cues, 3-variant SFW `human_death`, `wood_chop`/`tree_fall`, `mine_pick`/`vein_shatter`, `shrine_{ward,fortune,zeal}` + `prayer_sign`, footsteps, chests, `eat_bite`, `reveal_*`), `≤ 3 voices / 45ms` limiter (`5ms` duck), `-36%` combat mix, fire crackle, Goblin quips, ambience, thunder, travel & branch music, `15%` pause duck & teardown.
 - `game/experiment/editor.ts` & `game/vite.config.mjs` — dev-only `?editor` map/shadow editor (excluded from prod builds), local-only `/__editor/{files,save}` endpoints with SHA-256 conflict guard & `.botrun-editor/placement-backups/`, and branch-gated `__BOTRUN_DEV_SANDBOX__` (`false` on `main` / `GITHUB_REF_NAME=main` → `Play` mode & no `Test Dummy`; `true` on Great Plan branches).
 - `game/experiment/{placements,footprints,library,shadows}.json` & `game/woodland.json` — map placements, sprite metadata, and shadow caster overrides.
 - `game/public/`:
-  - `equipment/` (`24` packed `2592×768` Cloth sheets aligned to `game/human-combat.png`, packed via `tools/pack-equipment.ps1`) + `equipment/icons/` (`32×32` icons).
-  - `mobs/` (packed 8-row sheets for base mobs + 18 V3 variants, packed via `tools/pack-mobs.ps1`).
+  - `equipment/` (`72` packed `2592×768` sheets: `24` Cloth + `24` Leather + `24` Metal aligned to `game/human-combat.png`, packed via `tools/pack-equipment.ps1`) + `equipment/icons/` (`32×32` icons).
+  - `mobs/` (packed 8-row sheets for base mobs, standalone `skeleton.png` `20×8`, and 18 V3 variants, packed via `tools/pack-mobs.ps1`).
   - `craft/` (`workbench.png`, `arrow-long-0..3.png`), `hud/`, `audio/`, `loading/`, and `meadow/woodland/` (finalized PixelLab objects).
 - `tools/` — `build-asset-library.mjs` + `asset-library.html` (`postbuild` → `dist/library/index.html`), `pack-equipment.ps1`, `pack-mobs.ps1`, PixelLab sync/verify scripts, and `pixellab-mcp-bridge.mjs` (token in gitignored `.botrun-editor/pixellab.dpapi`).
 
@@ -62,11 +65,12 @@ Keep this file comfortably under `32 KB` / `500 lines` with crisp, scannable bul
 - **Coordinates, `2×`-wide 3-chunk ring & 45° ortho projection:**
   - Gameplay streams 3 reusable `1280×2048` chunks (`PLAY_ROAD_CENTER_X = 640`, road radius unchanged `~28–34px`, `PLAY_ORIGIN_ROW = 3648` heading north; `?editor` loads 1 `640×3648` chunk).
   - `slope = Math.SQRT1_2`; `depth(row) = (zOriginRow - row) / slope` and `rowFromZ(z) = zOriginRow - z * slope` (rebased by multiples of `BUCKET_Z = 512` at `hero.z >= 20,000`); upright cards scale `y` by `1 / slope` to render `1:1`.
-- **Integer-scale pixel-stable camera:**
-  - `stepResolution` steps integer physical-px-per-art-px `scale` from `~480`-height baseline down to `ceil(physW / 640)` (never widens past `640px`, zero fractional scaling; defaults closest to `360×675`).
-  - WebGL renders `1:1` art px (`pixelsPerUnit = 1`) on phone/desktop with sub-art-pixel pan via CSS `translate3d` when `scale > 1`. `followCamera` snaps ortho edges to framebuffer pixels; `trackSun` snaps shadow texels in light space.
+- **Integer-scale pixel-stable camera & Dev creature scaler:**
+  - `stepResolution` steps integer physical-px-per-art-px `scale` from `~480`-height baseline down to `ceil(physW / 640)` (defaults closest to `360×675`); Dev `stepDevZoom` steps `1px` across `ceil(physW / activeChunkWidth)..floor(physH / 96)`.
+  - WebGL renders `1:1` art px (`pixelsPerUnit = 1`) with CSS `translate3d` sub-pixel pan when `creatureTexelPx === scale`; when Dev `stepCreatureScale` picks a distinct integer `K` physical px/texel (`All` or `Mobs`), WebGL renders at `pixelsPerUnit = scale` and `spawner.ts` snaps actor quads & weapon cards to `1 / pixelsPerUnit` so ground stays `scale×scale` and creatures render `K×K` with zero pixel jumble.
+  - `followCamera` snaps ortho edges to framebuffer pixels; `trackSun` snaps shadow texels in light space.
 - **Matte materials & upward normals:**
-  - Ground, scenery, faded trees, actors, and fire cards use matte `StandardMaterial` (`specularColor = Black`, never `PBRMaterial`).
+  - Ground, scenery, faded trees, actors, and fire cards use matte `StandardMaterial` (`specularColor = Black`, never `PBRMaterial`); campfires (`roaring`/`embers`/`cold`) stay out of `SceneryAtlas` and burning `fireMaterials` omit `WorldFog3DPlugin` so lit flames never dim in fog.
   - Upright cards set upward `(0, 1, 0)` normals for uniform lighting across Day/Dusk/Night/Dawn and around campfires (diagonal fallen logs tilt `flat = 0.90` and tents `flat = 0.24` into depth with matching normals). Actors and fire cards set `disableLighting = true`.
 - **Ground-only crisp shadows:**
   - **Only flat ground chunks receive shadows** (`receiveShadows = false` on upright cards, trees, props, and actors — eliminates self-shadowing/flicker).

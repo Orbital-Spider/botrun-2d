@@ -1,6 +1,14 @@
 # Botrun 2D — Inventory, Trader & Gameplay HUD
 
-Read this file when working on `game/experiment/inventory.ts`, `game/experiment/hud.ts`, `game/index.html` UI layout, tooltips, toasts, the Goblin Trader shop/sell flow, or lower-HUD action slots.
+Read this file when working on the Seamless In-World Main Menu, `game/experiment/inventory.ts`, `game/experiment/hud.ts`, `game/index.html` UI layout, tooltips, toasts, the Goblin Trader shop/sell flow, or lower-HUD action slots.
+
+---
+
+## Seamless In-World Main Menu (`Slice 9`)
+
+- **Live 3D world backdrop (zero double-load):** Cold app boot runs `#loading-screen` once while mounting the real 3D world — either the **saved Bot** standing alive at their active road/camp stretch (wearing full gear, enchants, and 3D weapons) or a **fresh boxer-clad Bot** in the quiet Starter Haven launch clearing, with live trees, weather, and campfire lighting behind minimal pixel-art title/menu controls while gameplay HUD stays tucked away.
+- **Zero-loading-screen run transition:** Tapping **`Continue Run`** (showing `Lv. N · Distance · Biome` when a valid Auto-Save exists) or **`Run` / `New Bot`** (with overwrite confirm if a live Bot exists) **never shows a loading screen or reloads the scene** — menu UI fades/glides out (`~0.4s`), the camera eases smoothly into follow framing, `#top-left` & `#hud-lower` slide in, and the Bot immediately turns north and jogs right onto the road.
+- **Pre-run utility:** Compact `Inventory` peek and `Settings` (`Audio`, `Fog`, `Weather`, `Res`, `Full screen`, plus `Mode` on Great Plan Dev branches) sit cleanly on the menu without blocking the live Bot view.
 
 ---
 
@@ -54,7 +62,7 @@ Read this file when working on `game/experiment/inventory.ts`, `game/experiment/
 - **Long-pressing** any active buff **or any lower-HUD skill/feature** (`Gold Shots`, `Food`, `Drink`, `Golden Potion`, `W1`, `W2`, `Divine Rescue`, `Grace`, `Gold`, `Level` — even while locked/disabled, without triggering clicks) opens a structured, color-coded MMO tooltip: header/status badge → stat/cost/CD/range chips → effect → footer.
 
 ### Upper-Right Stack
-- `MENU`: `Mode: Play/Dev`, `Load All Test Gear (+0..+3)` / `Horde Test` / `Bullet Wave (600)` (Dev), `Loot: Both/Swipe/Tap`, `SP Picker: Right/Left`, integer-scale `Res W×H`, `Full screen`, `Time`, `Fog`, `Weather`, `Audio`.
+- `MENU`: `Mode: Play/Dev`, Dev tools (`Seed`, `Biome`, granular integer `Zoom [−/+]`, `Creatures [−/+]` with `All`/`Mobs` scope + pinnable top tuner, `Load All Test Gear`, `Horde Test`, `Bullet Wave (600)`), `Loot: Both/Swipe/Tap`, `SP Picker: Right/Left`, integer-scale `Res W×H`, `Full screen`, `Time`, `Fog`, `Weather`, `Audio`.
 - `SOUND / MUTED` toggle.
 - `PAUSE / PLAY` (`P`, ducks audio to `15%`).
 
