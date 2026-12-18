@@ -83,6 +83,11 @@ export const STRINGS = {
     chopMiss: "Missed beat — -1 chop bar!",
     chopEarly: "Lifted early — hold at end! (-1 bar)",
     chopTimeout: "Too slow — -1 chop bar!",
+    minePrompt: "Tap glowing seam at peak shine! (Crit +2 · Bounce -1)",
+    mineCrit: "CRIT CRACK! +2",
+    mineChip: "CHIP +1",
+    mineBounce: "BOUNCE! -1",
+    mineCold: "COLD SEAM! -1",
   },
   run: {
     newBot: "New Run",

@@ -94,9 +94,11 @@ import {
   cast,
   depth,
   fires,
+  getCreatureScaleInfo,
   height,
   isEditorMode,
   lightCampfire,
+  pixelsPerUnit,
   rowFromZ,
   scene,
   setCampfireCold,
@@ -1493,6 +1495,8 @@ export function createActorFactory(
     let sunShadowCasters = 0;
     let contactShadows = 0;
     let hpBars = 0;
+    const cScale = getCreatureScaleInfo();
+    const devCScaleActive = cScale.creatureTexelPx !== cScale.worldTexelPx;
 
     for (let i = 0; i < n; i++) {
       const a = bufActors[i];
@@ -1506,16 +1510,38 @@ export function createActorFactory(
 
       const tie01 = (a.uid * 0.6180339) % 1;
       const zTie = z + tie01 * 0.04;
-      const vScale = a.visualScale ?? 1;
+      const applyCScale = devCScaleActive && (cScale.scope === "all" || a.kind !== "human");
+      const baseVScale = a.visualScale ?? 1;
+      // Quantize scaled actors to exact integer physical pixels per sprite texel so pixels never jumble.
+      const vScale = applyCScale
+        ? Math.max(1, Math.round(baseVScale * cScale.creatureTexelPx)) / cScale.worldTexelPx
+        : baseVScale;
       const halfW = spec.cardSize * 0.5 * vScale;
       const halfH = halfW * Math.SQRT2;
       const extraLift =
         (a.action === "death" ? (spec.deathLiftY ?? 0) : a.action === "attack2" ? (spec.atk2LiftY ?? 0) : 0) * vScale;
       const centerY = y + spec.footY * vScale + extraLift;
-      const x0 = x - halfW;
-      const x1 = x + halfW;
-      const y0 = centerY - halfH;
-      const y1 = centerY + halfH;
+      let x0 = x - halfW;
+      let x1 = x + halfW;
+      let y0 = centerY - halfH;
+      let y1 = centerY + halfH;
+      let wepX = x;
+      let wepY = y;
+      if (applyCScale && pixelsPerUnit > 0) {
+        const ppu = pixelsPerUnit;
+        const snappedX0 = Math.round(x0 * ppu) / ppu;
+        const dxSnap = snappedX0 - x0;
+        x0 = snappedX0;
+        x1 = snappedX0 + halfW * 2;
+        const rawScrBot = (y0 + zTie) * Math.SQRT1_2;
+        const snappedScrBot = Math.round(rawScrBot * ppu) / ppu;
+        const newY0 = snappedScrBot * Math.SQRT2 - zTie;
+        const dySnap = newY0 - y0;
+        y0 = newY0;
+        y1 = newY0 + halfH * 2;
+        wepX = x + dxSnap;
+        wepY = y + dySnap;
+      }
 
       const invCols = 1 / spec.cols;
       const u0 = col * invCols;
@@ -1625,8 +1651,8 @@ export function createActorFactory(
           safeRow,
           col,
           t,
-          x,
-          y,
+          x: wepX,
+          y: wepY,
           zTie,
           vScale,
           extraLift,
@@ -2378,12 +2404,13 @@ export function createSpawnerSystem(
 
   function pickStressMobKind(): MobKind {
     const r = Math.random();
-    if (r < 0.38) return "human";
-    if (r < 0.52) return "wolf";
-    if (r < 0.64) return "slime";
-    if (r < 0.75) return "spider";
-    if (r < 0.85) return "boar";
-    if (r < 0.92) return "shroom";
+    if (r < 0.32) return "human";
+    if (r < 0.46) return "skeleton";
+    if (r < 0.58) return "wolf";
+    if (r < 0.68) return "slime";
+    if (r < 0.78) return "spider";
+    if (r < 0.87) return "boar";
+    if (r < 0.93) return "shroom";
     if (r < 0.97) return "chicken";
     return "bear";
   }
@@ -3956,14 +3983,16 @@ export function createSpawnerSystem(
       };
     }
     const targetGearStar = Math.min(3, Math.max(0, star + (rng.chance(0.28 * plan.rareMult) ? 1 : 0)));
-    const gearPool = Object.keys(ITEMS).filter(id => ITEMS[id]?.star === targetGearStar);
+    const gearPool = Object.keys(ITEMS).filter(id => !ITEMS[id]?.noStar && ITEMS[id]?.star === targetGearStar);
     if (gearPool.length > 0) {
       items.push(rng.pick(gearPool));
     }
-    if (star >= 2 && rng.chance(0.55)) {
-      items.push("loot-bronze");
+    if (star >= 3 && rng.chance(0.5)) {
+      items.push("loot-gold-ore");
+    } else if (star >= 2 && rng.chance(0.55)) {
+      items.push(rng.chance(0.6) ? "loot-bronze" : "loot-iron-ore");
     } else {
-      items.push(rng.pick(["loot-metal-scraps", "loot-leather-scraps", "loot-stone", "loot-wood-scraps"] as const));
+      items.push(rng.pick(["loot-iron-ore", "loot-metal-scraps", "loot-leather-scraps", "loot-stone", "loot-wood-scraps"] as const));
     }
     if (rng.chance(0.45)) {
       items.push(rng.pick(["ammo-arrow-1", "ammo-arrow-2", "loot-cow-milk"] as const));

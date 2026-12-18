@@ -1,6 +1,6 @@
 # Botrun 2D — Camp, Fire, Cooking, Crafting & Gathering
 
-Read this file when working on camp rest, fire lighting, the Improvised Lantern, cooking, food eating/buffs, the camp crafting workbench, single-tap world gathering, or the tree woodcutting minigame. For recipe ingredients, food tiers, and loot items, see [ITEMS_AND_CREATURES.md](ITEMS_AND_CREATURES.md).
+Read this file when working on camp rest, fire lighting, the Improvised Lantern, cooking, food eating/buffs, the camp crafting workbench, single-tap world gathering, tree woodcutting, or Stardew Valley-style fishing (`0★–3★` Fishing Rods). For recipe ingredients, food tiers, and loot items, see [ITEMS_AND_CREATURES.md](ITEMS_AND_CREATURES.md).
 
 ---
 
@@ -96,5 +96,23 @@ Read this file when working on camp rest, fire lighting, the Improvised Lantern,
   - Uses `2×`-thick target cut-lines (`30px` corridor, `5.2px` centerline, `±3°` angle variation) and a `1.65s` rhythmic beat gauge: **quick swipe → `0.36s` hold at the end ring**.
   - Repeats strikes on one side and switches sides at most **`1 / 2 / 3` times** (`8 / 12 / 18`-bar trees).
   - Feedback: **Green** (`+2` clean), **White** (`+1` half-good), **Red** (`-1` chop bar Miss penalty) with recorded `wood_chop` (`3` variants) axe-into-timber SFX + `tree_fall` (`2` variants) timber-crash SFX → 3D tree topple + `34×34` loot chips (`Firewood` + `Wood Scraps`, Axe bonus yield).
-- **Ore Veins `[Slice 8]`:** Large outcrops/veins will open the **"Peck-the-Vein"** mining minigame (`mining.ts`) for Iron, Bronze, and rare ores.
+- **Pickaxe-Gated Ore Mining ("Peck-the-Vein" Fracture Seams, `#mine-pop`, `mining.ts`):**
+  - Ore outcrops (**Iron** `6` pips / `1.12s`, **Bronze** `9` pips / `1.00s`, **Gold-Quartz** `12` pips / `0.88s`) spawn pickaxe gather pop-ups **only when owning `Miner's Pickaxe` (`weapon-pickaxe`)** (equipped or in Bag).
+  - **Ore Rock w/ Embedded Pickaxe** (`prop-pickaxe-rock`, rare roadside/camp prop) spawns a prioritized single-tap pop-up to pull the **Miner's Pickaxe** (also sold in Goblin Trader `MISC`) — a **no-star** improvised `1H` utility tool (`+2 PWR`, `Crushing Blow`) unlocking Ore Mining at baseline yield while owning/equipping a `0★–3★` combat `Hammer` grants `+1/+2` bonus ore yield.
+  - Tapping walks the Bot to the vein and opens `#mine-pop` (`296×126` crisp pixel canvas): a `4`-node spreading fracture seam pulses across the rock; tap the lit weak-spot at **peak glint** for **`+2` Crit** (`+1` Chip off-peak; cold seam or dead rock gives `-1` Bounce) with `mine_pick` SFX.
+  - Filling all pips shatters the vein (`vein_shatter` SFX), permanently swaps it to depleted rubble (`prop-vein-rubble-{a,b,c}`), and drops `34×34` loot chips (`Raw Iron Ore`, `Bronze`, or `Raw Gold Ore`, plus Luck-scaled `Chaos Gem` odds on Gold-Quartz). Combat interruption closes cleanly.
+  - *Planned refinement (`[Deferred]`):* Keep Fracture-Seam tapping as-is for now; later rework `#mine-pop` into a rhythmic **tap-and-hold** pickaxe cadence (hit → brief pause → hit, similar in feel to `#chop-pop` woodcutting).
 - **Undead Forest Grave Robbing (`#grave-pop`):** Intact graves in graveyard mini-locations spawn a gather pop-up rolling buried treasure and/or `1–3` ambush Undead (full rules in [BIOMES_AND_BOSSES.md](BIOMES_AND_BOSSES.md)).
+
+---
+
+## Stardew Valley-Style Fishing & `0★–3★` Fishing Rods (`Slice 11`, `fishing.ts`)
+
+- **Pond & river fishing spots:** Out of combat, owning any **Fishing Rod** (`0★–3★`, equipped or in Bag — matching Axe/Woodcutting ergonomics) spawns prioritized bobber gather pop-ups over splashing ripple spots `(chunkId, localNodeIdx)` along ponds, docks, and riverbanks.
+- **`0★–3★` Fishing Rod star ladder:** `3`-of-a-kind combinable (`0★ Improvised Willow Rod` → `1★ Ashwood Angler Rod` → `2★ Brass-Reel River Rod` → `3★ Masterwork Bronze Rod`; starter `0★` discoverable at pond docks/tackle props, craftable at Camp Workbench, or sold by Trader; `+1..+3` enchantable & rendered via `weapon-cards.ts` during cast/reel). Higher stars widen the green Catch Bar, calm erratic fish darting, speed up reel fill, and boost rare fish & sunken treasure odds.
+- **Stardew Valley vertical reel bar (`#fish-pop`):**
+  - Cast line into water (`splash` SFX + bobber) → brief wait → **`!` bite cue** + tug SFX opens the vertical reel column.
+  - **Hold** touch/mouse/`Space` to accelerate the green **Catch Bar** upward; **release** to let gravity pull it down (with damped top/bottom bounce).
+  - Keep the swimming **Fish icon** (distinct AI movement profiles by species/biome: calm drifter, sinker, floater, darter, apex erratic) inside the Catch Bar to fill the right-side Catch Gauge to `100%` before it drains to `0%`.
+  - **Sunken Treasure Chest bonus:** Occasionally spawns a treasure chest icon inside the column; holding the Catch Bar over it fills its mini-gauge and grants bonus sunken loot (`0★–3★` Chest, `Chaos Gem`, coins, or gear) when the fish is landed.
+- **Campfire cooking synergy:** Caught biome fish (e.g. Meadow Trout, Pond Carp, Golden Eels, Sakura Koi, Crypt Blindfish) cook on lit Campfires (`camp.ts` dynamic heat gauge → `3.0s` `Food Regen` + `3★` `Well Fed` / fish buff profiles).

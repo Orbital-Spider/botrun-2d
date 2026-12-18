@@ -80,6 +80,7 @@ export const SPECIES_BASE_COST: Record<MobKind, number> = {
   blackfang_wolf: 14,
   ash_warhound: 17,
   human: 11,
+  skeleton: 10,
   bear: 28,
   silverback_grizzly: 36,
   scarred_war_bear: 46,
@@ -116,6 +117,7 @@ const SPECIES_SP_WEIGHTS: Record<MobKind, Readonly<Record<CoreStatKey, number>>>
   silverback_grizzly: { power: 0.44, speed: 0.16, energy: 0.32, luck: 0.08 },
   scarred_war_bear: { power: 0.48, speed: 0.16, energy: 0.3, luck: 0.06 },
   human: { power: 0.32, speed: 0.26, energy: 0.28, luck: 0.14 },
+  skeleton: { power: 0.38, speed: 0.32, energy: 0.2, luck: 0.1 },
   goblin_trader: { power: 0.1, speed: 0.2, energy: 0.3, luck: 0.4 },
   trader_mule: { power: 0.1, speed: 0.2, energy: 0.6, luck: 0.1 },
 };
@@ -152,6 +154,7 @@ export const SPECIES_NATURAL_LEVEL: Record<MobKind, readonly [number, number]> =
   silverback_grizzly: [11, 13],
   scarred_war_bear: [13, 16],
   human: [1, 12],
+  skeleton: [4, 9],
   goblin_trader: [1, 1],
   trader_mule: [1, 1],
 };
@@ -186,6 +189,7 @@ const SPECIES_MAX_PACK: Record<MobKind, number> = {
   silverback_grizzly: 2,
   scarred_war_bear: 1,
   human: 6,
+  skeleton: 6,
   goblin_trader: 1,
   trader_mule: 1,
 };
@@ -394,23 +398,46 @@ export function shopHumanoidEquipment(
     }
   }
 
-  // 2) Buy Cloth armor pieces & combine/upgrade stars with remaining virtual Gold
-  const clothPrices: readonly [number, number, number, number] = [6, 14, 28, 52];
+  // 2) Buy armor pieces (Cloth -> Leather -> Metal as Bandit virtual Gold budget scales north)
   const slotOrder = [...CLOTH_SPECS].sort(() => Math.random() - 0.5);
+  const startArmorGold = gold;
+  const preferMetal = startArmorGold >= 135 && (opts?.isLeader || Math.random() < 0.55);
+  const preferLeather = !preferMetal && startArmorGold >= 55 && Math.random() < 0.78;
   for (const spec of slotOrder) {
-    if (gold < clothPrices[0]) break;
-    equipped[spec.slot] = `cloth-${spec.key}-0`;
-    gold -= clothPrices[0];
+    let buyGrade: "cloth" | "leather" | "metal" | null = null;
+    if (preferMetal && gold >= 26 && Math.random() < 0.72) buyGrade = "metal";
+    else if ((preferLeather || preferMetal) && gold >= 14 && Math.random() < 0.75) buyGrade = "leather";
+    else if (gold >= 6) buyGrade = "cloth";
+    if (!buyGrade) break;
+    const id = `${buyGrade}-${spec.key}-0`;
+    const cost = ITEMS[id]?.price ?? 6;
+    if (gold < cost) break;
+    equipped[spec.slot] = id;
+    gold -= cost;
   }
 
-  // 3) Virtual 3-of-a-kind star upgrade pass (`0★ -> 1★ -> 2★ -> 3★`)
+  // 3) Virtual 3-of-a-kind star upgrade pass (`0★ -> 1★ -> 2★ -> 3★`) + surplus Cloth -> Leather/Metal promotion
   for (let pass = 0; pass < 8 && gold >= 8; pass++) {
     let upgraded = false;
     for (const spec of slotOrder) {
       const curId = equipped[spec.slot];
       if (!curId) continue;
       const curItem = ITEMS[curId];
-      if (!curItem || curItem.star >= 3 || !curItem.nextId) continue;
+      if (!curItem) continue;
+      // Rich Bandits can promote a 0★ Cloth slot into 0★ Leather or Metal before starring up
+      if (curItem.grade === "cloth" && curItem.star === 0 && startArmorGold >= 75 && gold >= 10) {
+        const promoGrade: "leather" | "metal" = startArmorGold >= 150 && gold >= 22 && Math.random() < 0.45 ? "metal" : "leather";
+        const promoId = `${promoGrade}-${spec.key}-0`;
+        const promoItem = ITEMS[promoId];
+        const promoCost = promoItem ? Math.max(8, promoItem.price - curItem.price) : 999;
+        if (promoItem && gold >= promoCost) {
+          equipped[spec.slot] = promoId;
+          gold -= promoCost;
+          upgraded = true;
+          continue;
+        }
+      }
+      if (curItem.star >= 3 || !curItem.nextId) continue;
       const nextItem = ITEMS[curItem.nextId];
       const stepCost = Math.max(6, Math.round((nextItem.price - curItem.price) * (1 - luckBonus * 0.35)));
       if (gold >= stepCost) {
@@ -454,6 +481,7 @@ const MUTATION_ALLOWED_BY_KIND: Record<MobKind, readonly BeastMutationKind[]> = 
   silverback_grizzly: ["alpha", "hardened", "rabid"],
   scarred_war_bear: ["alpha", "hardened", "rabid"],
   human: [],
+  skeleton: ["hardened", "rabid", "alpha"],
   goblin_trader: [],
   trader_mule: [],
 };

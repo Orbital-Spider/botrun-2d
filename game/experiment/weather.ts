@@ -539,6 +539,9 @@ export function createWeatherSystem(
 
   let lastCamX = 640;
   let lastCamZ = 380;
+  let desertFactor = 0;
+  let snowFactor = 0;
+  let undeadFactor = 0;
 
   function update(params: {
     dt: number;
@@ -555,8 +558,32 @@ export function createWeatherSystem(
     fogScale: number; // 0 = Off, 0.55 = Low, 1.0 = Mid, 1.35 = High
     nearestFire: { x: number; z: number; range: number; embers: boolean } | null;
     brightFlash: { x: number; z: number; radius: number; strength: number } | null;
+    biome?: string;
+    lanternRadius?: number;
   }): WeatherState {
-    const { dt, time, camX, camZ, heroX, heroZ, viewHalfW, viewHalfH, nightFactor, duskFactor, dawnFactor, fogScale, nearestFire, brightFlash } = params;
+    const {
+      dt,
+      time,
+      camX,
+      camZ,
+      heroX,
+      heroZ,
+      viewHalfW,
+      viewHalfH,
+      nightFactor,
+      duskFactor,
+      dawnFactor,
+      fogScale,
+      nearestFire,
+      brightFlash,
+      biome,
+      lanternRadius = 0,
+    } = params;
+
+    const biomeBlend = 1 - Math.exp(-0.85 * Math.max(0, dt));
+    desertFactor = lerp(desertFactor, biome === "desert" ? 1 : 0, biomeBlend);
+    snowFactor = lerp(snowFactor, biome === "snow" ? 1 : 0, biomeBlend);
+    undeadFactor = lerp(undeadFactor, biome === "undead" ? 1 : 0, biomeBlend);
 
     if (mode === "auto" && time >= nextAutoSwitchAt) {
       targetKind = pickNextAutoWeather(targetKind);
@@ -601,7 +628,7 @@ export function createWeatherSystem(
           options.onThunder?.(item.power);
         }
       }
-      if (stormIntensity > 0.32 && time >= nextLightningAt) {
+      if (stormIntensity > 0.32 && desertFactor < 0.5 && time >= nextLightningAt) {
         const power = 0.42 + Math.random() * 0.58;
         lightningFlash = 0.55 + power * 0.45;
         if (Math.random() < 0.55) {
@@ -651,25 +678,50 @@ export function createWeatherSystem(
       fg = lerp(fg, mg, w);
       fb = lerp(fb, mb, w);
     }
+    if (desertFactor > 0.02) {
+      fr = lerp(fr, lerp(0.9, 0.24, nightFactor), desertFactor * 0.72);
+      fg = lerp(fg, lerp(0.74, 0.16, nightFactor), desertFactor * 0.72);
+      fb = lerp(fb, lerp(0.48, 0.11, nightFactor), desertFactor * 0.72);
+    }
+    if (snowFactor > 0.02) {
+      fr = lerp(fr, lerp(0.84, 0.16, nightFactor), snowFactor * 0.65);
+      fg = lerp(fg, lerp(0.91, 0.22, nightFactor), snowFactor * 0.65);
+      fb = lerp(fb, lerp(0.98, 0.34, nightFactor), snowFactor * 0.65);
+    }
+    if (undeadFactor > 0.02) {
+      const cryptPulse = 0.5 + 0.5 * Math.sin(time * 0.55);
+      const ur = lerp(0.18, 0.26, cryptPulse) * lerp(1.0, 0.45, nightFactor);
+      const ug = lerp(0.32, 0.22, cryptPulse) * lerp(1.0, 0.45, nightFactor);
+      const ub = lerp(0.28, 0.36, cryptPulse) * lerp(1.0, 0.52, nightFactor);
+      fr = lerp(fr, ur, undeadFactor * 0.84);
+      fg = lerp(fg, ug, undeadFactor * 0.84);
+      fb = lerp(fb, ub, undeadFactor * 0.84);
+    }
     if (lightningFlash > 0.05) {
       fr = lerp(fr, 0.78, lightningFlash * 0.45);
       fg = lerp(fg, 0.88, lightningFlash * 0.45);
       fb = lerp(fb, 1.0, lightningFlash * 0.45);
     }
 
-    const baseFogRad = Math.min(viewHalfW, viewHalfH) * (1.28 - deepNight * 0.34);
+    const baseFogRad = Math.min(viewHalfW, viewHalfH) * (1.28 - deepNight * 0.34 - undeadFactor * 0.24);
+    const lanternClearRad = lanternRadius > 0 ? lanternRadius * 1.95 : 0;
     worldFogState.focusX = heroX;
     worldFogState.focusZ = heroZ;
-    worldFogState.radius = Math.max(150, baseFogRad);
-    worldFogState.strength = fogScale <= 0 ? 0 : Math.min(0.92, nightFogBase * fogScale);
-    // Heavy rain/cloudy daytime blue-white fog strictly capped to 10-15% combined opacity (shader <= 11.5% + mist <= 4%)
-    worldFogState.dayMist = fogScale <= 0 ? 0 : Math.min(0.115, dayMistFactor * (0.06 + rainIntensity * 0.045) * Math.min(1.15, fogScale));
+    worldFogState.radius = Math.max(135, baseFogRad, lanternClearRad);
+    const undeadFogFloor = undeadFactor * 0.42;
+    const snowFogFloor = snowFactor * (0.14 + cloudCover * 0.14);
+    const effFogBase = Math.max(nightFogBase, undeadFogFloor, snowFogFloor);
+    worldFogState.strength = fogScale <= 0 ? 0 : Math.min(0.92, effFogBase * fogScale);
+    // Heavy rain/cloudy daytime mist strictly capped; Desert adds warm sand-haze, Snow adds soft cold mist
+    const baseDayMist = dayMistFactor * (0.06 + rainIntensity * 0.045);
+    const biomeDayMist = Math.max(desertFactor * 0.075, snowFactor * 0.085, undeadFactor * 0.08);
+    worldFogState.dayMist = fogScale <= 0 ? 0 : Math.min(0.12, Math.max(baseDayMist, biomeDayMist) * Math.min(1.15, fogScale));
     worldFogState.r = fr;
     worldFogState.g = fg;
     worldFogState.b = fb;
-    worldFogState.heightFalloff = 0.00025;
+    worldFogState.heightFalloff = undeadFactor > 0.25 ? 0.0045 : 0.00025;
     worldFogState.time = time;
-    worldFogState.driftAmp = 0.22 + cloudCover * 0.28;
+    worldFogState.driftAmp = 0.22 + cloudCover * 0.28 + undeadFactor * 0.22;
 
     if (nearestFire) {
       worldFogState.fireX = nearestFire.x;
@@ -689,10 +741,16 @@ export function createWeatherSystem(
       worldFogState.flashStrength = 0;
     }
 
-    // --- Update 3D Drifting World-Space Mist Banks (above tall pine canopies so mist covers trees cleanly) ---
+    // --- Update 3D Drifting World-Space Mist Banks (above canopies normally; low ground-hugging fog in Undead) ---
     const dayMistCap = dayMistFactor * (0.045 + rainIntensity * 0.025);
     const nightMistCap = deepNight * 0.26;
-    const wantMistStrength = fogScale <= 0 ? 0 : Math.max(dayMistCap, nightMistCap) * Math.min(1.15, fogScale);
+    const undeadMistCap = undeadFactor * 0.34;
+    const snowMistCap = snowFactor * (0.09 + cloudCover * 0.07);
+    const desertMistCap = desertFactor * 0.08;
+    const wantMistStrength =
+      fogScale <= 0
+        ? 0
+        : Math.max(dayMistCap, nightMistCap, undeadMistCap, snowMistCap, desertMistCap) * Math.min(1.15, fogScale);
     const zSpan = (viewHalfH + 160) / slope;
     const xSpan = viewHalfW + 150;
     const camTeleported =
@@ -710,15 +768,32 @@ export function createWeatherSystem(
       }
     }
     if (wantMistStrength > 0.015) {
-      const mistR = lerp(0.28, 0.80, dayMistFactor);
-      const mistG = lerp(0.36, 0.90, dayMistFactor);
-      const mistB = lerp(0.56, 0.98, dayMistFactor);
+      let mistR = lerp(0.28, 0.80, dayMistFactor);
+      let mistG = lerp(0.36, 0.90, dayMistFactor);
+      let mistB = lerp(0.56, 0.98, dayMistFactor);
+      if (desertFactor > 0.02) {
+        mistR = lerp(mistR, 0.92, desertFactor * 0.85);
+        mistG = lerp(mistG, 0.74, desertFactor * 0.85);
+        mistB = lerp(mistB, 0.44, desertFactor * 0.85);
+      }
+      if (snowFactor > 0.02) {
+        mistR = lerp(mistR, 0.86, snowFactor * 0.75);
+        mistG = lerp(mistG, 0.93, snowFactor * 0.75);
+        mistB = lerp(mistB, 1.0, snowFactor * 0.75);
+      }
+      if (undeadFactor > 0.02) {
+        const cryptShift = 0.5 + 0.5 * Math.sin(time * 0.45);
+        mistR = lerp(mistR, lerp(0.28, 0.42, cryptShift), undeadFactor * 0.9);
+        mistG = lerp(mistG, lerp(0.54, 0.38, cryptShift), undeadFactor * 0.9);
+        mistB = lerp(mistB, lerp(0.44, 0.58, cryptShift), undeadFactor * 0.9);
+      }
       mistMat.emissiveColor.set(
         Math.min(1, mistR + lightningFlash * 0.35),
         Math.min(1, mistG + lightningFlash * 0.35),
         Math.min(1, mistB + lightningFlash * 0.35)
       );
-      const maxVis = lerp(0.26, 0.045, dayMistFactor);
+      const maxVis = Math.max(lerp(0.26, 0.045, dayMistFactor), undeadFactor * 0.32, snowFactor * 0.14);
+      const heroClearSpan = Math.max(110, lanternRadius > 0 ? lanternRadius * 1.85 : 110);
       for (const b of mistBanks) {
         if (!b.mesh.isEnabled()) b.mesh.setEnabled(true);
         b.x += (b.speedX * 0.4 + windX * 0.25) * dt;
@@ -727,13 +802,15 @@ export function createWeatherSystem(
         else if (b.x > camX + xSpan) b.x -= xSpan * 2;
         if (b.z < camZ - zSpan) b.z += zSpan * 2;
         else if (b.z > camZ + zSpan) b.z -= zSpan * 2;
-        b.mesh.position.set(b.x, b.y + Math.sin(time * 0.6 + b.phase) * 2.5, b.z);
+        const lowCryptY = lerp(b.y, 12 + (b.phase % 14), undeadFactor);
+        b.mesh.position.set(b.x, lowCryptY + Math.sin(time * 0.6 + b.phase) * 2.5, b.z);
         b.mesh.scaling.set(b.w, b.h, 1);
         const dHero = Math.hypot(b.x - heroX, (b.z - heroZ) * slope);
-        let clearMult = Math.min(1, Math.max(0.25, (dHero - 36) / 110));
+        const minHeroVis = lanternRadius > 0 ? 0.06 : 0.25;
+        let clearMult = Math.min(1, Math.max(minHeroVis, (dHero - (lanternRadius > 0 ? 52 : 36)) / heroClearSpan));
         if (nearestFire) {
           const dFire = Math.hypot(b.x - nearestFire.x, (b.z - nearestFire.z) * slope);
-          clearMult *= Math.min(1, Math.max(0.18, (dFire - 30) / 130));
+          clearMult *= Math.min(1, Math.max(0.14, (dFire - 30) / 145));
         }
         const breath = 0.82 + 0.18 * Math.sin(time * 0.8 + b.phase);
         b.mesh.visibility = Math.min(maxVis, b.baseAlpha * wantMistStrength * clearMult * breath);
@@ -744,11 +821,22 @@ export function createWeatherSystem(
       }
     }
 
-    // --- Update True 3D World-Space Volumetric Rain Particles (1 draw call, velocity-aligned 3D ribbons) ---
+    // --- Update True 3D World-Space Volumetric Weather Particles (Rain / Snowflakes / Desert Sand-Dust) ---
     lastCamX = camX;
     lastCamZ = camZ;
 
-    const activeDrops = rainIntensity > 0.015 ? Math.min(MAX_DROPS, Math.max(28, Math.round(rainIntensity * MAX_DROPS))) : 0;
+    const isSnowMode = snowFactor >= 0.45;
+    const isDesertMode = desertFactor >= 0.45;
+    const effParticleIntensity = isSnowMode
+      ? Math.max(0.36, rainIntensity * 1.05 + cloudCover * 0.25)
+      : isDesertMode
+        ? Math.max(0.28, 0.24 + stormIntensity * 0.48 + cloudCover * 0.18)
+        : rainIntensity;
+
+    const activeDrops =
+      effParticleIntensity > 0.015
+        ? Math.min(MAX_DROPS, Math.max(28, Math.round(effParticleIntensity * MAX_DROPS)))
+        : 0;
     if (activeDrops > 0) {
       if (!rainMesh.isEnabled()) rainMesh.setEnabled(true);
       const wrapX = viewHalfW + 105;
@@ -761,31 +849,45 @@ export function createWeatherSystem(
           d.y = Math.random() * 270;
         }
       }
-      // Brighter crisp silver-blue streaks by day, softly moonlit cool blue-silver at night
-      const rCol = lerp(0.86, 0.58, nightFactor) + lightningFlash * 0.35;
-      const gCol = lerp(0.94, 0.70, nightFactor) + lightningFlash * 0.32;
-      const bCol = lerp(1.0, 0.88, nightFactor) + lightningFlash * 0.18;
-      rainMat.emissiveColor.set(Math.min(1, rCol), Math.min(1, gCol), Math.min(1, bCol));
-      rainMat.alpha = Math.min(0.82, 0.38 + rainIntensity * 0.42);
+      if (isSnowMode) {
+        const sLit = lerp(0.96, 0.72, nightFactor);
+        rainMat.emissiveColor.set(sLit * 0.94, sLit * 0.98, Math.min(1, sLit * 1.04));
+        rainMat.alpha = Math.min(0.86, 0.48 + effParticleIntensity * 0.36);
+      } else if (isDesertMode) {
+        const dLit = lerp(0.94, 0.52, nightFactor);
+        rainMat.emissiveColor.set(dLit, dLit * 0.80, dLit * 0.48);
+        rainMat.alpha = Math.min(0.56, 0.26 + effParticleIntensity * 0.28);
+      } else {
+        const rCol = lerp(0.86, 0.58, nightFactor) + lightningFlash * 0.35;
+        const gCol = lerp(0.94, 0.70, nightFactor) + lightningFlash * 0.32;
+        const bCol = lerp(1.0, 0.88, nightFactor) + lightningFlash * 0.18;
+        rainMat.emissiveColor.set(Math.min(1, rCol), Math.min(1, gCol), Math.min(1, bCol));
+        rainMat.alpha = Math.min(0.82, 0.38 + rainIntensity * 0.42);
+      }
 
-      const speedMult = 0.82 + rainIntensity * 0.42 + stormIntensity * 0.28;
+      const speedMult = isSnowMode
+        ? 0.28 + effParticleIntensity * 0.14
+        : isDesertMode
+          ? 0.16 + stormIntensity * 0.12
+          : 0.82 + rainIntensity * 0.42 + stormIntensity * 0.28;
       let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
 
       for (let i = 0; i < activeDrops; i++) {
         const d = drops[i];
-        // Per-particle 3D velocity with subtle turbulence so drops feel genuinely volumetric & organic
-        const turb = 8 + stormIntensity * 14;
-        const vx = windX + Math.sin(time * 2.1 + d.driftSeed) * turb;
+        const turb = isSnowMode ? 22 + stormIntensity * 18 : isDesertMode ? 18 + stormIntensity * 24 : 8 + stormIntensity * 14;
+        const baseWindX = isDesertMode ? (Math.abs(windX) < 34 ? 52 : windX * 1.45) : windX;
+        const vx = baseWindX + Math.sin(time * (isSnowMode ? 1.5 : 2.1) + d.driftSeed) * turb;
         const vy = d.speed * speedMult;
-        const vz = windZ + Math.cos(time * 1.9 + d.driftSeed * 1.3) * turb;
+        const vz = windZ + Math.cos(time * 1.8 + d.driftSeed * 1.3) * turb;
 
         d.x += vx * dt;
         d.y -= vy * dt;
         d.z += vz * dt;
 
-        // When a real 3D raindrop strikes the ground (y <= 0), spawn a 3D puddle ripple right where it landed!
         if (d.y <= 0) {
           if (
+            !isSnowMode &&
+            !isDesertMode &&
             dt > 0 &&
             splashes.length < MAX_SPLASHES &&
             Math.abs(d.x - camX) <= viewHalfW + 25 &&
@@ -800,18 +902,16 @@ export function createWeatherSystem(
               maxR: 3.4 + Math.random() * 3.8,
             });
           }
-          d.y = 225 + Math.random() * 80;
+          d.y = isDesertMode ? 75 + Math.random() * 95 : 225 + Math.random() * 80;
           d.x = camX + (Math.random() - 0.5) * wrapX * 2;
           d.z = camZ + (Math.random() - 0.5) * wrapZ * 2;
         }
 
-        // Seamless 3D world-volume wrapping around camera (drops stay world-anchored as you run through them!)
         if (d.x < camX - wrapX) d.x += wrapX * 2;
         else if (d.x > camX + wrapX) d.x -= wrapX * 2;
         if (d.z < camZ - wrapZ) d.z += wrapZ * 2;
         else if (d.z > camZ + wrapZ) d.z -= wrapZ * 2;
 
-        // True 3D velocity-aligned camera-faced ribbon: cross(travelDir, cameraViewDir(0, -slope, slope))
         const vMag = Math.hypot(vx, vy, vz) || 1;
         const dx = vx / vMag;
         const dy = -vy / vMag;
@@ -820,12 +920,16 @@ export function createWeatherSystem(
         const syRaw = -dx * slope;
         const szRaw = -dx * slope;
         const sMag = Math.hypot(sxRaw, syRaw, szRaw) || 1;
-        const hw = d.width * 0.5;
+        const hw = (isSnowMode ? d.width * 1.55 : isDesertMode ? d.width * 1.1 : d.width) * 0.5;
         const sx = (sxRaw / sMag) * hw;
         const sy = (syRaw / sMag) * hw;
         const sz = (szRaw / sMag) * hw;
 
-        const len = d.len * (0.85 + rainIntensity * 0.35);
+        const len = isSnowMode
+          ? Math.max(3.2, d.len * 0.24)
+          : isDesertMode
+            ? Math.max(6.5, d.len * 0.55)
+            : d.len * (0.85 + rainIntensity * 0.35);
         const bx = d.x;
         const by = d.y;
         const bz = d.z;

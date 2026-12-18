@@ -4,13 +4,16 @@ import additions from "../library.json";
 import type { SeededRng } from "../rng";
 import type { MobKind } from "./creatures";
 
-export type BiomeId = "grasslands" | "meadow" | "woodland" | "forest";
+export type BiomeId = "grasslands" | "meadow" | "woodland" | "forest" | "desert" | "snow" | "undead";
 
 export const BIOME_LABELS: Record<BiomeId, string> = {
   grasslands: "Grasslands",
   meadow: "Meadow",
   woodland: "Woodland",
   forest: "Deep Forest",
+  desert: "Sunscorched Desert",
+  snow: "Frostbound Pass",
+  undead: "Cursed Deadwood",
 };
 
 export type WeirdEventId =
@@ -142,6 +145,8 @@ interface RawCatalogProp {
   width?: number;
   height?: number;
   abandoned?: boolean;
+  biome?: string;
+  noAmbient?: boolean;
 }
 
 const ALL_CATALOG_PROPS: readonly RawCatalogProp[] = [
@@ -189,24 +194,43 @@ export const YELLOW_DRY_GRASS_PROP_LIST: readonly string[] = [
 const SMALL_STONE_SET = new Set<string>(SMALL_STONE_PROP_LIST);
 const YELLOW_GRASS_SET = new Set<string>(YELLOW_DRY_GRASS_PROP_LIST);
 
+const isTemperateProp = (p: RawCatalogProp) => !p.biome;
+
 const BROAD_TREES = ALL_CATALOG_PROPS.filter(
-  p => p.kind === "tree" && !/pine|birch/i.test(p.family)
+  p => isTemperateProp(p) && p.kind === "tree" && !/pine|birch/i.test(p.family)
 ).map(p => p.id);
 const BIRCH_TREES = ALL_CATALOG_PROPS.filter(
-  p => p.kind === "tree" && /birch/i.test(p.family)
+  p => isTemperateProp(p) && p.kind === "tree" && /birch/i.test(p.family)
 ).map(p => p.id);
 const PINE_TREES = ALL_CATALOG_PROPS.filter(
-  p => p.kind === "tree" && /pine/i.test(p.family)
+  p => isTemperateProp(p) && p.kind === "tree" && /pine/i.test(p.family)
 ).map(p => p.id);
-const ALL_TREES = ALL_CATALOG_PROPS.filter(p => p.kind === "tree").map(p => p.id);
+const ALL_TREES = ALL_CATALOG_PROPS.filter(p => isTemperateProp(p) && p.kind === "tree").map(p => p.id);
 
-const BUSH_IDS = ALL_CATALOG_PROPS.filter(p => /bush|sap/i.test(p.family)).map(p => p.id);
+const DESERT_TREES = ALL_CATALOG_PROPS.filter(p => p.biome === "desert" && p.kind === "tree").map(p => p.id);
+const DESERT_CACTI = ALL_CATALOG_PROPS.filter(p => p.biome === "desert" && p.kind === "cactus").map(p => p.id);
+const DESERT_ROCKS = ALL_CATALOG_PROPS.filter(p => p.biome === "desert" && p.kind === "rock").map(p => p.id);
+const DESERT_SCRUB = ALL_CATALOG_PROPS.filter(p => p.biome === "desert" && p.kind === "desert_scrub").map(p => p.id);
+
+const SNOW_TREES = ALL_CATALOG_PROPS.filter(p => p.biome === "snow" && p.kind === "tree").map(p => p.id);
+const SNOW_ROCKS = ALL_CATALOG_PROPS.filter(p => p.biome === "snow" && p.kind === "rock").map(p => p.id);
+const SNOW_BUSHES = ALL_CATALOG_PROPS.filter(p => p.biome === "snow" && p.kind === "snow_bush").map(p => p.id);
+
+const UNDEAD_TREES = ALL_CATALOG_PROPS.filter(p => p.biome === "undead" && p.kind === "tree").map(p => p.id);
+const UNDEAD_FLORA = ALL_CATALOG_PROPS.filter(p => p.biome === "undead" && p.kind === "undead_flora").map(p => p.id);
+
+const VEIN_IRON_ID = VALID_PROP_IDS.has("prop-vein-iron") ? "prop-vein-iron" : undefined;
+const VEIN_BRONZE_ID = VALID_PROP_IDS.has("prop-vein-bronze") ? "prop-vein-bronze" : undefined;
+const VEIN_GOLD_ID = VALID_PROP_IDS.has("prop-vein-gold") ? "prop-vein-gold" : undefined;
+const PICKAXE_ROCK_ID = VALID_PROP_IDS.has("prop-pickaxe-rock") ? "prop-pickaxe-rock" : undefined;
+
+const BUSH_IDS = ALL_CATALOG_PROPS.filter(p => isTemperateProp(p) && /bush|sap/i.test(p.family)).map(p => p.id);
 const GREEN_GRASS_IDS = ALL_CATALOG_PROPS.filter(
-  p => p.kind === "grass" && !YELLOW_GRASS_SET.has(p.id)
+  p => isTemperateProp(p) && p.kind === "grass" && !YELLOW_GRASS_SET.has(p.id)
 ).map(p => p.id);
-const FLOWER_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "flowers").map(p => p.id);
+const FLOWER_IDS = ALL_CATALOG_PROPS.filter(p => isTemperateProp(p) && p.kind === "flowers").map(p => p.id);
 const BOULDER_IDS = ALL_CATALOG_PROPS.filter(
-  p => (p.kind === "rock" || /boulder/i.test(p.family)) && !SMALL_STONE_SET.has(p.id)
+  p => isTemperateProp(p) && (p.kind === "rock" || /boulder/i.test(p.family)) && !SMALL_STONE_SET.has(p.id)
 ).map(p => p.id);
 const LOG_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "log").map(p => p.id);
 const TWIG_AND_BRANCH_IDS = ALL_CATALOG_PROPS.filter(p => /twig|branch/i.test(p.family)).map(
@@ -311,6 +335,18 @@ function getPropFootprintSpec(
   }
   if (kind === "stone_cairn") {
     return { rx: 30 * sx, ry: 24 * sy, solid: true };
+  }
+  if (kind === "ore_vein" || kind === "ore_rubble") {
+    return { rx: 28 * sx, ry: 22 * sy, solid: true };
+  }
+  if (kind === "pickaxe_rock") {
+    return { rx: 24 * sx, ry: 19 * sy, solid: true };
+  }
+  if (kind === "cactus") {
+    return { rx: 24 * sx, ry: 19 * sy, solid: true };
+  }
+  if (kind === "desert_scrub" || kind === "snow_bush" || kind === "undead_flora") {
+    return { rx: 18 * sx, ry: 14 * sy, solid: false };
   }
   if (kind === "crates_barrel" || kind === "hatchet_stump" || kind === "scarecrow") {
     return { rx: 26 * sx, ry: 20 * sy, solid: true };
@@ -473,6 +509,9 @@ export function isInsideClearing(
 }
 
 function pickBiomeTree(rng: SeededRng, biome: BiomeId): string {
+  if (biome === "desert" && DESERT_TREES.length > 0) return rng.pick(DESERT_TREES);
+  if (biome === "snow" && SNOW_TREES.length > 0) return rng.pick(SNOW_TREES);
+  if (biome === "undead" && UNDEAD_TREES.length > 0) return rng.pick(UNDEAD_TREES);
   if (biome === "grasslands" || biome === "meadow") {
     if (BIRCH_TREES.length > 0 && rng.chance(0.42)) return rng.pick(BIRCH_TREES);
     if (BROAD_TREES.length > 0) return rng.pick(BROAD_TREES);
@@ -487,6 +526,38 @@ function pickBiomeTree(rng: SeededRng, biome: BiomeId): string {
     if (BIRCH_TREES.length > 0) return rng.pick(BIRCH_TREES);
   }
   return rng.pick(ALL_TREES);
+}
+
+function pickBiomeBoulder(rng: SeededRng, biome: BiomeId): string | undefined {
+  if (biome === "desert" && DESERT_ROCKS.length > 0) return rng.pick(DESERT_ROCKS);
+  if (biome === "snow" && SNOW_ROCKS.length > 0) return rng.pick(SNOW_ROCKS);
+  return BOULDER_IDS.length > 0 ? rng.pick(BOULDER_IDS) : undefined;
+}
+
+function pickOreVeinForBiome(rng: SeededRng, biome: BiomeId, offRoadOrElite = false): string | undefined {
+  const r = rng.next();
+  if (biome === "desert") {
+    if (VEIN_GOLD_ID && r < (offRoadOrElite ? 0.38 : 0.22)) return VEIN_GOLD_ID;
+    if (VEIN_BRONZE_ID && r < 0.78) return VEIN_BRONZE_ID;
+    return VEIN_IRON_ID ?? VEIN_BRONZE_ID;
+  }
+  if (biome === "snow") {
+    if (VEIN_GOLD_ID && r < (offRoadOrElite ? 0.42 : 0.26)) return VEIN_GOLD_ID;
+    if (VEIN_IRON_ID && r < 0.76) return VEIN_IRON_ID;
+    return VEIN_BRONZE_ID ?? VEIN_IRON_ID;
+  }
+  if (biome === "undead" || biome === "forest") {
+    if (VEIN_GOLD_ID && r < (offRoadOrElite ? 0.28 : 0.12)) return VEIN_GOLD_ID;
+    if (VEIN_BRONZE_ID && r < 0.56) return VEIN_BRONZE_ID;
+    return VEIN_IRON_ID;
+  }
+  if (biome === "woodland") {
+    if (VEIN_GOLD_ID && offRoadOrElite && r < 0.16) return VEIN_GOLD_ID;
+    if (VEIN_BRONZE_ID && r < 0.34) return VEIN_BRONZE_ID;
+    return VEIN_IRON_ID;
+  }
+  if (VEIN_BRONZE_ID && offRoadOrElite && r < 0.22) return VEIN_BRONZE_ID;
+  return VEIN_IRON_ID;
 }
 
 /** Scatter non-overlapping gatherable dry grass tufts & 32×32 loose stones on the outer camp perimeter. */
@@ -630,6 +701,8 @@ export function stampRoadsideCamp(
   }
   if (HATCHET_STUMP_IDS.length > 0 && rng.chance(0.12)) {
     pushProp(acc, rng.pick(HATCHET_STUMP_IDS), campX - side * 88, centerRow + 28, undefined, undefined, true);
+  } else if (PICKAXE_ROCK_ID && rng.chance(0.16)) {
+    pushProp(acc, PICKAXE_ROCK_ID, campX - side * 88, centerRow + 28, undefined, undefined, true);
   }
   if (DRYING_RACK_IDS.length > 0 && rng.chance(0.58)) {
     pushProp(acc, rng.pick(DRYING_RACK_IDS), campX + side * 82, centerRow + 22, undefined, undefined, true);
@@ -708,6 +781,12 @@ export function stampHiddenOffroadCamp(
   }
   if (HATCHET_STUMP_IDS.length > 0 && rng.chance(0.24)) {
     pushProp(acc, rng.pick(HATCHET_STUMP_IDS), campX - side * 86, centerRow + 22, undefined, undefined, true);
+  } else if (PICKAXE_ROCK_ID && rng.chance(0.26)) {
+    pushProp(acc, PICKAXE_ROCK_ID, campX - side * 86, centerRow + 22, undefined, undefined, true);
+  }
+  if (VEIN_BRONZE_ID || VEIN_GOLD_ID) {
+    const offVein = rng.chance(0.35) && VEIN_GOLD_ID ? VEIN_GOLD_ID : VEIN_BRONZE_ID ?? VEIN_IRON_ID;
+    pushProp(acc, offVein, campX + side * 98, centerRow - 16, undefined, undefined, true);
   }
   if (CRATES_BARREL_IDS.length > 0 && rng.chance(0.62)) {
     pushProp(acc, rng.pick(CRATES_BARREL_IDS), campX - side * 12, centerRow - 76, undefined, undefined, true);
@@ -817,7 +896,7 @@ export function stampNarrowAmbushPass(
   biome: BiomeId = "meadow"
 ): void {
   const halfSpan = 126;
-  const isForested = biome === "woodland" || biome === "forest";
+  const isForested = biome === "woodland" || biome === "forest" || biome === "snow" || biome === "undead";
   acc.clearings.push({
     x: evalRoadX(centerRow),
     row: centerRow,
@@ -1064,7 +1143,7 @@ export function stampWeirdEvent(
   epbMult = 1,
   biome: BiomeId = "meadow"
 ): PrefabWeirdMeta {
-  const isForested = biome === "woodland" || biome === "forest";
+  const isForested = biome === "woodland" || biome === "forest" || biome === "snow" || biome === "undead";
   if (eventId === "bandit_vs_bear") {
     const cx = clampX(roadXAtCenter + side * 106, 150);
     acc.dirtMasks.push({ x: cx, row: centerRow, rx: 86, ry: 70 });
@@ -1418,11 +1497,17 @@ export function scatterBiomeScenery(opts: {
     opts.treeDensity ??
     (biome === "grasslands"
       ? 0.035
-      : biome === "meadow"
-        ? 0.16 + forestShade * 0.25
-        : biome === "woodland"
-          ? 0.48 + forestShade * 0.28
-          : 0.86 + forestShade * 0.14);
+      : biome === "desert"
+        ? 0.11
+        : biome === "meadow"
+          ? 0.16 + forestShade * 0.25
+          : biome === "snow"
+            ? 0.46
+            : biome === "undead"
+              ? 0.56
+              : biome === "woodland"
+                ? 0.48 + forestShade * 0.28
+                : 0.86 + forestShade * 0.14);
 
   const isNearAnyRoad = (x: number, row: number, extraMargin: number): boolean => {
     const lanes = evalForkXs(row);
@@ -1455,33 +1540,81 @@ export function scatterBiomeScenery(opts: {
     }
   }
 
+  // 1b) Ore Veins (Iron / Bronze / Gold-Quartz) + occasional roadside Pickaxe Rock discovery
+  const veinCount = biome === "desert" || biome === "snow" ? rng.int(2, 3) : rng.int(1, 2);
+  for (let v = 0; v < veinCount; v++) {
+    const vr = Math.round(southRow - rng.range(240, southRow - northRow - 240));
+    const lanes = evalForkXs(vr);
+    const anchorLane = lanes[v % lanes.length] ?? PLAY_ROAD_CENTER_X;
+    const rad = evalPathRadius(vr);
+    const side = rng.chance(0.5) ? -1 : 1;
+    const offRoad = v > 0 && rng.chance(0.45);
+    const vx = clampX(anchorLane + side * (rad + (offRoad ? rng.range(160, 310) : rng.range(48, 128))), 58);
+    if (!isNearAnyRoad(vx, vr, 32) && !isInsideClearing(acc.clearings, vx, vr, 18)) {
+      const veinId = pickOreVeinForBiome(rng, biome, offRoad);
+      pushProp(acc, veinId, vx, vr, undefined, undefined, true);
+    }
+  }
+  if (PICKAXE_ROCK_ID && rng.chance(extraGatherables ? 0.38 : 0.16)) {
+    const pr = Math.round(southRow - rng.range(360, southRow - northRow - 360));
+    const lanes = evalForkXs(pr);
+    const anchorLane = lanes[0] ?? PLAY_ROAD_CENTER_X;
+    const rad = evalPathRadius(pr);
+    const side = rng.chance(0.5) ? -1 : 1;
+    const px = clampX(anchorLane + side * (rad + rng.range(48, 96)), 54);
+    if (!isNearAnyRoad(px, pr, 28) && !isInsideClearing(acc.clearings, px, pr, 18)) {
+      pushProp(acc, PICKAXE_ROCK_ID, px, pr, undefined, undefined, true);
+    }
+  }
+
   const patchPhase = rng.range(0, Math.PI * 2);
 
-  // 2) Trees & Woodland Groves (sparse lone landmarks in Grasslands -> dense groves in Forest)
-  if (ALL_TREES.length > 0) {
+  // 2) Trees & Biome Groves (sparse lone landmarks in Grasslands/Desert -> dense groves in Forest/Snow/Undead)
+  if (ALL_TREES.length > 0 || biome === "desert" || biome === "snow" || biome === "undead") {
     const treeRowStep =
-      biome === "grasslands" ? 180 : biome === "meadow" ? 72 : biome === "woodland" ? 42 : 30;
+      biome === "grasslands"
+        ? 180
+        : biome === "desert"
+          ? 128
+          : biome === "meadow"
+            ? 72
+            : biome === "snow" || biome === "undead"
+              ? 44
+              : biome === "woodland"
+                ? 42
+                : 30;
     const triesPerRow =
-      biome === "grasslands" ? 1 : biome === "meadow" ? 3 : biome === "woodland" ? 5 : 8;
+      biome === "grasslands"
+        ? 1
+        : biome === "desert"
+          ? 2
+          : biome === "meadow"
+            ? 3
+            : biome === "snow" || biome === "undead"
+              ? 5
+              : biome === "woodland"
+                ? 5
+                : 8;
     const spawnChance =
       biome === "grasslands"
         ? Math.min(0.45, 0.16 + treeDensity * 2.2)
-        : Math.min(0.92, 0.25 + treeDensity * 0.72);
+        : biome === "desert"
+          ? 0.34
+          : Math.min(0.92, 0.25 + treeDensity * 0.72);
 
     for (let row = southRow - 48; row > northRow + 48; row -= treeRowStep) {
       for (let i = 0; i < triesPerRow; i++) {
         if (!rng.chance(spawnChance)) continue;
-        // In Grasslands, keep rare lone trees well off the main road so open plains breathe.
-        const roadKeepout = biome === "grasslands" ? 128 : biome === "meadow" ? 76 : 54;
+        const roadKeepout =
+          biome === "grasslands" ? 128 : biome === "desert" ? 96 : biome === "meadow" ? 76 : 54;
         const x = rng.range(48, PLAY_CHUNK_WIDTH - 48);
         const jr = row + rng.range(-22, 22);
         if (isNearAnyRoad(x, jr, roadKeepout) || isInsideClearing(acc.clearings, x, jr, 26)) continue;
         const groveVal = evalOrganicPatchField(x * 0.7, jr * 0.7, patchPhase + 2.1);
-        if (biome !== "forest" && groveVal < 0.44 - treeDensity * 0.28) continue;
+        if (biome !== "forest" && biome !== "desert" && groveVal < 0.44 - treeDensity * 0.28) continue;
         const sc = rng.range(0.88, 1.14);
         const treeId = pickBiomeTree(rng, biome);
         if (pushProp(acc, treeId, x, jr, sc, sc) && treeDensity >= 0.32 && rng.chance(treeDensity * 0.45)) {
-          // Natural single-species grove companion nearby (non-overlapping via `pushProp` footprint guard).
           const ang = rng.range(0, Math.PI * 2);
           const dist = rng.range(68, 102);
           const gx = x + Math.cos(ang) * dist;
@@ -1493,6 +1626,81 @@ export function scatterBiomeScenery(opts: {
         }
       }
     }
+  }
+
+  // 2b) Desert / Snow / Undead native mid-flora, cacti, sandstone/granite outcrops & ground cover
+  if (biome === "desert") {
+    for (let row = southRow - 36; row > northRow + 36; row -= 42) {
+      for (let i = 0; i < 3; i++) {
+        const x = rng.range(36, PLAY_CHUNK_WIDTH - 36);
+        const jr = row + rng.range(-18, 18);
+        if (isInsideClearing(acc.clearings, x, jr, 14)) continue;
+        const r = rng.next();
+        if (r < 0.3 && DESERT_CACTI.length > 0 && !isNearAnyRoad(x, jr, 46)) {
+          const sc = rng.range(0.88, 1.14);
+          pushProp(acc, rng.pick(DESERT_CACTI), x, jr, sc, sc);
+        } else if (r < 0.62 && DESERT_ROCKS.length > 0 && !isNearAnyRoad(x, jr, 38)) {
+          const sc = rng.range(0.88, 1.16);
+          pushProp(acc, rng.pick(DESERT_ROCKS), x, jr, sc, sc);
+        } else if (DESERT_SCRUB.length > 0 && !isNearAnyRoad(x, jr, 22)) {
+          pushProp(acc, rng.pick(DESERT_SCRUB), x, jr);
+        }
+      }
+    }
+    return;
+  }
+
+  if (biome === "snow") {
+    for (let row = southRow - 36; row > northRow + 36; row -= 38) {
+      for (let i = 0; i < 3; i++) {
+        const x = rng.range(36, PLAY_CHUNK_WIDTH - 36);
+        const jr = row + rng.range(-18, 18);
+        if (isInsideClearing(acc.clearings, x, jr, 14)) continue;
+        const r = rng.next();
+        if (r < 0.42 && SNOW_BUSHES.length > 0 && !isNearAnyRoad(x, jr, 26)) {
+          pushProp(acc, rng.pick(SNOW_BUSHES), x, jr);
+        } else if (r < 0.78 && SNOW_ROCKS.length > 0 && !isNearAnyRoad(x, jr, 38)) {
+          const sc = rng.range(0.88, 1.16);
+          pushProp(acc, rng.pick(SNOW_ROCKS), x, jr, sc, sc);
+        } else if (LOG_IDS.length > 0 && !isNearAnyRoad(x, jr, 44) && rng.chance(0.35)) {
+          pushProp(acc, rng.pick(LOG_IDS), x, jr);
+        }
+      }
+    }
+    if (STONE_CAIRN_IDS.length > 0 && rng.chance(0.5)) {
+      const cr = Math.round(southRow - rng.range(320, southRow - northRow - 320));
+      const cx = rng.range(92, PLAY_CHUNK_WIDTH - 92);
+      if (!isNearAnyRoad(cx, cr, 64) && !isInsideClearing(acc.clearings, cx, cr, 28)) {
+        pushProp(acc, rng.pick(STONE_CAIRN_IDS), cx, cr);
+      }
+    }
+    return;
+  }
+
+  if (biome === "undead") {
+    for (let row = southRow - 34; row > northRow + 34; row -= 36) {
+      for (let i = 0; i < 3; i++) {
+        const x = rng.range(36, PLAY_CHUNK_WIDTH - 36);
+        const jr = row + rng.range(-16, 16);
+        if (isInsideClearing(acc.clearings, x, jr, 14)) continue;
+        const r = rng.next();
+        if (r < 0.56 && UNDEAD_FLORA.length > 0 && !isNearAnyRoad(x, jr, 22)) {
+          pushProp(acc, rng.pick(UNDEAD_FLORA), x, jr);
+        } else if (r < 0.8 && BOULDER_IDS.length > 0 && !isNearAnyRoad(x, jr, 38)) {
+          pushProp(acc, rng.pick(BOULDER_IDS), x, jr);
+        } else if (HOLLOW_LOG_IDS.length > 0 && !isNearAnyRoad(x, jr, 56) && rng.chance(0.28)) {
+          pushProp(acc, rng.pick(HOLLOW_LOG_IDS), x, jr);
+        }
+      }
+    }
+    if (FOREST_TOTEM_IDS.length > 0 && rng.chance(0.65)) {
+      const tr = Math.round(southRow - rng.range(300, southRow - northRow - 300));
+      const tx = rng.range(84, PLAY_CHUNK_WIDTH - 84);
+      if (!isNearAnyRoad(tx, tr, 54) && !isInsideClearing(acc.clearings, tx, tr, 24)) {
+        pushProp(acc, rng.pick(FOREST_TOTEM_IDS), tx, tr);
+      }
+    }
+    return;
   }
 
   // 3) Bushes, boulders & fallen logs (very light in Grasslands, richer toward Woodland/Forest)
@@ -1679,7 +1887,19 @@ export function stampProceduralRoadsideLandmark(
 ): void {
   const cx = clampX(roadX + side * rng.range(112, 174), 96);
   acc.clearings.push({ x: cx, row, rx: 102, ry: 88 });
-  const isForested = biome === "woodland" || biome === "forest";
+  const isForested = biome === "woodland" || biome === "forest" || biome === "snow" || biome === "undead";
+  if (biome === "desert" || biome === "snow" || biome === "undead") {
+    const bId = pickBiomeBoulder(rng, biome);
+    const vId = pickOreVeinForBiome(rng, biome, true);
+    if (vId) pushProp(acc, vId, cx, row - 6, undefined, undefined, true);
+    if (bId) pushProp(acc, bId, cx + side * 44, row + 18, undefined, undefined, true);
+    if (PICKAXE_ROCK_ID && rng.chance(0.24)) {
+      pushProp(acc, PICKAXE_ROCK_ID, cx - side * 40, row + 14, undefined, undefined, true);
+    } else if (WAYSTONE_IDS.length > 0 && rng.chance(0.5)) {
+      pushProp(acc, rng.pick(WAYSTONE_IDS), cx - side * 40, row + 12, undefined, undefined, true);
+    }
+    return;
+  }
 
   if (!isForested) {
     const variant = rng.int(0, 5);

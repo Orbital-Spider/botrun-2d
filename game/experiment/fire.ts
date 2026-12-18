@@ -11,18 +11,17 @@ import {V,camera,fires,fireMaterials,FIRE_ROARING_KEY,FIRE_EMBERS_KEY,height,sce
 
 export type TimePhase = "Day" | "Dusk" | "Night" | "Dawn";
 
-// Natural 10-minute cycle: 4m Day, 1m Dusk (Golden Hour), 4m Night, 1m Dawn (Golden Hour)
-// (5 min day-half + 5 min night-half with romantic golden hour transitions)
-const CYCLE_DURATION = 600;
+// Natural 14-minute cycle: 8m Day (2x Night), 1m Dusk (Golden Hour), 4m Night, 1m Dawn (Blue Hour)
+const CYCLE_DURATION = 840;
 const PHASE_JUMPS: { phase: TimePhase; sec: number }[] = [
   { phase: "Day", sec: 20 },
-  { phase: "Dusk", sec: 258 },
-  { phase: "Night", sec: 320 },
-  { phase: "Dawn", sec: 562 },
+  { phase: "Dusk", sec: 498 },
+  { phase: "Night", sec: 560 },
+  { phase: "Dawn", sec: 802 },
 ];
 
 interface Keyframe {
-  t: number; // 0..600
+  t: number; // 0..840
   sunDx: number; sunDy: number; sunDz: number; // 3D sun angle (low Y = long romantic shadows!)
   sunI: number;
   sunR: number; sunG: number; sunB: number;
@@ -38,21 +37,21 @@ interface Keyframe {
 
 const KEYFRAMES: Keyframe[] = [
   // Calibrated for fast matte StandardMaterial Lambert lighting (with ground-only shadows)
-  // Bright summer day (0..230s): sun arcs gently from morning -> high noon -> warm afternoon
+  // Bright summer day (0..480s, 8m): sun arcs gently from morning -> high noon -> warm afternoon
   { t: 0,   sunDx:  0.18, sunDy: -0.92, sunDz: -0.33, sunI: 0.56, sunR: 0.98, sunG: 0.98, sunB: 0.95, skyI: 0.44, skyR: 0.96, skyG: 0.99, skyB: 1.00, tintR: 0.99, tintG: 1.00, tintB: 1.00, shadowDark: 0.25, night: 0.04, dusk: 0.00, dawn: 0.08, fireWarmth: 0.12 },
-  { t: 120, sunDx:  0.36, sunDy: -1.00, sunDz: -0.33, sunI: 0.58, sunR: 1.00, sunG: 0.98, sunB: 0.92, skyI: 0.45, skyR: 1.00, skyG: 1.00, skyB: 1.00, tintR: 1.00, tintG: 1.00, tintB: 1.00, shadowDark: 0.25, night: 0.00, dusk: 0.00, dawn: 0.00, fireWarmth: 0.12 },
-  { t: 228, sunDx:  0.54, sunDy: -0.80, sunDz: -0.34, sunI: 0.64, sunR: 1.00, sunG: 0.90, sunB: 0.74, skyI: 0.40, skyR: 0.94, skyG: 0.90, skyB: 0.96, tintR: 1.00, tintG: 0.94, tintB: 0.86, shadowDark: 0.36, night: 0.08, dusk: 0.20, dawn: 0.00, fireWarmth: 0.18 },
-  // Dusk Golden Hour (240..300s): warm low orange sun + softened half-opacity sunset shadows + violet-blue sky fill
-  { t: 256, sunDx:  0.88, sunDy: -0.34, sunDz: -0.36, sunI: 1.18, sunR: 1.00, sunG: 0.48, sunB: 0.14, skyI: 0.34, skyR: 0.42, skyG: 0.36, skyB: 0.76, tintR: 1.00, tintG: 0.78, tintB: 0.58, shadowDark: 0.56, night: 0.42, dusk: 1.00, dawn: 0.00, fireWarmth: 0.38 },
-  { t: 280, sunDx:  0.94, sunDy: -0.26, sunDz: -0.34, sunI: 0.80, sunR: 1.00, sunG: 0.34, sunB: 0.16, skyI: 0.28, skyR: 0.32, skyG: 0.28, skyB: 0.68, tintR: 0.84, tintG: 0.60, tintB: 0.64, shadowDark: 0.55, night: 0.76, dusk: 0.75, dawn: 0.00, fireWarmth: 0.56 },
-  // Deep Diablo-2 Moonlit Night (300..540s): moon arcs gently, deepest darkness at midnight (420s)
-  { t: 306, sunDx:  0.42, sunDy: -0.78, sunDz: -0.32, sunI: 0.18, sunR: 0.48, sunG: 0.62, sunB: 1.00, skyI: 0.26, skyR: 0.28, skyG: 0.38, skyB: 0.74, tintR: 0.48, tintG: 0.52, tintB: 0.68, shadowDark: 0.32, night: 0.94, dusk: 0.00, dawn: 0.00, fireWarmth: 0.65 },
-  { t: 420, sunDx:  0.00, sunDy: -0.88, sunDz: -0.32, sunI: 0.15, sunR: 0.44, sunG: 0.58, sunB: 1.00, skyI: 0.22, skyR: 0.24, skyG: 0.34, skyB: 0.68, tintR: 0.44, tintG: 0.48, tintB: 0.64, shadowDark: 0.30, night: 1.00, dusk: 0.00, dawn: 0.00, fireWarmth: 0.72 },
-  { t: 534, sunDx: -0.45, sunDy: -0.75, sunDz: -0.32, sunI: 0.18, sunR: 0.48, sunG: 0.62, sunB: 1.00, skyI: 0.26, skyR: 0.28, skyG: 0.38, skyB: 0.74, tintR: 0.48, tintG: 0.52, tintB: 0.68, shadowDark: 0.36, night: 0.92, dusk: 0.00, dawn: 0.00, fireWarmth: 0.65 },
-  // Dawn Blue Hour -> Crisp Morning (540..600s): cool-blue morning sun + softened half-opacity sunrise shadows
-  { t: 558, sunDx: -0.90, sunDy: -0.30, sunDz: -0.34, sunI: 0.95, sunR: 0.60, sunG: 0.80, sunB: 1.00, skyI: 0.36, skyR: 0.36, skyG: 0.56, skyB: 0.96, tintR: 0.74, tintG: 0.86, tintB: 1.00, shadowDark: 0.57, night: 0.58, dusk: 0.00, dawn: 1.00, fireWarmth: 0.44 },
-  { t: 580, sunDx: -0.72, sunDy: -0.44, sunDz: -0.34, sunI: 0.82, sunR: 0.84, sunG: 0.92, sunB: 1.00, skyI: 0.42, skyR: 0.64, skyG: 0.80, skyB: 1.00, tintR: 0.92, tintG: 0.97, tintB: 1.00, shadowDark: 0.59, night: 0.24, dusk: 0.00, dawn: 0.70, fireWarmth: 0.24 },
-  { t: 600, sunDx:  0.18, sunDy: -0.92, sunDz: -0.33, sunI: 0.56, sunR: 0.98, sunG: 0.98, sunB: 0.95, skyI: 0.44, skyR: 0.96, skyG: 0.99, skyB: 1.00, tintR: 0.99, tintG: 1.00, tintB: 1.00, shadowDark: 0.25, night: 0.04, dusk: 0.00, dawn: 0.08, fireWarmth: 0.12 },
+  { t: 240, sunDx:  0.36, sunDy: -1.00, sunDz: -0.33, sunI: 0.58, sunR: 1.00, sunG: 0.98, sunB: 0.92, skyI: 0.45, skyR: 1.00, skyG: 1.00, skyB: 1.00, tintR: 1.00, tintG: 1.00, tintB: 1.00, shadowDark: 0.25, night: 0.00, dusk: 0.00, dawn: 0.00, fireWarmth: 0.12 },
+  { t: 468, sunDx:  0.54, sunDy: -0.80, sunDz: -0.34, sunI: 0.64, sunR: 1.00, sunG: 0.90, sunB: 0.74, skyI: 0.40, skyR: 0.94, skyG: 0.90, skyB: 0.96, tintR: 1.00, tintG: 0.94, tintB: 0.86, shadowDark: 0.36, night: 0.08, dusk: 0.20, dawn: 0.00, fireWarmth: 0.18 },
+  // Dusk Golden Hour (480..540s): warm low orange sun + softened half-opacity sunset shadows + violet-blue sky fill
+  { t: 496, sunDx:  0.88, sunDy: -0.34, sunDz: -0.36, sunI: 1.18, sunR: 1.00, sunG: 0.48, sunB: 0.14, skyI: 0.34, skyR: 0.42, skyG: 0.36, skyB: 0.76, tintR: 1.00, tintG: 0.78, tintB: 0.58, shadowDark: 0.56, night: 0.42, dusk: 1.00, dawn: 0.00, fireWarmth: 0.38 },
+  { t: 520, sunDx:  0.94, sunDy: -0.26, sunDz: -0.34, sunI: 0.80, sunR: 1.00, sunG: 0.34, sunB: 0.16, skyI: 0.28, skyR: 0.32, skyG: 0.28, skyB: 0.68, tintR: 0.84, tintG: 0.60, tintB: 0.64, shadowDark: 0.55, night: 0.76, dusk: 0.75, dawn: 0.00, fireWarmth: 0.56 },
+  // Deep Diablo-2 Moonlit Night (540..780s, 4m): moon arcs gently, deepest darkness at midnight (660s)
+  { t: 546, sunDx:  0.42, sunDy: -0.78, sunDz: -0.32, sunI: 0.18, sunR: 0.48, sunG: 0.62, sunB: 1.00, skyI: 0.26, skyR: 0.28, skyG: 0.38, skyB: 0.74, tintR: 0.48, tintG: 0.52, tintB: 0.68, shadowDark: 0.32, night: 0.94, dusk: 0.00, dawn: 0.00, fireWarmth: 0.65 },
+  { t: 660, sunDx:  0.00, sunDy: -0.88, sunDz: -0.32, sunI: 0.15, sunR: 0.44, sunG: 0.58, sunB: 1.00, skyI: 0.22, skyR: 0.24, skyG: 0.34, skyB: 0.68, tintR: 0.44, tintG: 0.48, tintB: 0.64, shadowDark: 0.30, night: 1.00, dusk: 0.00, dawn: 0.00, fireWarmth: 0.72 },
+  { t: 774, sunDx: -0.45, sunDy: -0.75, sunDz: -0.32, sunI: 0.18, sunR: 0.48, sunG: 0.62, sunB: 1.00, skyI: 0.26, skyR: 0.28, skyG: 0.38, skyB: 0.74, tintR: 0.48, tintG: 0.52, tintB: 0.68, shadowDark: 0.36, night: 0.92, dusk: 0.00, dawn: 0.00, fireWarmth: 0.65 },
+  // Dawn Blue Hour -> Crisp Morning (780..840s): cool-blue morning sun + softened half-opacity sunrise shadows
+  { t: 798, sunDx: -0.90, sunDy: -0.30, sunDz: -0.34, sunI: 0.95, sunR: 0.60, sunG: 0.80, sunB: 1.00, skyI: 0.36, skyR: 0.36, skyG: 0.56, skyB: 0.96, tintR: 0.74, tintG: 0.86, tintB: 1.00, shadowDark: 0.57, night: 0.58, dusk: 0.00, dawn: 1.00, fireWarmth: 0.44 },
+  { t: 820, sunDx: -0.72, sunDy: -0.44, sunDz: -0.34, sunI: 0.82, sunR: 0.84, sunG: 0.92, sunB: 1.00, skyI: 0.42, skyR: 0.64, skyG: 0.80, skyB: 1.00, tintR: 0.92, tintG: 0.97, tintB: 1.00, shadowDark: 0.59, night: 0.24, dusk: 0.00, dawn: 0.70, fireWarmth: 0.24 },
+  { t: 840, sunDx:  0.18, sunDy: -0.92, sunDz: -0.33, sunI: 0.56, sunR: 0.98, sunG: 0.98, sunB: 0.95, skyI: 0.44, skyR: 0.96, skyG: 0.99, skyB: 1.00, tintR: 0.99, tintG: 1.00, tintB: 1.00, shadowDark: 0.25, night: 0.04, dusk: 0.00, dawn: 0.08, fireWarmth: 0.12 },
 ];
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -65,7 +64,7 @@ function sampleSky(sec: number) {
   const b = KEYFRAMES[i + 1];
   const k = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0;
   const s = k * k * (3 - 2 * k); // smoothstep for silky lighting transitions
-  const phase: TimePhase = t < 240 ? "Day" : t < 300 ? "Dusk" : t < 540 ? "Night" : "Dawn";
+  const phase: TimePhase = t < 480 ? "Day" : t < 540 ? "Dusk" : t < 780 ? "Night" : "Dawn";
   return {
     phase,
     sunDx: lerp(a.sunDx, b.sunDx, s),
@@ -416,17 +415,10 @@ export function campfire(){
   }
 
   function getSkyState() {
+    // Keep activeFires strictly to burning campfires; hero Lantern clearing is already applied on uWFogFocus in weather.ts.
     const activeFires = sources
       .filter(s => s.active)
       .map(s => ({ x: s.origin.x, z: s.origin.z, range: s.range, embers: s.embers }));
-    if (lanternState.active && lanternState.glow > 0.1) {
-      activeFires.push({
-        x: lanternState.x,
-        z: lanternState.z,
-        range: lanternState.range * 1.05,
-        embers: false,
-      });
-    }
     return {
       phase: skyState.phase,
       nightFactor: skyState.night,

@@ -191,6 +191,9 @@ const MAIN_ROAD_REGION_TITLES: Record<BiomeId, readonly string[]> = {
   meadow: ["King's Highroad", "Golden Meadowway", "Old Stoneway"],
   woodland: ["Whispering Woods", "Bramblewood Road", "Timberline Trail"],
   forest: ["Deepwood Reach", "Elder Canopy Road", "Blackpine Highroad"],
+  desert: ["Sunscorched Dunes", "Caravan Saltway", "Redrock Waste"],
+  snow: ["Frostbound Pass", "Winterpine Trail", "Whiteout Ridge"],
+  undead: ["Cursed Deadwood", "Withered Highroad", "Blighted Hollow"],
 };
 
 function clamp01(v: number): number {
@@ -236,10 +239,24 @@ function isCrossroadsChunk(runSeed: number, chunkIndex: number): boolean {
  * 2) Gradual approach (`4..5` chunks per seed) climbing smoothly through Meadow -> Woodland -> Deep Forest.
  * 3) After reaching Deep Forest: seeded 2-chunk macro-pockets randomizing organically across biomes.
  */
+const MACRO_BIOME_BAG: readonly BiomeId[] = ["desert", "snow", "undead", "forest", "woodland"] as const;
+
 function resolveBiomeAndShade(
   runSeed: number,
-  chunkIndex: number
+  chunkIndex: number,
+  biomeOverride?: BiomeId | null
 ): { biome: BiomeId; forestShade: number; treeDensity: number } {
+  const detailRng = createRng(hashSeed(runSeed, "biome-detail", chunkIndex));
+  if (biomeOverride) {
+    if (biomeOverride === "desert") return { biome: "desert", forestShade: 0, treeDensity: 0.12 };
+    if (biomeOverride === "snow") return { biome: "snow", forestShade: 0.18, treeDensity: 0.48 };
+    if (biomeOverride === "undead") return { biome: "undead", forestShade: 0.65, treeDensity: 0.56 };
+    if (biomeOverride === "forest") return { biome: "forest", forestShade: 0.9, treeDensity: 0.9 };
+    if (biomeOverride === "woodland") return { biome: "woodland", forestShade: 0.55, treeDensity: 0.58 };
+    if (biomeOverride === "meadow") return { biome: "meadow", forestShade: 0.2, treeDensity: 0.22 };
+    return { biome: "grasslands", forestShade: 0.03, treeDensity: 0.04 };
+  }
+
   if (chunkIndex <= 0) {
     const c0Rng = createRng(hashSeed(runSeed, "c0-shade"));
     return {
@@ -250,12 +267,9 @@ function resolveBiomeAndShade(
   }
 
   const curveRng = createRng(hashSeed(runSeed, "biome-curve-spans"));
-  // ~2.5x slower biome escalation so Grasslands -> Meadow -> Woodland -> Deep Forest breathes cleanly.
-  const grasslandLast = curveRng.chance(0.55) ? 5 : 4; // 5-6 Grasslands chunks (0..4 or 0..5)
-  const approachLen = curveRng.int(9, 11);
-  const deepForestFirst = grasslandLast + approachLen;
-
-  const detailRng = createRng(hashSeed(runSeed, "biome-detail", chunkIndex));
+  const grasslandLast = curveRng.chance(0.5) ? 3 : 2; // 3-4 opening Grasslands chunks
+  const approachLen = curveRng.int(4, 5);             // Meadow -> Woodland -> Deep Forest
+  const macroStart = grasslandLast + approachLen;
 
   if (chunkIndex <= grasslandLast) {
     const gProg = chunkIndex / Math.max(1, grasslandLast + 1);
@@ -266,11 +280,11 @@ function resolveBiomeAndShade(
     };
   }
 
-  if (chunkIndex < deepForestFirst) {
-    const aProg = (chunkIndex - grasslandLast) / approachLen; // (0..1)
-    const biome: BiomeId = aProg < 0.34 ? "meadow" : "woodland";
-    const shade = Math.max(0.12, Math.min(0.82, 0.10 + aProg * 0.72 + detailRng.range(-0.035, 0.035)));
-    const density = Math.max(0.14, Math.min(0.84, 0.13 + aProg * 0.72 + detailRng.range(-0.035, 0.035)));
+  if (chunkIndex < macroStart) {
+    const aProg = (chunkIndex - grasslandLast) / approachLen;
+    const biome: BiomeId = aProg < 0.34 ? "meadow" : aProg < 0.78 ? "woodland" : "forest";
+    const shade = Math.max(0.12, Math.min(0.92, 0.12 + aProg * 0.78 + detailRng.range(-0.03, 0.03)));
+    const density = Math.max(0.14, Math.min(0.92, 0.14 + aProg * 0.78 + detailRng.range(-0.03, 0.03)));
     return {
       biome,
       forestShade: +shade.toFixed(3),
@@ -278,35 +292,24 @@ function resolveBiomeAndShade(
     };
   }
 
-  if (chunkIndex === deepForestFirst) {
-    return {
-      biome: "forest",
-      forestShade: +detailRng.range(0.84, 0.94).toFixed(3),
-      treeDensity: +detailRng.range(0.86, 0.95).toFixed(3),
-    };
+  // Post-approach: seeded 2-chunk macro-pockets cycling a shuffle-bag across Desert, Snow, Undead, Forest & Woodland!
+  const pocketIdx = Math.floor((chunkIndex - macroStart) / 2);
+  const bagEpoch = Math.floor(pocketIdx / MACRO_BIOME_BAG.length);
+  const bagPerm = createRng(hashSeed(runSeed, "biome-macro-bag", bagEpoch)).shuffle(MACRO_BIOME_BAG);
+  const picked = bagPerm[pocketIdx % MACRO_BIOME_BAG.length];
+  if (picked === "desert") {
+    return { biome: "desert", forestShade: 0, treeDensity: +detailRng.range(0.1, 0.16).toFixed(3) };
   }
-
-  // Post-approach: seeded 2-chunk macro-pockets so biomes breathe and randomize.
-  const pocketIdx = Math.floor((chunkIndex - deepForestFirst - 1) / 2);
-  const pocketRng = createRng(hashSeed(runSeed, "biome-pocket", pocketIdx));
-  const roll = pocketRng.next();
-  if (roll < 0.38) {
-    const shade = +detailRng.range(0.84, 0.98).toFixed(3);
-    return { biome: "forest", forestShade: shade, treeDensity: +detailRng.range(0.84, 0.96).toFixed(3) };
+  if (picked === "snow") {
+    return { biome: "snow", forestShade: +detailRng.range(0.14, 0.24).toFixed(3), treeDensity: +detailRng.range(0.42, 0.58).toFixed(3) };
   }
-  if (roll < 0.64) {
-    const shade = +detailRng.range(0.42, 0.66).toFixed(3);
-    return { biome: "woodland", forestShade: shade, treeDensity: +detailRng.range(0.45, 0.68).toFixed(3) };
+  if (picked === "undead") {
+    return { biome: "undead", forestShade: +detailRng.range(0.56, 0.74).toFixed(3), treeDensity: +detailRng.range(0.48, 0.66).toFixed(3) };
   }
-  if (roll < 0.82) {
-    const shade = +detailRng.range(0.14, 0.28).toFixed(3);
-    return { biome: "meadow", forestShade: shade, treeDensity: +detailRng.range(0.16, 0.28).toFixed(3) };
+  if (picked === "forest") {
+    return { biome: "forest", forestShade: +detailRng.range(0.84, 0.96).toFixed(3), treeDensity: +detailRng.range(0.84, 0.95).toFixed(3) };
   }
-  return {
-    biome: "grasslands",
-    forestShade: +detailRng.range(0.02, 0.08).toFixed(3),
-    treeDensity: +detailRng.range(0.03, 0.08).toFixed(3),
-  };
+  return { biome: "woodland", forestShade: +detailRng.range(0.42, 0.66).toFixed(3), treeDensity: +detailRng.range(0.45, 0.68).toFixed(3) };
 }
 
 /** Whether a non-crossroad chunk naturally rolls a Weird Event on standard branches. */
@@ -561,7 +564,7 @@ function pickEncounterKindForBiome(
     const detourPool: readonly MobKind[] =
       biome === "grasslands" || biome === "meadow"
         ? ["amber_ooze", "lantern_shroom", "bog_slime", "feral_mudback", "brood_sow", "slime", "human"]
-        : ["amber_ooze", "lantern_shroom", "amber_ooze", "lantern_shroom", "bog_slime", "blightcap_shroom", "nightfang_widow", "human"];
+        : ["amber_ooze", "lantern_shroom", "amber_ooze", "lantern_shroom", "bog_slime", "blightcap_shroom", "nightfang_widow", "skeleton", "human"];
     return rng.pick(detourPool);
   }
   if (branchKind === "elite") {
@@ -573,6 +576,7 @@ function pickEncounterKindForBiome(
         "warboar_tusker",
         "boneback_spider",
         "ash_warhound",
+        "skeleton",
         "human",
         "ironback_boar",
         "bear",
@@ -584,6 +588,7 @@ function pickEncounterKindForBiome(
       "boneback_spider",
       "ash_warhound",
       "scarred_war_bear",
+      "skeleton",
       "human",
       "silverback_grizzly",
     ] as const);
@@ -614,8 +619,51 @@ function pickEncounterKindForBiome(
       "wolf",
       "spider",
       "shroom",
+      "skeleton",
       "human",
       "pasture_bull",
+    ] as const);
+  }
+  if (biome === "desert") {
+    return rng.pick([
+      "boar",
+      "ironback_boar",
+      "warboar_tusker",
+      "spider",
+      "boneback_spider",
+      "amber_ooze",
+      "wolf",
+      "ash_warhound",
+      "skeleton",
+      "human",
+    ] as const);
+  }
+  if (biome === "snow") {
+    return rng.pick([
+      "wolf",
+      "blackfang_wolf",
+      "ash_warhound",
+      "bear",
+      "silverback_grizzly",
+      "scarred_war_bear",
+      "highland_cow",
+      "ironback_boar",
+      "skeleton",
+      "human",
+    ] as const);
+  }
+  if (biome === "undead") {
+    return rng.pick([
+      "skeleton",
+      "skeleton",
+      "skeleton",
+      "skeleton",
+      "boneback_spider",
+      "nightfang_widow",
+      "blightcap_shroom",
+      "bog_slime",
+      "blackfang_wolf",
+      "human",
     ] as const);
   }
   // Deep Forest Main Road — high-tier forest variants!
@@ -629,6 +677,7 @@ function pickEncounterKindForBiome(
     "wolf",
     "spider",
     "bear",
+    "skeleton",
     "human",
   ] as const);
 }
@@ -643,6 +692,7 @@ export function generateChunkPlan(opts: {
   branchKind?: BranchKind;
   entryX?: number;
   unchosenForkExits?: readonly number[];
+  biomeOverride?: BiomeId | null;
 }): ChunkPlan {
   const { runSeed, chunkIndex } = opts;
   const branchKind: BranchKind = opts.branchKind ?? "main";
@@ -651,7 +701,7 @@ export function generateChunkPlan(opts: {
   const northRow = southRow - PLAY_CHUNK_HEIGHT;
 
   const mod = BRANCH_MODIFIERS[branchKind];
-  const { biome, forestShade, treeDensity } = resolveBiomeAndShade(runSeed, chunkIndex);
+  const { biome, forestShade, treeDensity } = resolveBiomeAndShade(runSeed, chunkIndex, opts.biomeOverride);
   const biomeLabel = BIOME_LABELS[biome];
 
   const hasCrossroads = isCrossroadsChunk(runSeed, chunkIndex);
@@ -1070,10 +1120,14 @@ export function generateChunkPlan(opts: {
 
     // Improvised Trail Gate archway on biome border entries, Warlord's Pass toll roads, or occasional Wild Detours.
     if (chunkIndex >= 1) {
-      const prevBiome = resolveBiomeAndShade(runSeed, chunkIndex - 1).biome;
+      const prevBiome = resolveBiomeAndShade(runSeed, chunkIndex - 1, opts.biomeOverride).biome;
       const isBiomeEntry =
-        (biome === "woodland" && prevBiome !== "woodland" && prevBiome !== "forest") ||
-        (biome === "forest" && prevBiome !== "forest");
+        biome !== prevBiome &&
+        (biome === "woodland" ||
+          biome === "forest" ||
+          biome === "desert" ||
+          biome === "snow" ||
+          biome === "undead");
       const gateStyle: "biome" | "elite" | "mystery" | null =
         isBiomeEntry
           ? "biome"

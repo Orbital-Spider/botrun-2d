@@ -13,7 +13,7 @@ For road treadmill & `EPB` horde rules, see [WORLD_AND_PVE.md](WORLD_AND_PVE.md)
 - **Active arena control:** While auto-run is halted, the Bot still auto-attacks within range and the player retains full tactical control:
   - Tap-to-steer / kite within the encounter clearing (clamped to arena bounds so dodging never despawns the chunk).
   - Target switching (when Bosses summon adds), `W1`/`W2` skills, Parry `COUNTER!` QTE, `Gold Shots`, and `Golden Potion`.
-  - `[Open]` **`Divine Rescue` vs Bosses:** Tune `Divine Rescue` (`1 Grace`) to wipe summoned minions and deal heavy capped chunk damage + brief stagger to Bosses rather than instant one-shot kills.
+  - **`Divine Rescue` vs Bosses *(Slice 13)*:** `Divine Rescue` (`1 Grace`) wipes summoned minions and deals heavy capped chunk damage + brief stagger to Bosses rather than instant one-shot kills (`[Open]` exact chunk %).
 - **Victory & resumption:** Killing the Boss plays a signature death sequence, drops guaranteed high-tier rewards (`2★–3★` Boss Chest / Biome Trophy + `Gold Shots` `5–10` + guaranteed **`1–3` Chaos Gems** randomly rolled with higher `2`/`3` odds on tougher bosses + high Relic/Grace odds), dismisses `#boss-hud`, and smoothly resumes northbound auto-run.
 - **Boss scale (`≥ 2×64 px`):**
   - Bosses stand **at least `2×` Bot height (`≥ 128×128 px` figure on `160×160`–`256×256` canvas)** in `8-direction` `low top-down` warm HD pixel art.
@@ -85,8 +85,12 @@ All `12` Boss concepts below passed owner pixel-art selection (`2026-12-17`) and
 ### Shared Biome Formula (Mandatory Across All Biomes)
 - **Grounded medieval-fantasy visual unity:** Every biome obeys Botrun's warm, slightly desaturated semi-realistic HD pixel art (`low top-down`, human-scale props vs `64px` Bot).
 - **Procedural 3-chunk base (`world.ts`, `ground.ts`, `director.ts`):**
-  - Streams on the `3 × 1280×2048` rolling chunk ring using the Dual-Atlas streamer (`SceneryAtlas ≤ 2` resident textures: `Current` + `Incoming` with `512–1024px` border crossfades).
-  - Applies biome-specific ground palettes/tufts, canopy shade, ambient particles/fog (`weather.ts`), and **biome-unique monsters + mini-bosses** (`BIOME_SPAWN_POOLS`).
+  - Streams on the `3 × 1280×2048` rolling chunk ring using the live **Dual-Atlas Biome Streamer** (`SceneryAtlas ≤ 2` LRU textures: `Current` + `Incoming` with full `.dispose()` on eviction, and `768px` FBM+dither biome border crossfades).
+  - Applies biome-specific ground tiles/palettes, canopy shade, ambient particles/fog (`weather.ts`), and **biome-unique monsters + mini-bosses** (`BIOME_SPAWN_POOLS`).
+- **Live Slice 8 Biome Trio (`Desert`, `Snow`, `Undead` Base Terrain):**
+  - **Sunscorched Desert (`desert`):** Sand & caravan gravel tiles, Acacia trees (`3×`), Saguaro cacti (`3×`), harmonized Sandstone boulders (`3×`), dry scrub (`3×`), and windblown amber sand/dust weather (no rain splashes/lightning).
+  - **Frostbound Pass (`snow`):** Highland snow & frosted cobble road tiles, snow-laden pines (`3×`), frosted granite boulders (`3×`), winter bushes (`3×`), and continuous drifting 3D snowflakes + cold mist carved by campfires.
+  - **Cursed Deadwood (`undead` base terrain):** Live `tile-undead-soil`, Deadwood Oaks (`2×`), Withered Crypt Pines (`2×`), Graveyard Undergrowth (`2×`), low crypt fog carved by lit campfires & the `2×` Improvised Lantern, and ~40% standalone `Skeleton` spawn weight *(modular Graveyards, Grave Robbing & Bosses remain shelved for Slice 13)*.
 - **Designed Static Mini-Locations (`authored-stamps.ts` / `prefabs.ts`):**
   - Every biome blends **hand-composed static mini-locations** into procedural terrain (off-road clearings, turnouts, or trail-straddling ruins) with footprint collision protection so procedural trees/rocks never clip into structures.
   - Assemble mini-locations from **separate modular sprites** (e.g., individual walls, pillars, arches, steps, graves, fences, bone piles) registered in `library.json` + `footprints.json` with proper ground-only shadows (`shadows.json`), giving hand-crafted landmarks with reusable sprite budgets.
@@ -124,25 +128,25 @@ Focus strictly on implementing the confirmed biomes below first (additional brai
 - **Static mini-locations (modular graveyards & crypts):**
   - Multi-sprite **Roadside Graveyards**, **Sunken Barrows**, and **Ruined Crypt Courtyards** assembled from separate headstones (`A/B/C`), soil grave mounds (intact + dug states), cracked stone sarcophagi, iron fence/gate segments, and **large `2×`-scale (`288×256 px`) ruined mausoleum crypt structures**.
 - **Unique monsters & rotating Boss roster:**
-  - `8`-dir rig-shared **Skeletons** (unarmed bare-fist `Lead Jab`, armed Virtual Shopper squads) + undead wildlife (`[Proposal]` Barrow Hounds, Wisp/Crypt Oozes, Bone Spiders) + the **Rotating Undead Boss Roster** (`1` boss rolled per Undead Forest visit).
+  - Standalone `8`-dir **Skeletons** (`./mobs/skeleton.png`, plus future pre-dressed equipped Skeleton variants `[Deferred]`) + undead wildlife (`[Proposal]` Barrow Hounds, Wisp/Crypt Oozes, Bone Spiders) + the **Rotating Undead Boss Roster** (`1` boss rolled per Undead Forest visit).
 - **Grave Robbing Mechanic (`#grave-pop` / `.gather-pop`):**
   - Out of combat, intact grave mounds in graveyard mini-locations spawn a prioritized **Grave Robbing gather pop-up** (shovel/grave badge keyed by `(chunkId, localNodeIdx)` so 3-chunk recycling & `Z`-rebase stay safe).
   - Tapping walks the Bot to the grave (`~1.2–1.5s` dig SFX + dirt burst VFX, switching the prop to its **dug/open grave** sprite so each grave can only be robbed once) and rolls a weighted outcome:
     1. **Buried Treasure (`~45–50%`):** Gold pile, `1★–3★` Chest, `Chaos Gem`, `Gold Shots`, antique gear/scraps, or rare HUD Relic / `Grace Feather`.
     2. **Undead Ambush (`~30–35%`):** `1–3` Skeletons or Undead erupt from the grave (`0.5s` soil-burst telegraph + bone-rattle SFX) and engage immediately.
     3. **Cursed Hoard (`~15–20%`):** Yields higher-tier buried treasure **and** spawns `1–3` Undead guardians at once.
-  - `[Open]` Optional `Grave Shovel` utility item (increases treasure tier odds or dig speed while keeping bare-handed Grave Robbing always available).
+  - **`Grave Shovel` utility item *(Slice 13)*:** Rare graveyard/crypt find or Trader tool (like `Woodcutter's Hatchet`) boosting Grave Robbing treasure odds/dig speed while keeping bare-handed digging always available (`[Open]` exact bonus).
 
-### Shelved Undead Forest & Boss HUD Asset Registry (`[Deferred]` — Owner-Picked `2026-12-17`)
-All picked static assets below are shelved in `art-drafts/shelved-bosses-and-undead/` (`manifest.json`), with unpicked candidates deleted (`Skeleton Ivory A` `d1475a42` deleted from PixelLab; `16` 1-dir `<=256px` props finalized into PixelLab Objects library at `0` gen cost). **Do not animate or wire into gameplay until requested:**
-- **`8`-Dir Rig-Shared Modular Skeleton (`96×96`, Pick `B`):** `character_id` `415ecdec-0223-476a-b018-22f9ab889dbf` (`Skeleton Crypt B` on `e4c8a309` rig).
+### Shelved Undead Forest & Boss HUD Asset Registry (`[Deferred]` for Slice 13 — Owner-Picked `2026-12-17`)
+Owner-picked static assets below are shelved in `art-drafts/shelved-bosses-and-undead/` (`manifest.json`), with unpicked candidates deleted (`Skeleton Ivory A` `d1475a42` deleted from PixelLab; `16` 1-dir `<=256px` props finalized into PixelLab Objects library at `0` gen cost). Items marked *(Live in Slice 8)* have been promoted into `game/public/`; do **not** wire the remaining shelved Boss/Graveyard items until Slice 13:
+- **`8`-Dir Standalone Default `Skeleton` (`96×96`, Pick `B`, Live in Slice 8):** `character_id` `415ecdec-0223-476a-b018-22f9ab889dbf` (`Skeleton Crypt B`, packed at `game/public/mobs/skeleton.png`).
 - **`#boss-hud` Frame (`240×48`, Pick `A`):** `object_id` `6c0b467b-1f8b-4d11-8999-8292fd4141b3` (`source_image_id` `3f070266-f83a-51c6-bbb6-0efbbdf5336b`, horned skull crest + green crypt lantern).
 - **`#grave-pop` Shovel Icon (`32×32`, Pick `B`):** `object_id` `69b20551-a733-4478-816c-2373f95def5f` (`source_image_id` `14efe981-9f68-5579-b6b0-407145d2ad4b`).
 - **Undead Mobs (`source_image_id`s for `create_character_pro_flash`):**
   - *Barrow Hound (`80×80`, `Both`):* `e60ff350-6c19-5d74-9698-1ab098621a8f` & `3196df7b-7228-513a-a677-99d308bfc2c4`.
   - *Crypt Wisp-Ooze (`48×48`, `Both`):* `5be9c926-8d21-5f2e-bd90-e880e8ddfade` & `4c674a4f-1b21-53ed-bbb5-5002b5bd3065`.
   - *Ossuary Bone-Spider (`64×64`, `Both`):* `22eb6d31-06f8-5b5d-867c-755127166b9e` & `fcdcd67e-c501-569f-b216-cf3f86054f00`.
-- **Undead Trees, Flora & Ground Tile (PixelLab `object_id`s):**
+- **Undead Trees, Flora & Ground Tile *(Live in Slice 8 — copied to `game/public/meadow/woodland/`)*:**
   - *Deadwood Oak (`256×256`, `Both`):* `789ec5c5-c3d6-4a06-a8da-6c0650e74322` & `fe0f6d0d-12bd-4dc5-b795-60918b22253a`.
   - *Withered Crypt Pine (`168×168`, `Both`):* `5570ee14-1904-43a3-b6ff-0a35c6a68271` & `7abf8f76-e80d-4c6d-8173-6b76e101e6b7`.
   - *Graveyard Undergrowth (`48×48`, `Both`):* `1966abdd-2945-418d-8a9d-802b353170ec` & `f6ab1ed9-781e-41a0-9435-a9992bda6c77`.

@@ -969,5 +969,310 @@
     "width": 64,
     "height": 80,
     "file": "meadow/woodland/prop-stone-cairn-c.png"
+  },
+  {
+    "id": "prop-vein-iron",
+    "kind": "ore_vein",
+    "family": "iron ore vein outcrop",
+    "size": 64,
+    "file": "meadow/woodland/prop-vein-iron.png",
+    "noAmbient": true
+  },
+  {
+    "id": "prop-vein-bronze",
+    "kind": "ore_vein",
+    "family": "bronze copper ore vein outcrop",
+    "size": 64,
+    "file": "meadow/woodland/prop-vein-bronze.png",
+    "noAmbient": true
+  },
+  {
+    "id": "prop-vein-gold",
+    "kind": "ore_vein",
+    "family": "gold quartz ore vein outcrop",
+    "size": 64,
+    "file": "meadow/woodland/prop-vein-gold.png",
+    "noAmbient": true
+  },
+  {
+    "id": "prop-vein-rubble-a",
+    "kind": "ore_rubble",
+    "family": "depleted shattered ore rubble",
+    "size": 64,
+    "file": "meadow/woodland/prop-vein-rubble-a.png",
+    "noAmbient": true
+  },
+  {
+    "id": "prop-vein-rubble-b",
+    "kind": "ore_rubble",
+    "family": "depleted shattered ore rubble",
+    "size": 64,
+    "file": "meadow/woodland/prop-vein-rubble-b.png",
+    "noAmbient": true
+  },
+  {
+    "id": "prop-vein-rubble-c",
+    "kind": "ore_rubble",
+    "family": "depleted shattered ore rubble",
+    "size": 64,
+    "file": "meadow/woodland/prop-vein-rubble-c.png",
+    "noAmbient": true
+  },
+  {
+    "id": "prop-pickaxe-rock",
+    "kind": "pickaxe_rock",
+    "family": "ore rock with embedded pickaxe",
+    "size": 48,
+    "file": "meadow/woodland/prop-pickaxe-rock.png",
+    "noAmbient": true
+  },
+  {
+    "id": "biome-desert-acacia-a",
+    "kind": "tree",
+    "family": "desert acacia tree",
+    "size": 168,
+    "file": "meadow/woodland/biome-desert-acacia-a.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-acacia-b",
+    "kind": "tree",
+    "family": "desert acacia tree",
+    "size": 168,
+    "file": "meadow/woodland/biome-desert-acacia-b.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-acacia-c",
+    "kind": "tree",
+    "family": "desert acacia tree",
+    "size": 168,
+    "file": "meadow/woodland/biome-desert-acacia-c.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-cactus-a",
+    "kind": "cactus",
+    "family": "desert saguaro cactus",
+    "size": 80,
+    "width": 64,
+    "height": 80,
+    "file": "meadow/woodland/biome-desert-cactus-a.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-cactus-b",
+    "kind": "cactus",
+    "family": "desert saguaro cactus",
+    "size": 80,
+    "width": 64,
+    "height": 80,
+    "file": "meadow/woodland/biome-desert-cactus-b.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-cactus-c",
+    "kind": "cactus",
+    "family": "desert saguaro cactus",
+    "size": 80,
+    "width": 64,
+    "height": 80,
+    "file": "meadow/woodland/biome-desert-cactus-c.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-rock-a",
+    "kind": "rock",
+    "family": "desert sandstone boulder",
+    "size": 64,
+    "file": "meadow/woodland/biome-desert-rock-a.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-rock-b",
+    "kind": "rock",
+    "family": "desert sandstone boulder",
+    "size": 64,
+    "file": "meadow/woodland/biome-desert-rock-b.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-rock-c",
+    "kind": "rock",
+    "family": "desert sandstone boulder",
+    "size": 64,
+    "file": "meadow/woodland/biome-desert-rock-c.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-scrub-a",
+    "kind": "desert_scrub",
+    "family": "desert dry scrub",
+    "size": 48,
+    "file": "meadow/woodland/biome-desert-scrub-a.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-scrub-b",
+    "kind": "desert_scrub",
+    "family": "desert dry scrub",
+    "size": 48,
+    "file": "meadow/woodland/biome-desert-scrub-b.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-scrub-c",
+    "kind": "desert_scrub",
+    "family": "desert dry scrub",
+    "size": 48,
+    "file": "meadow/woodland/biome-desert-scrub-c.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-snow-pine-a",
+    "kind": "tree",
+    "family": "snow-laden pine tree",
+    "size": 168,
+    "file": "meadow/woodland/biome-snow-pine-a.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-pine-b",
+    "kind": "tree",
+    "family": "snow-laden pine tree",
+    "size": 168,
+    "file": "meadow/woodland/biome-snow-pine-b.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-pine-c",
+    "kind": "tree",
+    "family": "snow-laden pine tree",
+    "size": 168,
+    "file": "meadow/woodland/biome-snow-pine-c.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-rock-a",
+    "kind": "rock",
+    "family": "frosted granite boulder",
+    "size": 64,
+    "file": "meadow/woodland/biome-snow-rock-a.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-rock-b",
+    "kind": "rock",
+    "family": "frosted granite boulder",
+    "size": 64,
+    "file": "meadow/woodland/biome-snow-rock-b.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-rock-c",
+    "kind": "rock",
+    "family": "frosted granite boulder",
+    "size": 64,
+    "file": "meadow/woodland/biome-snow-rock-c.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-bush-a",
+    "kind": "snow_bush",
+    "family": "frosted winter foliage",
+    "size": 48,
+    "file": "meadow/woodland/biome-snow-bush-a.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-bush-b",
+    "kind": "snow_bush",
+    "family": "frosted winter foliage",
+    "size": 48,
+    "file": "meadow/woodland/biome-snow-bush-b.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-bush-c",
+    "kind": "snow_bush",
+    "family": "frosted winter foliage",
+    "size": 48,
+    "file": "meadow/woodland/biome-snow-bush-c.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-undead-oak-a",
+    "kind": "tree",
+    "family": "deadwood twisted oak tree",
+    "size": 256,
+    "file": "meadow/woodland/biome-undead-oak-a.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-oak-b",
+    "kind": "tree",
+    "family": "deadwood twisted oak tree",
+    "size": 256,
+    "file": "meadow/woodland/biome-undead-oak-b.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-pine-a",
+    "kind": "tree",
+    "family": "withered crypt pine tree",
+    "size": 168,
+    "file": "meadow/woodland/biome-undead-pine-a.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-pine-b",
+    "kind": "tree",
+    "family": "withered crypt pine tree",
+    "size": 168,
+    "file": "meadow/woodland/biome-undead-pine-b.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-flora-a",
+    "kind": "undead_flora",
+    "family": "withered graveyard undergrowth",
+    "size": 48,
+    "file": "meadow/woodland/biome-undead-flora-a.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-flora-b",
+    "kind": "undead_flora",
+    "family": "withered graveyard undergrowth",
+    "size": 48,
+    "file": "meadow/woodland/biome-undead-flora-b.png",
+    "noAmbient": true,
+    "biome": "undead"
   }
 ]

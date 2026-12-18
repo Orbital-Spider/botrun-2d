@@ -23,6 +23,8 @@ export type SfxName =
   | "grace_revive"
   | "wood_chop"
   | "tree_fall"
+  | "mine_pick"
+  | "vein_shatter"
   | "weapon_swoosh"
   | "unarmed_swing"
   | "hit_club"
@@ -45,6 +47,9 @@ export type SfxName =
   | "beast_spider_hurt"
   | "beast_slime_atk"
   | "beast_slime_hurt"
+  | "skeleton_atk"
+  | "skeleton_hurt"
+  | "skeleton_death"
   | "parry_clang"
   | "parry_counter"
   | "npc_telegraph"
@@ -114,6 +119,24 @@ const SFX_FILES: Record<SfxName, SfxSpec> = {
     jitter: 0.05,
     combatBus: true,
   },
+  skeleton_atk: {
+    urls: ["./audio/skeleton-atk-1.wav", "./audio/skeleton-atk-2.wav", "./audio/skeleton-atk-3.wav"],
+    volume: 0.44,
+    jitter: 0.07,
+    combatBus: true,
+  },
+  skeleton_hurt: {
+    urls: ["./audio/skeleton-hurt-1.wav", "./audio/skeleton-hurt-2.wav", "./audio/skeleton-hurt-3.wav"],
+    volume: 0.48,
+    jitter: 0.07,
+    combatBus: true,
+  },
+  skeleton_death: {
+    urls: ["./audio/skeleton-death-1.wav", "./audio/skeleton-death-2.wav", "./audio/skeleton-death-3.wav"],
+    volume: 0.56,
+    jitter: 0.06,
+    combatBus: true,
+  },
   grace_revive: { urls: ["./audio/grace-revive.wav"], volume: 0.85, jitter: 0.01 },
   wood_chop: {
     urls: ["./audio/wood-chop-1.wav", "./audio/wood-chop-2.wav", "./audio/wood-chop-3.wav"],
@@ -125,6 +148,17 @@ const SFX_FILES: Record<SfxName, SfxSpec> = {
     volume: 0.78,
     jitter: 0.05,
     bassBoost: 3.0,
+  },
+  mine_pick: {
+    urls: ["./audio/mine-pick-1.wav", "./audio/mine-pick-2.wav", "./audio/mine-pick-3.wav"],
+    volume: 0.62,
+    jitter: 0.08,
+  },
+  vein_shatter: {
+    urls: ["./audio/vein-shatter-1.wav", "./audio/vein-shatter-2.wav"],
+    volume: 0.68,
+    jitter: 0.06,
+    bassBoost: 2.5,
   },
   weapon_swoosh: {
     urls: ["./audio/weapon-swoosh.wav", "./audio/weapon-swoosh-2.wav", "./audio/weapon-swoosh-3.wav"],
