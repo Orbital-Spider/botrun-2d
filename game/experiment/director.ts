@@ -209,7 +209,8 @@ function smoothHermite(t: number): number {
 /** Deterministic meandering seam X (`470..810`) so every Bot gets a unique road trajectory from step 1. */
 export function resolveMainTrunkBoundaryX(runSeed: number, boundaryIndex: number): number {
   const rng = createRng(hashSeed(runSeed, "trunk-seam-x", boundaryIndex));
-  return Math.round(PLAY_ROAD_CENTER_X + rng.range(-168, 168));
+  const spread = boundaryIndex === 0 ? 120 : 168;
+  return Math.round(PLAY_ROAD_CENTER_X + rng.range(-spread, spread));
 }
 
 function resolveEarlyOverrunChunk(runSeed: number): 3 | 4 {
@@ -693,6 +694,7 @@ export function generateChunkPlan(opts: {
   entryX?: number;
   unchosenForkExits?: readonly number[];
   biomeOverride?: BiomeId | null;
+  roadOriginDeadEnd?: boolean;
 }): ChunkPlan {
   const { runSeed, chunkIndex } = opts;
   const branchKind: BranchKind = opts.branchKind ?? "main";
@@ -807,6 +809,25 @@ export function generateChunkPlan(opts: {
     }
 
     const u = clamp01((southRow - row) / PLAY_CHUNK_HEIGHT);
+    // Keep Starter Haven road straight north-south across rows 3648..3156 so hand-authored Haven layouts match 1:1.
+    if (chunkIndex === 0) {
+      if (u <= 0.24) return entryX;
+      const t = (u - 0.24) / 0.76;
+      const rejoin = entryX + (exitX - entryX) * smoothHermite(t);
+      const env = Math.sin(Math.PI * t);
+      const wave =
+        amp1 * Math.sin(2 * Math.PI * t + phase1) + amp2 * Math.sin(4 * Math.PI * t + phase2);
+      return Math.max(140, Math.min(PLAY_CHUNK_WIDTH - 140, rejoin + env * env * wave));
+    }
+    if (chunkIndex === -1) {
+      if (u >= 0.82) return exitX;
+      const t = u / 0.82;
+      const rejoin = entryX + (exitX - entryX) * smoothHermite(t);
+      const env = Math.sin(Math.PI * t);
+      const wave =
+        amp1 * Math.sin(2 * Math.PI * t + phase1) + amp2 * Math.sin(4 * Math.PI * t + phase2);
+      return Math.max(140, Math.min(PLAY_CHUNK_WIDTH - 140, rejoin + env * env * wave));
+    }
     // Smoothly connect incoming branch/seam `entryX` to `exitX` across the wide 1280px valley.
     const isWideBranchRejoin = Math.abs(entryX - PLAY_ROAD_CENTER_X) > 220;
     const rejoinSpan = isWideBranchRejoin ? 0.58 : 1.0;
@@ -844,6 +865,9 @@ export function generateChunkPlan(opts: {
   };
 
   const evalForkXs = (row: number): readonly number[] => {
+    if (opts.roadOriginDeadEnd && evalPathRadius(row) <= 1) {
+      return [];
+    }
     if (!crossroads || row > splitStartRow) {
       return [evalRoadX(row)];
     }
@@ -862,6 +886,9 @@ export function generateChunkPlan(opts: {
   let narrowPassCenterRow: number | null = null;
 
   const evalPathRadius = (row: number): number => {
+    if (opts.roadOriginDeadEnd) {
+      if (chunkIndex < 0 || row >= 3394) return 0;
+    }
     let rad =
       30 +
       4.2 * Math.sin(row / 127 + radPhaseA) +
@@ -881,7 +908,11 @@ export function generateChunkPlan(opts: {
         rad -= 4.5 * (w * w * (3 - 2 * w));
       }
     }
-    return Math.max(23, Math.min(39, Math.round(rad)));
+    const clamped = Math.max(23, Math.min(39, Math.round(rad)));
+    if (opts.roadOriginDeadEnd && chunkIndex === 0 && row > 3326) {
+      return Math.round(clamped * smoothHermite((3394 - row) / 68));
+    }
+    return clamped;
   };
 
   // Smoothly continue & taper any unchosen Crossroad exits across the southern 360 rows of `[Ahead]`
@@ -980,9 +1011,12 @@ export function generateChunkPlan(opts: {
     stampAuthoredFullChunk(acc, authoredFullChunk, chunkIndex, southRow, mod.epbMult);
   } else if (chunkIndex === 0) {
     acc.clearings.push({ x: evalRoadX(3390), row: 3390, rx: 105, ry: 145 });
-    const campRow = southRow - stampRng.int(540, 1180);
+    const havenRow = 3352;
     const campSide: -1 | 1 = stampRng.chance(0.5) ? 1 : -1;
-    stampStarterHaven(acc, stampRng, evalRoadX(campRow), campRow, campSide);
+    stampStarterHaven(acc, stampRng, evalRoadX(havenRow), havenRow, campSide, Boolean(opts.roadOriginDeadEnd));
+
+    const midCampRow = southRow - stampRng.int(920, 1280);
+    stampRoadsideCamp(acc, stampRng, evalRoadX(midCampRow), midCampRow, (-campSide) as -1 | 1, true);
 
     // Blend 1-2 seeded hand-painted or procedural roadside vignettes so every new Bot's opening road feels distinct.
     tryStampAuthoredArea({
@@ -990,13 +1024,13 @@ export function generateChunkPlan(opts: {
       rng: stampRng,
       biome,
       chunkIndex,
-      southRow: southRow - 320,
+      southRow: southRow - 480,
       northRow,
       evalRoadX,
       epbMult: mod.epbMult,
       allowCampStamps: false,
     });
-    const lmRow = campRow > southRow - 860 ? southRow - stampRng.int(1260, 1740) : southRow - stampRng.int(340, 620);
+    const lmRow = southRow - stampRng.int(1480, 1820);
     if (!isInsideClearing(acc.clearings, evalRoadX(lmRow), lmRow, 95)) {
       stampProceduralRoadsideLandmark(
         acc,
@@ -1184,7 +1218,7 @@ export function generateChunkPlan(opts: {
   if (!authoredFullChunk && chunkIndex === 0) {
     const c0Count = mobRng.int(3, 4);
     const c0Pool: readonly MobKind[] = ["chicken", "pig", "slime", "cow", "chicken", "pig"];
-    const usableStart = southRow - 410; // keep immediate spawn meadow calm
+    const usableStart = southRow - 470; // keep Starter Haven camp + shrine calm
     const usableEnd = northRow + 170;
     const bandH = (usableStart - usableEnd) / c0Count;
 

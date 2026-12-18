@@ -1,0 +1,22 @@
+{
+  "name": "Botrun 2D",
+  "short_name": "Botrun",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#171e18",
+  "theme_color": "#171e18",
+  "icons": [
+    {
+      "src": "./hud/stat-luck.png",
+      "sizes": "64x64",
+      "type": "image/png"
+    },
+    {
+      "src": "./loading/logo.png",
+      "sizes": "any",
+      "type": "image/png"
+    }
+  ]
+}

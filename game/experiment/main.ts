@@ -30,11 +30,23 @@ import {
   isPickaxeTool,
 } from "./equipment";
 import { campfire } from "./fire";
-import { road } from "./ground";
+import { pathRadius, road } from "./ground";
 import { createHudSystem } from "./hud";
 import { createInventoryUI } from "./inventory";
 import { createProjectileSystem } from "./projectile";
 import { createRunSeed, formatSeedHex, nextDistinctRunSeed } from "./rng";
+import {
+  type ActiveRunSaveV1,
+  HEIRLOOM_STASH_CAPACITY,
+  type SavedChunkSpec,
+  applyLoadedRunToState,
+  createHeirloomStashUI,
+  loadActiveRunSave,
+  loadHeirloomStash,
+  saveActiveRun,
+  serializeActiveRun,
+  wipeActiveRunSave,
+} from "./save";
 import {
   TRADER_WALK_SPEED,
   createActorFactory,
@@ -44,6 +56,7 @@ import {
 import {
   type Actor,
   BUFF_DEFS,
+  DEV_SANDBOX_DEFAULT,
   FLASK_COST_TIERS,
   FLASK_POTENCY_TIERS,
   FOOD_REGEN_DURATION_SEC,
@@ -82,6 +95,9 @@ import {
   type HarvestKind,
   type HarvestNodeKey,
   type HarvestNodeView,
+  FIRE_EMBERS_KEY,
+  FIRE_LOW_EMBER_SEC,
+  FIRE_ROARING_KEY,
   MAP_MIN_ROW,
   PLAY_CHUNK_HEIGHT,
   PLAY_CHUNK_WIDTH,
@@ -146,8 +162,33 @@ function updateResButton() {
   layoutSyncHook?.();
 }
 
+function isStandaloneDisplayMode(): boolean {
+  const nav = navigator as Navigator & { standalone?: boolean };
+  return Boolean(
+    window.matchMedia?.("(display-mode: fullscreen), (display-mode: standalone)").matches || nav.standalone === true
+  );
+}
+
+function requestViewportFullscreen(): Promise<void> {
+  if (viewport.requestFullscreen) {
+    return Promise.resolve(viewport.requestFullscreen({ navigationUI: "hide" }))
+      .catch(() => viewport.requestFullscreen())
+      .catch(() => {});
+  }
+  const webkitReq = (viewport as unknown as { webkitRequestFullscreen?: () => Promise<void> }).webkitRequestFullscreen;
+  if (webkitReq) {
+    return Promise.resolve(webkitReq.call(viewport)).catch(() => {});
+  }
+  if (document.documentElement.requestFullscreen) {
+    return Promise.resolve(document.documentElement.requestFullscreen({ navigationUI: "hide" }))
+      .catch(() => document.documentElement.requestFullscreen())
+      .catch(() => {});
+  }
+  return Promise.resolve();
+}
+
 function updateFullscreen() {
-  const active = !!document.fullscreenElement || viewport.classList.contains("expanded");
+  const active = isStandaloneDisplayMode() || !!document.fullscreenElement || viewport.classList.contains("expanded");
   full.textContent = active ? "Exit full screen" : "Full screen";
   full.setAttribute("aria-pressed", String(active));
   resize();
@@ -157,21 +198,16 @@ function updateFullscreen() {
 updateResButton();
 window.addEventListener("resize", updateResButton);
 
-// Mobile touch devices default to fullscreen and re-enter after screen lock or app switch.
+// Mobile touch devices default to fullscreen (native when installed as Home Screen PWA; Fullscreen API in browser tabs).
 let userExitedFullscreen = false;
 if (!desktopPointer.matches) {
   viewport.classList.add("expanded");
   updateFullscreen();
   const tryMobileFullscreen = () => {
-    if (userExitedFullscreen || document.fullscreenElement || document.hidden) return;
-    const req =
-      viewport.requestFullscreen?.bind(viewport) ??
-      (viewport as unknown as { webkitRequestFullscreen?: () => Promise<void> }).webkitRequestFullscreen?.bind(viewport) ??
-      document.documentElement.requestFullscreen?.bind(document.documentElement);
-    if (!req) return;
-    Promise.resolve(req()).catch(() => {});
+    if (isStandaloneDisplayMode() || userExitedFullscreen || document.fullscreenElement || document.hidden) return;
+    void requestViewportFullscreen();
   };
-  window.addEventListener("touchend", tryMobileFullscreen);
+  // Use bubble-phase `click` (never `touchend`) so button `onclick` runs before viewport fullscreen resize.
   window.addEventListener("click", tryMobileFullscreen);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
@@ -181,7 +217,6 @@ if (!desktopPointer.matches) {
   });
   window.addEventListener("focus", () => {
     if (!userExitedFullscreen) viewport.classList.add("expanded");
-    tryMobileFullscreen();
   });
 }
 
@@ -377,9 +412,10 @@ full.onclick = async () => {
     viewport.classList.remove("expanded");
   } else {
     userExitedFullscreen = false;
-    try {
-      await viewport.requestFullscreen();
-    } catch {
+    if (!isStandaloneDisplayMode()) {
+      await requestViewportFullscreen();
+      if (!document.fullscreenElement) viewport.classList.add("expanded");
+    } else {
       viewport.classList.add("expanded");
     }
   }
@@ -462,9 +498,23 @@ async function play() {
 
   const slotForChunk = (idx: number): 0 | 1 | 2 => (((idx % 3) + 3) % 3) as 0 | 1 | 2;
   const activeChunkPlans = new Map<number, ChunkPlan>();
+  const chunkUnchosenExits = new Map<number, number[]>();
   let lastArmedLocationBranchId = "";
   let devBiomeOverride: BiomeId | null = null;
   const DEV_BIOME_CYCLE: readonly (BiomeId | null)[] = [null, "grasslands", "forest", "desert", "snow", "undead"];
+  let inMainMenu = !isEditorMode;
+  let hasStartedCurrentBot = isEditorMode;
+  let botDirtyInLobby = false;
+  let menuOriginRow = 3352;
+  let mountedDeadEndOrigin = false;
+  let menuCamBlend = inMainMenu ? 1 : 0;
+  let menuExitTimer = 0;
+  let pendingSaveTimer = 0;
+  let lastAutoSaveAt = 0;
+  let persistActiveRunImpl: ((immediate?: boolean) => void) | null = null;
+  function requestSave(immediate = false) {
+    persistActiveRunImpl?.(immediate);
+  }
 
   function armLocationCue(branchId: string, title: string, kind: BranchKind) {
     if (lastArmedLocationBranchId === branchId) return;
@@ -500,8 +550,8 @@ async function play() {
     return Math.max(minZ, Math.min(maxZ, targetZ));
   }
 
-  function mountInitialProceduralRoad(seed: number) {
-    const cleanSeed = seed >>> 0 || 1;
+  function mountInitialProceduralRoad(seed: number, saved?: ActiveRunSaveV1 | null) {
+    const cleanSeed = (saved ? saved.runSeed : seed) >>> 0 || 1;
     for (let i = 0; i < state.enemies.length; i++) {
       spawner.disposeActor(state.enemies[i]);
     }
@@ -512,8 +562,138 @@ async function play() {
     projectiles.clear();
     resetProceduralWorldOrigin();
     activeChunkPlans.clear();
+    chunkUnchosenExits.clear();
 
     state.runSeed = cleanSeed;
+
+    if (saved) {
+      const k = Math.max(0, saved.currentChunkIndex);
+      const isNewJourneyDeadEnd = saved.runStarted === false && k === 0;
+      mountedDeadEndOrigin = isNewJourneyDeadEnd;
+      state.currentChunkIndex = k;
+      state.stretch = Math.max(1, saved.stretch);
+      state.currentBranchId = saved.currentBranchId;
+      state.currentBranchKind = saved.currentBranchKind;
+      state.currentBranchLabel = saved.currentBranchLabel;
+      state.chosenCrossroadLane = saved.chosenCrossroadLane;
+      state.chosenCrossroadChunk = saved.chosenCrossroadChunk;
+      state.pendingLocationCue = saved.pendingLocationCue ? { ...saved.pendingLocationCue } : null;
+      lastArmedLocationBranchId = saved.pendingLocationCue?.branchId ?? "";
+      setActiveCrossroadLaneForRoad(saved.chosenCrossroadChunk, saved.chosenCrossroadLane);
+
+      // Pre-rebase zOriginRow before mounting chunks so deep-road resumes keep small WebGL Z precision immediately.
+      const rawHeroZ = depth(saved.heroRow);
+      if (rawHeroZ >= 20000) {
+        const preShiftZ = -Math.floor((rawHeroZ - 6656) / 512) * 512;
+        if (preShiftZ !== 0) rebaseWorldZ(preShiftZ);
+      }
+
+      const bSpec = saved.chunkSpecs.behind;
+      const cSpec = saved.chunkSpecs.current;
+      const aSpec = saved.chunkSpecs.ahead;
+
+      const planBehind = generateChunkPlan({
+        runSeed: cleanSeed,
+        chunkIndex: k - 1,
+        branchId: bSpec?.branchId,
+        branchKind: bSpec?.branchKind,
+        entryX: bSpec?.entryX ?? resolveMainTrunkBoundaryX(cleanSeed, k - 1),
+        unchosenForkExits: bSpec?.unchosenForkExits,
+        biomeOverride: devBiomeOverride,
+        roadOriginDeadEnd: isNewJourneyDeadEnd,
+      });
+      const planCur = generateChunkPlan({
+        runSeed: cleanSeed,
+        chunkIndex: k,
+        branchId: cSpec?.branchId ?? saved.currentBranchId,
+        branchKind: cSpec?.branchKind ?? saved.currentBranchKind,
+        entryX: cSpec?.entryX ?? planBehind.exitX,
+        unchosenForkExits: cSpec?.unchosenForkExits,
+        biomeOverride: devBiomeOverride,
+        roadOriginDeadEnd: isNewJourneyDeadEnd,
+      });
+      const defaultNextLane: CrossroadLane =
+        planCur.crossroads && saved.chosenCrossroadChunk === k
+          ? saved.chosenCrossroadLane
+          : (planCur.crossroads?.defaultLane ?? "main");
+      const nextOpt = planCur.crossroads
+        ? (planCur.crossroads.options.find(o => o.lane === defaultNextLane) ?? planCur.crossroads.options[0])
+        : null;
+      const fallbackUnchosen =
+        planCur.crossroads && nextOpt
+          ? planCur.crossroads.options.filter(o => o.lane !== nextOpt.lane).map(o => o.targetX)
+          : [];
+      const aheadUnchosen = aSpec?.unchosenForkExits ?? fallbackUnchosen;
+      const planAhead = generateChunkPlan({
+        runSeed: cleanSeed,
+        chunkIndex: k + 1,
+        branchId: aSpec?.branchId ?? (nextOpt ? nextOpt.branchId : "main"),
+        branchKind: aSpec?.branchKind ?? (nextOpt ? nextOpt.kind : "main"),
+        entryX: aSpec?.entryX ?? (nextOpt ? nextOpt.targetX : planCur.exitX),
+        unchosenForkExits: aheadUnchosen,
+        biomeOverride: devBiomeOverride,
+      });
+
+      activeChunkPlans.set(k - 1, planBehind);
+      activeChunkPlans.set(k, planCur);
+      activeChunkPlans.set(k + 1, planAhead);
+      if (bSpec?.unchosenForkExits?.length) chunkUnchosenExits.set(k - 1, [...bSpec.unchosenForkExits]);
+      if (cSpec?.unchosenForkExits?.length) chunkUnchosenExits.set(k, [...cSpec.unchosenForkExits]);
+      if (aheadUnchosen.length) chunkUnchosenExits.set(k + 1, [...aheadUnchosen]);
+
+      state.currentBiomeLabel = planCur.biomeLabel;
+      state.southClampRow = isNewJourneyDeadEnd ? 3436 : Math.min(3616, planBehind.southRow - 160);
+
+      mountProceduralChunk(slotForChunk(k - 1), planBehind, 0, true, planBehind.biome);
+      mountProceduralChunk(slotForChunk(k), planCur, planBehind.forestShade, true, planBehind.biome);
+      mountProceduralChunk(slotForChunk(k + 1), planAhead, planCur.forestShade, true, planCur.biome);
+
+      const clampedRow = Math.max(planCur.northRow + 24, Math.min(planCur.southRow - 24, saved.heroRow));
+      hero.x = Math.max(36, Math.min(worldMaxX - 36, saved.heroX));
+      hero.z = depth(clampedRow);
+      hero.wanderX = hero.x;
+      hero.wanderZ = hero.z;
+      state.lastRow = clampedRow;
+
+      if (saved.atCamp) {
+        let bestSpot: (typeof fires)[number] | null = null;
+        let bestD = 140;
+        for (let i = 0; i < fires.length; i++) {
+          const f = fires[i];
+          const d = Math.hypot(f.x - hero.x, f.row - clampedRow);
+          if (d < bestD) {
+            bestD = d;
+            bestSpot = f;
+          }
+        }
+        if (bestSpot) {
+          const burn = Math.max(bestSpot.burnRemaining, saved.campFireBurnSec > 0 ? saved.campFireBurnSec : 160);
+          bestSpot.burnRemaining = burn;
+          bestSpot.visualState = burn <= FIRE_LOW_EMBER_SEC ? "embers" : "roaring";
+          bestSpot.key = bestSpot.visualState === "embers" ? FIRE_EMBERS_KEY : FIRE_ROARING_KEY;
+          state.atCamp = true;
+          state.activeCampFire = bestSpot;
+        }
+      }
+
+      fire.sync(fires);
+      spawner.spawnGoblinTrader(state.time);
+      spawner.spawnChunkEntities(planCur);
+      spawner.spawnChunkEntities(planAhead);
+      spawner.spawnTestDummy();
+
+      // Clear hostile mobs already behind the saved Bot or within a safe 210px spawn bubble so resuming never ambushes.
+      for (let i = state.enemies.length - 1; i >= 0; i--) {
+        const en = state.enemies[i];
+        if (en.friendly || en.isTestDummy) continue;
+        if (en.spawnRow > clampedRow + 60 || distTo(hero, en) < 210) {
+          spawner.disposeActor(en);
+          state.enemies.splice(i, 1);
+        }
+      }
+      return;
+    }
+
     state.currentChunkIndex = 0;
     state.stretch = 1;
     state.currentBranchId = "main";
@@ -525,16 +705,29 @@ async function play() {
     lastArmedLocationBranchId = "";
     setActiveCrossroadLaneForRoad(-1, "main");
 
+    mountedDeadEndOrigin = true;
     const c0EntryX = resolveMainTrunkBoundaryX(cleanSeed, 0);
-    const planBehind = generateChunkPlan({ runSeed: cleanSeed, chunkIndex: -1, entryX: c0EntryX, biomeOverride: devBiomeOverride });
-    const plan0 = generateChunkPlan({ runSeed: cleanSeed, chunkIndex: 0, entryX: c0EntryX, biomeOverride: devBiomeOverride });
+    const planBehind = generateChunkPlan({
+      runSeed: cleanSeed,
+      chunkIndex: -1,
+      entryX: c0EntryX,
+      biomeOverride: devBiomeOverride,
+      roadOriginDeadEnd: true,
+    });
+    const plan0 = generateChunkPlan({
+      runSeed: cleanSeed,
+      chunkIndex: 0,
+      entryX: c0EntryX,
+      biomeOverride: devBiomeOverride,
+      roadOriginDeadEnd: true,
+    });
     const plan1 = generateChunkPlan({ runSeed: cleanSeed, chunkIndex: 1, entryX: plan0.exitX, biomeOverride: devBiomeOverride });
     activeChunkPlans.set(-1, planBehind);
     activeChunkPlans.set(0, plan0);
     activeChunkPlans.set(1, plan1);
 
     state.currentBiomeLabel = plan0.biomeLabel;
-    state.southClampRow = Math.min(3616, planBehind.southRow - 160);
+    state.southClampRow = 3436;
 
     mountProceduralChunk(slotForChunk(-1), planBehind, 0, true, planBehind.biome);
     mountProceduralChunk(slotForChunk(0), plan0, planBehind.forestShade, true, planBehind.biome);
@@ -554,6 +747,8 @@ async function play() {
     spawner.spawnTestDummy();
   }
 
+  let bootSave: ActiveRunSaveV1 | null = null;
+  let bootMarkedUids: number[] = [];
   if (isEditorMode) {
     spawner.spawnGoblinTrader(0);
     spawner.spawnInitialEnemies();
@@ -561,8 +756,30 @@ async function play() {
   } else {
     const urlSeedRaw = new URLSearchParams(location.search).get("seed");
     const parsedSeed = urlSeedRaw ? Number.parseInt(urlSeedRaw.replace(/^#/, ""), 16) : Number.NaN;
-    const initialSeed = Number.isFinite(parsedSeed) && parsedSeed > 0 ? parsedSeed >>> 0 : createRunSeed();
-    mountInitialProceduralRoad(initialSeed);
+    const hasExplicitSeed = Number.isFinite(parsedSeed) && parsedSeed > 0;
+    bootSave = hasExplicitSeed ? null : loadActiveRunSave();
+    if (bootSave) {
+      if (DEV_SANDBOX_DEFAULT && bootSave.mode === "dev") state.mode = "dev";
+      else state.mode = "play";
+      const restored = applyLoadedRunToState(state, bootSave);
+      bootMarkedUids = restored.markedUids;
+      hasStartedCurrentBot = bootSave.runStarted !== false;
+      botDirtyInLobby = !hasStartedCurrentBot;
+      mountInitialProceduralRoad(bootSave.runSeed, bootSave);
+      menuOriginRow = !hasStartedCurrentBot
+        ? 3352
+        : state.atCamp && state.activeCampFire
+          ? Math.min(rowFromZ(hero.z), state.activeCampFire.row)
+          : rowFromZ(hero.z);
+    } else {
+      const initialSeed = hasExplicitSeed ? parsedSeed >>> 0 : createRunSeed();
+      hasStartedCurrentBot = false;
+      botDirtyInLobby = false;
+      mountInitialProceduralRoad(initialSeed);
+      menuOriginRow = 3352;
+    }
+    hero.dir = "south";
+    hero.action = "idle";
   }
   if (state.mode === "dev") {
     const side = hero.x > worldMaxX - 120 ? -56 : 56;
@@ -576,6 +793,7 @@ async function play() {
   layoutSyncHook = () => {
     hud.syncHudOffset();
     hud.syncDevScaleUI();
+    syncMainMenuUIRef?.();
   };
   hud.bindDevResChanged(updateResButton);
   hud.syncDevScaleUI();
@@ -596,30 +814,42 @@ async function play() {
     hud.showToast(lbl, 1.8);
   };
 
+  let syncMainMenuUIRef: (() => void) | null = null;
   const inventory = createInventoryUI({
     mount: viewport,
     equipped: hero.equipped,
     equippedEnchants: (hero.equippedEnchants ??= {}),
     bag: state.bag,
+    bagCapacity: state.bag.getCapacity(),
     sheet: hero.sheet!,
     getDiscoveryCtx: () => getDiscoveryCtx(state),
     getHeroStats: () => getLiveHeroStats(state),
+    onVisibilityChange: () => {
+      syncMainMenuUIRef?.();
+    },
     onChange: () => {
       recalcHeroCaps(state, true);
       hud.updateBagLabel();
       hud.updateRunHud();
       void hero.sheet!.compose(hero.equipped, 0, hero.equippedEnchants);
+      requestSave(false);
     },
     onGoldChange: delta => {
       hud.setGold(state.gold + delta);
       hud.updateRunHud();
+      requestSave(false);
     },
-    onConsume: hud.handleInventoryConsume,
+    onConsume: (lootId, slotUid) => {
+      const res = hud.handleInventoryConsume(lootId, slotUid);
+      requestSave(false);
+      return res;
+    },
     onDropItem: (itemId, count, parcels, meta) => {
       const label = ITEMS[itemId]?.name ?? CHESTS[itemId]?.name ?? LOOT[itemId]?.name ?? itemId;
       spawner.spawnDropsAroundHero(itemId, count, 600, parcels, meta);
       sfx.play("equip_gear", 0.55);
       hud.showToast(`Dropped ${tm.esc(label)}${count > 1 ? ` ×${count}` : ""}`, 1.5, getItemIcon(itemId));
+      requestSave(false);
     },
     onOverflowDrop: spawner.spillOverflowToGround,
     onOpenContainer: ({ items, gold, spilled }) => {
@@ -635,6 +865,7 @@ async function play() {
       if (items.length === 0 && gold <= 0 && spilled === 0) {
         hud.showToast("Empty Chest", 1.3);
       }
+      requestSave(false);
     },
     onBlockedAction: msg => hud.showToast(msg, 1.8),
     onAutoSell: (unitsSold, goldEarned) => {
@@ -643,6 +874,7 @@ async function play() {
       vfx.spawnBurst(goblinTrader.x, goblinTrader.z, new Color4(1, 0.86, 0.28, 1), 16, 14, new Color4(1, 0.98, 0.78, 1));
       vfx.spawnFloatingText(hero.x, 44, hero.z, `+${goldEarned}G`, "gold");
       hud.showToast(STRINGS.camp.autoSold(unitsSold, goldEarned), 2.6, "./hud/goblin-trader.png");
+      requestSave(false);
     },
     getFlaskState: () => ({
       unlocked: state.unlockedAbilities.goldenPotion,
@@ -654,10 +886,12 @@ async function play() {
       if (kind === "potency") {
         if (state.flaskPotencyLvl >= FLASK_POTENCY_TIERS.length - 1) return false;
         state.flaskPotencyLvl++;
+        requestSave(true);
         return true;
       }
       if (state.flaskCostLvl >= FLASK_COST_TIERS.length - 1) return false;
       state.flaskCostLvl++;
+      requestSave(true);
       return true;
     },
     getLanternState: () => ({
@@ -671,12 +905,36 @@ async function play() {
       if (kind === "radius") {
         if (state.lanternRadiusLvl >= LANTERN_RADIUS_TIERS.length - 1) return false;
         state.lanternRadiusLvl++;
+        requestSave(true);
         return true;
       }
       if (state.lanternEffLvl >= LANTERN_EFF_TIERS.length - 1) return false;
       state.lanternEffLvl++;
+      requestSave(true);
       return true;
     },
+  });
+  if (bootMarkedUids.length > 0) {
+    inventory.setMarkedUids(bootMarkedUids);
+  }
+
+  let canModifyStashRef: () => boolean = () => true;
+  const stashUI = createHeirloomStashUI({
+    state,
+    canModify: () => canModifyStashRef(),
+    onChanged: () => {
+      hud.updateBagLabel();
+      hud.updateRunHud();
+      if (inventory.isOpen()) inventory.refresh();
+      syncMainMenuUIRef?.();
+      requestSave(true);
+    },
+    onLayout: () => {
+      hud.syncHudOffset();
+      hud.syncSmartUI();
+      syncMainMenuUIRef?.();
+    },
+    showToast: hud.showToast,
   });
 
   const camp = createCampSystem({
@@ -687,13 +945,25 @@ async function play() {
     onBagAndHudChanged: () => {
       hud.updateBagLabel();
       hud.updateRunHud();
+      requestSave(false);
     },
+    onCheckpoint: immediate => requestSave(Boolean(immediate)),
+    isStashOpen: () => stashUI.isOpen(),
+    onToggleStash: () => stashUI.toggle(),
+    closeStash: () => stashUI.close(),
     closeStatPopups: hud.closeStatPopups,
     hideMenuPop: hud.hideMenuPop,
     syncHudOffset: hud.syncHudOffset,
     syncSmartUI: hud.syncSmartUI,
     showToast: hud.showToast,
   });
+  canModifyStashRef = () => {
+    if (state.mode === "dev") return true;
+    if (inMainMenu) return !hasStartedCurrentBot || state.atCamp;
+    if (state.atCamp) return true;
+    const near = camp.nearestCampfireDist();
+    return Boolean(near.spot && camp.isInsideCampZone(near.spot, hero.x, hero.z, 12));
+  };
 
   const combat = createCombatSystem({
     state,
@@ -707,7 +977,15 @@ async function play() {
     showToast: hud.showToast,
     openSpChoiceUI: hud.openSpChoiceUI,
     onLeaveCampForCombat: camp.leaveCampForAction,
+    onCheckpoint: immediate => requestSave(Boolean(immediate)),
     onPermadeath: () => {
+      if (pendingSaveTimer) {
+        window.clearTimeout(pendingSaveTimer);
+        pendingSaveTimer = 0;
+      }
+      hasStartedCurrentBot = false;
+      bootSave = null;
+      wipeActiveRunSave();
       state.pendingLocationCue = null;
       hud.hideLocationReveal();
       woodcutting.close();
@@ -717,7 +995,7 @@ async function play() {
       camp.closeAllPopupsForce();
       inventory.close();
       hud.closeStatPopups();
-      hud.showPermadeathModal();
+      hud.showPermadeathModal(loadHeirloomStash().length);
     },
     isRunOver: hud.isRunOver,
   });
@@ -735,6 +1013,7 @@ async function play() {
       hud.updateBagLabel();
       hud.updateRunHud();
       if (inventory.isOpen()) inventory.refresh();
+      requestSave(false);
     } else if (spilled > 0) {
       hud.showToast(STRINGS.run.bagFull(state.bag.length, inventory.getBagCapacity()), 1.8);
     }
@@ -772,6 +1051,7 @@ async function play() {
     onLayout: () => {
       hud.syncHudOffset();
       hud.syncSmartUI();
+      syncMainMenuUIRef?.();
     },
     onStrike: (node, quality) => {
       hero.dir = face(node.x - hero.x, node.z - hero.z);
@@ -834,6 +1114,7 @@ async function play() {
     onLayout: () => {
       hud.syncHudOffset();
       hud.syncSmartUI();
+      syncMainMenuUIRef?.();
     },
     onSwing: (node, quality) => {
       hero.dir = face(node.x - hero.x, node.z - hero.z);
@@ -920,6 +1201,7 @@ async function play() {
     onLayout: () => {
       hud.syncHudOffset();
       hud.syncSmartUI();
+      syncMainMenuUIRef?.();
     },
     onSignComplete: (node, signIdx) => {
       hero.dir = face(node.x - hero.x, node.z - hero.z);
@@ -951,6 +1233,7 @@ async function play() {
       hud.showToast(`${tm.gold(def.title)} ${tm.sep} ${tm.sp(`10m (${ownedNow}/3)`)}`, 2.8, def.icon);
       hud.updateRunHud();
       if (inventory.isOpen()) inventory.refresh();
+      requestSave(false);
       scheduleDevAltarRespawn(node.ref);
     },
     onFail: (node, reason) => {
@@ -968,6 +1251,7 @@ async function play() {
       const detail = reason === "missed" ? "Sign Missed" : "Sign Broken";
       hud.showToast(`${tm.cost("Prayer Failed")} ${tm.sep} ${detail} ${tm.cost(`(-${dmg} HP)`)}`, 2.4);
       hud.updateRunHud();
+      requestSave(false);
       scheduleDevAltarRespawn(node.ref);
     },
   });
@@ -1227,6 +1511,7 @@ async function play() {
         hud.updateBagLabel();
         hud.updateRunHud();
         if (inventory.isOpen()) inventory.refresh();
+        requestSave(false);
       } else if (spilled > 0) {
         hud.showToast(STRINGS.run.bagFull(state.bag.length, inventory.getBagCapacity()), 1.8);
       }
@@ -1253,6 +1538,7 @@ async function play() {
         hud.updateBagLabel();
         hud.updateRunHud();
         if (inventory.isOpen()) inventory.refresh();
+        requestSave(false);
       } else if (spilled > 0) {
         hud.showToast(STRINGS.run.bagFull(state.bag.length, inventory.getBagCapacity()), 1.8);
       }
@@ -1328,10 +1614,13 @@ async function play() {
         biomeOverride: devBiomeOverride,
       });
       activeChunkPlans.set(aheadIdx, nextAhead);
+      if (unchosenForkExits.length) chunkUnchosenExits.set(aheadIdx, [...unchosenForkExits]);
+      else chunkUnchosenExits.delete(aheadIdx);
       mountProceduralChunk(slotForChunk(aheadIdx), nextAhead, curPlan.forestShade, false, curPlan.biome);
       fire.sync(fires);
       spawner.spawnChunkEntities(nextAhead);
     }
+    requestSave(false);
     if (announce) {
       const t = formatCrossroadToast(opt.lane, opt.kind, opt.label);
       hud.showToast(t.html, 1.5, t.icon);
@@ -1392,19 +1681,407 @@ async function play() {
     }
     return lbl;
   });
-  hud.setGold(25);
+  hud.setGold(state.gold);
   inventory.setLevel(state.level);
-  inventory.setCanEquip(state.mode === "dev");
+  inventory.setCanEquip(state.mode === "dev" || state.atCamp || !hasStartedCurrentBot);
   inventory.setCanTrade(state.mode === "dev");
-  recalcHeroCaps(state, false);
-  hero.hp = hero.maxHp;
-  state.ep = state.maxEp;
+  if (!bootSave) {
+    recalcHeroCaps(state, false);
+    hero.hp = hero.maxHp;
+    state.ep = state.maxEp;
+  }
   hud.updateBagLabel();
   hud.updateRunHud();
 
-  let wasWellFed = false;
+  function buildSavedChunkSpec(idx: number): SavedChunkSpec | undefined {
+    const p = activeChunkPlans.get(idx);
+    if (!p) return undefined;
+    return {
+      chunkIndex: p.chunkIndex,
+      branchId: p.branchId,
+      branchKind: p.branchKind,
+      entryX: p.entryX,
+      unchosenForkExits: chunkUnchosenExits.get(idx) ?? [],
+    };
+  }
 
-  function resetBotRun() {
+  function flushActiveRunSaveNow(): boolean {
+    if (isEditorMode || (!hasStartedCurrentBot && !botDirtyInLobby) || hero.hp <= 0 || hud.isRunOver()) return false;
+    const curSpec = buildSavedChunkSpec(state.currentChunkIndex);
+    if (!curSpec) return false;
+    const payload = serializeActiveRun(state, {
+      heroRow: rowFromZ(hero.z),
+      chunkSpecs: {
+        behind: buildSavedChunkSpec(state.currentChunkIndex - 1),
+        current: curSpec,
+        ahead: buildSavedChunkSpec(state.currentChunkIndex + 1),
+      },
+      markedUids: new Set<number>(inventory.getMarkedUids()),
+      bagCapacity: inventory.getBagCapacity(),
+      runStarted: hasStartedCurrentBot,
+    });
+    const ok = saveActiveRun(payload);
+    if (ok) {
+      bootSave = payload;
+      lastAutoSaveAt = state.time;
+    }
+    return ok;
+  }
+
+  persistActiveRunImpl = (immediate = false) => {
+    if (isEditorMode || hero.hp <= 0 || hud.isRunOver()) return;
+    if (inMainMenu && !hasStartedCurrentBot) {
+      botDirtyInLobby = true;
+    }
+    if (!hasStartedCurrentBot && !botDirtyInLobby) return;
+    if (immediate) {
+      if (pendingSaveTimer) {
+        window.clearTimeout(pendingSaveTimer);
+        pendingSaveTimer = 0;
+      }
+      flushActiveRunSaveNow();
+      return;
+    }
+    if (pendingSaveTimer) return;
+    pendingSaveTimer = window.setTimeout(() => {
+      pendingSaveTimer = 0;
+      flushActiveRunSaveNow();
+    }, 260);
+  };
+
+  window.addEventListener("pagehide", () => flushActiveRunSaveNow());
+  window.addEventListener("beforeunload", () => flushActiveRunSaveNow());
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) flushActiveRunSaveNow();
+  });
+
+  // --- Seamless In-World Main Menu (Slice 9: zero loading screen transition) ---
+  const mainMenuEl = document.querySelector<HTMLElement>("#main-menu")!;
+  const mmSubEl = document.querySelector<HTMLElement>("#mm-sub")!;
+  const mmConfirmEl = document.querySelector<HTMLElement>("#mm-confirm")!;
+  const mmConfirmTxtEl = document.querySelector<HTMLElement>("#mm-confirm-txt")!;
+  const mmConfirmCancelBtn = document.querySelector<HTMLButtonElement>("#mm-confirm-cancel")!;
+  const mmConfirmYesBtn = document.querySelector<HTMLButtonElement>("#mm-confirm-yes")!;
+  const mmSettingsPanelEl = document.querySelector<HTMLElement>("#mm-settings-panel")!;
+  const mmSetAudioBtn = document.querySelector<HTMLButtonElement>("#mm-set-audio")!;
+  const mmSetFogBtn = document.querySelector<HTMLButtonElement>("#mm-set-fog")!;
+  const mmSetWeatherBtn = document.querySelector<HTMLButtonElement>("#mm-set-weather")!;
+  const mmSetResBtn = document.querySelector<HTMLButtonElement>("#mm-set-res")!;
+  const mmSetFullBtn = document.querySelector<HTMLButtonElement>("#mm-set-full")!;
+  const mmSetModeBtn = document.querySelector<HTMLButtonElement>("#mm-set-mode")!;
+  const mmSetGearBtn = document.querySelector<HTMLButtonElement>("#mm-set-gear")!;
+  const mmSetHavenBtn = document.querySelector<HTMLButtonElement>("#mm-set-haven");
+  const devHavenEdBtn = document.querySelector<HTMLButtonElement>("#dev-haven-ed");
+  const mmPlayBtn = document.querySelector<HTMLButtonElement>("#mm-play-btn")!;
+  const mmPlayVortexCanvas = document.querySelector<HTMLCanvasElement>("#mm-play-vortex");
+  const mmPlayVortexCtx = mmPlayVortexCanvas?.getContext("2d") ?? null;
+  const mmPlayVortexImg =
+    mmPlayVortexCanvas && mmPlayVortexCtx
+      ? mmPlayVortexCtx.createImageData(mmPlayVortexCanvas.width, mmPlayVortexCanvas.height)
+      : null;
+  let lastMmVortexMs = 0;
+  function tickMainMenuVortex(nowMs: number) {
+    if (mainMenuEl.hidden || !mmPlayVortexCanvas || !mmPlayVortexCtx || !mmPlayVortexImg) return;
+    if (nowMs - lastMmVortexMs < 33) return;
+    lastMmVortexMs = nowMs;
+    const t = nowMs * 0.001;
+    const pulse = 0.82 + 0.24 * Math.sin(t * 5.8);
+    const w = mmPlayVortexCanvas.width;
+    const h = mmPlayVortexCanvas.height;
+    const d = mmPlayVortexImg.data;
+    for (let y = 0; y < h; y++) {
+      const py = (y + 0.5) / h - 0.5;
+      for (let x = 0; x < w; x++) {
+        const px = ((x + 0.5) / w - 0.5) * 1.15;
+        const r = Math.hypot(px, py * 2.1);
+        const ang = Math.atan2(py * 2.1, px);
+        const spiral = 0.5 + 0.5 * Math.sin(ang * 3.0 - r * 16.0 + t * 4.8);
+        const ring = Math.exp(-Math.pow((r - 0.28) * 7.5, 2.0));
+        const core = Math.exp(-r * 4.2);
+        const edgeFade = Math.max(0, Math.min(1, 1.0 - Math.max(Math.abs(px) * 1.85, Math.abs(py) * 2.15)));
+        const cR = 0.76 + (1.0 - 0.76) * spiral;
+        const cG = 0.14 + (0.20 - 0.14) * spiral;
+        const cB = 0.96 + (0.56 - 0.96) * spiral;
+        const wgt = (spiral * 0.48 + ring * 0.54) * pulse;
+        const rVal = Math.min(1, (cR * wgt + 1.0 * core * 0.48) * (0.45 + 0.55 * edgeFade));
+        const gVal = Math.min(1, (cG * wgt + 0.86 * core * 0.48) * (0.45 + 0.55 * edgeFade));
+        const bVal = Math.min(1, (cB * wgt + 0.42 * core * 0.48) * (0.45 + 0.55 * edgeFade));
+        const idx = (y * w + x) * 4;
+        d[idx] = (rVal * 255) | 0;
+        d[idx + 1] = (gVal * 255) | 0;
+        d[idx + 2] = (bVal * 255) | 0;
+        d[idx + 3] = Math.min(235, Math.round((0.35 + wgt * 0.55 + core * 0.35) * 255));
+      }
+    }
+    mmPlayVortexCtx.putImageData(mmPlayVortexImg, 0, 0);
+    for (let s = 0; s < 10; s++) {
+      const life = (t * 0.58 + s * 0.173) % 1;
+      const alpha = life < 0.25 ? life / 0.25 : 1 - (life - 0.25) / 0.75;
+      if (alpha <= 0.06) continue;
+      const sx = Math.round((((s * 0.103 + 0.06 + Math.sin(life * 5 + s) * 0.025) % 0.92) + 0.04) * w);
+      const sy = Math.round((0.88 - life * 0.76) * h);
+      mmPlayVortexCtx.fillStyle =
+        s % 3 === 0
+          ? `rgba(255,234,132,${(alpha * 0.95).toFixed(2)})`
+          : `rgba(255,168,236,${(alpha * 0.9).toFixed(2)})`;
+      mmPlayVortexCtx.fillRect(sx, sy, 2, 2);
+    }
+  }
+  const mmPlayTitleEl = document.querySelector<HTMLElement>("#mm-play-title")!;
+  const mmNewBtn = document.querySelector<HTMLButtonElement>("#mm-new-btn")!;
+  const mmSettingsBtn = document.querySelector<HTMLButtonElement>("#mm-settings-btn")!;
+
+  function syncMainMenuUI() {
+    const hasSave = hasStartedCurrentBot && hero.hp > 0;
+    mmPlayTitleEl.textContent = hasSave ? "CONTINUE" : "START RUN";
+    mmSubEl.textContent = hasSave
+      ? `${state.currentBiomeLabel.toUpperCase()} · ${state.grace} GRACE · ${state.gold}G`
+      : "ENDLESS ROAD · PERMADEATH RPG";
+    mmSettingsBtn.classList.toggle("active", !mmSettingsPanelEl.hidden);
+
+    mmSetAudioBtn.textContent = hud.isMuted() ? "Audio: Off" : "Audio: On";
+    mmSetFogBtn.textContent = hud.getFogLabel();
+    mmSetWeatherBtn.textContent = weather.getButtonLabel().replace("Weather: ", "Wth: ");
+    const rInfo = getResolutionInfo();
+    mmSetResBtn.textContent = `Res ${rInfo.artWidth}×${rInfo.artHeight}`;
+    const fsOn = isStandaloneDisplayMode() || !!document.fullscreenElement || viewport.classList.contains("expanded");
+    mmSetFullBtn.textContent = fsOn ? "Exit Full" : "Full screen";
+    mmSetModeBtn.hidden = !DEV_SANDBOX_DEFAULT;
+    mmSetModeBtn.textContent = state.mode === "dev" ? "Mode: Dev" : "Mode: Play";
+    mmSetModeBtn.classList.toggle("active", state.mode === "dev");
+    mmSetGearBtn.hidden = !(DEV_SANDBOX_DEFAULT && state.mode === "dev");
+    const canOpenHavenEditor = import.meta.env.DEV && desktopPointer.matches;
+    if (mmSetHavenBtn) mmSetHavenBtn.hidden = !canOpenHavenEditor;
+    if (devHavenEdBtn) devHavenEdBtn.hidden = !(canOpenHavenEditor && state.mode === "dev");
+    hud.syncHudOffset();
+  }
+  syncMainMenuUIRef = syncMainMenuUI;
+
+  hud.bindSettingsMirror({
+    onFog: syncMainMenuUI,
+    onMute: syncMainMenuUI,
+    onMode: () => {
+      syncMainMenuUI();
+      requestSave(false);
+    },
+    onStatSpent: () => {
+      syncMainMenuUI();
+      requestSave(false);
+    },
+  });
+
+  function enterMainMenu(fromPermadeath = false) {
+    if (isEditorMode) return;
+    if (menuExitTimer) {
+      window.clearTimeout(menuExitTimer);
+      menuExitTimer = 0;
+    }
+    if (!fromPermadeath && hasStartedCurrentBot && hero.hp > 0) {
+      flushActiveRunSaveNow();
+    }
+    woodcutting.close();
+    mining.close();
+    prayer.close();
+    cancelGathering();
+    camp.closeNonBusyPopups();
+    inventory.close();
+    hud.closeStatPopups();
+    hud.hideMenuPop();
+    hud.setPaused(false);
+    mmConfirmEl.hidden = true;
+    mmSettingsPanelEl.hidden = true;
+    inMainMenu = true;
+    state.steerTarget = null;
+    state.campTarget = null;
+    state.devTarget = null;
+    if (!fromPermadeath && hasStartedCurrentBot && mountedDeadEndOrigin && state.currentChunkIndex <= 1) {
+      mountedDeadEndOrigin = false;
+      const c0EntryX = resolveMainTrunkBoundaryX(state.runSeed, 0);
+      const oldBehind = activeChunkPlans.get(-1);
+      const old0 = activeChunkPlans.get(0);
+      if (oldBehind) {
+        const contBehind = generateChunkPlan({
+          runSeed: state.runSeed,
+          chunkIndex: -1,
+          entryX: c0EntryX,
+          biomeOverride: devBiomeOverride,
+          roadOriginDeadEnd: false,
+        });
+        activeChunkPlans.set(-1, contBehind);
+        mountProceduralChunk(slotForChunk(-1), contBehind, 0, true, contBehind.biome);
+      }
+      if (old0) {
+        const cont0 = generateChunkPlan({
+          runSeed: state.runSeed,
+          chunkIndex: 0,
+          entryX: c0EntryX,
+          biomeOverride: devBiomeOverride,
+          roadOriginDeadEnd: false,
+        });
+        activeChunkPlans.set(0, cont0);
+        const behindShade = activeChunkPlans.get(-1)?.forestShade ?? 0;
+        const behindBiome = activeChunkPlans.get(-1)?.biome ?? cont0.biome;
+        mountProceduralChunk(slotForChunk(0), cont0, behindShade, true, behindBiome);
+        fire.sync(fires);
+      }
+      state.southClampRow = Math.min(3616, (activeChunkPlans.get(state.currentChunkIndex - 1)?.southRow ?? 5696) - 160);
+    }
+    menuOriginRow = !hasStartedCurrentBot
+      ? 3352
+      : state.atCamp && state.activeCampFire
+        ? Math.min(rowFromZ(hero.z), state.activeCampFire.row)
+        : rowFromZ(hero.z);
+    hero.dir = "south";
+    hero.action = "idle";
+    hero.start = state.time;
+    viewport.classList.add("in-main-menu");
+    mainMenuEl.classList.add("mm-exit");
+    mainMenuEl.hidden = false;
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        if (inMainMenu) mainMenuEl.classList.remove("mm-exit");
+      });
+    });
+    stashUI.refresh();
+    syncMainMenuUI();
+  }
+
+  function launchIntoRunFromMenu(fromWalkNorth = false) {
+    if (!inMainMenu) return;
+    if (!fromWalkNorth) inventory.close();
+    stashUI.close();
+    mmConfirmEl.hidden = true;
+    mmSettingsPanelEl.hidden = true;
+    inMainMenu = false;
+    const wasStarted = hasStartedCurrentBot;
+    hasStartedCurrentBot = true;
+    botDirtyInLobby = false;
+    if (!wasStarted) {
+      state.lastRow = rowFromZ(hero.z);
+    }
+    viewport.classList.remove("in-main-menu");
+    mainMenuEl.classList.add("mm-exit");
+    if (menuExitTimer) window.clearTimeout(menuExitTimer);
+    menuExitTimer = window.setTimeout(() => {
+      menuExitTimer = 0;
+      if (!inMainMenu) mainMenuEl.hidden = true;
+      mainMenuEl.classList.remove("mm-exit");
+    }, 620);
+    if (!fromWalkNorth) {
+      camp.leaveCampForAction();
+      state.steerTarget = null;
+      hero.dir = "north";
+      hero.action = "idle";
+      hero.start = state.time;
+      if (state.mode === "dev") {
+        const curRow = rowFromZ(hero.z);
+        const stepRow = curRow - 76;
+        state.devTarget = { x: road(stepRow), z: depth(stepRow) };
+      }
+    } else if (state.atCamp) {
+      camp.leaveCampForAction();
+    }
+    hud.syncHudOffset();
+    hud.updateRunHud();
+    requestSave(true);
+  }
+
+  mmPlayBtn.onclick = () => {
+    sfx.play("ui_click");
+    launchIntoRunFromMenu();
+  };
+  mmNewBtn.onclick = () => {
+    sfx.play("ui_click");
+    mmSettingsPanelEl.hidden = true;
+    stashUI.close();
+    inventory.close();
+    const hasSave = hasStartedCurrentBot && hero.hp > 0;
+    if (!hasSave && !botDirtyInLobby) {
+      resetBotRun(false);
+      hud.showToast("New Bot Ready", 1.4);
+      return;
+    }
+    const stashCnt = stashUI.getCount();
+    const headline = hasSave
+      ? `Abandon Lv. ${state.level} Bot (${Math.floor(state.distanceMeters)}m)? Active run will be wiped.`
+      : "Reset current Lobby Bot and roll a fresh Starter Haven?";
+    mmConfirmTxtEl.innerHTML = `${headline}<small>${
+      stashCnt > 0
+        ? `Cross-Bot Heirloom Stash (${stashCnt}/${HEIRLOOM_STASH_CAPACITY}) stays safe.`
+        : "Your Cross-Bot Heirloom Stash stays safe across Bots."
+    }</small>`;
+    mmConfirmEl.hidden = !mmConfirmEl.hidden;
+  };
+  mmConfirmCancelBtn.onclick = () => {
+    sfx.play("ui_click");
+    mmConfirmEl.hidden = true;
+  };
+  mmConfirmYesBtn.onclick = () => {
+    sfx.play("ui_click");
+    mmConfirmEl.hidden = true;
+    wipeActiveRunSave();
+    bootSave = null;
+    resetBotRun(false);
+    hud.showToast("New Bot Ready", 1.4);
+  };
+  const openHavenBuilder = () => {
+    if (!import.meta.env.DEV || !desktopPointer.matches) return;
+    sfx.play("ui_click");
+    flushActiveRunSaveNow();
+    location.search = "?editor=haven";
+  };
+  if (mmSetHavenBtn) mmSetHavenBtn.onclick = openHavenBuilder;
+  if (devHavenEdBtn) devHavenEdBtn.onclick = openHavenBuilder;
+  mmSettingsBtn.onclick = () => {
+    sfx.play("ui_click");
+    mmConfirmEl.hidden = true;
+    stashUI.close();
+    inventory.close();
+    mmSettingsPanelEl.hidden = !mmSettingsPanelEl.hidden;
+    syncMainMenuUI();
+  };
+  mmSetAudioBtn.onclick = () => {
+    hud.toggleMute();
+    syncMainMenuUI();
+  };
+  mmSetFogBtn.onclick = () => {
+    hud.stepFogMode();
+    syncMainMenuUI();
+  };
+  mmSetWeatherBtn.onclick = () => {
+    weatherBtn.click();
+    syncMainMenuUI();
+  };
+  mmSetResBtn.onclick = () => {
+    resBtn.click();
+    syncMainMenuUI();
+  };
+  mmSetFullBtn.onclick = () => {
+    full.click();
+    syncMainMenuUI();
+  };
+  mmSetModeBtn.onclick = () => {
+    hud.setMode(state.mode === "play" ? "dev" : "play");
+    syncMainMenuUI();
+  };
+  mmSetGearBtn.onclick = () => {
+    document.querySelector<HTMLButtonElement>("#dev-gear")?.click();
+    mmSettingsPanelEl.hidden = true;
+    syncMainMenuUI();
+  };
+
+  let wasWellFed = hasBuff(state, "well_fed");
+
+  function resetBotRun(startRunning = true) {
+    if (pendingSaveTimer) {
+      window.clearTimeout(pendingSaveTimer);
+      pendingSaveTimer = 0;
+    }
+    wipeActiveRunSave();
+    bootSave = null;
+    hasStartedCurrentBot = startRunning;
+    botDirtyInLobby = false;
+    menuOriginRow = 3352;
     wasWellFed = false;
     state.pendingLocationCue = null;
     hud.hideLocationReveal();
@@ -1488,7 +2165,7 @@ async function play() {
       }
       mountInitialProceduralRoad(nextDistinctRunSeed(state.runSeed));
     }
-    hero.dir = "north";
+    hero.dir = startRunning ? "north" : "south";
     hero.action = "idle";
     hero.start = state.time;
     hero.next = state.time;
@@ -1496,27 +2173,88 @@ async function play() {
     hud.updateBagLabel();
     hud.updateRunHud();
     inventory.refresh();
+    stashUI.refresh();
     sfx.onNewRun();
     sfx.play("ui_click");
     void hero.sheet!.compose(hero.equipped, 0, hero.equippedEnchants);
-    hud.showToast(STRINGS.run.newBot);
+    if (startRunning) {
+      inMainMenu = false;
+      viewport.classList.remove("in-main-menu");
+      mainMenuEl.hidden = true;
+      hud.showToast(STRINGS.run.newBot);
+      requestSave(true);
+    }
+    syncMainMenuUI();
   }
-  hud.onNewBotClick(resetBotRun);
+  hud.onNewBotClick(() => resetBotRun(true));
+  hud.onReturnToMainMenuClick(() => {
+    if (hud.isRunOver() || hero.hp <= 0) {
+      resetBotRun(false);
+      enterMainMenu(true);
+    } else {
+      enterMainMenu(false);
+    }
+  });
 
   window.addEventListener("keydown", e => {
     if (e.key === "i" || e.key === "I" || e.key === "Tab") {
       e.preventDefault();
       sfx.play("ui_click");
+      if (inMainMenu) {
+        mmConfirmEl.hidden = true;
+        mmSettingsPanelEl.hidden = true;
+        stashUI.close();
+        const canEquipMenu = !hasStartedCurrentBot || state.atCamp || state.mode === "dev";
+        inventory.setCanEquip(canEquipMenu);
+        inventory.setCanTrade(state.mode === "dev");
+        inventory.toggle();
+        syncMainMenuUI();
+        return;
+      }
       camp.closeNonBusyPopups();
       hud.closeStatPopups();
       hud.toggleBagWithContext();
     } else if (e.key === "p" || e.key === "P") {
-      if (!inventory.isOpen() && !hud.isRunOver() && !hud.isUnlockPopupOpen()) {
+      if (!inMainMenu && !inventory.isOpen() && !hud.isRunOver() && !hud.isUnlockPopupOpen()) {
         sfx.play("ui_click");
         state.unlockAutoPaused = false;
         hud.setPaused(!state.paused);
       }
     } else if (e.key === "Escape") {
+      if (inMainMenu) {
+        if (!mmConfirmEl.hidden) {
+          mmConfirmEl.hidden = true;
+          syncMainMenuUI();
+          return;
+        }
+        if (!mmSettingsPanelEl.hidden) {
+          mmSettingsPanelEl.hidden = true;
+          syncMainMenuUI();
+          return;
+        }
+        if (woodcutting.isOpen()) {
+          woodcutting.close();
+          return;
+        }
+        if (mining.isOpen()) {
+          mining.close();
+          return;
+        }
+        if (prayer.isOpen()) {
+          prayer.close();
+          return;
+        }
+        if (camp.handleEscapeKey()) {
+          syncMainMenuUI();
+          return;
+        }
+        if (inventory.isOpen()) {
+          inventory.close();
+          syncMainMenuUI();
+          return;
+        }
+        return;
+      }
       if (woodcutting.isOpen()) {
         woodcutting.close();
         return;
@@ -1718,14 +2456,20 @@ async function play() {
       leftCampBlockFire = null;
       steerCampTarget = tappedCamp;
       const travelDist = Math.hypot(hero.x - p.x, (hero.z - p.z) * Math.SQRT1_2);
-      state.steerUntil = state.time + Math.max(2.4, travelDist / 32 + 1.8);
+      state.steerUntil = state.time + Math.max(inMainMenu ? 14 : 2.4, travelDist / 32 + 1.8);
     } else {
-      state.steerUntil = state.time + 1.45;
+      state.steerUntil = state.time + (inMainMenu ? 14 : 1.45);
     }
   }
 
   canvas.addEventListener("pointerdown", e => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (inMainMenu && (!mmSettingsPanelEl.hidden || !mmConfirmEl.hidden)) {
+      mmSettingsPanelEl.hidden = true;
+      mmConfirmEl.hidden = true;
+      syncMainMenuUI();
+      return;
+    }
     if (woodcutting.isOpen()) {
       if (!woodcutting.isSwiping()) {
         sfx.play("ui_click", 0.55);
@@ -1746,7 +2490,10 @@ async function play() {
       return;
     }
     if (hud.handleCanvasTapDismiss()) return;
-    if (camp.handleCanvasTapDismiss()) return;
+    if (camp.handleCanvasTapDismiss()) {
+      if (inMainMenu) syncMainMenuUI();
+      return;
+    }
     if (state.paused || inventory.isOpen() || hud.isRunOver() || !hero.hp) return;
 
     cachedVpRect = viewport.getBoundingClientRect();
@@ -1808,7 +2555,7 @@ async function play() {
       camera.orthoRight! >= worldCenterX
         ? worldCenterX
         : limit(hero.x, camera.orthoRight!, worldMaxX - camera.orthoRight!);
-    const initCz = clampCameraZ(hero.z);
+    const initCz = clampCameraZ(hero.z - 26 * menuCamBlend);
     state.lastCamX = initCx;
     state.lastCamZ = initCz;
     followCamera(initCx, initCz);
@@ -1848,6 +2595,12 @@ async function play() {
   }
   setLoadProgress(1, "Ready!");
   await new Promise(r => window.setTimeout(r, 120));
+  if (inMainMenu) {
+    viewport.classList.add("in-main-menu");
+    mainMenuEl.classList.remove("mm-exit");
+    mainMenuEl.hidden = false;
+    syncMainMenuUI();
+  }
   hideLoadingScreen();
   hud.syncHudOffset();
   hud.hideToastImmediate();
@@ -1863,8 +2616,11 @@ async function play() {
   let perfMaxFrame = 0;
 
   const dropCallbacks = {
-    addBagItem: (id: string, parcel?: ContainerParcel, meta?: Record<string, unknown>) =>
-      inventory.addItem(id, parcel, meta),
+    addBagItem: (id: string, parcel?: ContainerParcel, meta?: Record<string, unknown>) => {
+      const ok = inventory.addItem(id, parcel, meta);
+      if (ok) requestSave(false);
+      return ok;
+    },
     getBagCapacity: () => inventory.getBagCapacity(),
     addGold: (delta: number) => {
       const bonus =
@@ -1872,6 +2628,7 @@ async function play() {
           ? Math.max(delta + 1, Math.round(delta * (1 + PRAYER_FORTUNE_XP_GOLD_MULT)))
           : delta;
       hud.setGold(state.gold + bonus);
+      requestSave(false);
     },
     updateBagLabel: hud.updateBagLabel,
     showToast: hud.showToast,
@@ -1882,10 +2639,33 @@ async function play() {
 
   engine.runRenderLoop(() => {
     const t0 = performance.now();
+    tickMainMenuVortex(t0);
     const rawDt = Math.min(desktopPointer.matches ? 0.15 : 0.07, engine.getDeltaTime() / 1000);
     const dt = state.paused ? 0 : rawDt;
+    const worldActive = !state.paused;
+    const worldDt = worldActive ? rawDt : 0;
+    const runAutoActive = !state.paused && !inMainMenu;
+    const runAutoDt = runAutoActive ? rawDt : 0;
     state.time += dt;
     const time = state.time;
+    if (!state.paused && inMainMenu && dt > 0) {
+      // Preserve long buffs (e.g. Shrine Blessings, Well Fed) and skill cooldowns in Lobby, while letting meal Food Regen tick.
+      for (const b of state.buffs.values()) {
+        if (b.id !== "food_regen") b.until += dt;
+      }
+      if (state.potionReadyAt > 0) state.potionReadyAt += dt;
+      if (state.w1ReadyAt > 0) state.w1ReadyAt += dt;
+      if (state.w2ReadyAt > 0) state.w2ReadyAt += dt;
+    }
+    const targetCamBlend = inMainMenu ? 1 : 0;
+    if (Math.abs(menuCamBlend - targetCamBlend) > 0.002) {
+      menuCamBlend += (targetCamBlend - menuCamBlend) * (1 - Math.exp(-8.5 * rawDt));
+    } else {
+      menuCamBlend = targetCamBlend;
+    }
+    if (runAutoActive && hasStartedCurrentBot && hero.hp > 0 && !hud.isRunOver() && time - lastAutoSaveAt >= 10) {
+      flushActiveRunSaveNow();
+    }
 
     tickProceduralGroundPainter();
 
@@ -1897,6 +2677,7 @@ async function play() {
         state.currentChunkIndex += 1;
         state.stretch = 1 + Math.floor(state.currentChunkIndex / 3);
         activeChunkPlans.delete(oldBehindIdx);
+        chunkUnchosenExits.delete(oldBehindIdx);
 
         const newBehind = curPlan;
         let newCur = activeChunkPlans.get(state.currentChunkIndex);
@@ -1945,9 +2726,12 @@ async function play() {
           biomeOverride: devBiomeOverride,
         });
         activeChunkPlans.set(newAheadIdx, newAhead);
+        if (unchosenForkExits.length) chunkUnchosenExits.set(newAheadIdx, [...unchosenForkExits]);
+        else chunkUnchosenExits.delete(newAheadIdx);
         mountProceduralChunk(slotForChunk(newAheadIdx), newAhead, newCur.forestShade, false, newCur.biome);
         fire.sync(fires);
         spawner.spawnChunkEntities(newAhead);
+        requestSave(true);
 
         if (newCur.weirdEvent) {
           const meta = CROSSROAD_TOAST_STYLE.mystery;
@@ -1992,10 +2776,10 @@ async function play() {
       state.pendingSpecial = null;
     }
     if (state.pendingSpecial && !handAbility(state, state.pendingSpecial.hand)) state.pendingSpecial = null;
-    if (!state.paused && dt > 0) {
+    if (worldActive && worldDt > 0) {
       combat.tickBowShot();
-      projectiles.tick(dt);
-      hud.tickHordeStress(dt);
+      projectiles.tick(worldDt);
+      hud.tickHordeStress(worldDt);
       if (hud.isHordeStressActive() && hero.hp > 0 && hero.hp < hero.maxHp * 0.35) {
         hero.hp = Math.round(hero.maxHp * 0.65);
         state.ep = Math.max(state.ep, Math.round(state.maxEp * 0.6));
@@ -2003,7 +2787,7 @@ async function play() {
     }
 
     let heroThreatNearby = false;
-    if (hero.hp > 0 && !state.atCamp) {
+    if (hero.hp > 0 && !state.atCamp && !inMainMenu) {
       if (state.pendingSpecial || (state.priorityTarget && distTo(hero, state.priorityTarget) <= 180)) {
         heroThreatNearby = true;
       } else {
@@ -2056,8 +2840,8 @@ async function play() {
       if (prayer.isOpen()) prayer.close();
       if (pendingGather) cancelGathering();
     }
-    const hostileThreat = !state.paused && hero.hp > 0 ? hasActiveHostileThreat() : false;
-    if (!state.paused && dt > 0) {
+    const hostileThreat = runAutoActive && hero.hp > 0 ? hasActiveHostileThreat() : false;
+    if (worldActive && worldDt > 0) {
       if (hostileThreat) {
         if (woodcutting.isOpen()) woodcutting.close();
         if (mining.isOpen()) mining.close();
@@ -2067,15 +2851,15 @@ async function play() {
         }
         if (pendingGather) cancelGathering();
       }
-      woodcutting.tick(dt);
-      mining.tick(dt);
-      prayer.tick(dt);
+      woodcutting.tick(worldDt);
+      mining.tick(worldDt);
+      prayer.tick(worldDt);
     }
-    camp.tickCampAndCooking(dt, hud.isRunOver());
+    camp.tickCampAndCooking(worldDt, hud.isRunOver(), inMainMenu);
 
     // Advance active single-tap walk-and-gather / tree woodcutting / ore mining / altar prayer before standard auto-run movement.
     let gatheringHandledMove = false;
-    if (hero.hp > 0 && !state.paused && !heroStunned) {
+    if (hero.hp > 0 && worldActive && !heroStunned) {
       if (woodcutting.isOpen() || mining.isOpen() || prayer.isOpen()) {
         gatheringHandledMove = true;
         heroRunning = false;
@@ -2147,7 +2931,7 @@ async function play() {
     }
 
     state.bowKiteHold = false;
-    if (hero.hp > 0 && !state.paused && !gatheringHandledMove && !heroStunned) {
+    if (hero.hp > 0 && worldActive && !gatheringHandledMove && !heroStunned) {
       if (
         state.mode !== "dev" &&
         !state.atCamp &&
@@ -2173,9 +2957,15 @@ async function play() {
           if (!heroRunning) state.campTarget = null;
         }
         if (!fireAnchor || !camp.isInsideCampZone(fireAnchor, hero.x, hero.z, 4)) {
+          const carriedDest = inMainMenu ? state.campTarget : null;
           leftCampBlockFire = fireAnchor ?? null;
           camp.leaveCampForAction();
-          hud.showToast(STRINGS.camp.leftCamp, 1.4);
+          if (inMainMenu && carriedDest && distTo(hero, carriedDest) > 6) {
+            state.steerTarget = carriedDest;
+            state.steerUntil = time + 14;
+          } else if (!inMainMenu) {
+            hud.showToast(STRINGS.camp.leftCamp, 1.4);
+          }
         }
       } else if (camp.hasCampUiHold(invOpen)) {
         heroRunning = false;
@@ -2213,7 +3003,8 @@ async function play() {
             targetFire &&
             targetFire !== leftCampBlockFire &&
             !camp.isCampContested(targetFire) &&
-            camp.isInsideCampZone(targetFire, hero.x, hero.z, 4)
+            camp.isInsideCampZone(targetFire, hero.x, hero.z, 4) &&
+            (!inMainMenu || camp.isInsideCampZone(targetFire, state.steerTarget.x, state.steerTarget.z, 18))
           ) {
             const dest = state.steerTarget;
             steerCampTarget = null;
@@ -2237,7 +3028,7 @@ async function play() {
         if (!state.steerTarget && !state.atCamp && !camp.hasCampUiHold(invOpen)) {
           if (state.priorityTarget && distTo(hero, state.priorityTarget) <= 180) {
             combatTarget = state.priorityTarget;
-          } else {
+          } else if (!inMainMenu) {
             let bestD = engageRange;
             spawner.forEachEnemyNearZ(hero.z, engageRange * Math.SQRT2 + 32, en => {
               if (en.hp <= 0) return;
@@ -2312,6 +3103,12 @@ async function play() {
             if (d > heroRange - 2) {
               heroRunning = spawner.move(hero, combatTarget.x, combatTarget.z, heroSpeed, dt);
             }
+          } else if (inMainMenu) {
+            // In the Main Menu Lobby, never auto-run north on its own; only step to a nearby ground drop right at our feet.
+            const closeDrop = spawner.findNearestDrop(38);
+            if (closeDrop) {
+              heroRunning = spawner.move(hero, closeDrop.x, closeDrop.z, heroSpeed, dt);
+            }
           } else {
             const nearDrop = spawner.findNearestDrop(lootRadius);
             if (nearDrop) {
@@ -2350,7 +3147,26 @@ async function play() {
     }
 
     const heroRow = rowFromZ(hero.z);
-    if (state.mode === "play" && heroRow < state.lastRow) {
+    if (
+      inMainMenu &&
+      worldActive &&
+      hero.hp > 0 &&
+      !pendingGather &&
+      !invOpen &&
+      !stashUI.isOpen() &&
+      !woodcutting.isOpen() &&
+      !mining.isOpen() &&
+      !prayer.isOpen() &&
+      !camp.isAnyPopupBlockingSpacebar()
+    ) {
+      const onNorthRoad = heroRow <= menuOriginRow - 78 && Math.abs(hero.x - road(heroRow)) <= pathRadius(heroRow) + 56;
+      const farNorthOffroad = heroRow <= menuOriginRow - 148;
+      if (onNorthRoad || farNorthOffroad) {
+        launchIntoRunFromMenu(true);
+      }
+    }
+
+    if (!inMainMenu && state.mode === "play" && heroRow < state.lastRow) {
       state.distanceMeters += (state.lastRow - heroRow) / 16;
       state.lastRow = heroRow;
     } else if (heroRow > state.lastRow + 400) {
@@ -2359,11 +3175,15 @@ async function play() {
 
     const { dist: campDist, spot: nearestFireSpot } = camp.nearestCampfireDist();
     spawner.beginActorFrame();
-    const nearTrader = spawner.tickGoblinTrader(dt, invOpen);
-    if (nearTrader && !state.paused && hero.hp > 0) {
+    const nearTrader = spawner.tickGoblinTrader(worldDt, invOpen || (inMainMenu && !hasStartedCurrentBot));
+    if (nearTrader && worldActive && hero.hp > 0) {
       inventory.tryAutoSellNearTrader();
     }
-    camp.syncCampBar(campDist, nearestFireSpot, nearTrader, invOpen, hud.hudChanged);
+    const menuPopoverBlocking = inMainMenu && (!mmSettingsPanelEl.hidden || !mmConfirmEl.hidden);
+    camp.syncCampBar(campDist, nearestFireSpot, nearTrader, invOpen || menuPopoverBlocking, hud.hudChanged);
+    if (inMainMenu && !hasStartedCurrentBot && state.mode !== "dev") {
+      inventory.setCanEquip(true);
+    }
 
     const inColdCampMenu = camp.isInColdCampMenu(campDist, invOpen);
     const crowdSpreadActive = spawner.getHordeStats().visibleMobs > 12;
@@ -2371,7 +3191,7 @@ async function play() {
     let nearestDist = Infinity;
     activeNpcTelegraphs.length = 0;
     spawner.tickActiveEnemies(en => {
-      if (!en.hp && en.respawnAt && time >= en.respawnAt) {
+      if (!en.hp && en.respawnAt && worldActive && time >= en.respawnAt) {
         spawner.respawnDormantEnemy(en);
       }
 
@@ -2380,15 +3200,16 @@ async function play() {
       const mobBaseMove = en.actorStats ? en.actorStats.moveSpeed : en.baseSpeed + en.equipStats.speed * 2;
       const mobSprintSpeed = mobBaseMove * mobSlowMult;
       const mobJogSpeed = mobSprintSpeed * 0.6;
-      const canAggro = en.hp > 0 && hero.hp > 0 && !state.paused && !state.atCamp;
+      const lobbyEngaged = !inMainMenu || en === state.priorityTarget || time < en.provokedUntil;
+      const canAggro = en.hp > 0 && hero.hp > 0 && worldActive && !state.atCamp && lobbyEngaged;
       const provokeRange = en.isStressMob ? 640 : 320;
       const inAggro =
         !en.isTestDummy &&
         canAggro &&
         ((!inColdCampMenu && d <= en.aggro) || (time < en.provokedUntil && d <= provokeRange));
 
-      const enemyAct = !state.paused
-        ? combat.tickEnemyCombat(en, d, canAggro, inAggro, dt, activeNpcTelegraphs)
+      const enemyAct = worldActive
+        ? combat.tickEnemyCombat(en, d, canAggro, inAggro, worldDt, activeNpcTelegraphs)
         : { blocksMove: true, blocksMelee: true };
 
       let moving = false;
@@ -2457,7 +3278,7 @@ async function play() {
 
     if (
       hero.hp > 0 &&
-      !state.paused &&
+      worldActive &&
       !heroStunned &&
       !state.atCamp &&
       !state.steerTarget &&
@@ -2467,15 +3288,19 @@ async function play() {
       if (heroBowArmed) {
         const devWalkSkip = state.mode === "dev" && state.devTarget !== null;
         const devUntargetedDummy =
-          state.mode === "dev" && Boolean(nearestInRange.isTestDummy) && state.priorityTarget !== nearestInRange;
+          (state.mode === "dev" || inMainMenu) &&
+          Boolean(nearestInRange.isTestDummy) &&
+          state.priorityTarget !== nearestInRange;
         const passiveTarget =
           nearestInRange !== state.priorityTarget &&
           distTo(hero, nearestInRange) > nearestInRange.aggro &&
           time >= nearestInRange.provokedUntil;
         const lootFirst = state.mode === "play" && passiveTarget && spawner.findNearestDrop(230) !== null;
+        const lobbyIdleSkip = inMainMenu && nearestInRange !== state.priorityTarget && time >= nearestInRange.provokedUntil;
         if (
           !devWalkSkip &&
           !devUntargetedDummy &&
+          !lobbyIdleSkip &&
           !state.bowShot &&
           !state.bowKite &&
           !state.bowKiteHold &&
@@ -2484,19 +3309,19 @@ async function play() {
         ) {
           combat.startBowShot(nearestInRange);
         }
-      } else {
+      } else if (!inMainMenu || nearestInRange === state.priorityTarget || time < nearestInRange.provokedUntil) {
         combat.strike(hero, nearestInRange, hero.baseDmg, time);
       }
     }
 
-    if (hero.hp > 0 && !state.paused) {
-      combat.tickActorStatuses(hero, dt, time);
+    if (hero.hp > 0 && worldActive) {
+      combat.tickActorStatuses(hero, worldDt, time);
       if (hero.hp <= 0) {
         cancelEatingFood(state);
       }
     }
 
-    if (hero.hp > 0 && !state.paused) {
+    if (hero.hp > 0 && worldActive) {
       const nowWellFed = hasBuff(state, "well_fed");
       if (nowWellFed !== wasWellFed) {
         wasWellFed = nowWellFed;
@@ -2632,7 +3457,7 @@ async function play() {
       camera.orthoRight! >= worldCenterX
         ? worldCenterX
         : limit(hero.x, camera.orthoRight!, worldMaxX - camera.orthoRight!);
-    let cz = clampCameraZ(hero.z);
+    let cz = clampCameraZ(hero.z - 26 * menuCamBlend);
     state.lastCamX = cx;
     state.lastCamZ = cz;
     if (state.shakeMag > 0.05 && !state.paused) {
@@ -2647,9 +3472,9 @@ async function play() {
     const tScenery1 = performance.now();
 
     spawner.tickCoinHudIcon(time);
-    spawner.tickDrops(dropCallbacks);
+    if (worldActive) spawner.tickDrops(dropCallbacks);
 
-    if (hero.hp > 0 && !hud.isUnlockPopupOpen()) {
+    if (hero.hp > 0 && worldActive && !hud.isUnlockPopupOpen()) {
       if (state.bag.has("loot-lantern") && !state.seenTutorials.has("lantern")) {
         hud.maybeShowItemTutorial("loot-lantern");
       } else if (state.bag.has("loot-gold-shot") && !state.seenTutorials.has("goldShots")) {
@@ -2660,8 +3485,8 @@ async function play() {
     const skyState = fire.getSkyState();
 
     // Improvised Lantern: auto-lights mid-evening (1 Kindling/Wood Scraps) and passively burns Lard at night
-    // (pausing Lard burn while resting beside a lit campfire).
-    if (!state.paused && hero.hp > 0) {
+    // (pausing Lard burn while resting beside a lit campfire or idling on the Main Menu).
+    if (runAutoActive && hero.hp > 0) {
       const ownsLantern = state.bag.has("loot-lantern");
       const isEveningOrNight = skyState.nightFactor >= 0.45;
       const isDaytime = skyState.nightFactor < 0.25;
@@ -2780,8 +3605,10 @@ async function play() {
     // Spawn sparse floating gather pop-ups over nearby curated props out of combat (<= 3 at once; Z-bucketed 10 Hz scan).
     if (
       hero.hp > 0 &&
-      !state.paused &&
+      worldActive &&
       !invOpen &&
+      !menuPopoverBlocking &&
+      !stashUI.isOpen() &&
       !woodcutting.isOpen() &&
       !mining.isOpen() &&
       !prayer.isOpen() &&
@@ -2859,9 +3686,9 @@ async function play() {
         armLocationCue(committedOpt.branchId, committedOpt.revealTitle, committedOpt.kind);
       }
     }
-    if (!isEditorMode && state.pendingLocationCue && !state.paused && hero.hp > 0 && heroRunning) {
+    if (!isEditorMode && state.pendingLocationCue && runAutoActive && hero.hp > 0 && heroRunning) {
       const cue = state.pendingLocationCue;
-      cue.runSec += dt;
+      cue.runSec += runAutoDt;
       if (!cue.revealed && cue.runSec >= 15.0) {
         cue.revealed = true;
         hud.triggerLocationReveal(cue.title, cue.kind);
@@ -2874,7 +3701,8 @@ async function play() {
       }
     }
     const showCrossroads = Boolean(
-      xr &&
+      !inMainMenu &&
+        xr &&
         activePlan &&
         !state.atCamp &&
         !woodcutting.isOpen() &&

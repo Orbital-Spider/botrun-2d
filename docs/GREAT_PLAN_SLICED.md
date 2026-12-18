@@ -55,7 +55,7 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 - [x] **Slice 6** — Seamless `2×`-wide 3-chunk procedural road treadmill, per-Bot Director, Weird Deck, AFK-safe Crossroads (`15s` reveal → `27.5s` music) + `2026-12-12` polish *(archived in [BUILD_LOG.md](BUILD_LOG.md))*
 - [x] **Slice 7** — 3D Floating Weapon Cards (`W1`/`W2` Paper-Doll Arcs, 9-frame Bows + Nocked Arrows, Blade Trails) & `+1..+3` Chaos Gem Equipment Enchanting + `2×` Overall Lantern Radius *(awaiting owner playtest; archived in [BUILD_LOG.md](BUILD_LOG.md))*
 - [x] **Slice 8** — Dual-Atlas Multi-Biome Streamer (Desert, Snow, Undead), Standalone `8`-Dir Default `Skeleton`, `0★–3★` Leather/Metal Armor & Peck-the-Vein Ore Mining *(awaiting owner playtest; archived in [BUILD_LOG.md](BUILD_LOG.md))*
-- [ ] **Slice 9** — Seamless In-World Main Menu (Zero-Load-Screen Run Transition) & Auto Save / Load (+ Permadeath Wipe & Cross-Bot Heirloom Stash)
+- [x] **Slice 9** — Seamless In-World Main Menu (Zero-Load-Screen Run Transition) & Auto Save / Load (+ Permadeath Wipe & `2`-Slot Cross-Bot Heirloom Stash) *(awaiting owner playtest; archived in [BUILD_LOG.md](BUILD_LOG.md))*
 - [ ] **Slice 10** — Expanded Camp Workbench (`Gold Shots`, Scrap/Ore Gear Forging), Herb Alchemy & `Back`/`Wings` Equipment Slots
 - [ ] **Slice 11** — Water Terrain (Rivers, Bridges/Fords & Ponds), Pond Assets, `0★–3★` Fishing Rods & Stardew Valley-Style Fishing (`fishing.ts`)
 - [ ] **Slice 12** — `W2` Offhand Shields & `1H` Elemental Staffs (`Fire`, `Ice`, `Lightning`, `Holy`) + Single-Atlas Expansion
@@ -69,17 +69,6 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 ---
 
 ## Upcoming Slice Specifications
-
-### [ ] Slice 9 — Seamless In-World Main Menu (Zero-Load-Screen Transition) & Auto Save / Load
-*Why here:* Uses Slice 8 multi-biome chunk mounting so cold boot mounts the saved `(runSeed, chunkIndex, biome, branch)` live behind the Main Menu and protects runs across Slices 10–18 ([UI_AND_HUD.md](UI_AND_HUD.md), [COMBAT_AND_STATS.md](COMBAT_AND_STATS.md)).
-- **Files:** `game/experiment/{save,main,state,bag,hud,world,director}.ts`, `game/index.html`
-- **Deliverables:**
-  1. **Versioned Auto-Save (`save.ts`):** Persist string-ID gear + `+1..+3` enchants, Bag + FIFO parcels, Gold, Level/XP/SP, Relics, Grace, Flask/Lantern tiers, buffs, and `(runSeed, currentChunkIndex, branchId, lane, distance)` on camp/loot/equip/chunk/`pagehide` checkpoints (filtering unknown IDs safely).
-  2. **Permadeath Wipe & Heirloom Stash:** `0 HP / 0 Grace` wipes the active Bot save while keeping a small Starter Haven **Cross-Bot Heirloom Stash** (`[Open]` `1–2` slots).
-  3. **Seamless In-World Main Menu:** Cold boot preloads once into the live 3D clearing/camp with the dressed Bot idle behind `Continue Run`, `New Bot`, `Inventory`, and `Settings`; tapping `Continue` / `Run` fades menu out (`~0.4s`), eases camera, slides HUD in, and jogs straight onto the road with **zero loading screen**.
-- **Eval checklist:** Refresh mid-run to see the dressed saved Bot live behind the menu, tap `Continue Run` for a zero-load-screen transition, test `New Bot` confirm, and verify `0 Grace` wipes the Bot save while keeping the Heirloom Stash.
-
----
 
 ### [ ] Slice 10 — Expanded Camp Workbench, Herb Alchemy & `Back`/`Wings` Equipment Slots
 *Why here:* Gives Slice 8 mined ores, scraps, and `HERB_BONUS_HOOKS` immediate camp sinks and unlocks `back`/`wings` ahead of Boss trophies ([ITEMS_AND_CREATURES.md](ITEMS_AND_CREATURES.md)).

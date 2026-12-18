@@ -1,5 +1,11 @@
 ﻿<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#171e18">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./hud/stat-luck.png">
 <title>Botrun 2.5D · Wildflower Meadow</title>
 <link rel="preload" as="image" href="./loading/bg.jpg">
 <link rel="preload" as="image" href="./loading/logo.png">
@@ -219,7 +225,7 @@ output .loot-chip small{
 #camp-actions{
   position:absolute;bottom:var(--hud-bottom);left:50%;transform:translateX(-50%);
   display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:5px;
-  width:min(340px,calc(100% - 10px));max-width:min(340px,calc(100% - 10px));z-index:23;
+  width:min(340px,calc(100% - 10px));max-width:min(340px,calc(100% - 10px));z-index:24;
   pointer-events:none;transition:bottom .15s ease-out;
 }
 #camp-actions[hidden]{display:none}
@@ -228,7 +234,7 @@ output .loot-chip small{
 }
 .camp-row-bottom[hidden]{display:none}
 #camp-actions button{pointer-events:auto}
-#equip-btn,#cook-btn,#craft-btn,#fire-btn,#trade-btn{
+#equip-btn,#cook-btn,#craft-btn,#stash-btn,#fire-btn,#trade-btn{
   background:rgba(0,0,0,0.7);border:1.5px solid #6b5a42;color:#fff4d8;
   min-width:56px;height:56px;padding:0 11px 0 8px;border-radius:6px;font:800 12px/1.15 system-ui;letter-spacing:.25px;
   box-shadow:0 3px 10px #0009;text-shadow:1px 1px 0 #000;white-space:nowrap;
@@ -249,8 +255,8 @@ output .loot-chip small{
   background:rgba(0,0,0,0.7);border:1px solid #594a38;font:800 10px/1 system-ui;color:#ffe6a8;
   margin-left:auto;flex-shrink:0;
 }
-#equip-btn:active,#cook-btn:active,#craft-btn:active,#fire-btn:active,#trade-btn:active{transform:scale(.96)}
-#equip-btn[hidden],#cook-btn[hidden],#craft-btn[hidden],#fire-btn[hidden],#trade-btn[hidden]{display:none}
+#equip-btn:active,#cook-btn:active,#craft-btn:active,#stash-btn:active,#fire-btn:active,#trade-btn:active{transform:scale(.96)}
+#equip-btn[hidden],#cook-btn[hidden],#craft-btn[hidden],#stash-btn[hidden],#fire-btn[hidden],#trade-btn[hidden]{display:none}
 
 /* Dark Souls-Style Non-Pausing Location Name Reveal Banner */
 #location-reveal{
@@ -1108,14 +1114,217 @@ output .loot-chip small{
 #run-over[hidden]{display:none}
 #run-over h2{margin:0;font:800 22px/1.1 system-ui;color:#ffb499;letter-spacing:.5px}
 #run-over p{margin:0;color:#e5dec8;font:600 13px/1.4 system-ui}
-#run-over button{background:#4fd632;color:#0e1c0a;border:2px solid #16360e;border-radius:6px;padding:10px 20px;font:900 14px/1 system-ui;text-shadow:none;box-shadow:0 2px 0 #16360e}
+#run-over .ro-stash-note{font:700 11.5px/1.25 system-ui;color:#ffe08a}
+#run-over .ro-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:4px}
+#run-over button{background:#4fd632;color:#0e1c0a;border:2px solid #16360e;border-radius:6px;padding:10px 18px;font:900 13.5px/1 system-ui;text-shadow:none;box-shadow:0 2px 0 #16360e}
+#run-over button.ro-secondary{background:#2a2d26;color:#f5e6c4;border-color:#786a4c;box-shadow:0 2px 0 #141612}
+
+/* Seamless In-World Main Menu (Slice 9 — Interactive Lobby Camp) */
+#top-left .top-meta,#top-right,#hud-lower{transition:opacity .44s cubic-bezier(.22,1,.36,1) .12s,transform .48s cubic-bezier(.22,1,.36,1) .12s}
+main.in-main-menu #top-left .top-meta,main.in-main-menu #top-right,main.in-main-menu #hud-lower{transition-delay:0s}
+main.in-main-menu #top-left .top-meta,main.in-main-menu #top-right{opacity:0;pointer-events:none;transform:translateY(-14px)}
+main.in-main-menu #hud-lower{opacity:0;pointer-events:none;transform:translateY(26px)}
+main.in-main-menu #crossroads-ui{opacity:0;pointer-events:none}
+main.in-main-menu #top-left .top-meta *,main.in-main-menu #top-right *,main.in-main-menu #hud-lower *,main.in-main-menu #crossroads-ui *{pointer-events:none!important}
+#main-menu{
+  position:absolute;inset:0;z-index:auto;pointer-events:none;
+  display:flex;flex-direction:column;align-items:center;justify-content:space-between;
+  padding:0;
+}
+#main-menu[hidden]{display:none}
+#main-menu.mm-exit,#main-menu.mm-exit *,#main-menu.mm-exit .mm-dock{pointer-events:none!important}
+.mm-header{
+  position:relative;z-index:18;width:100%;pointer-events:none;
+  display:flex;flex-direction:column;align-items:center;gap:6px;
+  padding:max(20px,calc(env(safe-area-inset-top) + 3.2dvh)) 18px 8px;
+  transition:opacity .54s cubic-bezier(.22,1,.36,1),transform .58s cubic-bezier(.32,0,.18,1);
+}
+.mm-header::before{
+  content:"";position:absolute;inset:0 0 -92px 0;z-index:0;pointer-events:none;
+  background:radial-gradient(ellipse 134% 240% at 50% 240%,transparent 0%,transparent 70%,rgba(4,6,4,0.42) 80%,rgba(2,3,2,0.80) 90%,rgba(0,0,0,0.94) 100%);
+}
+main.inv-open #mm-logo,main.inv-open #mm-sub{opacity:0}
+main.in-main-menu.inv-open #mm-play-btn,main.in-main-menu.inv-open .mm-sub-row{opacity:0;pointer-events:none}
+#mm-logo{
+  position:relative;z-index:1;
+  width:min(88%,358px);max-width:calc(100% - 20px);height:auto;display:block;pointer-events:none;
+  filter:drop-shadow(0 4px 14px rgba(0,0,0,0.85));
+  transition:opacity .22s ease;
+}
+#mm-sub{
+  position:relative;z-index:1;
+  padding:3px 10px;border-radius:999px;background:rgba(12,14,11,0.68);border:1px solid rgba(212,182,106,0.42);
+  font:800 9.5px/1.15 system-ui;letter-spacing:.7px;text-transform:uppercase;color:#f3dfa4;
+  text-shadow:1px 1px 0 #000;
+  transition:opacity .22s ease;
+}
+.mm-dock-wrap{
+  position:relative;z-index:auto;width:100%;pointer-events:none;
+  display:flex;justify-content:center;
+  padding:0 12px max(24px,calc(env(safe-area-inset-bottom) + 18px));
+  transition:opacity .52s cubic-bezier(.22,1,.36,1),transform .58s cubic-bezier(.32,0,.18,1);
+}
+@media (pointer: fine) and (min-height: 580px){
+  .mm-dock-wrap{padding-bottom:max(64px,calc(env(safe-area-inset-bottom) + 52px))}
+}
+@media (pointer: coarse){
+  .mm-dock-wrap{padding-bottom:max(94px,calc(env(safe-area-inset-bottom) + 82px))}
+}
+.mm-dock-wrap::before{
+  content:"";position:absolute;inset:-94px 0 0 0;z-index:18;pointer-events:none;
+  background:radial-gradient(ellipse 134% 240% at 50% -140%,transparent 0%,transparent 70%,rgba(4,6,4,0.45) 80%,rgba(2,3,2,0.83) 90%,rgba(0,0,0,0.95) 100%);
+  transition:opacity .22s ease;
+}
+#main-menu.mm-exit .mm-header{opacity:0;transform:translateY(-68px) scale(.95)}
+#main-menu.mm-exit .mm-dock-wrap{opacity:0;transform:translateY(76px) scale(.97)}
+.mm-dock{
+  position:relative;z-index:23;pointer-events:auto;width:min(324px,calc(100% - 8px));
+  display:flex;flex-direction:column;gap:6px;
+}
+#mm-confirm{
+  background:rgba(20,16,14,0.92);border:1.5px solid #c9655c;border-radius:7px;padding:9px 10px;
+  box-shadow:0 8px 22px rgba(0,0,0,0.82);display:flex;flex-direction:column;gap:7px;text-align:center;
+}
+#mm-confirm[hidden]{display:none}
+#mm-confirm p{margin:0;font:700 11.5px/1.35 system-ui;color:#f5e7d2}
+#mm-confirm small{display:block;margin-top:2px;font:600 10px/1.25 system-ui;color:#e6c478}
+.mm-confirm-row{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.mm-confirm-row button{padding:7px 8px;border-radius:5px;font:800 11.5px/1 system-ui;border:1.5px solid #594f3d;background:#2a2d26;color:#f5efe0}
+#mm-confirm-yes{background:#c8463a;border-color:#5e1d16;color:#fff6eb}
+#mm-settings-panel{
+  background:rgba(22,25,20,0.92);border:1.5px solid #9c8652;border-radius:7px;padding:6px;
+  box-shadow:0 8px 20px rgba(0,0,0,0.78);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;
+}
+#mm-settings-panel[hidden]{display:none}
+#mm-settings-panel button{
+  padding:7px 6px;border-radius:4px;background:#2b3028;border:1px solid #4d5448;
+  color:#fff4d8;font:700 11px/1.1 system-ui;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#mm-settings-panel button[hidden]{display:none}
+#mm-settings-panel button:active{background:#3b4237}
+#mm-settings-panel button.active{background:#3e2f1c;border-color:#d4b66a;color:#ffe694}
+#mm-play-btn{
+  position:relative;width:100%;aspect-ratio:256/64;padding:0 16%;overflow:hidden;
+  background:url("./hud/mm-run-btn.png") center/100% 100% no-repeat;
+  image-rendering:pixelated;border:0;border-radius:0;box-shadow:none;
+  filter:drop-shadow(0 5px 14px rgba(0,0,0,0.85));
+  display:flex;align-items:center;justify-content:center;
+  transition:transform .08s ease,filter .15s ease;
+}
+.mm-play-gem-mask{
+  position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:1;
+  clip-path:polygon(
+    21.5% 21.9%,47.7% 21.9%,49.4% 25.4%,51.0% 21.9%,77.3% 21.9%,
+    81.6% 46.9%,
+    77.0% 73.4%,51.0% 73.4%,49.4% 70.0%,47.7% 73.4%,21.1% 73.4%,
+    16.4% 46.9%
+  );
+}
+#mm-play-vortex{
+  position:absolute;left:16.4%;top:21.9%;width:65.3%;height:51.6%;
+  image-rendering:pixelated;mix-blend-mode:screen;opacity:.88;
+  pointer-events:none;z-index:1;
+}
+.mm-play-sheen{
+  position:absolute;left:16%;right:18%;top:20%;bottom:24%;pointer-events:none;z-index:2;
+  background:linear-gradient(112deg,transparent 0%,transparent 36%,rgba(255,253,240,0.48) 49%,rgba(255,255,255,0.72) 51%,rgba(255,253,240,0.35) 54%,transparent 64%,transparent 100%);
+  transform:translateX(-145%);animation:mmBtnSheen 3.8s ease-in-out infinite;
+}
+@keyframes mmBtnSheen{
+  0%,58%{transform:translateX(-150%);opacity:0}
+  66%{opacity:1}
+  88%{transform:translateX(150%);opacity:1}
+  100%{transform:translateX(150%);opacity:0}
+}
+#mm-play-btn:active{transform:translateY(3px) scale(.985);filter:brightness(.94) drop-shadow(0 2px 7px rgba(0,0,0,0.88))}
+#mm-play-title{
+  position:relative;z-index:3;
+  font:900 18.5px/1 "Palatino Linotype","Book Antiqua",Georgia,serif;letter-spacing:1.8px;text-transform:uppercase;
+  color:#fffdf7;
+  text-shadow:
+    1.6px 0 #1b0e06,-1.6px 0 #1b0e06,0 1.6px #1b0e06,0 -1.6px #1b0e06,
+    1.2px 1.2px #1b0e06,-1.2px 1.2px #1b0e06,1.2px -1.2px #1b0e06,-1.2px -1.2px #1b0e06,
+    0 3px 0 #0c0602,0 4px 10px rgba(0,0,0,0.92);
+  white-space:nowrap;
+}
+.mm-sub-row{display:flex;justify-content:center;align-items:center;gap:8px;width:100%}
+.mm-util-btn{
+  position:relative;height:32px;padding:0 10px;border-radius:5px;
+  background:linear-gradient(180deg,#3c3428 0%,#262019 52%,#18140f 100%);
+  border:1.5px solid #9a8052;color:#fff5de;
+  font:800 11px/1 system-ui;letter-spacing:.35px;text-transform:uppercase;text-shadow:1px 1px 0 #000;
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  box-shadow:inset 0 1px 0 rgba(255,238,194,0.32),inset 0 -2px 0 rgba(0,0,0,0.65),0 3px 0 #100c08,0 5px 12px rgba(0,0,0,0.62);
+  white-space:nowrap;
+  transition:transform .07s ease,box-shadow .07s ease,border-color .14s ease,background .14s ease;
+}
+.mm-sub-row .mm-util-btn{flex:0 1 116px;min-width:98px}
+.mm-util-btn::after{
+  content:"";position:absolute;inset:2px;border-radius:3px;
+  border:1px solid rgba(255,228,164,0.13);pointer-events:none;
+}
+.mm-util-btn:active{
+  transform:translateY(2px);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,0.6),0 1px 0 #100c08,0 2px 6px rgba(0,0,0,0.6);
+}
+.mm-util-btn.active{
+  background:linear-gradient(180deg,#5a4320 0%,#3d2c14 55%,#271b0c 100%);
+  border-color:#f0ca6d;color:#fff4c2;
+  box-shadow:inset 0 1px 0 rgba(255,244,200,0.48),0 0 12px rgba(240,202,109,0.28),0 3px 0 #140e06;
+}
+.mm-util-btn img{width:18px;height:18px;image-rendering:pixelated;object-fit:contain;pointer-events:none;filter:drop-shadow(0 1px 1px #000)}
+.mm-px-svg{width:14px;height:14px;fill:#dfc07a;flex:0 0 14px;pointer-events:none;filter:drop-shadow(0 1px 0 #000)}
+
+/* Cross-Bot Heirloom Stash Popup (2-slot persistent chest) */
+#stash-pop{
+  position:absolute;left:50%;bottom:var(--hud-bottom);transform:translateX(-50%);z-index:28;
+  width:min(324px,calc(100% - 12px));background:rgba(12,13,11,0.92);
+  border:1.5px solid #b5954c;border-radius:7px;box-shadow:0 8px 24px #000c;
+  padding:6px 7px;display:flex;flex-direction:column;gap:5px;color:#f5efe0;
+}
+#stash-pop[hidden]{display:none}
+#stash-note{font:600 9.5px/1.25 system-ui;color:#cab995}
+#stash-slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.stash-slot{
+  min-height:54px;padding:5px 6px;border-radius:5px;background:rgba(28,24,18,0.9);
+  border:1.5px solid #594b36;color:#f5e9cb;display:flex;align-items:center;gap:6px;text-align:left;
+}
+.stash-slot.filled{border-color:#cfa956;background:rgba(46,35,16,0.84)}
+.stash-slot.empty{justify-content:center;border-style:dashed;opacity:.7}
+.stash-slot:disabled{cursor:default}
+.stash-slot .st-ico-wrap{
+  position:relative;width:36px;height:36px;flex:0 0 36px;border-radius:4px;
+  background:#14120e;border:1px solid #4e4332;display:flex;align-items:center;justify-content:center;
+}
+.stash-slot .st-ico-wrap img{width:28px;height:28px;image-rendering:pixelated;object-fit:contain;pointer-events:none}
+.stash-slot .st-meta{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.stash-slot .st-meta b{font:800 10.5px/1.15 system-ui;color:#fff4d8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stash-slot .st-meta small{font:700 8.5px/1 system-ui;color:#ccb993}
+.stash-slot .st-empty-lbl{font:800 8.5px/1.15 system-ui;letter-spacing:.35px;color:#9d8f72;text-align:center}
+#stash-pop .st-star{position:absolute;left:2px;top:0;font:900 8px/1 system-ui;text-shadow:1px 1px 0 #000}
+#stash-pop .st-ench{position:absolute;right:2px;top:0;font:900 8.5px/1 system-ui;color:#7fd4ff;text-shadow:1px 1px 0 #000}
+#stash-pop .st-qty{position:absolute;right:2px;bottom:1px;font:800 8.5px/1 system-ui;color:#fff6de;text-shadow:1px 1px 0 #000}
+#stash-bag-list{
+  display:flex;gap:4px;overflow-x:auto;padding:2px 0 1px;min-height:42px;align-items:center;
+  scrollbar-width:thin;
+}
+.stash-bag-chip{
+  position:relative;width:38px;height:38px;flex:0 0 38px;border-radius:5px;
+  background:rgba(20,22,19,0.9);border:1.5px solid #594b38;
+  display:flex;align-items:center;justify-content:center;
+}
+.stash-bag-chip.ench{border-color:#6bc4ff}
+.stash-bag-chip:disabled{opacity:.38;cursor:default}
+.stash-bag-chip img{width:28px;height:28px;image-rendering:pixelated;object-fit:contain;pointer-events:none}
+.stash-bag-chip small{position:absolute;right:2px;bottom:1px;font:800 8.5px/1 system-ui;color:#fff6de;text-shadow:1px 1px 0 #000}
+.stash-empty-msg{font:600 10px/1.25 system-ui;color:#a89b80;padding:4px 2px}
 
 /* Startup Loading Screen */
 #loading-screen{
   position:absolute;inset:0;z-index:40;overflow:hidden;
   background:#1d4a7c;
   display:flex;flex-direction:column;align-items:center;justify-content:space-between;
-  padding:max(22px,calc(env(safe-area-inset-top) + 4.5dvh)) 12px max(24px,calc(env(safe-area-inset-bottom) + 5dvh));
+  padding:0;
   text-align:center;
   transition:opacity .32s ease;
 }
@@ -1125,6 +1334,15 @@ output .loot-chip small{
   position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;
   display:block;pointer-events:none;z-index:0;
 }
+.loading-top{
+  position:relative;z-index:1;width:100%;pointer-events:none;
+  display:flex;justify-content:center;
+  padding:max(22px,calc(env(safe-area-inset-top) + 4.5dvh)) 12px 8px;
+}
+.loading-top::before{
+  content:"";position:absolute;inset:0 0 -104px 0;z-index:0;pointer-events:none;
+  background:radial-gradient(ellipse 134% 240% at 50% 240%,transparent 0%,transparent 70%,rgba(4,6,4,0.42) 80%,rgba(2,3,2,0.80) 90%,rgba(0,0,0,0.94) 100%);
+}
 #loading-logo{
   position:relative;z-index:1;
   width:min(82%,340px);height:auto;display:block;pointer-events:none;
@@ -1133,8 +1351,20 @@ output .loot-chip small{
 .loading-bottom{
   position:relative;z-index:1;
   width:100%;display:flex;flex-direction:column;align-items:center;gap:4px;
+  padding:0 12px max(24px,calc(env(safe-area-inset-bottom) + 18px));
+}
+@media (pointer: fine) and (min-height: 580px){
+  .loading-bottom{padding-bottom:max(64px,calc(env(safe-area-inset-bottom) + 52px))}
+}
+@media (pointer: coarse){
+  .loading-bottom{padding-bottom:max(94px,calc(env(safe-area-inset-bottom) + 82px))}
+}
+.loading-bottom::before{
+  content:"";position:absolute;inset:-94px 0 0 0;z-index:0;pointer-events:none;
+  background:radial-gradient(ellipse 134% 240% at 50% -140%,transparent 0%,transparent 70%,rgba(4,6,4,0.45) 80%,rgba(2,3,2,0.83) 90%,rgba(0,0,0,0.95) 100%);
 }
 #loading-screen .load-sub{
+  position:relative;z-index:1;
   margin:0;padding:0 10px;
   font:700 16px/1.2 system-ui;color:#fff4d8;letter-spacing:.2px;min-height:20px;
   text-align:center;
@@ -1144,7 +1374,7 @@ output .loot-chip small{
     0 2px 4px #000b;
 }
 #loading-bar{
-  position:relative;width:min(80%,336px);aspect-ratio:976/208;
+  position:relative;z-index:1;width:min(80%,336px);aspect-ratio:976/208;
   filter:drop-shadow(0 4px 10px #0009);
 }
 #loading-bar .bar-base{
@@ -1263,6 +1493,7 @@ output .loot-chip small{
     <button id="dev-view-pin" type="button">Pin Tuner</button>
   </div>
   <button id="dev-gear" type="button" hidden>Load All Test Gear</button>
+  <button id="dev-haven-ed" type="button" hidden>Haven Builder (PC)</button>
   <button id="dev-horde" type="button" hidden>Horde Test: Off</button>
   <button id="dev-bullets" type="button" hidden>Bullet Wave (600)</button>
   <button id="loot-pickup-mode" type="button">Loot: Both</button>
@@ -1273,6 +1504,7 @@ output .loot-chip small{
   <button id="fog" type="button">Fog: Mid</button>
   <button id="weather" type="button">Weather: Auto (Clear)</button>
   <button id="mute" type="button">Audio: On</button>
+  <button id="menu-main" type="button">Main Menu</button>
 </div>
 
 <div id="camp-actions" hidden>
@@ -1280,6 +1512,7 @@ output .loot-chip small{
     <button id="equip-btn" type="button" hidden><img class="camp-ico" src="./equipment/icons/cloth-chest-1.png" alt=""><span>Equip</span></button>
     <button id="trade-btn" type="button" hidden><img class="camp-ico" src="./hud/goblin-trader.png" alt=""><span>Trade</span></button>
     <button id="craft-btn" type="button" hidden><img class="camp-ico" src="./hud/craft.png" alt=""><span>Craft</span></button>
+    <button id="stash-btn" type="button" hidden><img class="camp-ico" src="./hud/heirloom-stash.png" alt=""><span>Stash</span></button>
     <button id="cook-btn" type="button"><img class="camp-ico" src="./equipment/icons/food-roast-3.png" alt=""><span>Cook</span></button>
     <button id="fire-btn" type="button" hidden><img class="camp-ico" src="./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png" alt=""><span>Light Fire</span></button>
   </div>
@@ -1524,14 +1757,69 @@ output .loot-chip small{
     <button id="unlock-ok" type="button">GOT IT</button>
   </div>
 </div>
+<div id="stash-pop" hidden>
+  <div class="cook-head">
+    <span class="fire-head-title"><img class="camp-ico-md" src="./hud/heirloom-stash.png" alt=""><b>HEIRLOOM STASH</b><span id="stash-count" class="fire-sub">0/2</span></span>
+    <button id="stash-close" class="cook-close" type="button" aria-label="Close heirloom stash">×</button>
+  </div>
+  <div id="stash-note">Survives permadeath · Tap slot to withdraw, tap bag item below to stash</div>
+  <div id="stash-slots"></div>
+  <div id="stash-bag-list"></div>
+</div>
+
+<div id="main-menu" hidden>
+  <div class="mm-header">
+    <img id="mm-logo" src="./loading/logo.png" alt="Botrun 2D">
+    <div id="mm-sub">ENDLESS ROAD · PERMADEATH RPG</div>
+  </div>
+  <div class="mm-dock-wrap">
+    <div class="mm-dock">
+      <div id="mm-confirm" hidden>
+        <p id="mm-confirm-txt">Abandon current Bot? Active run will be wiped.<small id="mm-confirm-sub"></small></p>
+        <div class="mm-confirm-row">
+          <button id="mm-confirm-cancel" type="button">Cancel</button>
+          <button id="mm-confirm-yes" type="button">Start New Bot</button>
+        </div>
+      </div>
+      <div id="mm-settings-panel" hidden>
+        <button id="mm-set-audio" type="button">Audio: On</button>
+        <button id="mm-set-fog" type="button">Fog: Mid</button>
+        <button id="mm-set-weather" type="button">Weather: Auto</button>
+        <button id="mm-set-res" type="button">Res</button>
+        <button id="mm-set-full" type="button">Full screen</button>
+        <button id="mm-set-mode" type="button" hidden>Mode: Play</button>
+        <button id="mm-set-gear" type="button" hidden>Load Test Gear</button>
+        <button id="mm-set-haven" type="button" hidden>Haven Builder</button>
+      </div>
+      <button id="mm-play-btn" type="button">
+        <span class="mm-play-gem-mask" aria-hidden="true">
+          <canvas id="mm-play-vortex" width="96" height="24"></canvas>
+          <span class="mm-play-sheen"></span>
+        </span>
+        <span id="mm-play-title">START RUN</span>
+      </button>
+      <div class="mm-sub-row">
+        <button id="mm-new-btn" class="mm-util-btn" type="button"><span>New Bot</span></button>
+        <button id="mm-settings-btn" class="mm-util-btn" type="button"><svg class="mm-px-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 1h4v2h2v1h1v2h2v4h-2v2h-1v1h-2v2H6v-2H4v-1H3v-2H1V6h2V4h1V3h2V1zm1 4L5 7v2l2 2h2l2-2V7L9 5H7z"/></svg><span>Settings</span></button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <section id="run-over" hidden>
   <h2>Bot Lost</h2>
   <p data-summary></p>
-  <button id="new-bot" type="button">Start New Bot</button>
+  <p class="ro-stash-note" data-stash-note hidden></p>
+  <div class="ro-actions">
+    <button id="new-bot" type="button">Start New Bot</button>
+    <button id="run-over-menu" class="ro-secondary" type="button">Main Menu</button>
+  </div>
 </section>
 <div id="loading-screen" role="status" aria-live="polite">
   <img id="loading-bg" src="./loading/bg.jpg" alt="" decoding="sync">
-  <img id="loading-logo" src="./loading/logo.png" alt="Botrun 2D" decoding="sync">
+  <div class="loading-top">
+    <img id="loading-logo" src="./loading/logo.png" alt="Botrun 2D" decoding="sync">
+  </div>
   <div class="loading-bottom">
     <p class="load-sub" id="loading-text">Preparing Wildflower Meadow…</p>
     <div id="loading-bar" aria-hidden="true">

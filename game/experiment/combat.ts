@@ -78,6 +78,7 @@ export function createCombatSystem(opts: {
   openSpChoiceUI: (fromLevelUp?: boolean) => void;
   onLeaveCampForCombat: () => void;
   onPermadeath: () => void;
+  onCheckpoint?: (immediate?: boolean) => void;
   isRunOver: () => boolean;
 }) {
   const { state, vfx, spawner, projectiles, inventory } = opts;
@@ -320,6 +321,7 @@ export function createCombatSystem(opts: {
         opts.openSpChoiceUI(true);
       }
       if (inventory.isOpen()) inventory.refresh();
+      opts.onCheckpoint?.(false);
     }
   }
 
@@ -480,6 +482,7 @@ export function createCombatSystem(opts: {
         sfx.play("grace_revive");
         vfx.triggerGraceReviveVfx();
         opts.showToast(STRINGS.combat.graceSaved(state.grace), 2.8, "./hud/grace-feather.png");
+        opts.onCheckpoint?.(true);
       } else {
         resetHeroCombatTransientState(state);
         state.goldShotsOn = false;

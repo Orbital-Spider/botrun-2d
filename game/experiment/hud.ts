@@ -159,12 +159,15 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   const equipBtn = document.querySelector<HTMLButtonElement>("#equip-btn")!;
   const cookBtn = document.querySelector<HTMLButtonElement>("#cook-btn")!;
   const craftBtn = document.querySelector<HTMLButtonElement>("#craft-btn")!;
+  const stashBtn = document.querySelector<HTMLButtonElement>("#stash-btn")!;
   const fireBtn = document.querySelector<HTMLButtonElement>("#fire-btn")!;
   const tradeBtn = document.querySelector<HTMLButtonElement>("#trade-btn")!;
+  const menuMainBtn = document.querySelector<HTMLButtonElement>("#menu-main")!;
   const PARRY_RING_CIRC = 2 * Math.PI * 28; // r=28 => 175.93
   const parryQteBtn = document.querySelector<HTMLButtonElement>("#parry-qte-btn")!;
   const parryQteArcEl = parryQteBtn.querySelector<SVGCircleElement>("[data-pq-arc]")!;
   const charFrameEl = document.querySelector<HTMLElement>("#char-frame");
+  const mmDockEl = document.querySelector<HTMLElement>("#main-menu .mm-dock");
   const firePopEl = document.querySelector<HTMLElement>("#fire-pop")!;
   const cookPopEl = document.querySelector<HTMLElement>("#cook-pop")!;
 
@@ -498,7 +501,9 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   const bagCountEl = document.querySelector<HTMLElement>("#bag-count")!;
   const runOverEl = document.querySelector<HTMLElement>("#run-over")!;
   const runSummaryEl = runOverEl.querySelector<HTMLElement>("[data-summary]")!;
+  const runStashNoteEl = runOverEl.querySelector<HTMLElement>("[data-stash-note]")!;
   const newBotBtn = document.querySelector<HTMLButtonElement>("#new-bot")!;
+  const runOverMenuBtn = document.querySelector<HTMLButtonElement>("#run-over-menu")!;
   const output = document.querySelector("output")!;
   const toastIcoEl = output.querySelector<HTMLImageElement>(".toast-ico")!;
   const toastStripEl = output.querySelector<HTMLElement>(".loot-strip")!;
@@ -699,11 +704,25 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   };
 
   let fogModeIdx = 2;
-  fogBtn.onclick = () => {
+  let onFogChangedCb: (() => void) | null = null;
+  let onMuteChangedCb: (() => void) | null = null;
+  let onModeChangedCb: (() => void) | null = null;
+  let onStatSpentCb: (() => void) | null = null;
+  let onReturnMainMenuCb: (() => void) | null = null;
+  function stepFogMode(): string {
     fogModeIdx = (fogModeIdx + 1) % FOG_MODES.length;
-    fogBtn.textContent = `Fog: ${FOG_MODES[fogModeIdx]}`;
+    const lbl = `Fog: ${FOG_MODES[fogModeIdx]}`;
+    fogBtn.textContent = lbl;
     sfx.play("ui_click");
+    onFogChangedCb?.();
+    return lbl;
+  }
+  fogBtn.onclick = () => {
+    stepFogMode();
   };
+  function getFogLabel(): string {
+    return `Fog: ${FOG_MODES[fogModeIdx]}`;
+  }
   function getFogScale(): number {
     return fogModeIdx === 0 ? 0 : fogModeIdx === 1 ? 0.55 : fogModeIdx === 2 ? 1.0 : 1.35;
   }
@@ -722,7 +741,9 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     menuPop.hidden = true;
   }
 
+  let isMutedNow = false;
   function syncMuteButtons(muted: boolean) {
+    isMutedNow = muted;
     muteBtn.textContent = muted ? "Audio: Off" : "Audio: On";
     muteTopBtn.classList.toggle("muted", muted);
     muteTopLbl.textContent = muted ? "MUTED" : "SOUND";
@@ -732,9 +753,20 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     const muted = sfx.toggleMute();
     syncMuteButtons(muted);
     if (!muted) sfx.play("ui_click");
+    onMuteChangedCb?.();
+    return muted;
   };
   muteBtn.onclick = toggleMuteAll;
   muteTopBtn.onclick = toggleMuteAll;
+  menuMainBtn.onclick = () => {
+    menuPop.hidden = true;
+    sfx.play("ui_click");
+    onReturnMainMenuCb?.();
+  };
+  runOverMenuBtn.onclick = () => {
+    sfx.play("ui_click");
+    onReturnMainMenuCb?.();
+  };
 
   const hudCache: Record<string, string | number | boolean> = {};
   function hudChanged(key: string, val: string | number | boolean): boolean {
@@ -744,8 +776,18 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   }
 
   function syncHudOffset() {
-    if (hudLowerEl && hudLowerEl.offsetHeight > 0) {
-      viewport.style.setProperty("--hud-bottom", `${hudLowerEl.offsetHeight + 8}px`);
+    const hudH = hudLowerEl && hudLowerEl.offsetHeight > 0 ? hudLowerEl.offsetHeight + 8 : 0;
+    let effective = hudH;
+    if (viewport.classList.contains("in-main-menu") && mmDockEl) {
+      const vpRect = viewport.getBoundingClientRect();
+      const dockRect = mmDockEl.getBoundingClientRect();
+      if (dockRect.height > 0 && vpRect.height > 0) {
+        const dockBottom = Math.round(vpRect.bottom - dockRect.top + 8);
+        effective = Math.max(hudH, dockBottom);
+      }
+    }
+    if (effective > 0) {
+      viewport.style.setProperty("--hud-bottom", `${effective}px`);
     }
     syncSmartUI();
   }
@@ -754,11 +796,16 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     const vpRect = viewport.getBoundingClientRect();
     if (vpRect.width <= 0 || vpRect.height <= 0) return;
 
-    const hudBottom = (hudLowerEl && hudLowerEl.offsetHeight > 0 ? hudLowerEl.offsetHeight : 160) + 8;
+    const inMenu = viewport.classList.contains("in-main-menu");
+    const parsedVar = parseFloat(viewport.style.getPropertyValue("--hud-bottom"));
+    const hudBottom =
+      Number.isFinite(parsedVar) && parsedVar > 0
+        ? parsedVar
+        : (hudLowerEl && hudLowerEl.offsetHeight > 0 ? hudLowerEl.offsetHeight : 160) + 8;
 
     if (!campActionsEl.hidden && campRowBottomEl) {
       campRowBottomEl.hidden =
-        equipBtn.hidden && cookBtn.hidden && craftBtn.hidden && fireBtn.hidden && tradeBtn.hidden;
+        equipBtn.hidden && cookBtn.hidden && craftBtn.hidden && stashBtn.hidden && fireBtn.hidden && tradeBtn.hidden;
     }
 
     if (!parryQteBtn.hidden) {
@@ -774,6 +821,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     const chopPopEl = document.getElementById("chop-pop");
     const minePopEl = document.getElementById("mine-pop");
     const prayPopEl = document.getElementById("pray-pop");
+    const stashPopEl = document.getElementById("stash-pop");
 
     const normalZoneBlocked = [
       campActionsEl,
@@ -786,10 +834,12 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       chopPopEl,
       minePopEl,
       prayPopEl,
+      stashPopEl,
     ].some(panel => Boolean(panel && !panel.hidden && panel.offsetHeight > 0));
 
-    const charRect = charFrameEl?.getBoundingClientRect();
-    const bottomRoom = charRect && charRect.height > 0 ? vpRect.bottom - charRect.bottom : 0;
+    const anchorEl = inMenu ? mmDockEl : charFrameEl;
+    const anchorRect = anchorEl?.getBoundingClientRect();
+    const bottomRoom = anchorRect && anchorRect.height > 0 ? vpRect.bottom - anchorRect.bottom : 0;
     const cantFitNormal = invOpen || normalZoneBlocked || outW > vpRect.width - 14;
 
     // When Inventory is open or when above-HUD popups occupy the normal toast slot, display cleanly below the main HUD
@@ -2101,6 +2151,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       const stat = btn.dataset.spPick as CoreStatKey;
       if (!spendStatPoint(state, stat)) return;
       updateRunHud();
+      onStatSpentCb?.();
       sfx.playStatChoose(stat);
       spawnStatChoiceBurst(btn, stat);
       vfx.spawnBurst(state.hero.x, state.hero.z, STAT_VFX_COLOR[stat].c4, 18, 16, new Color4(1, 0.98, 0.86, 1));
@@ -2765,13 +2816,19 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     return plainMsgs.join(" · ") || loot.description;
   }
 
-  function showPermadeathModal() {
+  function showPermadeathModal(stashCount = 0) {
     runSummaryEl.textContent = STRINGS.run.runSummary(
       Math.floor(state.distanceMeters),
       state.stretch,
       state.level,
       state.kills
     );
+    if (stashCount > 0) {
+      runStashNoteEl.textContent = `Cross-Bot Heirloom Stash preserved (${stashCount}/2)`;
+      runStashNoteEl.hidden = false;
+    } else {
+      runStashNoteEl.hidden = true;
+    }
     runOverEl.hidden = false;
   }
 
@@ -2968,6 +3025,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     menuPop.hidden = true;
     sfx.play("ui_click");
     showToast(next === "play" ? STRINGS.run.playMode : STRINGS.run.devMode);
+    onModeChangedCb?.();
   }
 
   function loadDevTestGear() {
@@ -3143,6 +3201,20 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   return {
     hudChanged,
     getFogScale,
+    getFogLabel,
+    stepFogMode,
+    toggleMute: toggleMuteAll,
+    isMuted: () => isMutedNow,
+    setMode,
+    bindSettingsMirror(cbs: { onFog?: () => void; onMute?: () => void; onMode?: () => void; onStatSpent?: () => void }) {
+      onFogChangedCb = cbs.onFog ?? null;
+      onMuteChangedCb = cbs.onMute ?? null;
+      onModeChangedCb = cbs.onMode ?? null;
+      onStatSpentCb = cbs.onStatSpent ?? null;
+    },
+    onReturnToMainMenuClick(fn: () => void) {
+      onReturnMainMenuCb = fn;
+    },
     hideMenuPop,
     syncHudOffset,
     syncSmartUI,
