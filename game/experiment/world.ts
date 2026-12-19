@@ -28,6 +28,7 @@ import shadowTable from "./shadows.json";
 import {
   paint,
   paintChunkSlice,
+  paintChunkSliceToRgbaFlipped,
   registerBiomeGroundTiles,
   biomeToGroundFamily,
   type GroundBiomeFamily,
@@ -582,7 +583,7 @@ export const shadowSpecs=shadowTable as Record<string,ShadowSpec>;
 const propWidth=(p:{size:number,width?:number})=>p.width??p.size;
 const propHeight=(p:{size:number,height?:number})=>p.height??p.size;
 export function defaultShadow(key:string):ShadowSpec{
-  const p=props.find(q=>key.startsWith(q.id))!,f=p.family,size=propHeight(p);
+  const p=resolveProp(key),f=p.family,size=propHeight(p);
   if(p.kind==="log"&&diagonalLogs.has(key))return {depth:0,height:1};
   if(/tent/.test(f))return {depth:Math.round(size*.05),height:1};
   if(p.kind==="fence"||p.kind==="wattle_fence"||p.kind==="trail_gate"||p.kind==="drying_rack")return {depth:0,height:1};
@@ -590,7 +591,11 @@ export function defaultShadow(key:string):ShadowSpec{
   if(p.kind==="hollow_log")return {depth:Math.round(size*.1),height:1};
   if(p.kind==="barricade")return {depth:2,height:1};
   if(p.kind==="crates_barrel"||p.kind==="hatchet_stump"||p.kind==="camp_stool")return {depth:Math.round(size*.12),height:.9};
-  if(p.kind==="waystone"||p.kind==="stone_cairn"||p.kind==="pickaxe_rock")return {depth:Math.round(size*.12),height:.92};
+  if(p.kind==="waystone"||p.kind==="stone_cairn"||p.kind==="pickaxe_rock"||p.kind==="gravestone")return {depth:Math.round(size*.12),height:.92};
+  if(p.kind==="crypt_fence")return {depth:Math.round(size*.08),height:.92};
+  if(p.kind==="bones")return {depth:Math.round(size*.10),height:.85};
+  if(p.kind==="desert_agave")return {depth:Math.round(size*.14),height:.92};
+  if(p.kind==="camp_forge"||p.kind==="camp_workbench")return {depth:Math.round(size*.10),height:.92};
   if(p.kind==="ore_vein"||p.kind==="ore_rubble"||p.kind==="rock"||/boulder|crumbling/.test(f))return {depth:Math.round(size*.2),height:.85};
   if(p.kind==="cactus")return {depth:Math.round(size*.12),height:.96};
   if(p.kind==="desert_scrub"||p.kind==="snow_bush"||p.kind==="undead_flora"||/bush|sap/.test(f))return {depth:Math.round(size*.15),height:1};
@@ -672,6 +677,16 @@ const rhythms={
   tent:[.38,60,150], campfire:[.14,0,0]
 } as const;
 export const props=[...woodland.scenery,...additions];
+const propByIdMap=new Map<string,(typeof props)[number]>(props.map(p=>[p.id,p]));
+function resolveProp(key:string):(typeof props)[number]{
+  const exact=propByIdMap.get(key);
+  if(exact)return exact;
+  if(key.length>37&&key[36]==="-"){
+    const base=propByIdMap.get(key.slice(0,36));
+    if(base)return base;
+  }
+  return props.find(p=>key.startsWith(p.id))!;
+}
 export const FIRE_ROARING_KEY="cf68a6a9-b59d-4559-a5da-219afad286e7";
 export const FIRE_EMBERS_KEY="93630188-d917-47ba-8e0a-1092b6c8bbe2";
 export const FIRE_COLD_KEY="9286cb08-a7de-4d9e-bdc2-9af17c250a5d";
@@ -679,7 +694,7 @@ export const FIRE_MAX_BURN_SEC=300;
 export const FIRE_WOOD_SEC=90;
 export const FIRE_LOW_EMBER_SEC=35;
 export type FireVisualState="roaring"|"embers"|"cold";
-export type FireSpot={key:string,x:number,row:number,sx:number,sy:number,burnRemaining:number,visualState:FireVisualState,chunkId?:number,rx?:number,ry?:number,isOverrun?:boolean,isHidden?:boolean};
+export type FireSpot={key:string,x:number,row:number,sx:number,sy:number,burnRemaining:number,visualState:FireVisualState,chunkId?:number,rx?:number,ry?:number,campTier?:"small"|"medium"|"large",hasForge?:boolean,isOverrun?:boolean,isHidden?:boolean};
 export const isCampfireKey=(key:string)=>key===FIRE_ROARING_KEY||key===FIRE_EMBERS_KEY||key===FIRE_COLD_KEY;
 export const litFire=(key:string)=>woodland.scenery.some(p=>p.id===key&&p.family.includes("campfire")&&!("abandoned" in p&&p.abandoned));
 function visualForBurn(burn:number):FireVisualState{
@@ -902,6 +917,12 @@ const SMALL_STONE_PROP_IDS=new Set<string>([
   "7dfc0ae7-b5c2-4084-9948-8d33c4e2e833",
   "1a8db47f-9b25-4592-849c-3492110d028e",
   "85be2807-22ba-40fd-a90e-bb63859b1310",
+  "biome-desert-pebbles-a",
+  "biome-desert-pebbles-b",
+  "biome-desert-pebbles-c",
+  "biome-snow-pebbles-a",
+  "biome-snow-pebbles-b",
+  "biome-snow-pebbles-c",
 ]);
 // Only warm yellow / dry grass tufts are hand-gatherable for Dry Grass kindling (green grass tufts & wildflowers are excluded).
 const YELLOW_DRY_GRASS_PROP_IDS=new Set<string>([
@@ -919,6 +940,14 @@ const YELLOW_DRY_GRASS_PROP_IDS=new Set<string>([
   "b0a91628-f19a-40cc-8160-0ca206c98d68",
   "6283e1f8-fc64-4778-8418-ca9ecca1643a",
   "c64f1b17-25c3-4465-87e9-917ec84f0688",
+  "biome-desert-tuft-a",
+  "biome-desert-tuft-b",
+  "biome-desert-tuft-c",
+  "biome-snow-tuft-a",
+  "biome-snow-tuft-b",
+  "biome-snow-tuft-c",
+  "biome-undead-tuft-a",
+  "biome-undead-tuft-c",
 ]);
 function classifyHarvestKind(prop:{id:string,kind:string,family:string},sx=1,sy=1):HarvestKind|null{
   if(prop.kind==="stone_cairn")return "shrine";
@@ -965,12 +994,14 @@ export const spawnDevAltarNear=(worldX:number,worldZ:number)=>harvestApi.spawnDe
 const worldStreamApi={
   mountChunk(_slotIdx:number,_plan:ChunkPlan,_prevShade:number,_immediate:boolean,_prevBiome?:BiomeId):void{},
   tickPainter():void{},
+  isBusy():boolean{return false;},
   rebaseZ(_shiftZ:number):void{},
   resetOrigin():void{},
 };
 export const mountProceduralChunk=(slotIdx:0|1|2,plan:ChunkPlan,prevForestShade=0,immediate=false,prevBiome?:BiomeId)=>
   worldStreamApi.mountChunk(slotIdx,plan,prevForestShade,immediate,prevBiome);
 export const tickProceduralGroundPainter=()=>worldStreamApi.tickPainter();
+export const isProceduralStreamerBusy=()=>worldStreamApi.isBusy();
 export const rebaseWorldZ=(shiftZ:number)=>worldStreamApi.rebaseZ(shiftZ);
 export const resetProceduralWorldOrigin=()=>worldStreamApi.resetOrigin();
 async function scenery(){
@@ -1003,14 +1034,19 @@ async function scenery(){
     return list;
   };
 
-  // Dual-Atlas Biome Streamer (gameplay mode only; keeps ?editor unrestricted).
-  // Caps resident GPU SceneryAtlas textures at <= 2 (Current + Incoming biome family),
-  // packing each active family's <=64px biome props + shared small props into a 1024/2048 DynamicTexture
-  // and cleanly disposing evicted biome atlas textures/batches when streaming across biomes.
+  // Persistent Dual-Slot Pre-Compiled SceneryAtlas Streamer (gameplay mode only; keeps ?editor unrestricted).
+  // Caps resident GPU SceneryAtlas textures at <= 2 (persistent Slot 0 + Slot 1, pre-compiled at boot, never disposed mid-run),
+  // pre-baking all 4 biome families' flipped RGBA buffers at boot and streaming biome swaps in 128-row texSubImage2D slices.
   type AtlasUV={u0:number,u1:number,vBot:number,vTop:number};
   type DecodedAtlasProp={key:string,prop:typeof props[number],frames:number,img:HTMLImageElement,biomeTag:GroundBiomeFamily|"shared"};
-  interface ResidentBiomeAtlas{
+  interface BakedBiomeAtlas{
     family:GroundBiomeFamily;
+    usedH:number;
+    flippedRgba:Uint8Array;
+    uvs:Map<string,AtlasUV[]>;
+  }
+  interface AtlasSlot{
+    family:GroundBiomeFamily|null;
     tex:DynamicTexture;
     sceneryMat:StandardMaterial;
     shadowMat:StandardMaterial;
@@ -1018,9 +1054,17 @@ async function scenery(){
     shadowBatch:SpriteBatch;
     uvs:Map<string,AtlasUV[]>;
     lastUsedTick:number;
+    ready:boolean;
+    uploadNextRow:number;
+    uploadTotalRows:number;
   }
   const MAX_RESIDENT_BIOME_ATLASES=2;
-  const residentAtlases=new Map<GroundBiomeFamily,ResidentBiomeAtlas>();
+  const ATLAS_FAMILIES:readonly GroundBiomeFamily[]=["temperate","desert","snow","undead"];
+  const ATLAS_W=2048;
+  const ATLAS_UPLOAD_SLICE_ROWS=128;
+  let sharedAtlasH=1024;
+  const bakedBiomeAtlases=new Map<GroundBiomeFamily,BakedBiomeAtlas>();
+  const atlasSlots:AtlasSlot[]=[];
   const decodedAtlasProps=new Map<string,DecodedAtlasProp>();
   let atlasUseSerial=1;
 
@@ -1033,6 +1077,18 @@ async function scenery(){
       p.kind==="ore_rubble"||
       p.kind==="pickaxe_rock"||
       p.kind==="pile"||
+      p.kind==="hatchet_stump"||
+      p.kind==="camp_workbench"||
+      p.kind==="waystone"||
+      p.kind==="stone_cairn"||
+      p.kind==="warning_stake"||
+      p.kind==="forest_totem"||
+      p.kind==="camp_forge"||
+      p.kind==="crates_barrel"||
+      p.kind==="camp_stool"||
+      (p.kind==="log"&&!diagonalLogs.has(p.id))||
+      /twig|branch/i.test(p.family)||
+      (!b&&(p.kind==="rock"||/boulder/i.test(p.family)))||
       SMALL_STONE_PROP_IDS.has(p.id)||
       YELLOW_DRY_GRASS_PROP_IDS.has(p.id)
     ){
@@ -1043,8 +1099,9 @@ async function scenery(){
 
   const isAtlasEligible=(key:string,prop:typeof props[number],kind:string)=>
     !isEditorMode &&
-    propWidth(prop)<=64 &&
-    propHeight(prop)<=64 &&
+    propWidth(prop)<=80 &&
+    propHeight(prop)<=80 &&
+    prop.kind!=="tree" &&
     !contourKind(prop) &&
     !isCampfireKey(key) &&
     !prop.family.includes("campfire") &&
@@ -1094,6 +1151,10 @@ async function scenery(){
 
     let count=0,sig=0,lastCount=-1,lastSig=-1,grew=false;
     let minX=Infinity,minY=Infinity,minZ=Infinity,maxX=-Infinity,maxY=-Infinity,maxZ=-Infinity;
+    const bMin=new V(),bMax=new V();
+    const batchBounds=new BoundingInfo(new V(0,0,0),new V(1,1,1));
+    mesh.setBoundingInfo(batchBounds);
+    if(mesh.subMeshes[0])mesh.subMeshes[0].setBoundingInfo(batchBounds);
     const growCap=(need:number)=>{
       const oldCap=cap;
       while(cap<need)cap*=2;
@@ -1140,157 +1201,150 @@ async function scenery(){
         if(grew){
           applyBuffer();
         }else{
-          mesh.updateVerticesData(VertexBuffer.PositionKind,positions,false,false);
-          mesh.updateVerticesData(VertexBuffer.UVKind,uvs,false,false);
+          const pVb=mesh.getVertexBuffer(VertexBuffer.PositionKind);
+          const uVb=mesh.getVertexBuffer(VertexBuffer.UVKind);
+          if(pVb)pVb.updateDirectly(positions.subarray(0,count*12),0);
+          else mesh.updateVerticesData(VertexBuffer.PositionKind,positions,false,false);
+          if(uVb)uVb.updateDirectly(uvs.subarray(0,count*8),0);
+          else mesh.updateVerticesData(VertexBuffer.UVKind,uvs,false,false);
         }
         mesh.subMeshes[0].verticesCount=count*4;
         mesh.subMeshes[0].indexCount=count*6;
-        mesh.setBoundingInfo(new BoundingInfo(new V(minX,minY,minZ),new V(maxX,maxY,maxZ)));
+        batchBounds.reConstruct(bMin.set(minX,minY,minZ),bMax.set(maxX,maxY,maxZ),mesh.getWorldMatrix());
+        mesh.setBoundingInfo(batchBounds);
+        if(mesh.subMeshes[0])mesh.subMeshes[0].setBoundingInfo(batchBounds);
       },
     };
   };
 
-  const disposeResidentAtlas=(family:GroundBiomeFamily)=>{
-    const ev=residentAtlases.get(family);
-    if(!ev)return;
-    shadows.removeShadowCaster(ev.shadowBatch.mesh,false);
-    ev.sceneryBatch.mesh.dispose(false,false);
-    ev.shadowBatch.mesh.dispose(false,false);
-    ev.sceneryMat.dispose(false,false);
-    ev.shadowMat.dispose(false,false);
-    ev.tex.dispose();
-    residentAtlases.delete(family);
+  const uploadAtlasSlice=(slot:AtlasSlot,baked:BakedBiomeAtlas,r0:number,r1:number)=>{
+    const sliceH=r1-r0;
+    if(sliceH<=0)return;
+    const rawEngine=engine as unknown as {
+      _gl?:WebGL2RenderingContext;
+      _bindTextureDirectly?:(target:number,texture:unknown,forTextureDataUpdate?:boolean,force?:boolean)=>boolean;
+      _unpackFlipY?:(value:boolean)=>void;
+    };
+    const internalTex=slot.tex.getInternalTexture();
+    if(rawEngine._gl&&rawEngine._bindTextureDirectly&&rawEngine._unpackFlipY&&internalTex?.isReady){
+      const gl=rawEngine._gl;
+      const byteOff=r0*ATLAS_W*4;
+      const byteLen=sliceH*ATLAS_W*4;
+      const wasBound=rawEngine._bindTextureDirectly(gl.TEXTURE_2D,internalTex,true,false);
+      rawEngine._unpackFlipY(false);
+      gl.texSubImage2D(
+        gl.TEXTURE_2D,
+        0,
+        0,
+        (sharedAtlasH-baked.usedH)+r0,
+        ATLAS_W,
+        sliceH,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        baked.flippedRgba.subarray(byteOff,byteOff+byteLen)
+      );
+      if(!wasBound){
+        rawEngine._bindTextureDirectly(gl.TEXTURE_2D,null);
+      }
+      return;
+    }
+    const ctx=slot.tex.getContext() as unknown as CanvasRenderingContext2D;
+    const imgData=ctx.createImageData(ATLAS_W,sliceH);
+    const dst=imgData.data;
+    const src=baked.flippedRgba;
+    const rowBytes=ATLAS_W*4;
+    for(let i=0;i<sliceH;i++){
+      const srcOff=(r1-1-i)*rowBytes;
+      dst.set(src.subarray(srcOff,srcOff+rowBytes),i*rowBytes);
+    }
+    ctx.putImageData(imgData,0,baked.usedH-r1);
+    if(r1>=baked.usedH)slot.tex.update(true);
   };
 
-  const ensureBiomeAtlasResident=(family:GroundBiomeFamily,keepFamily?:GroundBiomeFamily):ResidentBiomeAtlas|null=>{
-    if(isEditorMode||decodedAtlasProps.size===0)return null;
-    const existing=residentAtlases.get(family);
-    if(existing){
-      existing.lastUsedTick=++atlasUseSerial;
-      return existing;
+  const ensureBiomeAtlasResident=(family:GroundBiomeFamily,keepFamily?:GroundBiomeFamily,immediate=false):AtlasSlot|null=>{
+    if(isEditorMode||atlasSlots.length===0)return null;
+    const baked=bakedBiomeAtlases.get(family);
+    if(!baked)return null;
+
+    for(let i=0;i<atlasSlots.length;i++){
+      const s=atlasSlots[i];
+      if(s.family===family){
+        s.lastUsedTick=++atlasUseSerial;
+        if(immediate&&!s.ready){
+          uploadAtlasSlice(s,baked,s.uploadNextRow,s.uploadTotalRows);
+          s.uploadNextRow=s.uploadTotalRows;
+          s.ready=true;
+        }
+        return s;
+      }
     }
-    while(residentAtlases.size>=MAX_RESIDENT_BIOME_ATLASES){
-      let victim:GroundBiomeFamily|null=null;
+
+    let target:AtlasSlot|null=null;
+    for(let i=0;i<atlasSlots.length;i++){
+      if(atlasSlots[i].family===null){
+        target=atlasSlots[i];
+        break;
+      }
+    }
+    if(!target){
       let oldestTick=Infinity;
-      for(const [fam,entry] of residentAtlases){
-        if(fam===family||fam===keepFamily)continue;
-        if(entry.lastUsedTick<oldestTick){
-          oldestTick=entry.lastUsedTick;
-          victim=fam;
+      for(let i=0;i<atlasSlots.length;i++){
+        const s=atlasSlots[i];
+        if(s.family===keepFamily)continue;
+        if(s.lastUsedTick<oldestTick){
+          oldestTick=s.lastUsedTick;
+          target=s;
         }
       }
-      if(!victim){
-        for(const [fam,entry] of residentAtlases){
-          if(fam===family)continue;
-          if(entry.lastUsedTick<oldestTick){
-            oldestTick=entry.lastUsedTick;
-            victim=fam;
-          }
+    }
+    if(!target){
+      let oldestTick=Infinity;
+      for(let i=0;i<atlasSlots.length;i++){
+        const s=atlasSlots[i];
+        if(s.lastUsedTick<oldestTick){
+          oldestTick=s.lastUsedTick;
+          target=s;
         }
       }
-      if(!victim)break;
-      disposeResidentAtlas(victim);
     }
+    if(!target)return null;
 
-    const cells:{key:string,frame:number,frameCount:number,w:number,h:number,img:HTMLImageElement}[]=[];
-    for(const e of decodedAtlasProps.values()){
-      if(e.biomeTag!==family&&e.biomeTag!=="shared")continue;
-      const cw=propWidth(e.prop),ch=propHeight(e.prop);
-      for(let f=0;f<e.frames;f++){
-        cells.push({key:e.key,frame:f,frameCount:e.frames,w:cw,h:ch,img:e.img});
-      }
+    if(target.family!==null){
+      target.sceneryBatch.begin();
+      target.sceneryBatch.commit();
+      target.shadowBatch.begin();
+      target.shadowBatch.commit();
     }
-    if(cells.length===0)return null;
-    cells.sort((a,b)=>b.h-a.h||b.w-a.w||a.key.localeCompare(b.key)||a.frame-b.frame);
-    const PAD=2;
-    const packAtlas=(atlasW:number)=>{
-      const placed:{cell:typeof cells[number],px:number,py:number}[]=[];
-      let ax=PAD,ay=PAD,rowH=0;
-      for(const cell of cells){
-        if(ax+cell.w+PAD>atlasW){ax=PAD;ay+=rowH+PAD;rowH=0;}
-        placed.push({cell,px:ax,py:ay});
-        ax+=cell.w+PAD;
-        if(cell.h>rowH)rowH=cell.h;
-      }
-      const neededH=ay+rowH+PAD;
-      const atlasH=1<<Math.ceil(Math.log2(Math.max(64,neededH)));
-      return {placed,atlasW,atlasH};
-    };
-    let packed=packAtlas(1024);
-    if(packed.atlasH>1024)packed=packAtlas(2048);
-    const {placed:placedCells,atlasW:ATLAS_W,atlasH:ATLAS_H}=packed;
-    const atlasTex=new DynamicTexture(
-      `SceneryAtlas_${family}`,
-      {width:ATLAS_W,height:ATLAS_H},
-      scene,
-      false,
-      Texture.NEAREST_SAMPLINGMODE
-    );
-    atlasTex.hasAlpha=true;
-    atlasTex.anisotropicFilteringLevel=1;
-    atlasTex.wrapU=Texture.CLAMP_ADDRESSMODE;
-    atlasTex.wrapV=Texture.CLAMP_ADDRESSMODE;
-    const ag=atlasTex.getContext() as unknown as CanvasRenderingContext2D;
-    ag.imageSmoothingEnabled=false;
-    ag.clearRect(0,0,ATLAS_W,ATLAS_H);
-
-    const uvs=new Map<string,AtlasUV[]>();
-    for(const {cell,px,py} of placedCells){
-      const fw=cell.img.width/cell.frameCount;
-      const fh=cell.img.height;
-      ag.drawImage(cell.img,cell.frame*fw,0,fw,fh,px,py,cell.w,cell.h);
-      let arr=uvs.get(cell.key);
-      if(!arr){arr=new Array(cell.frameCount);uvs.set(cell.key,arr);}
-      arr[cell.frame]={
-        u0:px/ATLAS_W,
-        u1:(px+cell.w)/ATLAS_W,
-        vTop:1-py/ATLAS_H,
-        vBot:1-(py+cell.h)/ATLAS_H,
-      };
+    target.family=family;
+    target.uvs=baked.uvs;
+    target.lastUsedTick=++atlasUseSerial;
+    if(immediate){
+      uploadAtlasSlice(target,baked,0,baked.usedH);
+      target.uploadNextRow=baked.usedH;
+      target.uploadTotalRows=baked.usedH;
+      target.ready=true;
+    }else{
+      target.uploadNextRow=0;
+      target.uploadTotalRows=baked.usedH;
+      target.ready=false;
     }
-    atlasTex.update(true);
-
-    const makeAtlasMat=(name:string,unlit:boolean)=>{
-      const m=new StandardMaterial(name,scene);
-      m.diffuseTexture=atlasTex;
-      m.diffuseTexture.hasAlpha=true;
-      m.alphaCutOff=.45;
-      m.specularColor=Color3.Black();
-      m.backFaceCulling=false;
-      if(unlit)m.disableLighting=true;
-      else m.twoSidedLighting=true;
-      attachWorldFog(m);
-      return m;
-    };
-    const sceneryMat=makeAtlasMat(`AtlasSceneryMat_${family}`,false);
-    const shadowMat=makeAtlasMat(`AtlasShadowMat_${family}`,true);
-    const sceneryBatch=createSpriteBatch(`AtlasSceneryBatch_${family}`,sceneryMat,false,false,1024);
-    const shadowBatch=createSpriteBatch(`AtlasShadowBatch_${family}`,shadowMat,false,true,256);
-    cast(shadowBatch.mesh);
-    const entry:ResidentBiomeAtlas={
-      family,
-      tex:atlasTex,
-      sceneryMat,
-      shadowMat,
-      sceneryBatch,
-      shadowBatch,
-      uvs,
-      lastUsedTick:++atlasUseSerial,
-    };
-    residentAtlases.set(family,entry);
-    return entry;
+    return target;
   };
 
-  const resolveResidentAtlasHit=(key:string,preferredFamily:GroundBiomeFamily):{atlas:ResidentBiomeAtlas,uvs:AtlasUV[]}|null=>{
-    const pref=residentAtlases.get(preferredFamily);
-    if(pref){
-      const u=pref.uvs.get(key);
-      if(u)return {atlas:pref,uvs:u};
+  const resolveResidentAtlasHit=(key:string,preferredFamily:GroundBiomeFamily):{atlas:AtlasSlot,uvs:AtlasUV[]}|null=>{
+    for(let i=0;i<atlasSlots.length;i++){
+      const s=atlasSlots[i];
+      if(s.family===preferredFamily&&s.ready){
+        const u=s.uvs.get(key);
+        if(u)return {atlas:s,uvs:u};
+      }
     }
-    for(const entry of residentAtlases.values()){
-      if(entry.family===preferredFamily)continue;
-      const u=entry.uvs.get(key);
-      if(u)return {atlas:entry,uvs:u};
+    for(let i=0;i<atlasSlots.length;i++){
+      const s=atlasSlots[i];
+      if(s.family!==null&&s.family!==preferredFamily&&s.ready){
+        const u=s.uvs.get(key);
+        if(u)return {atlas:s,uvs:u};
+      }
     }
     return null;
   };
@@ -1318,13 +1372,126 @@ async function scenery(){
     for(const e of loaded){
       if(e)decodedAtlasProps.set(e.key,e);
     }
-    // Start with ONLY the temperate biome SceneryAtlas resident (1 GPU atlas; second streams in on biome border).
-    ensureBiomeAtlasResident("temperate");
+
+    if(decodedAtlasProps.size>0){
+      const PAD=2;
+      type PackedCell={key:string,frame:number,frameCount:number,w:number,h:number,img:HTMLImageElement};
+      const rawPacked:{family:GroundBiomeFamily,placed:{cell:PackedCell,px:number,py:number}[],usedH:number}[]=[];
+      let maxUsedH=128;
+      for(const family of ATLAS_FAMILIES){
+        const cells:PackedCell[]=[];
+        for(const e of decodedAtlasProps.values()){
+          if(e.biomeTag!==family&&e.biomeTag!=="shared")continue;
+          const cw=propWidth(e.prop),ch=propHeight(e.prop);
+          for(let f=0;f<e.frames;f++){
+            cells.push({key:e.key,frame:f,frameCount:e.frames,w:cw,h:ch,img:e.img});
+          }
+        }
+        if(cells.length===0)continue;
+        cells.sort((a,b)=>b.h-a.h||b.w-a.w||a.key.localeCompare(b.key)||a.frame-b.frame);
+        const placed:{cell:PackedCell,px:number,py:number}[]=[];
+        let ax=PAD,ay=PAD,rowH=0;
+        for(const cell of cells){
+          if(ax+cell.w+PAD>ATLAS_W){ax=PAD;ay+=rowH+PAD;rowH=0;}
+          placed.push({cell,px:ax,py:ay});
+          ax+=cell.w+PAD;
+          if(cell.h>rowH)rowH=cell.h;
+        }
+        const neededH=ay+rowH+PAD;
+        const usedH=Math.ceil(Math.max(128,neededH)/ATLAS_UPLOAD_SLICE_ROWS)*ATLAS_UPLOAD_SLICE_ROWS;
+        if(usedH>maxUsedH)maxUsedH=usedH;
+        rawPacked.push({family,placed,usedH});
+      }
+      sharedAtlasH=1<<Math.ceil(Math.log2(Math.max(1024,maxUsedH)));
+
+      const tmpCanvas=document.createElement("canvas");
+      tmpCanvas.width=ATLAS_W;
+      tmpCanvas.height=maxUsedH;
+      const tmpCtx=tmpCanvas.getContext("2d",{willReadFrequently:true})!;
+      tmpCtx.imageSmoothingEnabled=false;
+      const rowBytes=ATLAS_W*4;
+      for(const pack of rawPacked){
+        const {family,placed,usedH}=pack;
+        tmpCtx.clearRect(0,0,ATLAS_W,usedH);
+        const uvs=new Map<string,AtlasUV[]>();
+        for(const {cell,px,py} of placed){
+          const fw=cell.img.width/cell.frameCount;
+          const fh=cell.img.height;
+          tmpCtx.drawImage(cell.img,cell.frame*fw,0,fw,fh,px,py,cell.w,cell.h);
+          let arr=uvs.get(cell.key);
+          if(!arr){arr=new Array(cell.frameCount);uvs.set(cell.key,arr);}
+          arr[cell.frame]={
+            u0:px/ATLAS_W,
+            u1:(px+cell.w)/ATLAS_W,
+            vTop:1-py/sharedAtlasH,
+            vBot:1-(py+cell.h)/sharedAtlasH,
+          };
+        }
+        const src=tmpCtx.getImageData(0,0,ATLAS_W,usedH).data;
+        const flippedRgba=new Uint8Array(usedH*rowBytes);
+        for(let r=0;r<usedH;r++){
+          const cy=usedH-1-r;
+          flippedRgba.set(src.subarray(cy*rowBytes,(cy+1)*rowBytes),r*rowBytes);
+        }
+        bakedBiomeAtlases.set(family,{family,usedH,flippedRgba,uvs});
+      }
+      tmpCanvas.width=0;
+      tmpCanvas.height=0;
+
+      const makeAtlasMat=(name:string,tex:DynamicTexture,unlit:boolean)=>{
+        const m=new StandardMaterial(name,scene);
+        m.diffuseTexture=tex;
+        m.diffuseTexture.hasAlpha=true;
+        m.alphaCutOff=.45;
+        m.specularColor=Color3.Black();
+        m.backFaceCulling=false;
+        if(unlit)m.disableLighting=true;
+        else m.twoSidedLighting=true;
+        attachWorldFog(m);
+        return m;
+      };
+      for(let s=0;s<MAX_RESIDENT_BIOME_ATLASES;s++){
+        const atlasTex=new DynamicTexture(
+          `SceneryAtlasSlot_${s}`,
+          {width:ATLAS_W,height:sharedAtlasH},
+          scene,
+          false,
+          Texture.NEAREST_SAMPLINGMODE
+        );
+        atlasTex.hasAlpha=true;
+        atlasTex.anisotropicFilteringLevel=1;
+        atlasTex.wrapU=Texture.CLAMP_ADDRESSMODE;
+        atlasTex.wrapV=Texture.CLAMP_ADDRESSMODE;
+        atlasTex.update(true);
+        const sceneryMat=makeAtlasMat(`AtlasSceneryMat_${s}`,atlasTex,false);
+        const shadowMat=makeAtlasMat(`AtlasShadowMat_${s}`,atlasTex,true);
+        const sceneryBatch=createSpriteBatch(`AtlasSceneryBatch_${s}`,sceneryMat,false,false,1024);
+        const shadowBatch=createSpriteBatch(`AtlasShadowBatch_${s}`,shadowMat,false,true,256);
+        cast(shadowBatch.mesh);
+        contourPromises.push(sceneryMat.forceCompilationAsync(sceneryBatch.mesh).then(()=>{},()=>{}));
+        contourPromises.push(shadowMat.forceCompilationAsync(shadowBatch.mesh).then(()=>{},()=>{}));
+        atlasSlots.push({
+          family:null,
+          tex:atlasTex,
+          sceneryMat,
+          shadowMat,
+          sceneryBatch,
+          shadowBatch,
+          uvs:new Map(),
+          lastUsedTick:0,
+          ready:false,
+          uploadNextRow:0,
+          uploadTotalRows:0,
+        });
+      }
+      // Populate Slot 0 immediately at boot with Temperate; Slot 1 stays pre-compiled & ready for zero-hitch biome swaps.
+      ensureBiomeAtlasResident("temperate",undefined,true);
+    }
   }
   const ensureFrames=(key:string)=>{
     let frames=sources.get(key);
     if(frames)return frames;
-    const prop=props.find(p=>key.startsWith(p.id))!;
+    const prop=resolveProp(key);
     const kind=prop.family.includes("tent")?"tent":prop.family.includes("campfire")&&!("abandoned" in prop && prop.abandoned)?"campfire":prop.kind;
     const leafy=/bush|sap/.test(prop.family);
     const rhythm=propHasNoAmbient(prop)?undefined:(leafy?rhythms.tree:rhythms[kind as keyof typeof rhythms]);
@@ -1378,7 +1545,7 @@ async function scenery(){
   const chunkHarvestMap=new Map<number,Map<number,ReturnType<typeof makeItem>>>();
   const makeItem=(entry:Placement,index:number,explicitChunkId?:number,chunkBiome?:BiomeId)=>{
     const [key,x,row,sx=1,sy=1]=entry;
-    const prop=props.find(p=>key.startsWith(p.id))!;
+    const prop=resolveProp(key);
     const kind=prop.family.includes("tent")?"tent":prop.family.includes("campfire")&&!("abandoned" in prop && prop.abandoned)?"campfire":prop.kind;
     const leafy=/bush|sap/.test(prop.family);
     const isTree=prop.kind==="tree";
@@ -1417,7 +1584,14 @@ async function scenery(){
     // A stable per-placement depth tiebreak keeps overlapping cards on the same row from z-fighting.
     const z=depth(row)+((index*0.6180339)%1)*.1;
     const start=rhythm?rhythm[1]+Math.random()*(rhythm[2]-rhythm[1]):0;
-    const casts=kind!=="campfire"&&kind!=="grass"&&kind!=="flowers"&&!("abandoned" in prop&&prop.abandoned);
+    const casts=
+      kind!=="campfire"&&
+      kind!=="grass"&&
+      kind!=="flowers"&&
+      kind!=="pebbles"&&
+      !SMALL_STONE_PROP_IDS.has(key)&&
+      !/twig|branch/i.test(prop.family)&&
+      !("abandoned" in prop&&prop.abandoned);
     const shadowSpec=atlasEligible&&casts?shadowOf(key):null;
     const contour=!atlasEligible&&casts&&contourKind(prop)?contourCaster(key,prop.file.replace(".png",key.slice(prop.id.length)+".png"),pw,foot,ph):null;
     return {
@@ -1643,11 +1817,12 @@ async function scenery(){
     }
   };
 
-  const evictChunkScenery=(evictChunkId:number)=>{
+  const evictChunkScenery=(evictIdA:number,evictIdB=-1)=>{
+    const match=(id:number)=>id===evictIdA||(evictIdB>=0&&id===evictIdB);
     let kept=0;
     for(let i=0;i<items.length;i++){
       const it=items[i];
-      if(it.chunkId===evictChunkId){
+      if(match(it.chunkId)){
         release(it);
       }else{
         items[kept++]=it;
@@ -1657,37 +1832,75 @@ async function scenery(){
 
     let gKept=0;
     for(let i=0;i<gatherSpots.length;i++){
-      if(gatherSpots[i].chunkId!==evictChunkId){
+      if(!match(gatherSpots[i].chunkId)){
         gatherSpots[gKept++]=gatherSpots[i];
       }
     }
     gatherSpots.length=gKept;
-    chunkHarvestMap.delete(evictChunkId);
-    chunkLocalCounts.delete(evictChunkId);
+
+    for(const [b,list] of buckets){
+      let w=0;
+      for(let i=0;i<list.length;i++){
+        if(!match(list[i].chunkId))list[w++]=list[i];
+      }
+      if(w===0)buckets.delete(b);
+      else list.length=w;
+    }
+    for(const [b,list] of gatherBuckets){
+      let w=0;
+      for(let i=0;i<list.length;i++){
+        if(!match(list[i].chunkId))list[w++]=list[i];
+      }
+      if(w===0)gatherBuckets.delete(b);
+      else list.length=w;
+    }
+
+    chunkHarvestMap.delete(evictIdA);
+    chunkLocalCounts.delete(evictIdA);
+    if(evictIdB>=0&&evictIdB!==evictIdA){
+      chunkHarvestMap.delete(evictIdB);
+      chunkLocalCounts.delete(evictIdB);
+    }
 
     for(let i=fires.length-1;i>=0;i--){
-      if(fires[i].chunkId===evictChunkId){
+      const cid=fires[i].chunkId;
+      if(cid!==undefined&&match(cid)){
         fires.splice(i,1);
       }
     }
   };
 
-  // 16-slice time-sliced chunk ground painter (128 rows/frame + WebGL2 partial texSubImage2D + 380 props/frame = zero stutter!).
-  const PAINT_SLICE_ROWS=128;
-  const MOUNT_PROPS_PER_FRAME=380;
-  const sliceUploadCanvas=document.createElement("canvas");
-  sliceUploadCanvas.width=PLAY_CHUNK_WIDTH;
-  sliceUploadCanvas.height=PAINT_SLICE_ROWS;
-  const sliceUploadCtx=sliceUploadCanvas.getContext("2d")!;
-  sliceUploadCtx.imageSmoothingEnabled=false;
+  // Time-budgeted 8-row direct Uint8Array texSubImage2D ground streamer (1..2 slices <= 1.1ms/frame + 64 props/frame).
+  const PAINT_SLICE_ROWS=8;
+  const MAX_PAINT_SLICES_PER_FRAME=2;
+  const PAINT_FRAME_BUDGET_MS=1.1;
+  const MOUNT_PROPS_PER_FRAME=64;
+  const sliceUploadU8=new Uint8Array(PLAY_CHUNK_WIDTH*PAINT_SLICE_ROWS*4);
+  const sliceUploadU32=new Uint32Array(sliceUploadU8.buffer);
 
   const slotCreatedItems:Item[][]=[[],[],[]];
   const validPropPrefixSet=new Set<string>(props.map(p=>p.id));
   const hasCatalogProp=(key:string)=>validPropPrefixSet.has(key)||(key.length>37&&key[36]==="-"&&validPropPrefixSet.has(key.slice(0,36)));
 
-  const uploadGroundSliceToGpu=(slot:GroundRingSlot,y0:number,y1:number)=>{
+  const paintAndUploadGroundSlice=(slot:GroundRingSlot,y0:number,y1:number)=>{
+    const plan=slot.plan;
+    if(!plan||!groundTileSheet)return;
     const sliceH=y1-y0;
     if(sliceH<=0)return;
+    const spec={
+      width:PLAY_CHUNK_WIDTH,
+      northRow:plan.northRow,
+      height:PLAY_CHUNK_HEIGHT,
+      forestShade:plan.forestShade,
+      prevForestShade:slot.prevShade,
+      biome:plan.biome,
+      prevBiome:slot.prevBiome,
+      dirtMasks:plan.dirtMasks,
+      evalRoadX:plan.evalRoadX,
+      evalPathRadius:plan.evalPathRadius,
+      evalForkXs:plan.evalForkXs,
+      evalStubRoads:plan.evalStubRoads,
+    };
     const rawEngine=engine as unknown as {
       _gl?:WebGL2RenderingContext;
       _bindTextureDirectly?:(target:number,texture:unknown,forTextureDataUpdate?:boolean,force?:boolean)=>boolean;
@@ -1695,38 +1908,28 @@ async function scenery(){
     };
     const internalTex=slot.tex.getInternalTexture();
     if(rawEngine._gl&&rawEngine._bindTextureDirectly&&rawEngine._unpackFlipY&&internalTex?.isReady){
-      if(sliceUploadCanvas.height!==sliceH)sliceUploadCanvas.height=sliceH;
-      sliceUploadCtx.clearRect(0,0,PLAY_CHUNK_WIDTH,sliceH);
-      sliceUploadCtx.drawImage(
-        slot.ctx.canvas,
-        0,
-        y0,
-        PLAY_CHUNK_WIDTH,
-        sliceH,
-        0,
-        0,
-        PLAY_CHUNK_WIDTH,
-        sliceH
-      );
+      const paintedRows=paintChunkSliceToRgbaFlipped(groundTileSheet,spec,y0,y1,sliceUploadU32);
+      if(paintedRows<=0)return;
       const gl=rawEngine._gl;
       const wasBound=rawEngine._bindTextureDirectly(gl.TEXTURE_2D,internalTex,true,false);
-      rawEngine._unpackFlipY(true);
+      rawEngine._unpackFlipY(false);
       gl.texSubImage2D(
         gl.TEXTURE_2D,
         0,
         0,
         PLAY_CHUNK_HEIGHT-y1,
         PLAY_CHUNK_WIDTH,
-        sliceH,
+        paintedRows,
         gl.RGBA,
         gl.UNSIGNED_BYTE,
-        sliceUploadCanvas
+        sliceUploadU8.subarray(0,paintedRows*PLAY_CHUNK_WIDTH*4)
       );
       if(!wasBound){
         rawEngine._bindTextureDirectly(gl.TEXTURE_2D,null);
       }
       return;
     }
+    paintChunkSlice(slot.ctx,groundTileSheet,spec,y0,y1);
     if(y1>=PLAY_CHUNK_HEIGHT){
       slot.tex.update(true);
     }
@@ -1761,16 +1964,14 @@ async function scenery(){
     if(isEditorMode)return;
     const slot=groundRingSlots[slotIdx];
     if(!slot)return;
-    if(slot.plan){
-      evictChunkScenery(slot.plan.chunkIndex);
+    const oldChunkId=slot.plan?slot.plan.chunkIndex:-1;
+    if(oldChunkId>=0||items.length>0){
+      evictChunkScenery(plan.chunkIndex,oldChunkId);
     }
-    evictChunkScenery(plan.chunkIndex);
-    rebuildBuckets();
-    rebuildGatherBuckets();
 
     const incomingFamily=biomeToGroundFamily(plan.biome);
     const keepFamily=prevBiome?biomeToGroundFamily(prevBiome):undefined;
-    ensureBiomeAtlasResident(incomingFamily,keepFamily);
+    ensureBiomeAtlasResident(incomingFamily,keepFamily,immediate);
 
     slot.plan=plan;
     slot.prevShade=prevShade;
@@ -1796,6 +1997,8 @@ async function scenery(){
         chunkId:plan.chunkIndex,
         rx:c.rx,
         ry:c.ry,
+        campTier:c.campTier,
+        hasForge:c.hasForge,
         isOverrun:c.isOverrun,
         isHidden:c.isHidden,
       });
@@ -1808,7 +2011,6 @@ async function scenery(){
       nextUpdate=0;
     }else{
       slot.mountingProps=plan.placements.length>0;
-      mountPropsStep(slotIdx,slot,MOUNT_PROPS_PER_FRAME);
     }
 
     if(!groundTileSheet)return;
@@ -1839,48 +2041,69 @@ async function scenery(){
     }else{
       slot.paintNextRow=0;
       slot.painting=true;
-      worldStreamApi.tickPainter();
     }
+  };
+
+  worldStreamApi.isBusy=()=>{
+    if(isEditorMode)return false;
+    for(let a=0;a<atlasSlots.length;a++){
+      if(atlasSlots[a].family&&atlasSlots[a].uploadNextRow<atlasSlots[a].uploadTotalRows)return true;
+    }
+    for(let s=0;s<groundRingSlots.length;s++){
+      if(groundRingSlots[s].painting||groundRingSlots[s].mountingProps)return true;
+    }
+    return false;
   };
 
   worldStreamApi.tickPainter=()=>{
     if(isEditorMode||!groundTileSheet)return;
+    // Priority 1: stream reassigned biome SceneryAtlas in 128-row texSubImage2D slices (never stack with ground slices).
+    for(let a=0;a<atlasSlots.length;a++){
+      const as=atlasSlots[a];
+      if(as.family&&as.uploadNextRow<as.uploadTotalRows){
+        const baked=bakedBiomeAtlases.get(as.family);
+        if(baked){
+          const r0=as.uploadNextRow;
+          const r1=Math.min(as.uploadTotalRows,r0+ATLAS_UPLOAD_SLICE_ROWS);
+          uploadAtlasSlice(as,baked,r0,r1);
+          as.uploadNextRow=r1;
+          if(r1>=as.uploadTotalRows){
+            as.ready=true;
+            nextUpdate=0;
+          }
+          return;
+        }
+      }
+    }
+    // Priority 2: pick the lowest chunkIndex active streaming slot ([Current] before [Ahead]) & time-budget 8-row slices.
+    let targetIdx=-1;
+    let lowestChunk=Infinity;
     for(let s=0;s<groundRingSlots.length;s++){
       const slot=groundRingSlots[s];
-      if(!slot.plan)continue;
-      if(slot.mountingProps){
-        mountPropsStep(s,slot,MOUNT_PROPS_PER_FRAME);
+      if(!slot.plan||(!slot.mountingProps&&!slot.painting))continue;
+      if(slot.plan.chunkIndex<lowestChunk){
+        lowestChunk=slot.plan.chunkIndex;
+        targetIdx=s;
       }
-      if(!slot.painting)continue;
-      const y0=slot.paintNextRow;
-      const y1=Math.min(PLAY_CHUNK_HEIGHT,y0+PAINT_SLICE_ROWS);
-      paintChunkSlice(
-        slot.ctx,
-        groundTileSheet,
-        {
-          width:PLAY_CHUNK_WIDTH,
-          northRow:slot.plan.northRow,
-          height:PLAY_CHUNK_HEIGHT,
-          forestShade:slot.plan.forestShade,
-          prevForestShade:slot.prevShade,
-          biome:slot.plan.biome,
-          prevBiome:slot.prevBiome,
-          dirtMasks:slot.plan.dirtMasks,
-          evalRoadX:slot.plan.evalRoadX,
-          evalPathRadius:slot.plan.evalPathRadius,
-          evalForkXs:slot.plan.evalForkXs,
-          evalStubRoads:slot.plan.evalStubRoads,
-        },
-        y0,
-        y1
-      );
-      uploadGroundSliceToGpu(slot,y0,y1);
-      slot.paintNextRow=y1;
-      if(y1>=PLAY_CHUNK_HEIGHT){
-        slot.painting=false;
+    }
+    if(targetIdx<0)return;
+    const slot=groundRingSlots[targetIdx];
+    const t0=performance.now();
+    if(slot.mountingProps){
+      mountPropsStep(targetIdx,slot,MOUNT_PROPS_PER_FRAME);
+    }
+    if(slot.painting){
+      for(let k=0;k<MAX_PAINT_SLICES_PER_FRAME&&slot.painting;k++){
+        const y0=slot.paintNextRow;
+        const y1=Math.min(PLAY_CHUNK_HEIGHT,y0+PAINT_SLICE_ROWS);
+        paintAndUploadGroundSlice(slot,y0,y1);
+        slot.paintNextRow=y1;
+        if(y1>=PLAY_CHUNK_HEIGHT){
+          slot.painting=false;
+          break;
+        }
+        if(performance.now()-t0>=PAINT_FRAME_BUDGET_MS)break;
       }
-      // At most 1 128-row slice per frame globally so frame times stay rock-steady 60fps on mobile.
-      return;
     }
   };
 
@@ -2347,18 +2570,18 @@ async function scenery(){
       const padZ=item.casts?320:80;
       if(Math.abs(item.x-cx)>=viewX+padX || Math.abs(item.z-cz)*slope>=viewZ+padZ)release(item);
     }
-    for(const entry of residentAtlases.values()){
-      entry.sceneryBatch.begin();
-      entry.shadowBatch.begin();
+    for(let a=0;a<atlasSlots.length;a++){
+      atlasSlots[a].sceneryBatch.begin();
+      atlasSlots[a].shadowBatch.begin();
     }
     for(let b=minB;b<=maxB;b++){
       const list=buckets.get(b);
       if(!list)continue;
       for(let i=0;i<list.length;i++)updateItem(list[i],time,cx,cz,viewX,viewZ,heroX,heroZ);
     }
-    for(const entry of residentAtlases.values()){
-      entry.sceneryBatch.commit();
-      entry.shadowBatch.commit();
+    for(let a=0;a<atlasSlots.length;a++){
+      atlasSlots[a].sceneryBatch.commit();
+      atlasSlots[a].shadowBatch.commit();
     }
   };
 }

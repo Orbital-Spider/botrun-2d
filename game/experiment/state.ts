@@ -1,6 +1,7 @@
 import { Bag } from "./bag";
 import type { Action, MobKind, MobSheetSpec } from "./data/creatures";
 import {
+  ARROW_DMG_BONUS,
   type ActorSheet,
   BOW_SHOT_ABILITY,
   DEFAULT_BAG_CAPACITY,
@@ -8,6 +9,8 @@ import {
   type EquippedEnchantsMap,
   type EquippedMap,
   type HudArtifactKey,
+  ITEMS,
+  type ItemDef,
   type ItemStats,
   LOOT,
   type WeaponAbility,
@@ -459,6 +462,10 @@ export interface RunState {
   bowKiteShot: number;
   bowKiteHold: boolean;
   flyingArrows: FlyingArrow[];
+  /** Arrows stored inside the currently equipped Magical Quiver (zero Bag slots consumed). */
+  quiverArrows: number;
+  /** Loot ID of arrows inside the equipped Quiver (e.g. `ammo-arrow-0..3` or `ammo-arrow-mw`). */
+  quiverArrowId: string;
   tradingWithGoblin: boolean;
   lastCombat: number;
   shakeMag: number;
@@ -548,6 +555,8 @@ export function createRunState(hero: Actor, goblinTrader: Actor, traderMule: Act
     bowKiteShot: -1,
     bowKiteHold: false,
     flyingArrows: [],
+    quiverArrows: 0,
+    quiverArrowId: "ammo-arrow-0",
     tradingWithGoblin: false,
     lastCombat: -99,
     shakeMag: 0,
@@ -559,6 +568,48 @@ export function createRunState(hero: Actor, goblinTrader: Actor, traderMule: Act
     goblinTrader,
     traderMule,
   };
+}
+
+export function getEquippedQuiver(state: Pick<RunState, "hero">): ItemDef | null {
+  const backId = state.hero.equipped.back;
+  if (!backId) return null;
+  const def = ITEMS[backId];
+  return def?.backKind === "quiver" && (def.quiverCapacity ?? 0) > 0 ? def : null;
+}
+
+export function getEffectiveBagCapacity(equipped: EquippedMap): number {
+  const backId = equipped.back;
+  const bonus = backId ? (ITEMS[backId]?.bagCapacityBonus ?? 0) : 0;
+  return DEFAULT_BAG_CAPACITY + bonus;
+}
+
+export function getEquippedGatherBonus(equipped: EquippedMap): number {
+  const backId = equipped.back;
+  return backId ? (ITEMS[backId]?.gatherBonusQty ?? 0) : 0;
+}
+
+export function getArrowBonusDmgById(arrowId: string | null | undefined): number {
+  if (!arrowId) return -1;
+  const def = LOOT[arrowId];
+  if (!def || def.arrowStar === undefined) return -1;
+  return def.arrowBonusDmg ?? ARROW_DMG_BONUS[def.arrowStar] ?? 0;
+}
+
+/** Returns the highest-damage arrow ID available across Bag + equipped Quiver reservoir. */
+export function getBestAvailableArrowId(state: RunState): string | null {
+  const bagBest = state.bag.snapshot().bestArrowId;
+  const qDef = getEquippedQuiver(state);
+  const qId = qDef && state.quiverArrows > 0 && LOOT[state.quiverArrowId] ? state.quiverArrowId : null;
+  if (!bagBest) return qId;
+  if (!qId) return bagBest;
+  return getArrowBonusDmgById(qId) >= getArrowBonusDmgById(bagBest) ? qId : bagBest;
+}
+
+/** Total arrows available to fire (Bag stacks + equipped Quiver reservoir). */
+export function getTotalArrowCount(state: RunState): number {
+  const bagCount = state.bag.snapshot().arrowCount;
+  const qDef = getEquippedQuiver(state);
+  return bagCount + (qDef ? Math.max(0, state.quiverArrows) : 0);
 }
 
 export function applyBuff(state: RunState, id: BuffId, durSec: number): void {
@@ -721,6 +772,7 @@ export function refreshHeroStats(state: RunState): ComputedStats {
   const hasWep = Boolean(state.hero.equipped.weapon1 || state.hero.equipped.weapon2);
   const hasMelee = hasWep && !isBow(state.hero.equipped.weapon1);
   const flatDmg = state.hero.equipFlatDmgBonus ?? 0;
+  const wingSpd = state.hero.equipped.wings ? (ITEMS[state.hero.equipped.wings]?.moveSpeedBonus ?? 0) : 0;
   const stats = computeHeroStats(
     {
       level: state.level,
@@ -738,18 +790,26 @@ export function refreshHeroStats(state: RunState): ComputedStats {
       prayerFortuneActive,
       prayerZealActive,
     },
-    flatDmg > 0 ? { add: { minBasicAtkDmg: flatDmg, maxBasicAtkDmg: flatDmg } } : undefined
+    flatDmg > 0 || wingSpd > 0
+      ? {
+          add: {
+            ...(flatDmg > 0 ? { minBasicAtkDmg: flatDmg, maxBasicAtkDmg: flatDmg } : {}),
+            ...(wingSpd > 0 ? { moveSpeed: wingSpd } : {}),
+          },
+        }
+      : undefined
   );
   state.heroStats = stats;
   state.hero.level = state.level;
   state.hero.actorStats = stats;
-  state.lastBuffSig = `${powerBonus}:${hasteActive ? 1 : 0}:${wellFedActive ? 1 : 0}:${prayerWardActive ? 1 : 0}:${prayerFortuneActive ? 1 : 0}:${prayerZealActive ? 1 : 0}:${flatDmg}`;
+  state.lastBuffSig = `${powerBonus}:${hasteActive ? 1 : 0}:${wellFedActive ? 1 : 0}:${prayerWardActive ? 1 : 0}:${prayerFortuneActive ? 1 : 0}:${prayerZealActive ? 1 : 0}:${flatDmg}:${wingSpd}`;
   return stats;
 }
 
 export function getLiveHeroStats(state: RunState): ComputedStats {
   const flatDmg = state.hero.equipFlatDmgBonus ?? 0;
-  const sig = `${getActivePowerBonus(state)}:${hasBuff(state, "haste") ? 1 : 0}:${hasBuff(state, "well_fed") ? 1 : 0}:${hasBuff(state, "prayer_ward") ? 1 : 0}:${hasBuff(state, "prayer_fortune") ? 1 : 0}:${hasBuff(state, "prayer_zeal") ? 1 : 0}:${flatDmg}`;
+  const wingSpd = state.hero.equipped.wings ? (ITEMS[state.hero.equipped.wings]?.moveSpeedBonus ?? 0) : 0;
+  const sig = `${getActivePowerBonus(state)}:${hasBuff(state, "haste") ? 1 : 0}:${hasBuff(state, "well_fed") ? 1 : 0}:${hasBuff(state, "prayer_ward") ? 1 : 0}:${hasBuff(state, "prayer_fortune") ? 1 : 0}:${hasBuff(state, "prayer_zeal") ? 1 : 0}:${flatDmg}:${wingSpd}`;
   if (!state.heroStats || sig !== state.lastBuffSig) {
     return refreshHeroStats(state);
   }

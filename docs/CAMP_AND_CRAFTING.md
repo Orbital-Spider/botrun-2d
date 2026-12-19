@@ -9,8 +9,10 @@ Read this file when working on camp rest, fire lighting, the Improvised Lantern,
 - **Edge-trigger Camp Rest & auto-exit:** Entering a **clear** camp's visual area (dirt clearing/tent ellipse, not a cramped circle) triggers **Camp Rest** right at its outer edge.
   - While resting, tap anywhere (including the road) to walk freely; **auto-run resumes automatically once you leave the camp radius** (no `Rest/Continue` button).
   - Opening Bag or Craft at camp auto-rests.
-- **Camp rarity & placement:**
+- **Camp rarity, size tiers & Forge camps:**
   - Camps are sparse (`~1` per `2–3` chunks, `3×` rarer) and pushed further off-road (with a subtle dirt turnout) so the Bot never auto-runs into one along the main trail.
+  - **Camp size variation & biome-themed camps (`Slice 10`):** Camps vary across **Small Trail Bivouacs**, **Medium Wayfarer Camps**, and rarer **Large Forge Camps** featuring a **Field Forge & Anvil** required (along with **`Coal`**) for metal smelting & forging.
+  - **Starter Haven Forge & Biome Camp Sets:** Starter Haven also includes a starter Field Forge; road camps dress with biome-themed shelters, supply clusters, racks/firewood, and Forges across `Temperate`, `Desert`, `Snow`, and `Undead`.
   - **Hidden off-road camps** occasionally spawn deeper in the `2×`-wide wilderness with **no road turnout** and a small discovery reward.
 - **Contested camps:** Overrun camps (e.g., `Bandit Chieftain` + Raiders) block Camp Rest and `#camp-actions` until every enemy defending the camp is cleared.
 - **Camp-only actions:** Equipping (`Play` mode) and eating/drinking are **camp-only**. **Combine** works anywhere.
@@ -67,6 +69,13 @@ Read this file when working on camp rest, fire lighting, the Improvised Lantern,
   - Doing well (`0 Miss`) yields **extra bonus arrows** (`+1..+2` per `5×` unit).
   - **All Perfect** crafts same-star **Masterwork** arrows (`+4 / +6 / +9 / +13` flat bow damage + highlighted golden name & `MW` tag, star unchanged).
 
+### Slice 10 Refining & Bite-Sized Workbench Flow (Confirmed)
+- **Progressive Mobile UX ("Small Bites", `#craft-pop`):** Opens to **two tall (`92px`) iconic buttons (`CRAFT` & `REFINE`)** → **zero-scrollbar grid picker** (`6` `3×2` category tabs incl. `Wings` + `2`-col Craft cards; `3×4` Refine tiles showing all `12` recipes at once).
+  - Tapping a recipe opens a **focused single-recipe card** (`have/need` pills, `0★–3★` tier picker on Arrows/Wings, tall `44px` `Refine <Mat> →` jump w/ smart return, `50px` batch/action row) → **distraction-free `132px` mini-game arena**.
+- **Per-Material Refining Mini-Games (`refining.ts` — Confirmed):** Material-specific `~2–3s` touch mini-games (`312×132` canvas, `+1` Perfect bonus yield): *Whittle/Scrape* (`3` grain swipes for wood/cloth/hide), *Crush/Knap* (`3` rhythm ring strikes for stone/gold dust/essence), and *Forge Bellows* (hold heat inside orange melt band for Coal/Iron/Shells).
+- **Semi-Realistic Material Chain & Arcane Wings (Confirmed):** Refines raw drops into `Arrow Shafts`, `Knapped Stone Tips`, `Cloth Bolts`, `Coarse Thread`, `Cured Leather`, `Spun Silk Cord`, `Leather Straps`, `Iron Ingots`, `Gold Dust`, `Sacred Essence`, and `Brittle Shells`.
+  - Feeds `0★` Cloth/Leather/Metal/Back gear (`+1` Master-Stitched on All-Perfect), `0★–3★` **Arcane Wings** (`Chaos Gems`, `Grace Feathers` from Bag or `Grace` pool, `Sacred Essence`, `Aether Quartz`, `Gold Dust`, `Feathers`), `Quiver Refill (+100)`, pill `Gold Shots (×15/×18)`, and pre-stocked `200`-arrow Magical Quivers; metal smelting/forging requires a **Forge Camp + `Coal`**.
+
 ---
 
 ## World Gathering & Woodcutting Minigame (`game/experiment/woodcutting.ts`)
@@ -109,7 +118,8 @@ Read this file when working on camp rest, fire lighting, the Improvised Lantern,
 ## Stardew Valley-Style Fishing & `0★–3★` Fishing Rods (`Slice 11`, `fishing.ts`)
 
 - **Pond & river fishing spots:** Out of combat, owning any **Fishing Rod** (`0★–3★`, equipped or in Bag — matching Axe/Woodcutting ergonomics) spawns prioritized bobber gather pop-ups over splashing ripple spots `(chunkId, localNodeIdx)` along ponds, docks, and riverbanks.
-- **`0★–3★` Fishing Rod star ladder:** `3`-of-a-kind combinable (`0★ Improvised Willow Rod` → `1★ Ashwood Angler Rod` → `2★ Brass-Reel River Rod` → `3★ Masterwork Bronze Rod`; starter `0★` discoverable at pond docks/tackle props, craftable at Camp Workbench, or sold by Trader; `+1..+3` enchantable & rendered via `weapon-cards.ts` during cast/reel). Higher stars widen the green Catch Bar, calm erratic fish darting, speed up reel fill, and boost rare fish & sunken treasure odds.
+- **`0★–3★` Fishing Rod star ladder:** `3`-of-a-kind combinable (`0★ Improvised Willow Rod` → `1★ Ashwood Angler Rod` → `2★ Brass-Reel River Rod` → `3★ Masterwork Bronze Rod`; starter `0★` from pond docks, Workbench, or Trader; `+1..+3` enchantable & rendered via `weapon-cards.ts`).
+  - Higher stars widen the green Catch Bar, calm erratic fish darting, speed up reel fill, and boost rare fish & sunken treasure odds.
 - **Stardew Valley vertical reel bar (`#fish-pop`):**
   - Cast line into water (`splash` SFX + bobber) → brief wait → **`!` bite cue** + tug SFX opens the vertical reel column.
   - **Hold** touch/mouse/`Space` to accelerate the green **Catch Bar** upward; **release** to let gravity pull it down (with damped top/bottom bounce).

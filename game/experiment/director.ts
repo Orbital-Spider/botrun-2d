@@ -83,6 +83,8 @@ export interface PlannedCamp {
   burnSec: number;
   rx?: number;
   ry?: number;
+  campTier?: "small" | "medium" | "large";
+  hasForge?: boolean;
   isOverrun?: boolean;
   isWarmAbandoned?: boolean;
   isHidden?: boolean;
@@ -1016,7 +1018,7 @@ export function generateChunkPlan(opts: {
     stampStarterHaven(acc, stampRng, evalRoadX(havenRow), havenRow, campSide, Boolean(opts.roadOriginDeadEnd));
 
     const midCampRow = southRow - stampRng.int(920, 1280);
-    stampRoadsideCamp(acc, stampRng, evalRoadX(midCampRow), midCampRow, (-campSide) as -1 | 1, true);
+    stampRoadsideCamp(acc, stampRng, evalRoadX(midCampRow), midCampRow, (-campSide) as -1 | 1, true, false, biome, "medium");
 
     // Blend 1-2 seeded hand-painted or procedural roadside vignettes so every new Bot's opening road feels distinct.
     tryStampAuthoredArea({
@@ -1071,7 +1073,17 @@ export function generateChunkPlan(opts: {
       const southCampRow = southRow - stampRng.int(210, 300);
       const side: -1 | 1 = stampRng.chance(0.5) ? -1 : 1;
       const startLit = branchKind === "safe" || stampRng.chance(0.68);
-      stampRoadsideCamp(acc, stampRng, evalRoadX(southCampRow), southCampRow, side, startLit);
+      stampRoadsideCamp(
+        acc,
+        stampRng,
+        evalRoadX(southCampRow),
+        southCampRow,
+        side,
+        startLit,
+        branchKind === "safe",
+        biome,
+        branchKind === "safe" ? "large" : undefined
+      );
     }
     stampCrossroadsPlaza(
       acc,
@@ -1128,6 +1140,11 @@ export function generateChunkPlan(opts: {
       } else {
         const startLit =
           branchKind === "safe" || pacing === "release" ? true : stampRng.chance(0.62);
+        // Forge Camp pity: guarantee at least every 2nd pity camp (chunk 6, 12, ...) or Safe road hub is a Large Forge Camp.
+        const forceForgeTier =
+          (requiresPityCamp && chunkIndex % 6 === 0) || (branchKind === "safe" && stampRng.chance(0.6))
+            ? ("large" as const)
+            : undefined;
         stampRoadsideCamp(
           acc,
           stampRng,
@@ -1135,7 +1152,9 @@ export function generateChunkPlan(opts: {
           campRow,
           campSide,
           startLit,
-          branchKind === "safe"
+          branchKind === "safe",
+          biome,
+          forceForgeTier
         );
       }
     }
@@ -1183,7 +1202,7 @@ export function generateChunkPlan(opts: {
     if (chunkIndex >= 2 && !crossroads && acc.camps.length === 0 && stampRng.chance(0.15)) {
       const hidRow = southRow - stampRng.int(420, 1620);
       const hidSide: -1 | 1 = stampRng.chance(0.5) ? 1 : -1;
-      stampHiddenOffroadCamp(acc, stampRng, evalRoadX(hidRow), hidRow, hidSide);
+      stampHiddenOffroadCamp(acc, stampRng, evalRoadX(hidRow), hidRow, hidSide, biome);
     }
 
     // Semi-procedural mix: blend hand-painted roadside area stamps & procedural micro-landmarks!

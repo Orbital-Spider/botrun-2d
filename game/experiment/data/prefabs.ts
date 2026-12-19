@@ -65,6 +65,8 @@ export interface ClearingZone {
   ry: number;
 }
 
+export type CampTier = "small" | "medium" | "large";
+
 export interface PrefabCampSpec {
   x: number;
   row: number;
@@ -72,6 +74,8 @@ export interface PrefabCampSpec {
   burnSec: number;
   rx?: number;
   ry?: number;
+  campTier?: CampTier;
+  hasForge?: boolean;
   isOverrun?: boolean;
   isWarmAbandoned?: boolean;
   isHidden?: boolean;
@@ -212,13 +216,30 @@ const DESERT_TREES = ALL_CATALOG_PROPS.filter(p => p.biome === "desert" && p.kin
 const DESERT_CACTI = ALL_CATALOG_PROPS.filter(p => p.biome === "desert" && p.kind === "cactus").map(p => p.id);
 const DESERT_ROCKS = ALL_CATALOG_PROPS.filter(p => p.biome === "desert" && p.kind === "rock").map(p => p.id);
 const DESERT_SCRUB = ALL_CATALOG_PROPS.filter(p => p.biome === "desert" && p.kind === "desert_scrub").map(p => p.id);
+const DESERT_TUFTS = ALL_CATALOG_PROPS.filter(p => p.biome === "desert" && p.kind === "grass").map(p => p.id);
+const DESERT_AGAVE = ALL_CATALOG_PROPS.filter(p => p.biome === "desert" && p.kind === "desert_agave").map(p => p.id);
+const DESERT_FLOWERS = ALL_CATALOG_PROPS.filter(p => p.biome === "desert" && p.kind === "flowers").map(p => p.id);
+const DESERT_PEBBLES = ALL_CATALOG_PROPS.filter(p => p.biome === "desert" && p.kind === "pebbles").map(p => p.id);
+const DESERT_BONES = ALL_CATALOG_PROPS.filter(p => p.biome === "desert" && p.kind === "bones").map(p => p.id);
+const DESERT_RUINS = ALL_CATALOG_PROPS.filter(p => p.biome === "desert" && p.kind === "waystone").map(p => p.id);
 
 const SNOW_TREES = ALL_CATALOG_PROPS.filter(p => p.biome === "snow" && p.kind === "tree").map(p => p.id);
 const SNOW_ROCKS = ALL_CATALOG_PROPS.filter(p => p.biome === "snow" && p.kind === "rock").map(p => p.id);
 const SNOW_BUSHES = ALL_CATALOG_PROPS.filter(p => p.biome === "snow" && p.kind === "snow_bush").map(p => p.id);
+const SNOW_TUFTS = ALL_CATALOG_PROPS.filter(p => p.biome === "snow" && p.kind === "grass").map(p => p.id);
+const SNOW_HEATHER = ALL_CATALOG_PROPS.filter(p => p.biome === "snow" && p.kind === "flowers").map(p => p.id);
+const SNOW_PEBBLES = ALL_CATALOG_PROPS.filter(p => p.biome === "snow" && p.kind === "pebbles").map(p => p.id);
+const SNOW_LOGS = ALL_CATALOG_PROPS.filter(p => p.biome === "snow" && p.kind === "log").map(p => p.id);
+const SNOW_CAIRNS = ALL_CATALOG_PROPS.filter(p => p.biome === "snow" && p.kind === "waystone").map(p => p.id);
 
 const UNDEAD_TREES = ALL_CATALOG_PROPS.filter(p => p.biome === "undead" && p.kind === "tree").map(p => p.id);
 const UNDEAD_FLORA = ALL_CATALOG_PROPS.filter(p => p.biome === "undead" && p.kind === "undead_flora").map(p => p.id);
+const UNDEAD_TUFTS = ALL_CATALOG_PROPS.filter(p => p.biome === "undead" && p.kind === "grass").map(p => p.id);
+const UNDEAD_SHROOMS = ALL_CATALOG_PROPS.filter(p => p.biome === "undead" && p.kind === "flowers").map(p => p.id);
+const UNDEAD_ROCKS = ALL_CATALOG_PROPS.filter(p => p.biome === "undead" && p.kind === "rock").map(p => p.id);
+const UNDEAD_GRAVESTONES = ALL_CATALOG_PROPS.filter(p => p.biome === "undead" && p.kind === "gravestone").map(p => p.id);
+const UNDEAD_BONES = ALL_CATALOG_PROPS.filter(p => p.biome === "undead" && p.kind === "bones").map(p => p.id);
+const UNDEAD_FENCES = ALL_CATALOG_PROPS.filter(p => p.biome === "undead" && p.kind === "crypt_fence").map(p => p.id);
 
 const VEIN_IRON_ID = VALID_PROP_IDS.has("prop-vein-iron") ? "prop-vein-iron" : undefined;
 const VEIN_BRONZE_ID = VALID_PROP_IDS.has("prop-vein-bronze") ? "prop-vein-bronze" : undefined;
@@ -233,12 +254,12 @@ const FLOWER_IDS = ALL_CATALOG_PROPS.filter(p => isTemperateProp(p) && p.kind ==
 const BOULDER_IDS = ALL_CATALOG_PROPS.filter(
   p => isTemperateProp(p) && (p.kind === "rock" || /boulder/i.test(p.family)) && !SMALL_STONE_SET.has(p.id)
 ).map(p => p.id);
-const LOG_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "log").map(p => p.id);
+const LOG_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "log" && !p.biome).map(p => p.id);
 const TWIG_AND_BRANCH_IDS = ALL_CATALOG_PROPS.filter(p => /twig|branch/i.test(p.family)).map(
   p => p.id
 );
-const FIREWOOD_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "firewood").map(p => p.id);
-const TENT_IDS = ALL_CATALOG_PROPS.filter(p => /tent/i.test(p.family)).map(p => p.id);
+const FIREWOOD_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "firewood" && !p.biome).map(p => p.id);
+const TENT_IDS = ALL_CATALOG_PROPS.filter(p => /tent/i.test(p.family) && !p.biome).map(p => p.id);
 
 const MULTI_DIR_PROP_IDS = new Set<string>([
   "5f3c4bbf-8e2b-44a6-89d2-7ec0e910085b",
@@ -266,11 +287,62 @@ const BARRICADE_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "barricade").flat
 const SIGNPOST_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "signpost").map(p => p.id);
 const WARNING_STAKE_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "warning_stake").map(p => p.id);
 const TRAIL_GATE_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "trail_gate").map(p => p.id);
-const WAYSTONE_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "waystone").map(p => p.id);
-const LEANTO_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "leanto").map(p => p.id);
-const DRYING_RACK_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "drying_rack").map(p => p.id);
+const WAYSTONE_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "waystone" && !p.biome).map(p => p.id);
+const LEANTO_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "leanto" && !p.biome).map(p => p.id);
+const DRYING_RACK_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "drying_rack" && !p.biome).map(p => p.id);
 const CAMP_STOOL_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "camp_stool").map(p => p.id);
-const CRATES_BARREL_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "crates_barrel").map(p => p.id);
+const CRATES_BARREL_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "crates_barrel" && !p.biome).map(p => p.id);
+const CAMP_WORKBENCH_ID =
+  ALL_CATALOG_PROPS.find(p => p.id === "prop-camp-workbench")?.id ?? "prop-camp-workbench";
+const CAMP_FORGE_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "camp_forge" && !p.biome).map(p => p.id);
+const DESERT_TENT_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "leanto" && p.biome === "desert").map(p => p.id);
+const DESERT_FORGE_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "camp_forge" && p.biome === "desert").map(p => p.id);
+const DESERT_SUPPLIES_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "crates_barrel" && p.biome === "desert").map(p => p.id);
+const DESERT_RACK_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "drying_rack" && p.biome === "desert").map(p => p.id);
+const SNOW_TENT_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "leanto" && p.biome === "snow").map(p => p.id);
+const SNOW_FORGE_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "camp_forge" && p.biome === "snow").map(p => p.id);
+const SNOW_SUPPLIES_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "crates_barrel" && p.biome === "snow").map(p => p.id);
+const SNOW_FIREWOOD_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "firewood" && p.biome === "snow").map(p => p.id);
+const UNDEAD_TENT_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "leanto" && p.biome === "undead").map(p => p.id);
+const UNDEAD_FORGE_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "camp_forge" && p.biome === "undead").map(p => p.id);
+const UNDEAD_SUPPLIES_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "crates_barrel" && p.biome === "undead").map(p => p.id);
+
+function getBiomeCampPalette(biome: BiomeId) {
+  if (biome === "desert") {
+    return {
+      shelters: DESERT_TENT_IDS.length ? DESERT_TENT_IDS : LEANTO_IDS,
+      forges: DESERT_FORGE_IDS.length ? DESERT_FORGE_IDS : CAMP_FORGE_IDS,
+      supplies: DESERT_SUPPLIES_IDS.length ? DESERT_SUPPLIES_IDS : CRATES_BARREL_IDS,
+      racks: DESERT_RACK_IDS.length ? DESERT_RACK_IDS : DRYING_RACK_IDS,
+      firewood: FIREWOOD_IDS,
+    };
+  }
+  if (biome === "snow") {
+    return {
+      shelters: SNOW_TENT_IDS.length ? SNOW_TENT_IDS : LEANTO_IDS,
+      forges: SNOW_FORGE_IDS.length ? SNOW_FORGE_IDS : CAMP_FORGE_IDS,
+      supplies: SNOW_SUPPLIES_IDS.length ? SNOW_SUPPLIES_IDS : CRATES_BARREL_IDS,
+      racks: DRYING_RACK_IDS,
+      firewood: SNOW_FIREWOOD_IDS.length ? SNOW_FIREWOOD_IDS : FIREWOOD_IDS,
+    };
+  }
+  if (biome === "undead") {
+    return {
+      shelters: UNDEAD_TENT_IDS.length ? UNDEAD_TENT_IDS : LEANTO_IDS,
+      forges: UNDEAD_FORGE_IDS.length ? UNDEAD_FORGE_IDS : CAMP_FORGE_IDS,
+      supplies: UNDEAD_SUPPLIES_IDS.length ? UNDEAD_SUPPLIES_IDS : CRATES_BARREL_IDS,
+      racks: DRYING_RACK_IDS,
+      firewood: FIREWOOD_IDS,
+    };
+  }
+  return {
+    shelters: [...LEANTO_IDS, ...TENT_IDS],
+    forges: CAMP_FORGE_IDS,
+    supplies: CRATES_BARREL_IDS,
+    racks: DRYING_RACK_IDS,
+    firewood: FIREWOOD_IDS,
+  };
+}
 const WATTLE_FENCE_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "wattle_fence").map(p => p.id);
 const SCARECROW_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "scarecrow").map(p => p.id);
 const BROKEN_CART_IDS = ALL_CATALOG_PROPS.filter(p => p.kind === "broken_cart").map(p => p.id);
@@ -292,91 +364,126 @@ function resolveBaseProp(key: string): RawCatalogProp | undefined {
   return undefined;
 }
 
+const BASE_FOOTPRINT_BY_ID = new Map<string, { rx: number; ry: number; solid: boolean }>();
+
+function computeBasePropFootprint(prop: RawCatalogProp): { rx: number; ry: number; solid: boolean } {
+  const fam = prop.family;
+  const kind = prop.kind;
+  if (fam.includes("campfire") || prop.id === PREFAB_FIRE_COLD_KEY) {
+    return { rx: 38, ry: 32, solid: true };
+  }
+  if (fam.includes("tent")) {
+    return { rx: 64, ry: 48, solid: true };
+  }
+  if (kind === "firewood") {
+    return { rx: 30, ry: 24, solid: true };
+  }
+  if (kind === "fence") {
+    const isWide = prop.size > 72;
+    return { rx: isWide ? 58 : 32, ry: isWide ? 28 : 22, solid: true };
+  }
+  if (kind === "barricade") {
+    return { rx: 40, ry: 28, solid: true };
+  }
+  if (kind === "trail_gate") {
+    return { rx: 68, ry: 22, solid: true };
+  }
+  if (kind === "leanto") {
+    return { rx: 58, ry: 40, solid: true };
+  }
+  if (kind === "camp_forge") {
+    return { rx: 42, ry: 32, solid: true };
+  }
+  if (kind === "camp_workbench") {
+    return { rx: 34, ry: 24, solid: true };
+  }
+  if (kind === "broken_cart") {
+    return { rx: 58, ry: 36, solid: true };
+  }
+  if (kind === "hollow_log") {
+    return { rx: 56, ry: 28, solid: true };
+  }
+  if (kind === "wattle_fence") {
+    return { rx: 48, ry: 24, solid: true };
+  }
+  if (kind === "drying_rack") {
+    return { rx: 38, ry: 26, solid: true };
+  }
+  if (kind === "stone_cairn") {
+    return { rx: 30, ry: 24, solid: true };
+  }
+  if (kind === "ore_vein" || kind === "ore_rubble") {
+    return { rx: 28, ry: 22, solid: true };
+  }
+  if (kind === "pickaxe_rock") {
+    return { rx: 24, ry: 19, solid: true };
+  }
+  if (kind === "cactus") {
+    return { rx: 24, ry: 19, solid: true };
+  }
+  if (kind === "crypt_fence") {
+    return { rx: 40, ry: 22, solid: true };
+  }
+  if (kind === "gravestone") {
+    return { rx: 20, ry: 16, solid: true };
+  }
+  if (kind === "bones") {
+    return prop.size > 48
+      ? { rx: 24, ry: 17, solid: true }
+      : { rx: 16, ry: 13, solid: false };
+  }
+  if (kind === "desert_scrub" || kind === "desert_agave" || kind === "snow_bush" || kind === "undead_flora") {
+    return { rx: 18, ry: 14, solid: false };
+  }
+  if (kind === "pebbles") {
+    return { rx: 13, ry: 11, solid: false };
+  }
+  if (kind === "crates_barrel" || kind === "hatchet_stump" || kind === "scarecrow") {
+    return { rx: 26, ry: 20, solid: true };
+  }
+  if (kind === "camp_stool") {
+    return { rx: 26, ry: 16, solid: true };
+  }
+  if (kind === "signpost" || kind === "waystone" || kind === "warning_stake" || kind === "forest_totem") {
+    if (kind === "waystone" && prop.size >= 76) {
+      return { rx: 28, ry: 22, solid: true };
+    }
+    return { rx: 22, ry: 17, solid: true };
+  }
+  if (kind === "tree") {
+    const baseR = prop.size >= 220 ? 44 : 34;
+    return { rx: baseR, ry: baseR * 0.8, solid: true };
+  }
+  if (SMALL_STONE_SET.has(prop.id)) {
+    return { rx: 18, ry: 15, solid: true };
+  }
+  if (kind === "rock" || /boulder/i.test(fam)) {
+    const r = Math.max(22, prop.size * 0.44);
+    return { rx: r, ry: r * 0.78, solid: true };
+  }
+  if (kind === "log") {
+    return { rx: 30, ry: 21, solid: true };
+  }
+  if (/bush|sap/i.test(fam)) {
+    return { rx: 21, ry: 17, solid: true };
+  }
+  // Grass, wildflowers, small twigs: soft turf (never overlaps solid objects; keeps natural tuft spacing).
+  return { rx: 12, ry: 10, solid: false };
+}
+
 /** Physical ground footprint `(rx, ry, solid)` preventing object overlap in camps, forks, and groves. */
 function getPropFootprintSpec(
   prop: RawCatalogProp,
   sx = 1,
   sy = 1
 ): { rx: number; ry: number; solid: boolean } {
-  const fam = prop.family;
-  const kind = prop.kind;
-  if (fam.includes("campfire") || prop.id === PREFAB_FIRE_COLD_KEY) {
-    return { rx: 38 * sx, ry: 32 * sy, solid: true };
+  let base = BASE_FOOTPRINT_BY_ID.get(prop.id);
+  if (!base) {
+    base = computeBasePropFootprint(prop);
+    BASE_FOOTPRINT_BY_ID.set(prop.id, base);
   }
-  if (fam.includes("tent")) {
-    return { rx: 64 * sx, ry: 48 * sy, solid: true };
-  }
-  if (kind === "firewood") {
-    return { rx: 30 * sx, ry: 24 * sy, solid: true };
-  }
-  if (kind === "fence") {
-    const isWide = prop.size > 72;
-    return { rx: (isWide ? 58 : 32) * sx, ry: (isWide ? 28 : 22) * sy, solid: true };
-  }
-  if (kind === "barricade") {
-    return { rx: 40 * sx, ry: 28 * sy, solid: true };
-  }
-  if (kind === "trail_gate") {
-    return { rx: 68 * sx, ry: 22 * sy, solid: true };
-  }
-  if (kind === "leanto") {
-    return { rx: 58 * sx, ry: 40 * sy, solid: true };
-  }
-  if (kind === "broken_cart") {
-    return { rx: 58 * sx, ry: 36 * sy, solid: true };
-  }
-  if (kind === "hollow_log") {
-    return { rx: 56 * sx, ry: 28 * sy, solid: true };
-  }
-  if (kind === "wattle_fence") {
-    return { rx: 48 * sx, ry: 24 * sy, solid: true };
-  }
-  if (kind === "drying_rack") {
-    return { rx: 38 * sx, ry: 26 * sy, solid: true };
-  }
-  if (kind === "stone_cairn") {
-    return { rx: 30 * sx, ry: 24 * sy, solid: true };
-  }
-  if (kind === "ore_vein" || kind === "ore_rubble") {
-    return { rx: 28 * sx, ry: 22 * sy, solid: true };
-  }
-  if (kind === "pickaxe_rock") {
-    return { rx: 24 * sx, ry: 19 * sy, solid: true };
-  }
-  if (kind === "cactus") {
-    return { rx: 24 * sx, ry: 19 * sy, solid: true };
-  }
-  if (kind === "desert_scrub" || kind === "snow_bush" || kind === "undead_flora") {
-    return { rx: 18 * sx, ry: 14 * sy, solid: false };
-  }
-  if (kind === "crates_barrel" || kind === "hatchet_stump" || kind === "scarecrow") {
-    return { rx: 26 * sx, ry: 20 * sy, solid: true };
-  }
-  if (kind === "camp_stool") {
-    return { rx: 26 * sx, ry: 16 * sy, solid: true };
-  }
-  if (kind === "signpost" || kind === "waystone" || kind === "warning_stake" || kind === "forest_totem") {
-    return { rx: 22 * sx, ry: 17 * sy, solid: true };
-  }
-  if (kind === "tree") {
-    const baseR = prop.size >= 220 ? 44 : 34;
-    return { rx: baseR * sx, ry: baseR * 0.8 * sy, solid: true };
-  }
-  if (SMALL_STONE_SET.has(prop.id)) {
-    return { rx: 18 * sx, ry: 15 * sy, solid: true };
-  }
-  if (kind === "rock" || /boulder/i.test(fam)) {
-    const r = Math.max(22, prop.size * 0.44);
-    return { rx: r * sx, ry: r * 0.78 * sy, solid: true };
-  }
-  if (kind === "log") {
-    return { rx: 30 * sx, ry: 21 * sy, solid: true };
-  }
-  if (/bush|sap/i.test(fam)) {
-    return { rx: 21 * sx, ry: 17 * sy, solid: true };
-  }
-  // Grass, wildflowers, small twigs: soft turf (never overlaps solid objects; keeps natural tuft spacing).
-  return { rx: 12 * sx, ry: 10 * sy, solid: false };
+  if (sx === 1 && sy === 1) return base;
+  return { rx: base.rx * sx, ry: base.ry * sy, solid: base.solid };
 }
 
 function cellKey(cx: number, cy: number): number {
@@ -396,10 +503,12 @@ function hasFootprintCollision(
   ry: number,
   solid: boolean
 ): boolean {
-  const c0x = Math.floor((x - rx - 72) / FOOTPRINT_CELL);
-  const c1x = Math.floor((x + rx + 72) / FOOTPRINT_CELL);
-  const c0y = Math.floor((row - ry - 58) / FOOTPRINT_CELL);
-  const c1y = Math.floor((row + ry + 58) / FOOTPRINT_CELL);
+  const qRx = solid ? rx : 13;
+  const qRy = solid ? ry : 11;
+  const c0x = Math.floor((x - qRx) / FOOTPRINT_CELL);
+  const c1x = Math.floor((x + qRx) / FOOTPRINT_CELL);
+  const c0y = Math.floor((row - qRy) / FOOTPRINT_CELL);
+  const c1y = Math.floor((row + qRy) / FOOTPRINT_CELL);
 
   for (let cy = c0y; cy <= c1y; cy++) {
     for (let cx = c0x; cx <= c1x; cx++) {
@@ -430,13 +539,23 @@ function registerFootprint(
   grid: Map<number, PlacedFootprint[]>,
   fp: PlacedFootprint
 ): void {
-  const k = cellKey(Math.floor(fp.x / FOOTPRINT_CELL), Math.floor(fp.row / FOOTPRINT_CELL));
-  let bucket = grid.get(k);
-  if (!bucket) {
-    bucket = [];
-    grid.set(k, bucket);
+  const padX = fp.solid ? fp.rx : Math.max(fp.rx, 10);
+  const padY = fp.solid ? fp.ry : Math.max(fp.ry, 8);
+  const c0x = Math.floor((fp.x - padX) / FOOTPRINT_CELL);
+  const c1x = Math.floor((fp.x + padX) / FOOTPRINT_CELL);
+  const c0y = Math.floor((fp.row - padY) / FOOTPRINT_CELL);
+  const c1y = Math.floor((fp.row + padY) / FOOTPRINT_CELL);
+  for (let cy = c0y; cy <= c1y; cy++) {
+    for (let cx = c0x; cx <= c1x; cx++) {
+      const k = cellKey(cx, cy);
+      let bucket = grid.get(k);
+      if (!bucket) {
+        bucket = [];
+        grid.set(k, bucket);
+      }
+      bucket.push(fp);
+    }
   }
-  bucket.push(fp);
 }
 
 /**
@@ -532,6 +651,7 @@ function pickBiomeTree(rng: SeededRng, biome: BiomeId): string {
 function pickBiomeBoulder(rng: SeededRng, biome: BiomeId): string | undefined {
   if (biome === "desert" && DESERT_ROCKS.length > 0) return rng.pick(DESERT_ROCKS);
   if (biome === "snow" && SNOW_ROCKS.length > 0) return rng.pick(SNOW_ROCKS);
+  if (biome === "undead" && UNDEAD_ROCKS.length > 0) return rng.pick(UNDEAD_ROCKS);
   return BOULDER_IDS.length > 0 ? rng.pick(BOULDER_IDS) : undefined;
 }
 
@@ -568,15 +688,30 @@ function scatterCampGatherables(
   campX: number,
   campRow: number,
   side: -1 | 1,
-  extraRich = false
+  extraRich = false,
+  biome: BiomeId = "grasslands"
 ): void {
+  const dryPool =
+    biome === "desert" && DESERT_TUFTS.length > 0
+      ? DESERT_TUFTS
+      : biome === "snow" && SNOW_TUFTS.length > 0
+        ? SNOW_TUFTS
+        : biome === "undead" && UNDEAD_TUFTS.length > 0
+          ? UNDEAD_TUFTS
+          : YELLOW_DRY_GRASS_PROP_LIST;
+  const stonePool =
+    biome === "desert" && DESERT_PEBBLES.length > 0
+      ? DESERT_PEBBLES
+      : biome === "snow" && SNOW_PEBBLES.length > 0
+        ? SNOW_PEBBLES
+        : SMALL_STONE_PROP_LIST;
   const dryCount = extraRich ? 4 : 2;
   for (let i = 0; i < dryCount; i++) {
     const ang = -0.85 + (i / Math.max(1, dryCount - 1)) * 1.7 + rng.range(-0.14, 0.14);
     const rad = rng.range(96, 128);
     pushProp(
       acc,
-      rng.pick(YELLOW_DRY_GRASS_PROP_LIST),
+      rng.pick(dryPool),
       campX + Math.cos(ang) * rad * side,
       campRow + Math.sin(ang) * rad * 0.84,
       undefined,
@@ -588,7 +723,7 @@ function scatterCampGatherables(
   for (let i = 0; i < stoneCount; i++) {
     const ox = (i % 2 === 0 ? -side : side) * rng.range(82, 118);
     const oy = (i - 0.8) * 58 + rng.range(-10, 10);
-    pushProp(acc, rng.pick(SMALL_STONE_PROP_LIST), campX + ox, campRow + oy, undefined, undefined, true);
+    pushProp(acc, rng.pick(stonePool), campX + ox, campRow + oy, undefined, undefined, true);
   }
 }
 
@@ -708,6 +843,8 @@ export function stampStarterHaven(
         burnSec,
         rx: campRx,
         ry: campRy,
+        campTier: "large",
+        hasForge: true,
       };
       acc.camps.push(spec);
       if (!primaryCamp) primaryCamp = spec;
@@ -722,6 +859,8 @@ export function stampStarterHaven(
       burnSec: 240,
       rx: campRx,
       ry: campRy,
+      campTier: "large",
+      hasForge: true,
     };
     acc.camps.push(primaryCamp);
   }
@@ -729,7 +868,8 @@ export function stampStarterHaven(
 }
 
 /**
- * 2) `roadside_camp`: Spacious traveller camp clearing with guaranteed zero object overlap.
+ * 2) `roadside_camp`: Biome-themed traveller camp clearing in 3 sizes (`small` bivouac,
+ * `medium` wayfarer camp w/ workbench, `large` hub camp w/ Field Forge & Anvil).
  */
 export function stampRoadsideCamp(
   acc: StampAccumulator,
@@ -738,13 +878,35 @@ export function stampRoadsideCamp(
   centerRow: number,
   side: -1 | 1,
   startLit: boolean,
-  extraSupplies = false
+  extraSupplies = false,
+  biome: BiomeId = "meadow",
+  forceTier?: CampTier
 ): PrefabCampSpec {
-  const campX = clampX(roadXAtCenter + side * 172, 155);
-  const rx = 86;
-  const ry = 68;
+  const tier: CampTier =
+    forceTier ??
+    (extraSupplies
+      ? rng.chance(0.55)
+        ? "large"
+        : "medium"
+      : rng.chance(0.32)
+        ? "large"
+        : rng.chance(0.42)
+          ? "medium"
+          : "small");
+  const hasForge = tier === "large";
+  const pal = getBiomeCampPalette(biome);
+
+  const offsetFromRoad = tier === "large" ? 186 : tier === "medium" ? 172 : 158;
+  const campX = clampX(roadXAtCenter + side * offsetFromRoad, tier === "large" ? 172 : 152);
+  const rx = tier === "large" ? 112 : tier === "medium" ? 88 : 66;
+  const ry = tier === "large" ? 86 : tier === "medium" ? 70 : 54;
   acc.dirtMasks.push({ x: campX, row: centerRow, rx, ry });
-  acc.clearings.push({ x: campX, row: centerRow, rx: 164, ry: 138 });
+  acc.clearings.push({
+    x: campX,
+    row: centerRow,
+    rx: rx + 76,
+    ry: ry + 68,
+  });
 
   const burnSec = startLit ? rng.int(95, 225) : 0;
   const camp: PrefabCampSpec = {
@@ -754,6 +916,8 @@ export function stampRoadsideCamp(
     burnSec,
     rx,
     ry,
+    campTier: tier,
+    hasForge,
   };
   acc.camps.push(camp);
   pushProp(
@@ -766,64 +930,85 @@ export function stampRoadsideCamp(
     true
   );
 
-  if (TENT_IDS.length > 0 || LEANTO_IDS.length > 0) {
-    const shelter =
-      LEANTO_IDS.length > 0 && (TENT_IDS.length === 0 || rng.chance(0.5))
-        ? rng.pick(LEANTO_IDS)
-        : rng.pick(TENT_IDS);
-    pushProp(acc, shelter, campX + side * 82, centerRow - 52, undefined, undefined, true);
+  // Small Trail Bivouac: fire, stool, firewood, 1 biome supply cluster.
+  if (CAMP_STOOL_IDS.length > 0 && rng.chance(tier === "small" ? 0.72 : 0.86)) {
+    pushProp(acc, rng.pick(CAMP_STOOL_IDS), campX - side * 52, centerRow - 14, undefined, undefined, true);
   }
-  if (CAMP_STOOL_IDS.length > 0 && rng.chance(0.82)) {
-    pushProp(acc, rng.pick(CAMP_STOOL_IDS), campX - side * 52, centerRow - 12, undefined, undefined, true);
-  }
-  if (FIREWOOD_IDS.length > 0) {
-    pushProp(acc, rng.pick(FIREWOOD_IDS), campX - side * 48, centerRow + 44, undefined, undefined, true);
-    if (extraSupplies || rng.chance(0.45)) {
-      pushProp(acc, rng.pick(FIREWOOD_IDS), campX + side * 46, centerRow + 56, undefined, undefined, true);
+  if (pal.firewood.length > 0) {
+    pushProp(acc, rng.pick(pal.firewood), campX - side * 46, centerRow + 42, undefined, undefined, true);
+    if (tier !== "small" && (extraSupplies || rng.chance(0.5))) {
+      pushProp(acc, rng.pick(pal.firewood), campX + side * 48, centerRow + 56, undefined, undefined, true);
     }
   }
-  if (HATCHET_STUMP_IDS.length > 0 && rng.chance(0.12)) {
-    pushProp(acc, rng.pick(HATCHET_STUMP_IDS), campX - side * 88, centerRow + 28, undefined, undefined, true);
-  } else if (PICKAXE_ROCK_ID && rng.chance(0.16)) {
-    pushProp(acc, PICKAXE_ROCK_ID, campX - side * 88, centerRow + 28, undefined, undefined, true);
+  if (pal.supplies.length > 0 && (tier === "small" || extraSupplies || rng.chance(0.68))) {
+    pushProp(acc, rng.pick(pal.supplies), campX + side * 14, centerRow - (tier === "small" ? 56 : 74), undefined, undefined, true);
   }
-  if (DRYING_RACK_IDS.length > 0 && rng.chance(0.58)) {
-    pushProp(acc, rng.pick(DRYING_RACK_IDS), campX + side * 82, centerRow + 22, undefined, undefined, true);
+
+  // Medium Wayfarer Camp & Large Forge Camp: biome shelter, workbench, drying rack, tool props.
+  if (tier === "medium" || tier === "large") {
+    if (pal.shelters.length > 0) {
+      pushProp(acc, rng.pick(pal.shelters), campX + side * 84, centerRow - 52, undefined, undefined, true);
+    }
+    pushProp(acc, CAMP_WORKBENCH_ID, campX - side * 72, centerRow + 34, undefined, undefined, true);
+    if (pal.racks.length > 0 && rng.chance(0.64)) {
+      pushProp(acc, rng.pick(pal.racks), campX + side * 86, centerRow + 22, undefined, undefined, true);
+    }
+    if (HATCHET_STUMP_IDS.length > 0 && rng.chance(0.14)) {
+      pushProp(acc, rng.pick(HATCHET_STUMP_IDS), campX - side * 94, centerRow + 12, undefined, undefined, true);
+    } else if (PICKAXE_ROCK_ID && rng.chance(0.18)) {
+      pushProp(acc, PICKAXE_ROCK_ID, campX - side * 94, centerRow + 12, undefined, undefined, true);
+    }
   }
-  if (CRATES_BARREL_IDS.length > 0 && (extraSupplies ? rng.chance(0.85) : rng.chance(0.52))) {
-    pushProp(acc, rng.pick(CRATES_BARREL_IDS), campX + side * 12, centerRow - 74, undefined, undefined, true);
+
+  // Large Forge Camp: Biome-matched Field Forge & Anvil + second shelter/supplies + perimeter fence.
+  if (tier === "large") {
+    if (pal.forges.length > 0) {
+      pushProp(acc, rng.pick(pal.forges), campX + side * 58, centerRow + 58, undefined, undefined, true);
+    }
+    if (pal.shelters.length > 0 && rng.chance(0.75)) {
+      pushProp(acc, rng.pick(pal.shelters), campX - side * 74, centerRow - 72, undefined, undefined, true);
+    }
+    if (pal.supplies.length > 0) {
+      pushProp(acc, rng.pick(pal.supplies), campX + side * 94, centerRow - 12, undefined, undefined, true);
+    }
   }
-  if (WATTLE_FENCE_IDS.length > 0 && rng.chance(0.55)) {
-    pushProp(acc, rng.pick(WATTLE_FENCE_IDS), campX - side * 22, centerRow - 92, undefined, undefined, true);
-  } else if (SMALL_FENCE_IDS.length > 0 && rng.chance(0.55)) {
-    pushProp(acc, rng.pick(SMALL_FENCE_IDS), campX - side * 22, centerRow - 86, undefined, undefined, true);
-  } else if (WIDE_FENCE_IDS.length > 0 && rng.chance(0.35)) {
-    pushProp(acc, rng.pick(WIDE_FENCE_IDS), campX + side * 14, centerRow - 98, undefined, undefined, true);
+
+  if (tier !== "small") {
+    if (WATTLE_FENCE_IDS.length > 0 && rng.chance(0.55)) {
+      pushProp(acc, rng.pick(WATTLE_FENCE_IDS), campX - side * 22, centerRow - (tier === "large" ? 104 : 92), undefined, undefined, true);
+    } else if (SMALL_FENCE_IDS.length > 0 && rng.chance(0.55)) {
+      pushProp(acc, rng.pick(SMALL_FENCE_IDS), campX - side * 22, centerRow - (tier === "large" ? 98 : 86), undefined, undefined, true);
+    } else if (WIDE_FENCE_IDS.length > 0 && rng.chance(0.35)) {
+      pushProp(acc, rng.pick(WIDE_FENCE_IDS), campX + side * 14, centerRow - (tier === "large" ? 108 : 98), undefined, undefined, true);
+    }
   }
-  scatterCampGatherables(acc, rng, campX, centerRow, side, extraSupplies);
+  scatterCampGatherables(acc, rng, campX, centerRow, side, extraSupplies || tier === "large", biome);
   return camp;
 }
 
 /**
  * 2b) `hidden_offroad_camp`: Secret off-road wilderness camp tucked far from the trail (no road turnout)
- * with warm firelight/smoke and a discovery stash to reward off-road exploring.
+ * with warm firelight/smoke, biome props, optional Field Forge, and a discovery stash.
  */
 export function stampHiddenOffroadCamp(
   acc: StampAccumulator,
   rng: SeededRng,
   roadXAtCenter: number,
   centerRow: number,
-  side: -1 | 1
+  side: -1 | 1,
+  biome: BiomeId = "meadow"
 ): PrefabCampSpec | null {
   const rawX = roadXAtCenter + side * rng.int(315, 435);
   const campX = clampX(rawX, 138);
   if (Math.abs(campX - roadXAtCenter) < 250) return null;
   if (isInsideClearing(acc.clearings, campX, centerRow, 150)) return null;
 
-  const rx = 84;
-  const ry = 68;
+  const pal = getBiomeCampPalette(biome);
+  const hasForge = rng.chance(0.45);
+  const rx = hasForge ? 98 : 84;
+  const ry = hasForge ? 78 : 68;
   acc.dirtMasks.push({ x: campX, row: centerRow, rx, ry, noTurnout: true });
-  acc.clearings.push({ x: campX, row: centerRow, rx: 154, ry: 130 });
+  acc.clearings.push({ x: campX, row: centerRow, rx: rx + 70, ry: ry + 62 });
 
   const startLit = rng.chance(0.76);
   const burnSec = startLit ? rng.int(140, 235) : 0;
@@ -834,6 +1019,8 @@ export function stampHiddenOffroadCamp(
     burnSec,
     rx,
     ry,
+    campTier: hasForge ? "large" : "medium",
+    hasForge,
     isHidden: true,
   };
   acc.camps.push(camp);
@@ -847,36 +1034,37 @@ export function stampHiddenOffroadCamp(
     true
   );
 
-  if (LEANTO_IDS.length > 0 && (TENT_IDS.length === 0 || rng.chance(0.75))) {
-    pushProp(acc, rng.pick(LEANTO_IDS), campX + side * 74, centerRow - 50, undefined, undefined, true);
-  } else if (TENT_IDS.length > 0) {
-    pushProp(acc, rng.pick(TENT_IDS), campX + side * 74, centerRow - 48, undefined, undefined, true);
+  if (pal.shelters.length > 0) {
+    pushProp(acc, rng.pick(pal.shelters), campX + side * 74, centerRow - 50, undefined, undefined, true);
+  }
+  pushProp(acc, CAMP_WORKBENCH_ID, campX - side * 66, centerRow + 30, undefined, undefined, true);
+  if (hasForge && pal.forges.length > 0) {
+    pushProp(acc, rng.pick(pal.forges), campX + side * 56, centerRow + 56, undefined, undefined, true);
   }
   if (CAMP_STOOL_IDS.length > 0 && rng.chance(0.85)) {
     pushProp(acc, rng.pick(CAMP_STOOL_IDS), campX - side * 52, centerRow - 14, undefined, undefined, true);
   }
-  if (DRYING_RACK_IDS.length > 0 && rng.chance(0.85)) {
-    pushProp(acc, rng.pick(DRYING_RACK_IDS), campX + side * 78, centerRow + 24, undefined, undefined, true);
+  if (pal.racks.length > 0 && rng.chance(0.85)) {
+    pushProp(acc, rng.pick(pal.racks), campX + side * 78, centerRow + 24, undefined, undefined, true);
   }
-  if (FIREWOOD_IDS.length > 0) {
-    pushProp(acc, rng.pick(FIREWOOD_IDS), campX - side * 48, centerRow + 42, undefined, undefined, true);
-    pushProp(acc, rng.pick(FIREWOOD_IDS), campX + side * 44, centerRow + 52, undefined, undefined, true);
+  if (pal.firewood.length > 0) {
+    pushProp(acc, rng.pick(pal.firewood), campX - side * 48, centerRow + 48, undefined, undefined, true);
   }
   if (HATCHET_STUMP_IDS.length > 0 && rng.chance(0.24)) {
-    pushProp(acc, rng.pick(HATCHET_STUMP_IDS), campX - side * 86, centerRow + 22, undefined, undefined, true);
+    pushProp(acc, rng.pick(HATCHET_STUMP_IDS), campX - side * 88, centerRow + 18, undefined, undefined, true);
   } else if (PICKAXE_ROCK_ID && rng.chance(0.26)) {
-    pushProp(acc, PICKAXE_ROCK_ID, campX - side * 86, centerRow + 22, undefined, undefined, true);
+    pushProp(acc, PICKAXE_ROCK_ID, campX - side * 88, centerRow + 18, undefined, undefined, true);
   }
   if (VEIN_BRONZE_ID || VEIN_GOLD_ID) {
     const offVein = rng.chance(0.35) && VEIN_GOLD_ID ? VEIN_GOLD_ID : VEIN_BRONZE_ID ?? VEIN_IRON_ID;
     pushProp(acc, offVein, campX + side * 98, centerRow - 16, undefined, undefined, true);
   }
-  if (CRATES_BARREL_IDS.length > 0 && rng.chance(0.62)) {
-    pushProp(acc, rng.pick(CRATES_BARREL_IDS), campX - side * 12, centerRow - 76, undefined, undefined, true);
+  if (pal.supplies.length > 0 && rng.chance(0.62)) {
+    pushProp(acc, rng.pick(pal.supplies), campX - side * 12, centerRow - 76, undefined, undefined, true);
   } else if (LOG_IDS.length > 0) {
     pushProp(acc, rng.pick(LOG_IDS), campX - side * 66, centerRow - 16, undefined, undefined, true);
   }
-  scatterCampGatherables(acc, rng, campX, centerRow, side, true);
+  scatterCampGatherables(acc, rng, campX, centerRow, side, true, biome);
 
   // Off-road discovery stash: chest + warm camp supply (lard or cooked meal).
   acc.groundDrops.push({
@@ -1248,7 +1436,7 @@ export function stampWeirdEvent(
       pushProp(acc, rng.pick(LOG_IDS), cx - side * 58, centerRow + 54, undefined, undefined, true);
       pushProp(acc, rng.pick(LOG_IDS), cx + side * 56, centerRow + 48, undefined, undefined, true);
     }
-    scatterCampGatherables(acc, rng, cx, centerRow, side, false);
+    scatterCampGatherables(acc, rng, cx, centerRow, side, false, biome);
 
     const banditOffsets: readonly [number, number][] = [
       [-22, 26],
@@ -1325,7 +1513,7 @@ export function stampWeirdEvent(
       pushProp(acc, rng.pick(FIREWOOD_IDS), cx - side * 52, centerRow + 44, undefined, undefined, true);
       pushProp(acc, rng.pick(FIREWOOD_IDS), cx + side * 50, centerRow + 54, undefined, undefined, true);
     }
-    scatterCampGatherables(acc, rng, cx, centerRow, side, true);
+    scatterCampGatherables(acc, rng, cx, centerRow, side, true, biome);
 
     const mealPool = ["loot-pork-cooked-2", "loot-wolf-cooked-2", "loot-cow-milk"] as const;
     acc.groundDrops.push(
@@ -1451,7 +1639,7 @@ export function stampWeirdEvent(
     if (FIREWOOD_IDS.length > 0) {
       pushProp(acc, rng.pick(FIREWOOD_IDS), traderX - side * 42, traderRow - 54, undefined, undefined, true);
     }
-    scatterCampGatherables(acc, rng, traderX, traderRow, side, false);
+    scatterCampGatherables(acc, rng, traderX, traderRow, side, false, biome);
 
     const raiderOffsets: readonly [number, number][] = [
       [-side * 38, 28],
@@ -1652,135 +1840,511 @@ export function scatterBiomeScenery(opts: {
 
   const patchPhase = rng.range(0, Math.PI * 2);
 
-  // 2) Trees & Biome Groves (sparse lone landmarks in Grasslands/Desert -> dense groves in Forest/Snow/Undead)
-  if (ALL_TREES.length > 0 || biome === "desert" || biome === "snow" || biome === "undead") {
+  // Per-chunk anti-repeat shuffle-bag + spatial clone/family distance guard (used by Undead, Snow & Desert).
+  const varietyHistory: { x: number; row: number; id: string; family: string }[] = [];
+  const varietyDecks = new Map<string, { deck: string[]; lastPicked: string }>();
+
+  const refillVarietyDeck = (familyKey: string, list: readonly string[]) => {
+    let entry = varietyDecks.get(familyKey);
+    if (!entry) {
+      entry = { deck: [], lastPicked: "" };
+      varietyDecks.set(familyKey, entry);
+    }
+    if (entry.deck.length === 0) {
+      const fresh = list.slice();
+      for (let i = fresh.length - 1; i > 0; i--) {
+        const j = rng.int(0, i);
+        const tmp = fresh[i];
+        fresh[i] = fresh[j];
+        fresh[j] = tmp;
+      }
+      if (fresh.length > 1 && fresh[0] === entry.lastPicked) {
+        const swapIdx = rng.int(1, fresh.length - 1);
+        const tmp = fresh[0];
+        fresh[0] = fresh[swapIdx];
+        fresh[swapIdx] = tmp;
+      }
+      entry.deck = fresh;
+    }
+    return entry;
+  };
+
+  const hasNearbyVariety = (x: number, row: number, id: string | null, family: string | null, minDist: number): boolean => {
+    if (minDist <= 0) return false;
+    const minDistSq = minDist * minDist;
+    for (let i = 0; i < varietyHistory.length; i++) {
+      const p = varietyHistory[i];
+      if (id !== null && p.id !== id) continue;
+      if (family !== null && p.family !== family) continue;
+      const dx = p.x - x;
+      const dr = p.row - row;
+      if (dx * dx + dr * dr < minDistSq) return true;
+    }
+    return false;
+  };
+
+  const pickVariedId = (
+    familyKey: string,
+    list: readonly string[],
+    x: number,
+    row: number,
+    minSameIdDist: number,
+    minSameFamDist = 0
+  ): string | null => {
+    if (list.length === 0) return null;
+    if (minSameFamDist > 0 && hasNearbyVariety(x, row, null, familyKey, minSameFamDist)) return null;
+    const maxTries = Math.min(3, list.length);
+    const tried = new Set<string>();
+    for (let attempt = 0; attempt < maxTries; attempt++) {
+      const entry = refillVarietyDeck(familyKey, list);
+      let chosenIdx = -1;
+      for (let k = 0; k < entry.deck.length; k++) {
+        const cand = entry.deck[k];
+        if (tried.has(cand)) continue;
+        tried.add(cand);
+        if (!hasNearbyVariety(x, row, cand, null, minSameIdDist)) {
+          chosenIdx = k;
+          break;
+        }
+      }
+      if (chosenIdx >= 0) {
+        const [picked] = entry.deck.splice(chosenIdx, 1);
+        entry.lastPicked = picked;
+        return picked;
+      }
+      if (tried.size >= list.length) break;
+      entry.deck.length = 0;
+    }
+    return null;
+  };
+
+  const placeVaried = (
+    familyKey: string,
+    list: readonly string[],
+    x: number,
+    row: number,
+    minSameIdDist: number,
+    minSameFamDist = 0,
+    sx?: number,
+    sy?: number,
+    force = false
+  ): boolean => {
+    const id = pickVariedId(familyKey, list, x, row, minSameIdDist, minSameFamDist);
+    if (!id) return false;
+    if (!pushProp(acc, id, x, row, sx, sy, force)) return false;
+    varietyHistory.push({ x, row, id, family: familyKey });
+    return true;
+  };
+
+  // 2) Trees & Biome Groves (sparse lone landmarks in Grasslands -> natural groves in Woodland/Forest/Snow/Undead; Desert trees live in oasis islands)
+  if (biome !== "desert" && (ALL_TREES.length > 0 || biome === "snow" || biome === "undead")) {
     const treeRowStep =
       biome === "grasslands"
         ? 180
-        : biome === "desert"
-          ? 128
+        : biome === "undead"
+          ? 74
           : biome === "meadow"
             ? 72
-            : biome === "snow" || biome === "undead"
-              ? 44
+            : biome === "snow"
+              ? 58
               : biome === "woodland"
-                ? 42
-                : 30;
+                ? 44
+                : 32;
     const triesPerRow =
       biome === "grasslands"
         ? 1
-        : biome === "desert"
-          ? 2
-          : biome === "meadow"
-            ? 3
-            : biome === "snow" || biome === "undead"
-              ? 5
-              : biome === "woodland"
-                ? 5
-                : 8;
+        : biome === "meadow" || biome === "snow" || biome === "undead"
+          ? 3
+          : biome === "woodland"
+            ? 5
+            : 7;
     const spawnChance =
       biome === "grasslands"
         ? Math.min(0.45, 0.16 + treeDensity * 2.2)
-        : biome === "desert"
-          ? 0.34
-          : Math.min(0.92, 0.25 + treeDensity * 0.72);
+        : biome === "undead"
+          ? 0.56
+          : biome === "snow"
+            ? 0.58
+            : Math.min(0.90, 0.25 + treeDensity * 0.70);
+    const treeRowJitter = biome === "undead" ? 38 : biome === "snow" ? 32 : 22;
 
     for (let row = southRow - 48; row > northRow + 48; row -= treeRowStep) {
       for (let i = 0; i < triesPerRow; i++) {
         if (!rng.chance(spawnChance)) continue;
         const roadKeepout =
-          biome === "grasslands" ? 128 : biome === "desert" ? 96 : biome === "meadow" ? 76 : 54;
+          biome === "grasslands"
+            ? 128
+            : biome === "meadow"
+              ? 76
+              : biome === "undead"
+                ? 72
+                : biome === "snow"
+                  ? 60
+                  : 54;
         const x = rng.range(48, PLAY_CHUNK_WIDTH - 48);
-        const jr = row + rng.range(-22, 22);
+        const jr = row + rng.range(-treeRowJitter, treeRowJitter);
         if (isNearAnyRoad(x, jr, roadKeepout) || isInsideClearing(acc.clearings, x, jr, 26)) continue;
         const groveVal = evalOrganicPatchField(x * 0.7, jr * 0.7, patchPhase + 2.1);
-        if (biome !== "forest" && biome !== "desert" && groveVal < 0.44 - treeDensity * 0.28) continue;
+        if (biome !== "forest" && groveVal < 0.44 - treeDensity * 0.28) continue;
         const sc = rng.range(0.88, 1.14);
-        const treeId = pickBiomeTree(rng, biome);
-        if (pushProp(acc, treeId, x, jr, sc, sc) && treeDensity >= 0.32 && rng.chance(treeDensity * 0.45)) {
-          const ang = rng.range(0, Math.PI * 2);
-          const dist = rng.range(68, 102);
-          const gx = x + Math.cos(ang) * dist;
-          const gr = jr + Math.sin(ang) * dist * 0.8;
-          if (!isNearAnyRoad(gx, gr, roadKeepout - 8) && !isInsideClearing(acc.clearings, gx, gr, 22)) {
-            const sc2 = rng.range(0.85, 1.08);
-            pushProp(acc, treeId, gx, gr, sc2, sc2);
+        const placedTree =
+          biome === "undead"
+            ? placeVaried("undead_tree", UNDEAD_TREES, x, jr, 175, 84, sc, sc)
+            : biome === "snow"
+              ? placeVaried("snow_tree", SNOW_TREES, x, jr, 165, 70, sc, sc)
+              : pushProp(acc, pickBiomeTree(rng, biome), x, jr, sc, sc);
+        if (placedTree) {
+          const companionChance =
+            biome === "undead"
+              ? 0
+              : biome === "snow"
+                ? 0.18
+                : treeDensity >= 0.32
+                  ? treeDensity * 0.42
+                  : 0;
+          if (companionChance > 0 && rng.chance(companionChance)) {
+            const ang = rng.range(0, Math.PI * 2);
+            const dist = rng.range(72, 108);
+            const gx = x + Math.cos(ang) * dist;
+            const gr = jr + Math.sin(ang) * dist * 0.8;
+            if (!isNearAnyRoad(gx, gr, roadKeepout - 8) && !isInsideClearing(acc.clearings, gx, gr, 22)) {
+              const sc2 = rng.range(0.85, 1.08);
+              if (biome === "snow") {
+                placeVaried("snow_tree", SNOW_TREES, gx, gr, 175, 0, sc2, sc2);
+              } else {
+                pushProp(acc, pickBiomeTree(rng, biome), gx, gr, sc2, sc2);
+              }
+            }
           }
         }
       }
     }
   }
 
-  // 2b) Desert / Snow / Undead native mid-flora, cacti, sandstone/granite outcrops & ground cover
+  // 2b) Desert (Sparse Open Dunes + Lush Islands of Richness), Snow & Undead (Anti-Repeat Shuffle-Bag + Spatial Variety)
   if (biome === "desert") {
-    for (let row = southRow - 36; row > northRow + 36; row -= 42) {
-      for (let i = 0; i < 3; i++) {
-        const x = rng.range(36, PLAY_CHUNK_WIDTH - 36);
-        const jr = row + rng.range(-18, 18);
-        if (isInsideClearing(acc.clearings, x, jr, 14)) continue;
-        const r = rng.next();
-        if (r < 0.3 && DESERT_CACTI.length > 0 && !isNearAnyRoad(x, jr, 46)) {
-          const sc = rng.range(0.88, 1.14);
-          pushProp(acc, rng.pick(DESERT_CACTI), x, jr, sc, sc);
-        } else if (r < 0.62 && DESERT_ROCKS.length > 0 && !isNearAnyRoad(x, jr, 38)) {
-          const sc = rng.range(0.88, 1.16);
-          pushProp(acc, rng.pick(DESERT_ROCKS), x, jr, sc, sc);
-        } else if (DESERT_SCRUB.length > 0 && !isNearAnyRoad(x, jr, 22)) {
-          pushProp(acc, rng.pick(DESERT_SCRUB), x, jr);
+    // Layer A: 5-6 lush "Islands of Richness" (Acacia Oases, Saguaro & Agave Outcrops, Sandstone Ruin Wadis)
+    const islandCount = rng.int(5, 6);
+    const islands: { x: number; row: number; rad: number }[] = [];
+    const span = southRow - northRow - 360;
+    const desertFloraFams: { key: string; list: readonly string[]; scale: boolean }[] = [
+      { key: "desert_agave", list: DESERT_AGAVE, scale: true },
+      { key: "desert_tuft", list: DESERT_TUFTS, scale: false },
+      { key: "desert_flower", list: DESERT_FLOWERS, scale: true },
+      { key: "desert_scrub", list: DESERT_SCRUB, scale: true },
+      { key: "desert_pebble", list: DESERT_PEBBLES, scale: false },
+    ];
+    for (let k = 0; k < islandCount; k++) {
+      const bandBase = southRow - 180 - ((k + 0.5) / islandCount) * span;
+      let chosen: { x: number; row: number } | null = null;
+      for (let attempt = 0; attempt < 14; attempt++) {
+        const ir = Math.round(bandBase + rng.range(-120, 120));
+        const lanes = evalForkXs(ir);
+        const roadCenter = lanes[Math.floor(lanes.length * 0.5)] ?? PLAY_ROAD_CENTER_X;
+        const side = (k + attempt) % 2 === 0 ? -1 : 1;
+        // Alternate roadside-visible islands (120..240px off road) with deeper off-road islands (240..465px)
+        const offDist = k % 2 === 0 ? rng.range(120, 235) : rng.range(240, 465);
+        const ix = clampX(roadCenter + side * offDist, 98);
+        if (isNearAnyRoad(ix, ir, 74) || isInsideClearing(acc.clearings, ix, ir, 58)) continue;
+        if (islands.some(o => Math.hypot(o.x - ix, o.row - ir) < 235)) continue;
+        chosen = { x: ix, row: ir };
+        break;
+      }
+      if (!chosen) continue;
+      const { x: ix, row: ir } = chosen;
+      const islandRad = rng.range(115, 146);
+      islands.push({ x: ix, row: ir, rad: islandRad });
+
+      const archetype = (k + rng.int(0, 2)) % 3;
+      const scatterDesertFlora = (count: number, minR: number, maxR: number) => {
+        const startFam = rng.int(0, desertFloraFams.length - 1);
+        for (let f = 0; f < count; f++) {
+          const ang = (f / Math.max(1, count)) * Math.PI * 2 + rng.range(-0.38, 0.38);
+          const dist = rng.range(minR, maxR);
+          const fx = ix + Math.cos(ang) * dist;
+          const fr = ir + Math.sin(ang) * dist * 0.80;
+          if (isNearAnyRoad(fx, fr, 22) || isInsideClearing(acc.clearings, fx, fr, 10)) continue;
+          const fam = desertFloraFams[(startFam + f) % desertFloraFams.length];
+          if (fam.list.length === 0) continue;
+          const sc = fam.scale ? rng.range(0.86, 1.12) : undefined;
+          placeVaried(fam.key, fam.list, fx, fr, 135, 44, sc, sc);
         }
+      };
+
+      if (archetype === 0) {
+        // Acacia Oasis Pocket: 1-2 distinct Acacias + distinct sandstone boulders + saguaro + round-robin flora
+        const treeCnt = rng.int(1, 2);
+        for (let t = 0; t < treeCnt && DESERT_TREES.length > 0; t++) {
+          const ox = t === 0 ? rng.range(-26, 26) : (t % 2 === 0 ? 1 : -1) * rng.range(54, 86);
+          const oy = t === 0 ? rng.range(-22, 12) : rng.range(-34, 34);
+          const sc = rng.range(0.88, 1.12);
+          placeVaried("desert_tree", DESERT_TREES, ix + ox, ir + oy, 220, 0, sc, sc, true);
+        }
+        const rockCnt = rng.int(1, 2);
+        for (let r = 0; r < rockCnt && DESERT_ROCKS.length > 0; r++) {
+          const ang = rng.range(0, Math.PI * 2);
+          const dist = rng.range(48, 88);
+          const sc = rng.range(0.86, 1.14);
+          placeVaried("desert_rock", DESERT_ROCKS, ix + Math.cos(ang) * dist, ir + Math.sin(ang) * dist * 0.78, 220, 0, sc, sc);
+        }
+        if (DESERT_CACTI.length > 0 && rng.chance(0.75)) {
+          const ang = rng.range(0, Math.PI * 2);
+          const sc = rng.range(0.86, 1.12);
+          placeVaried("desert_cactus", DESERT_CACTI, ix + Math.cos(ang) * rng.range(52, 92), ir + Math.sin(ang) * rng.range(36, 72), 230, 0, sc, sc);
+        }
+        scatterDesertFlora(rng.int(15, 19), 20, islandRad);
+      } else if (archetype === 1) {
+        // Saguaro & Blooming Agave Mesa Outcrop (distinct boulders & cacti, zero clone doubles)
+        const rockCnt = rng.int(2, 3);
+        for (let r = 0; r < rockCnt && DESERT_ROCKS.length > 0; r++) {
+          const ang = (r / rockCnt) * Math.PI * 2 + rng.range(-0.4, 0.4);
+          const dist = r === 0 ? rng.range(0, 22) : rng.range(42, 76);
+          const sc = rng.range(0.86, 1.18);
+          placeVaried("desert_rock", DESERT_ROCKS, ix + Math.cos(ang) * dist, ir + Math.sin(ang) * dist * 0.78, 220, 0, sc, sc, r === 0);
+        }
+        const cactiCnt = rng.int(1, 2);
+        for (let c = 0; c < cactiCnt && DESERT_CACTI.length > 0; c++) {
+          const ang = rng.range(0, Math.PI * 2);
+          const dist = rng.range(38, 86);
+          const sc = rng.range(0.84, 1.16);
+          placeVaried("desert_cactus", DESERT_CACTI, ix + Math.cos(ang) * dist, ir + Math.sin(ang) * dist * 0.8, 230, 0, sc, sc);
+        }
+        if (DESERT_RUINS.length > 0 && rng.chance(0.45)) {
+          placeVaried("desert_ruin", DESERT_RUINS, ix + rng.range(-48, 48), ir + rng.range(-36, 36), 280, 180);
+        }
+        scatterDesertFlora(rng.int(14, 18), 18, islandRad * 0.96);
+      } else {
+        // Ancient Sandstone Ruin & Bleached-Bone Wadi
+        const ruinCnt = rng.int(1, 2);
+        for (let u = 0; u < ruinCnt && DESERT_RUINS.length > 0; u++) {
+          const ox = u === 0 ? rng.range(-18, 18) : rng.range(52, 82) * (rng.chance(0.5) ? -1 : 1);
+          const oy = rng.range(-28, 28);
+          placeVaried("desert_ruin", DESERT_RUINS, ix + ox, ir + oy, 260, 0, undefined, undefined, u === 0);
+        }
+        const boneCnt = rng.int(1, 2);
+        for (let b = 0; b < boneCnt && DESERT_BONES.length > 0; b++) {
+          const ang = rng.range(0, Math.PI * 2);
+          const dist = rng.range(40, 84);
+          placeVaried("desert_bones", DESERT_BONES, ix + Math.cos(ang) * dist, ir + Math.sin(ang) * dist * 0.8, 240, 0);
+        }
+        if (DESERT_TREES.length > 0 && rng.chance(0.55)) {
+          const sc = rng.range(0.86, 1.06);
+          placeVaried("desert_tree", DESERT_TREES, ix + rng.range(-68, 68), ir - rng.range(26, 56), 220, 0, sc, sc);
+        } else if (DESERT_CACTI.length > 0) {
+          placeVaried("desert_cactus", DESERT_CACTI, ix + rng.range(-62, 62), ir + rng.range(-42, 42), 230, 0);
+        }
+        scatterDesertFlora(rng.int(13, 17), 20, islandRad * 0.92);
+      }
+    }
+
+    // Layer B: Vast Open Sparse Desert Expanse (unstructured random samples — zero row-band cadence)
+    for (let s = 0; s < 64; s++) {
+      const x = rng.range(42, PLAY_CHUNK_WIDTH - 42);
+      const jr = rng.range(northRow + 44, southRow - 44);
+      if (isInsideClearing(acc.clearings, x, jr, 18)) continue;
+      if (islands.some(o => Math.hypot(o.x - x, o.row - jr) < o.rad + 32)) continue;
+      const r = rng.next();
+      if (r < 0.24 && !isNearAnyRoad(x, jr, 22)) {
+        placeVaried("desert_pebble", DESERT_PEBBLES, x, jr, 160, 76);
+      } else if (r < 0.46 && !isNearAnyRoad(x, jr, 22)) {
+        placeVaried("desert_tuft", DESERT_TUFTS, x, jr, 160, 76);
+      } else if (r < 0.65 && !isNearAnyRoad(x, jr, 46)) {
+        const sc = rng.range(0.84, 1.14);
+        placeVaried("desert_cactus", DESERT_CACTI, x, jr, 250, 145, sc, sc);
+      } else if (r < 0.78 && !isNearAnyRoad(x, jr, 36)) {
+        placeVaried("desert_bones", DESERT_BONES, x, jr, 260, 170);
+      } else if (r < 0.91 && !isNearAnyRoad(x, jr, 42)) {
+        const sc = rng.range(0.84, 1.12);
+        if (placeVaried("desert_rock", DESERT_ROCKS, x, jr, 240, 140, sc, sc) && rng.chance(0.4)) {
+          placeVaried("desert_pebble", DESERT_PEBBLES, x + rng.range(-34, 34), jr + rng.range(14, 28), 160, 76);
+        }
+      } else if (!isNearAnyRoad(x, jr, 30)) {
+        placeVaried("desert_agave", DESERT_AGAVE, x, jr, 195, 110);
+      }
+    }
+
+    // Layer C: Rare solitary roadside sandstone obelisk / ruin milepost
+    if (DESERT_RUINS.length > 0 && rng.chance(0.55)) {
+      const wr = Math.round(southRow - rng.range(340, southRow - northRow - 340));
+      const lanes = evalForkXs(wr);
+      const anchor = lanes[Math.floor(lanes.length * 0.5)] ?? PLAY_ROAD_CENTER_X;
+      const side = rng.chance(0.5) ? -1 : 1;
+      const wx = clampX(anchor + side * (evalPathRadius(wr) + rng.range(48, 76)), 64);
+      if (!isNearAnyRoad(wx, wr, 32) && !isInsideClearing(acc.clearings, wx, wr, 18)) {
+        placeVaried("desert_ruin", DESERT_RUINS, wx, wr, 300, 220);
       }
     }
     return;
   }
 
   if (biome === "snow") {
-    for (let row = southRow - 36; row > northRow + 36; row -= 38) {
-      for (let i = 0; i < 3; i++) {
-        const x = rng.range(36, PLAY_CHUNK_WIDTH - 36);
-        const jr = row + rng.range(-18, 18);
-        if (isInsideClearing(acc.clearings, x, jr, 14)) continue;
-        const r = rng.next();
-        if (r < 0.42 && SNOW_BUSHES.length > 0 && !isNearAnyRoad(x, jr, 26)) {
-          pushProp(acc, rng.pick(SNOW_BUSHES), x, jr);
-        } else if (r < 0.78 && SNOW_ROCKS.length > 0 && !isNearAnyRoad(x, jr, 38)) {
-          const sc = rng.range(0.88, 1.16);
-          pushProp(acc, rng.pick(SNOW_ROCKS), x, jr, sc, sc);
-        } else if (LOG_IDS.length > 0 && !isNearAnyRoad(x, jr, 44) && rng.chance(0.35)) {
-          pushProp(acc, rng.pick(LOG_IDS), x, jr);
+    // Pass 2b-i: Unstructured random frosted granite outcrops, winter bushes, fallen pine logs & pebbles
+    for (let s = 0; s < 96; s++) {
+      const x = rng.range(38, PLAY_CHUNK_WIDTH - 38);
+      const jr = rng.range(northRow + 38, southRow - 38);
+      if (isInsideClearing(acc.clearings, x, jr, 14)) continue;
+      const r = rng.next();
+      if (r < 0.28 && !isNearAnyRoad(x, jr, 36)) {
+        const sc = rng.range(0.86, 1.16);
+        if (placeVaried("snow_rock", SNOW_ROCKS, x, jr, 210, 118, sc, sc) && rng.chance(0.38)) {
+          const ang = rng.range(0, Math.PI * 2);
+          const sx = x + Math.cos(ang) * rng.range(28, 46);
+          const sr = jr + Math.sin(ang) * rng.range(20, 34);
+          if (!isNearAnyRoad(sx, sr, 20) && !isInsideClearing(acc.clearings, sx, sr, 10)) {
+            placeVaried("snow_pebble", SNOW_PEBBLES, sx, sr, 148, 72);
+          }
+        }
+      } else if (r < 0.56 && !isNearAnyRoad(x, jr, 26)) {
+        const sc = rng.range(0.86, 1.12);
+        placeVaried("snow_bush", SNOW_BUSHES, x, jr, 175, 86, sc, sc);
+      } else if (r < 0.76 && !isNearAnyRoad(x, jr, 42)) {
+        const sc = rng.range(0.88, 1.10);
+        placeVaried("snow_log", SNOW_LOGS, x, jr, 235, 155, sc, sc);
+      } else if (r < 0.94 && !isNearAnyRoad(x, jr, 20)) {
+        placeVaried("snow_pebble", SNOW_PEBBLES, x, jr, 148, 72);
+      } else if (!isNearAnyRoad(x, jr, 38) && rng.chance(0.35)) {
+        placeVaried("snow_firewood", SNOW_FIREWOOD_IDS, x, jr, 280, 220);
+      }
+    }
+
+    // Pass 2b-ii: Native Snow Highland Cairns & Ice Outcrop Landmarks (1-2 per chunk, >= 520px apart)
+    if (SNOW_CAIRNS.length > 0) {
+      const cairnCnt = rng.int(1, 2);
+      const placedCairns: { x: number; row: number }[] = [];
+      for (let c = 0; c < cairnCnt; c++) {
+        for (let attempt = 0; attempt < 8; attempt++) {
+          const cr = Math.round(southRow - rng.range(280, southRow - northRow - 280));
+          const lanes = evalForkXs(cr);
+          const anchor = lanes[Math.floor(lanes.length * 0.5)] ?? PLAY_ROAD_CENTER_X;
+          const side = rng.chance(0.5) ? -1 : 1;
+          const cx =
+            c === 0
+              ? clampX(anchor + side * (evalPathRadius(cr) + rng.range(48, 82)), 64)
+              : rng.range(92, PLAY_CHUNK_WIDTH - 92);
+          if (isNearAnyRoad(cx, cr, 30) || isInsideClearing(acc.clearings, cx, cr, 22)) continue;
+          if (placedCairns.some(p => Math.hypot(p.x - cx, p.row - cr) < 520)) continue;
+          if (placeVaried("snow_cairn", SNOW_CAIRNS, cx, cr, 520, 520)) {
+            placedCairns.push({ x: cx, row: cr });
+            break;
+          }
         }
       }
     }
-    if (STONE_CAIRN_IDS.length > 0 && rng.chance(0.5)) {
-      const cr = Math.round(southRow - rng.range(320, southRow - northRow - 320));
-      const cx = rng.range(92, PLAY_CHUNK_WIDTH - 92);
-      if (!isNearAnyRoad(cx, cr, 64) && !isInsideClearing(acc.clearings, cx, cr, 28)) {
-        pushProp(acc, rng.pick(STONE_CAIRN_IDS), cx, cr);
+
+    // Pass 2b-iii: Unstructured mixed winter micro-pockets (1 sedge tuft + optional 1 heather + optional 1 pebble; never mono-species clumps)
+    let snowPockets = 0;
+    for (let attempt = 0; attempt < 190 && snowPockets < 56; attempt++) {
+      const cx = rng.range(30, PLAY_CHUNK_WIDTH - 30);
+      const cr = rng.range(northRow + 34, southRow - 34);
+      if (isNearAnyRoad(cx, cr, 18) || isInsideClearing(acc.clearings, cx, cr, 8)) continue;
+      if (evalOrganicPatchField(cx, cr, patchPhase) < 0.36) continue;
+
+      if (!placeVaried("snow_tuft", SNOW_TUFTS, cx, cr, 135, 60)) continue;
+      snowPockets++;
+
+      if (rng.chance(0.58)) {
+        const ang = rng.range(0, Math.PI * 2);
+        const rad = rng.range(20, 42);
+        const hx = cx + Math.cos(ang) * rad;
+        const hr = cr + Math.sin(ang) * rad * 0.78;
+        if (!isNearAnyRoad(hx, hr, 18) && !isInsideClearing(acc.clearings, hx, hr, 8)) {
+          placeVaried("snow_heather", SNOW_HEATHER, hx, hr, 175, 92);
+        }
+      }
+      if (rng.chance(0.40)) {
+        const ang = rng.range(0, Math.PI * 2);
+        const rad = rng.range(22, 44);
+        const px = cx + Math.cos(ang) * rad;
+        const pr = cr + Math.sin(ang) * rad * 0.78;
+        if (!isNearAnyRoad(px, pr, 18) && !isInsideClearing(acc.clearings, px, pr, 8)) {
+          placeVaried("snow_pebble", SNOW_PEBBLES, px, pr, 148, 76);
+        }
       }
     }
     return;
   }
 
   if (biome === "undead") {
-    for (let row = southRow - 34; row > northRow + 34; row -= 36) {
-      for (let i = 0; i < 3; i++) {
-        const x = rng.range(36, PLAY_CHUNK_WIDTH - 36);
-        const jr = row + rng.range(-16, 16);
-        if (isInsideClearing(acc.clearings, x, jr, 14)) continue;
-        const r = rng.next();
-        if (r < 0.56 && UNDEAD_FLORA.length > 0 && !isNearAnyRoad(x, jr, 22)) {
-          pushProp(acc, rng.pick(UNDEAD_FLORA), x, jr);
-        } else if (r < 0.8 && BOULDER_IDS.length > 0 && !isNearAnyRoad(x, jr, 38)) {
-          pushProp(acc, rng.pick(BOULDER_IDS), x, jr);
-        } else if (HOLLOW_LOG_IDS.length > 0 && !isNearAnyRoad(x, jr, 56) && rng.chance(0.28)) {
-          pushProp(acc, rng.pick(HOLLOW_LOG_IDS), x, jr);
+    // Pass 2b-i: 1 (50% chance 2, >= 720px apart) deliberate Wayside Ruined Burial Spot (no random gravestones/fences in open woods)
+    const burialTarget = rng.chance(0.5) ? 2 : 1;
+    const burialSpots: { x: number; row: number }[] = [];
+    for (let c = 0; c < burialTarget; c++) {
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const cr = Math.round(southRow - rng.range(260, southRow - northRow - 260));
+        const lanes = evalForkXs(cr);
+        const anchor = lanes[Math.floor(lanes.length * 0.5)] ?? PLAY_ROAD_CENTER_X;
+        const side = (c + attempt) % 2 === 0 ? -1 : 1;
+        const cx = clampX(anchor + side * rng.range(122, 340), 96);
+        if (isNearAnyRoad(cx, cr, 64) || isInsideClearing(acc.clearings, cx, cr, 38)) continue;
+        if (burialSpots.some(b => Math.hypot(b.x - cx, b.row - cr) < 720)) continue;
+        burialSpots.push({ x: cx, row: cr });
+
+        placeVaried("undead_fence", UNDEAD_FENCES, cx + rng.range(-10, 10), cr - 28, 360, 260, undefined, undefined, true);
+        const gCnt = rng.int(1, 2);
+        for (let g = 0; g < gCnt; g++) {
+          const gx = cx + (g === 0 ? rng.range(-26, -6) : rng.range(16, 36));
+          const gr = cr + (g === 0 ? rng.range(4, 18) : rng.range(16, 32));
+          placeVaried("undead_grave", UNDEAD_GRAVESTONES, gx, gr, 160, 0, undefined, undefined, true);
         }
+        if (rng.chance(0.5)) {
+          placeVaried("undead_bones", UNDEAD_BONES, cx + side * rng.range(28, 48), cr + rng.range(-8, 22), 340, 240);
+        }
+        const tx = cx + rng.range(-46, 46);
+        const tr = cr + rng.range(-22, 38);
+        if (!isNearAnyRoad(tx, tr, 20)) placeVaried("undead_tuft", UNDEAD_TUFTS, tx, tr, 155, 72);
+        const mx = cx + rng.range(-48, 48);
+        const mr = cr + rng.range(-28, 42);
+        if (!isNearAnyRoad(mx, mr, 20)) placeVaried("undead_shroom", UNDEAD_SHROOMS, mx, mr, 165, 120);
+        break;
       }
     }
-    if (FOREST_TOTEM_IDS.length > 0 && rng.chance(0.65)) {
-      const tr = Math.round(southRow - rng.range(300, southRow - northRow - 300));
-      const tx = rng.range(84, PLAY_CHUNK_WIDTH - 84);
-      if (!isNearAnyRoad(tx, tr, 54) && !isInsideClearing(acc.clearings, tx, tr, 24)) {
-        pushProp(acc, rng.pick(FOREST_TOTEM_IDS), tx, tr);
+
+    // Pass 2b-ii: Calm unstructured open-woods scatter (crypt-slate boulders, gnarled undergrowth, rare crypt bones max 3/chunk)
+    let undeadBonesPlaced = 0;
+    for (let s = 0; s < 62; s++) {
+      const x = rng.range(42, PLAY_CHUNK_WIDTH - 42);
+      const jr = rng.range(northRow + 42, southRow - 42);
+      if (isInsideClearing(acc.clearings, x, jr, 16)) continue;
+      if (burialSpots.some(b => Math.hypot(b.x - x, b.row - jr) < 92)) continue;
+      const r = rng.next();
+      if (r < 0.42 && !isNearAnyRoad(x, jr, 38)) {
+        const sc = rng.range(0.86, 1.14);
+        placeVaried("undead_rock", UNDEAD_ROCKS, x, jr, 215, 128, sc, sc);
+      } else if (r < 0.86 && !isNearAnyRoad(x, jr, 26)) {
+        const sc = rng.range(0.84, 1.10);
+        placeVaried("undead_flora", UNDEAD_FLORA, x, jr, 172, 96, sc, sc);
+      } else if (undeadBonesPlaced < 3 && !isNearAnyRoad(x, jr, 28)) {
+        if (placeVaried("undead_bones", UNDEAD_BONES, x, jr, 320, 240)) undeadBonesPlaced++;
+      }
+    }
+
+    // Pass 2b-iii: Calm organic ground pockets (1 withered tuft + at most 1 different-family companion; never dense mushroom clusters)
+    let undeadPockets = 0;
+    for (let attempt = 0; attempt < 170 && undeadPockets < 48; attempt++) {
+      const cx = rng.range(30, PLAY_CHUNK_WIDTH - 30);
+      const cr = rng.range(northRow + 34, southRow - 34);
+      if (isNearAnyRoad(cx, cr, 20) || isInsideClearing(acc.clearings, cx, cr, 10)) continue;
+      if (evalOrganicPatchField(cx, cr, patchPhase) < 0.36) continue;
+      if (!placeVaried("undead_tuft", UNDEAD_TUFTS, cx, cr, 132, 60)) continue;
+      undeadPockets++;
+
+      const compRoll = rng.next();
+      if (compRoll < 0.28) {
+        const ang = rng.range(0, Math.PI * 2);
+        const rad = rng.range(20, 42);
+        const mx = cx + Math.cos(ang) * rad;
+        const mr = cr + Math.sin(ang) * rad * 0.78;
+        if (!isNearAnyRoad(mx, mr, 18) && !isInsideClearing(acc.clearings, mx, mr, 8)) {
+          placeVaried("undead_shroom", UNDEAD_SHROOMS, mx, mr, 160, 122);
+        }
+      } else if (compRoll < 0.55) {
+        const ang = rng.range(0, Math.PI * 2);
+        const rad = rng.range(24, 46);
+        const fx = cx + Math.cos(ang) * rad;
+        const fr = cr + Math.sin(ang) * rad * 0.78;
+        if (!isNearAnyRoad(fx, fr, 22) && !isInsideClearing(acc.clearings, fx, fr, 10)) {
+          placeVaried("undead_flora", UNDEAD_FLORA, fx, fr, 172, 96, 0.88, 0.88);
+        }
       }
     }
     return;
@@ -1869,11 +2433,10 @@ export function scatterBiomeScenery(opts: {
   }
 
   // 4) Natural Organic Grass Colonies & Wildflower Meadows:
-  //    Grasslands & Meadow get rich, dense, flowing colonies of mixed grass sprites (never grid-aligned);
-  //    Woodland & Deep Forest retain forest-floor grass patches, wildflowers, and twigs between trees.
-  const grassBandStep = biome === "grasslands" ? 24 : biome === "meadow" ? 28 : 36;
-  const patchesPerBand =
-    biome === "grasslands" ? 9 : biome === "meadow" ? 7 : biome === "woodland" ? 5 : 4;
+  //    Grasslands, Meadow, Woodland & Deep Forest all get rich, dense, flowing colonies of mixed flora
+  //    (plus woodland/forest-floor twigs, fallen branches & loose pebbles between trees).
+  const grassBandStep = biome === "grasslands" || biome === "meadow" ? 26 : 36;
+  const patchesPerBand = biome === "grasslands" ? 8 : biome === "meadow" ? 7 : 5;
 
   for (let row = southRow - 24; row > northRow + 24; row -= grassBandStep) {
     for (let p = 0; p < patchesPerBand; p++) {
@@ -1882,23 +2445,23 @@ export function scatterBiomeScenery(opts: {
       if (isNearAnyRoad(cx, cr, 16) || isInsideClearing(acc.clearings, cx, cr, 8)) continue;
 
       const field = evalOrganicPatchField(cx, cr, patchPhase);
-      const threshold = biome === "grasslands" ? 0.30 : biome === "meadow" ? 0.36 : 0.44;
+      const threshold = biome === "grasslands" ? 0.30 : biome === "meadow" ? 0.32 : 0.34;
       if (field < threshold) continue;
 
-      // Pick a cohesive patch theme (lush green grass colony, golden dry-grass pocket, or wildflower ribbon)
+      // Pick a cohesive patch theme (lush green grass colony, golden dry-grass pocket, wildflower ribbon, or forest litter)
       // while mixing 2-3 sibling sprites inside the colony so identical tufts don't look stamped.
       const themeRoll = rng.next();
-      const isDryPatch = themeRoll < (biome === "grasslands" ? 0.18 : 0.14);
+      const isForestLitter = (biome === "woodland" || biome === "forest") && themeRoll < 0.18;
+      const isDryPatch = !isForestLitter && themeRoll < (biome === "grasslands" ? 0.18 : 0.32);
       const isFlowerPatch =
+        !isForestLitter &&
         !isDryPatch &&
-        themeRoll < (biome === "grasslands" ? 0.36 : biome === "meadow" ? 0.40 : 0.25);
+        themeRoll < (biome === "grasslands" ? 0.36 : biome === "meadow" ? 0.44 : 0.48);
 
       const tuftCount =
         biome === "grasslands"
           ? rng.int(3, field > 0.62 ? 6 : 4)
-          : biome === "meadow"
-            ? rng.int(2, 4)
-            : rng.int(1, 3);
+          : rng.int(3, 5);
 
       for (let t = 0; t < tuftCount; t++) {
         const ang = rng.range(0, Math.PI * 2);
@@ -1907,7 +2470,15 @@ export function scatterBiomeScenery(opts: {
         const tr = cr + Math.sin(ang) * rad * 0.76;
         if (isNearAnyRoad(tx, tr, 15) || isInsideClearing(acc.clearings, tx, tr, 6)) continue;
 
-        if (isFlowerPatch && FLOWER_IDS.length > 0 && (t === 0 || rng.chance(0.65))) {
+        if (isForestLitter) {
+          if (TWIG_AND_BRANCH_IDS.length > 0 && (t === 0 || rng.chance(0.55))) {
+            pushProp(acc, rng.pick(TWIG_AND_BRANCH_IDS), tx, tr);
+          } else if (SMALL_STONE_PROP_LIST.length > 0 && rng.chance(0.32)) {
+            pushProp(acc, rng.pick(SMALL_STONE_PROP_LIST), tx, tr);
+          } else if (GREEN_GRASS_IDS.length > 0) {
+            pushProp(acc, rng.pick(GREEN_GRASS_IDS), tx, tr);
+          }
+        } else if (isFlowerPatch && FLOWER_IDS.length > 0 && (t === 0 || rng.chance(0.65))) {
           pushProp(acc, rng.pick(FLOWER_IDS), tx, tr);
         } else if (isDryPatch && YELLOW_DRY_GRASS_PROP_LIST.length > 0 && rng.chance(0.68)) {
           pushProp(acc, rng.pick(YELLOW_DRY_GRASS_PROP_LIST), tx, tr);
@@ -1972,15 +2543,146 @@ export function stampProceduralRoadsideLandmark(
   acc.clearings.push({ x: cx, row, rx: 102, ry: 88 });
   const isForested = biome === "woodland" || biome === "forest" || biome === "snow" || biome === "undead";
   if (biome === "desert" || biome === "snow" || biome === "undead") {
-    const bId = pickBiomeBoulder(rng, biome);
-    const vId = pickOreVeinForBiome(rng, biome, true);
-    if (vId) pushProp(acc, vId, cx, row - 6, undefined, undefined, true);
-    if (bId) pushProp(acc, bId, cx + side * 44, row + 18, undefined, undefined, true);
-    if (PICKAXE_ROCK_ID && rng.chance(0.24)) {
-      pushProp(acc, PICKAXE_ROCK_ID, cx - side * 40, row + 14, undefined, undefined, true);
-    } else if (WAYSTONE_IDS.length > 0 && rng.chance(0.5)) {
-      pushProp(acc, rng.pick(WAYSTONE_IDS), cx - side * 40, row + 12, undefined, undefined, true);
+    const pal = getBiomeCampPalette(biome);
+    const biomeTufts =
+      biome === "desert" ? DESERT_TUFTS : biome === "snow" ? SNOW_TUFTS : UNDEAD_TUFTS;
+    const biomeAccents =
+      biome === "desert"
+        ? [...DESERT_FLOWERS, ...DESERT_AGAVE, ...DESERT_SCRUB]
+        : biome === "snow"
+          ? [...SNOW_HEATHER, ...SNOW_BUSHES]
+          : [...UNDEAD_SHROOMS, ...UNDEAD_FLORA];
+    const biomePebbles =
+      biome === "desert" ? DESERT_PEBBLES : biome === "snow" ? SNOW_PEBBLES : UNDEAD_BONES;
+    const usedIds = new Set<string>();
+    const pickDistinct = (list: readonly string[]): string | undefined => {
+      if (list.length === 0) return undefined;
+      const fresh = list.filter(id => !usedIds.has(id));
+      const pool = fresh.length > 0 ? fresh : list;
+      const id = rng.pick(pool);
+      usedIds.add(id);
+      return id;
+    };
+    const biomeRocks =
+      biome === "desert" ? DESERT_ROCKS : biome === "snow" ? SNOW_ROCKS : UNDEAD_ROCKS;
+    const scatterAccentFlora = (n: number) => {
+      for (let i = 0; i < n; i++) {
+        const fx = cx + rng.range(-48, 48);
+        const fr = row + rng.range(-36, 40);
+        if (biomeAccents.length > 0 && (i % 2 === 0 || biomeTufts.length === 0)) {
+          const id = pickDistinct(biomeAccents);
+          if (id) pushProp(acc, id, fx, fr);
+        } else if (biomeTufts.length > 0) {
+          const id = pickDistinct(biomeTufts);
+          if (id) pushProp(acc, id, fx, fr);
+        }
+      }
+    };
+    const variant = rng.int(0, 4);
+    if (variant === 0 && BROKEN_CART_IDS.length > 0) {
+      // Wrecked caravan cart / winter sled-cart / forsaken plague cart + biome supplies & pebbles/bones
+      acc.dirtMasks.push({ x: cx, row, rx: 56, ry: 42 });
+      pushProp(acc, rng.pick(BROKEN_CART_IDS), cx + side * 6, row - 6, undefined, undefined, true);
+      if (pal.supplies.length > 0) {
+        pushProp(acc, rng.pick(pal.supplies), cx - side * 46, row + 24, undefined, undefined, true);
+      }
+      const pId = pickDistinct(biomePebbles);
+      if (pId) pushProp(acc, pId, cx + side * 48, row + 30);
+      scatterAccentFlora(3);
+      return;
     }
+    if (variant === 1 && STONE_CAIRN_IDS.length > 0) {
+      // Interactive Holy Shrine Cairn + distinct flanking native boulders & native biome flora
+      pushProp(acc, rng.pick(STONE_CAIRN_IDS), cx, row - 10, undefined, undefined, true);
+      const b1 = pickDistinct(biomeRocks) ?? pickBiomeBoulder(rng, biome);
+      const b2 = pickDistinct(biomeRocks) ?? pickBiomeBoulder(rng, biome);
+      if (b1) pushProp(acc, b1, cx + side * 44, row + 16, undefined, undefined, true);
+      if (b2 && rng.chance(0.65)) pushProp(acc, b2, cx - side * 40, row - 18, 0.85, 0.85, true);
+      scatterAccentFlora(3);
+      return;
+    }
+    if (variant === 2) {
+      // Biome signature outpost: Desert Oasis Stop / Snow Fallen-Timber Clearing / Undead Ruined Burial Spot
+      if (biome === "desert") {
+        acc.dirtMasks.push({ x: cx, row, rx: 52, ry: 40 });
+        pushProp(acc, pickBiomeTree(rng, "desert"), cx + side * 38, row - 28, undefined, undefined, true);
+        if (DESERT_BONES.length > 0 && rng.chance(0.65)) {
+          const bId = pickDistinct(DESERT_BONES);
+          if (bId) pushProp(acc, bId, cx - side * 42, row + 24, undefined, undefined, true);
+        }
+        if (pal.racks.length > 0) pushProp(acc, rng.pick(pal.racks), cx - side * 12, row + 14, undefined, undefined, true);
+        if (pal.supplies.length > 0) pushProp(acc, rng.pick(pal.supplies), cx + side * 26, row + 22, undefined, undefined, true);
+        scatterAccentFlora(4);
+      } else if (biome === "snow") {
+        acc.dirtMasks.push({ x: cx, row, rx: 50, ry: 38 });
+        if (HATCHET_STUMP_IDS.length > 0 && rng.chance(0.24)) {
+          pushProp(acc, rng.pick(HATCHET_STUMP_IDS), cx - side * 18, row - 8, undefined, undefined, true);
+        }
+        if (pal.firewood.length > 0) pushProp(acc, rng.pick(pal.firewood), cx + side * 26, row + 14, undefined, undefined, true);
+        if (SNOW_LOGS.length > 0) pushProp(acc, rng.pick(SNOW_LOGS), cx + side * 16, row - 42, undefined, undefined, true);
+        pushProp(acc, pickBiomeTree(rng, "snow"), cx - side * 48, row - 24, undefined, undefined, true);
+        scatterAccentFlora(3);
+      } else {
+        if (UNDEAD_FENCES.length > 0) pushProp(acc, rng.pick(UNDEAD_FENCES), cx - side * 6, row - 28, undefined, undefined, true);
+        if (UNDEAD_GRAVESTONES.length > 0) {
+          const g1 = pickDistinct(UNDEAD_GRAVESTONES);
+          const g2 = pickDistinct(UNDEAD_GRAVESTONES);
+          if (g1) pushProp(acc, g1, cx - side * 24, row + 8, undefined, undefined, true);
+          if (g2) pushProp(acc, g2, cx + side * 24, row + 24, undefined, undefined, true);
+        }
+        if (UNDEAD_BONES.length > 0 && rng.chance(0.6)) {
+          const bId = pickDistinct(UNDEAD_BONES);
+          if (bId) pushProp(acc, bId, cx + side * 44, row - 8, undefined, undefined, true);
+        }
+        scatterAccentFlora(2);
+      }
+      return;
+    }
+    if (variant === 3) {
+      // Rich Prospector Ore Outcrop + distinct flanking native boulders, pickaxe rock / warning stake & native pebbles
+      const vId = pickOreVeinForBiome(rng, biome, true);
+      const b1 = pickDistinct(biomeRocks) ?? pickBiomeBoulder(rng, biome);
+      const b2 = pickDistinct(biomeRocks) ?? pickBiomeBoulder(rng, biome);
+      if (vId) pushProp(acc, vId, cx, row - 6, undefined, undefined, true);
+      if (b1) pushProp(acc, b1, cx + side * 44, row + 18, undefined, undefined, true);
+      if (b2) pushProp(acc, b2, cx - side * 42, row - 18, 0.88, 0.88, true);
+      if (PICKAXE_ROCK_ID && rng.chance(0.26)) {
+        pushProp(acc, PICKAXE_ROCK_ID, cx - side * 40, row + 16, undefined, undefined, true);
+      } else if (biome === "desert" && DESERT_BONES.length > 0) {
+        const bId = pickDistinct(DESERT_BONES);
+        if (bId) pushProp(acc, bId, cx - side * 40, row + 16, undefined, undefined, true);
+      } else if (WARNING_STAKE_IDS.length > 0) {
+        pushProp(acc, rng.pick(WARNING_STAKE_IDS), cx - side * 40, row + 16, undefined, undefined, true);
+      }
+      for (let i = 0; i < 2 && biomePebbles.length > 0; i++) {
+        const pId = pickDistinct(biomePebbles);
+        if (pId) pushProp(acc, pId, cx + rng.range(-44, 44), row + rng.range(18, 38));
+      }
+      scatterAccentFlora(2);
+      return;
+    }
+    // Variant 4: Native Biome Waystone/Ruin/Gravestone + centerpiece & native flora
+    const landmarkId =
+      biome === "desert" && DESERT_RUINS.length > 0
+        ? pickDistinct(DESERT_RUINS)
+        : biome === "snow" && SNOW_CAIRNS.length > 0
+          ? pickDistinct(SNOW_CAIRNS)
+          : biome === "undead" && UNDEAD_GRAVESTONES.length > 0
+            ? pickDistinct(UNDEAD_GRAVESTONES)
+            : WAYSTONE_IDS.length > 0
+              ? rng.pick(WAYSTONE_IDS)
+              : undefined;
+    if (landmarkId) {
+      pushProp(acc, landmarkId, cx - side * 16, row - 8, undefined, undefined, true);
+    }
+    const centerProp =
+      biome === "desert" && DESERT_CACTI.length > 0
+        ? rng.pick(DESERT_CACTI)
+        : pickBiomeTree(rng, biome);
+    pushProp(acc, centerProp, cx + side * 42, row - 20, undefined, undefined, true);
+    const bId = pickDistinct(biomeRocks) ?? pickBiomeBoulder(rng, biome);
+    if (bId) pushProp(acc, bId, cx + side * 24, row + 24, undefined, undefined, true);
+    scatterAccentFlora(3);
     return;
   }
 

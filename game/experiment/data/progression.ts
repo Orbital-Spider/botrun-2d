@@ -449,6 +449,21 @@ export function shopHumanoidEquipment(
     if (!upgraded) break;
   }
 
+  // Slice 10: Mid/high-budget Bandits can wear a 0★–2★ Cape, Pack, or Bow-matched Quiver (never Wings).
+  if (!equipped.back && startArmorGold >= 28 && Math.random() < (isBow(equipped.weapon1) ? 0.52 : 0.32)) {
+    const tier: 0 | 1 | 2 = startArmorGold >= 150 ? 2 : startArmorGold >= 70 ? 1 : 0;
+    if (isBow(equipped.weapon1)) {
+      equipped.back = `back-quiver-${tier}`;
+    } else if (Math.random() < 0.25) {
+      equipped.back = `back-pack-${tier}`;
+    } else {
+      const capeLine = tier === 0
+        ? (Math.random() < 0.5 ? "back-cape-0" : "back-cloak-0")
+        : pick([`back-cape-${tier}`, `back-cloak-${tier}`, `back-mantle-${tier}`]);
+      equipped.back = capeLine;
+    }
+  }
+
   return equipped;
 }
 

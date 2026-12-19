@@ -34,7 +34,7 @@ Owner's latest decisions override older notes. Untagged rules are **confirmed cu
 - **`Play` vs `Dev` mode (toggled in `MENU`):**
   - **`Play` (default):** Endless northbound auto-run and auto-combat via the unified canvas gesture router (`< 16px` short tap = container pickup in `Both/Tap`, else target-lock or ground-steer; `≥ 12px` drag = Loot Swipe in `Both/Swipe` keeping Bow draw). Out of combat, sparse single-tap gather pop-ups (plus axe-gated tree woodcutting) spawn automatically.
   - **`Play` starter loadout:** `Lv. 1`, naked (boxers) & **unarmed**; bag holds `1× Wooden Chest (0★)` and minimal fire-lighting fuel (`1× Firewood`, `5× Dry Grass`); `25G`, `0 Grace`, and all 3 HUD artifact slots empty.
-  - **`Dev`:** Direct tap-to-move, unrestricted equipping anywhere, `Test Dummy` human rig, and `MENU → Load All Test Gear` (`1×` unenchanted copy of every equipment item + `999×` max-stack `Chaos Gems`, every loot/material/container, `250G`, `3 Grace`).
+  - **`Dev`:** Direct tap-to-move, unrestricted equipping anywhere, suppresses auto-pausing tutorial info popups (`#unlock-pop`), `Test Dummy` human rig, and `MENU → Load All Test Gear` (`1×` unenchanted copy of every equipment item + `999×` max-stack `Chaos Gems`, every loot/material/container, `250G`, `3 Grace`).
   - **Branch rule (`main` vs Great Plan):** Great Plan working branches auto-boot in `Dev` mode with the `Test Dummy` active; pushing/building on `main` automatically turns OFF default `Dev` mode (boots in `Play`) and disables the `Test Dummy`.
 - **Jog vs Sprint pacing:**
   - Out of combat, the Bot and all NPCs/wildlife travel at **Jog** (`60%` of sprint: Bot base `55 px/s` jog vs `92 px/s` sprint).
@@ -84,6 +84,7 @@ Owner's latest decisions override older notes. Untagged rules are **confirmed cu
   - **Online Multiplayer (waiting until after core mechanics & balancing):**
     - **Dark Souls-style road invasions** (invading / being invaded on the endless road).
     - **Pokémon-style Bot Battles** (dueling another player's Bot).
+  - **Herbalism & Herb Alchemy (`[Deferred]`):** Backburnered from Slice 10 while core semi-realistic Material Refining, Gear Forging, and `Back`/`Wings` take priority.
   - **Sprite normal maps:** Waiting until post-Great-Plan.
   - **Post-Great-Plan code refactor:** After Great Plan Slices 8–18, split GPU batchers out of `spawner.ts`, extract CSS from `index.html`, and cleanly separate serializable Bot/combat simulation from Babylon rendering/DOM ahead of multiplayer.
   - **Not current design:** Timed rounds, competitive ranked ladders, node maps, and cross-weapon-type fusion.
@@ -92,17 +93,26 @@ Owner's latest decisions override older notes. Untagged rules are **confirmed cu
 
 ## Current Work
 
-**Great Plan Slices 1–9 complete ([docs/BUILD_LOG.md](docs/BUILD_LOG.md)); Slice 9 ready for owner playtest (`2026-12-18`).**
+**Great Plan Slices 1–10 complete ([docs/BUILD_LOG.md](docs/BUILD_LOG.md)); Slice 10 ready for owner playtest (`2026-12-19`).**
 
-- **Built in Slice 9 (Seamless In-World Main Menu, Auto-Save / Load, Permadeath Wipe & `2`-Slot Heirloom Stash):**
-  - **Versioned Auto-Save (`save.ts`, `bag.ts`, `inventory.ts`, `main.ts`):** `botrun.activeRun.v1` saves equipped gear + `+1..+3` enchants, Bag + `Mark Sell` tags + FIFO container parcels (Guardrail #4), Gold, Level/XP/SP/stats, Relics, Grace, Flask/Lantern tiers & fuel, buffs (preserving buffed Max HP), cooldowns, `runSeed`, `chunkSpecs`, `heroRow`, `heroX`, `atCamp`, and `distanceMeters`, filtering unknown IDs.
-  - **Checkpoints & Safe Reload:** Saves on camp rest, equip/combine/enchant, loot/gather/shrine/crossroads, level-up/SP spend, chunk transitions, `10s` periodic heartbeat, and `visibilitychange`/`pagehide`/`beforeunload`; reloads rebuild `[K-1, K, K+1]` cleanly with a `210px` hostile safe bubble.
-  - **Permadeath Wipe & `2`-Slot Cross-Bot Heirloom Stash (`#stash-pop`):** `0 HP / 0 Grace` wipes the active Bot save immediately while preserving persistent `botrun.heirloomStash.v1` (`2` slots, accessible via `#camp-actions → Stash` at safe Camps and on `#main-menu`).
-  - **Interactive Main Menu Lobby (`#main-menu`) & Runner's Hub:** Cold boot mounts the live 3D world once (HUD-aligned `#loading-bar` → large `#mm-logo` + arced top/bottom black fog vignettes keeping screen sides clear + confirmed **`Concept B` Chaos Gem Abyssal Vortex** `START RUN` / `CONTINUE` button with crystal-clipped 30Hz vortex shader & sheen, zero subtext, plus narrower side-by-side `New Bot` & `Settings` row):
-    - **New Bot (`START RUN`):** Spawns in the **Runner's Hub** (`game/experiment/data/starter-haven.json`, hand-editable on PC via `?editor=haven`) with a **dead-end road origin** (no road from bottom of screen); **Saved Continue (`CONTINUE`)** keeps the continuous incoming road from below.
-    - Players can walk around, gather, pray, cook, craft, equip, and use the Heirloom Stash (**`Variant B` Carved Stone & Bronze Strongbox**, `./hud/heirloom-stash.png`) via Lobby camp actions; starting a run smoothly glides & fades the header upward and dock downward (`~0.58s`) (`manifest.webmanifest` `"display": "fullscreen"`).
-- **Previous Milestone (`Slice 8`):** Dual-Atlas Multi-Biome Streamer (`Temperate`/`Desert`/`Snow`/`Undead`), Biome Weather, Standalone `8`-Dir `Skeleton`, `0★–3★` Leather & Metal Armor (`48` worn + `48` icons), Peck-the-Vein Ore Mining, Mobile Anti-Dim, `14m` (`8m Day / 4m Night`) cycle, and Dev `1px` Zoom/Creature Scale tuner.
-  - Full Slice 8 archive lives in [docs/BUILD_LOG.md](docs/BUILD_LOG.md); Bosses, Undead mobs, and Graveyards remain shelved for Slice 13 in [docs/BIOMES_AND_BOSSES.md](docs/BIOMES_AND_BOSSES.md).
+- **Built in Slice 10 (3D `Back` & Multi-Plane `Wings`, Biome Forge Camps & Dual-Mode Material Refining Workbench):**
+  - **Simultaneous Volumetric 3D `Back`, `Wings` & Weapons (`back-cards.ts`, `weapon-cards.ts`, `spawner.ts`, `fire.ts`, `audio.ts`):**
+    - Packed `31` owner-picked sprites (`11` Capes, `4` Quivers, `4` Packs, `12` Mu-inspired Wings) into `1` `512×512` atlas (`0` extra draw calls) with volumetric 3D thickness across Weapons (3-slice bevel), Capes (inner lining + side/bottom hems), Wings (3-slice plumage + top ridge), and Quivers/Packs (4-slice depth).
+    - **Wings & Flight Polish:** Scaled up `0★–1★` spans, boosted `SPD` + direct `Move Speed` (`+8/+15/+24/+34`); `2★–3★` Wings levitate the Bot on frozen forward-leaning mid-flight run poses (`col 3` glide / `col 1` fast-flight dash), scale flap speed continuously with velocity + subtle `95ms`-swell airy wing-whoosh SFX, and emit a `2`-color Lantern-like glow carving fog.
+    - **Enchanted Particle Trails (`enchant-trails.ts`):** All `+1`/`+2`/`+3` equipped gear (Weapons, Wingtips, Cape hems, Quivers/Packs, and all `6` Worn Armor slots) leave a `1`-draw-call tier-scaled colored particle wake (`+1` Cyan → `+2` Violet-Magenta → `+3` Abyssal Crimson/Violet/Gold, denser & longer per tier).
+  - **Biome Variety, Sparse Desert Islands & Zero-Stutter 60 FPS Streaming (`ground.ts`, `prefabs.ts`, `world.ts`, `main.ts`, `weather.ts`, `back-cards.ts`, `enchant-trails.ts`, `fire.ts`):**
+    - Imported **`52` owner-approved PixelLab biome sprites (`18` new families)** into `library.json` + `footprints.json`, replacing temperate fallbacks across `Desert` (open sparse wind-rippled sand + `5–6` lush oasis/outcrop "islands of richness"), `Snow`, and `Undead`.
+    - Eliminated steady-state mobile bottlenecks: zero-GC `6×2` capes + 2-slice wings + subarray VBO uploads, non-caster tiny pebbles/twigs, clear-day fog gating, and pooled campfire particles.
+    - Eliminated chunk-loading & UI stutters: pre-compiled Dual-Slot `SceneryAtlas` (`128`-row DMA swaps), `8`-row `Uint8Array` ground streamer, idle lookahead, **virtualized `<= 45`-cell Bag grid** + live animated WebGL2 Hero Mirror, **equipped-only `5×2` Chaos Enchanting UI** (above-HUD safe zone, zero `backdrop-filter`/scrollbar), **global particle cap (`220` / `110` busy)** w/ multi-item trail normalization, and **anti-repeat biome scatter** (`VarietyPicker`, calmed Undead clutter).
+    - **Drop & Craft Economy:** `0★` simple capes & `0★–3★` Wings (`Chaos Gems`, `Grace Feathers`, `Sacred Essence`, `Aether Quartz`, `Gold Dust`, `Feathers`) are craftable; `2★–3★` Grand Capes & Wings drop from Bosses (star-scaled by Boss level) and theme-matched Rare Monsters (Golden/Mutated/Leaders), excluded from ordinary Trader stock.
+  - **Quiver Reservoir, Pack Capacity & Persistence (`state.ts`, `save.ts`, `inventory.ts`, `combat.ts`, `hud.ts`, `weapon-cards.ts`, `main.ts`):**
+    - Quivers hold `200/320/460/650` arrows outside Bag slots + `15–35%` Arrow Saver + inspect-card `Load Bag Arrows` + Auto-Save/Stash persistence; Packs add `+25..+85` Bag capacity & `+1/+2` gather/chop/mine yield.
+    - Shrine prayers award `1–2× Raw Aether Quartz`; `Dev` mode suppresses tutorial popups and equips showcase `back-cape-2` + `wings-seraph-2` in `Load All Test Gear`.
+  - **Biome-Themed Camp Sizes & Field Forges (`prefabs.ts`, `director.ts`, `world.ts`, `starter-haven.json`):** `29` biome camp/forge/workbench props across `Temperate`, `Desert`, `Snow`, and `Undead`; camps roll `small` (Bivouac), `medium` (Wayfarer + Workbench), or `large` (Hub + Biome Field Forge w/ Forge pity), plus a starter Workbench & Field Forge in `starter-haven.json`.
+  - **Bite-Sized `[ CRAFT ]` & `[ REFINE ]` Workbench (`refining.ts`, `crafting.ts`, `camp.ts`):**
+    - Opens with two tall (`92px`) iconic **`CRAFT`** & **`REFINE`** buttons → zero-scrollbar grids (`2×3` Craft cards by category / `3×4` Refine tiles) → focused single-recipe card (`50px` action button, smart `Refine <Mat> →` round-trip) → distraction-free `132px` mini-game arena.
+    - Confirmed **Per-Material Refining Mini-Games** (*Whittle* swipes, *Knap* strikes, *Bellows* heat) across `12` recipes feeding Arrows, `Quiver Refill (+100)`, pill `Gold Shots (×15/×18)`, and `0★` Cloth/Leather/Forge-Metal/Back gear.
+- **Previous Milestones (`Slices 1–9`):** Full archive in [docs/BUILD_LOG.md](docs/BUILD_LOG.md).
 - **Next ([docs/GREAT_PLAN_SLICED.md](docs/GREAT_PLAN_SLICED.md)):**
-  - *Slice 10 (next after playtest):* Expanded Camp Workbench (`Gold Shots`, Scrap/Ore Gear Forging), Herb Alchemy & `Back`/`Wings` Equipment Slots.
-  - *Slices 11–18:* Water & Stardew Fishing → Shields & Elemental Staffs → Bosses & Forest Biomes → Survival Arena & `Traits/Talents` → Secrets/Puzzles → Expanded Melee/Bows/Crossbows → Black-Powder & Magitech → Lore, Story & Cutscenes.
+  - *Slice 11 (next after Slice 10 playtest):* Water Terrain (Rivers, Bridges/Fords & Ponds), Pond Assets, `0★–3★` Fishing Rods & Stardew Valley-Style Fishing (`fishing.ts`).
+  - *Slices 12–18:* Shields & Elemental Staffs → Bosses & Forest Biomes → Survival Arena & `Traits/Talents` → Secrets/Puzzles → Expanded Melee/Bows/Crossbows → Black-Powder & Magitech → Lore, Story & Cutscenes.

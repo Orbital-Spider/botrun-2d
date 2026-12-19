@@ -43,8 +43,10 @@ import {
   formatBuffDurLabel,
   formatExactBuffTime,
   getActiveBuff,
+  getBestAvailableArrowId,
   getEatingProgress,
   getLiveHeroStats,
+  getTotalArrowCount,
   goldShotCount,
   goldenPotionCost,
   goldenPotionRestore,
@@ -977,6 +979,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   }
 
   function openUnlockPopup(loot: LootDef) {
+    if (state.mode === "dev") return;
     if (!state.paused && state.hero.hp > 0) {
       state.unlockAutoPaused = true;
       setPaused(true);
@@ -1011,11 +1014,13 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     if (isUnlockPopupOpen() || state.hero.hp <= 0) return false;
     if (itemId === "loot-lantern" && !state.seenTutorials.has("lantern")) {
       state.seenTutorials.add("lantern");
+      if (state.mode === "dev") return false;
       openUnlockPopup(LOOT["loot-lantern"]);
       return true;
     }
     if (itemId === "loot-gold-shot" && !state.seenTutorials.has("goldShots")) {
       state.seenTutorials.add("goldShots");
+      if (state.mode === "dev") return false;
       openUnlockPopup(LOOT["loot-gold-shot"]);
       return true;
     }
@@ -1403,8 +1408,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
 
     if (ab.kind === "shot") {
-      const snap = state.bag.snapshot();
-      const arrowId = snap.bestArrowId ?? "ammo-arrow-0";
+      const totalArrows = getTotalArrowCount(state);
+      const arrowId = getBestAvailableArrowId(state) ?? "ammo-arrow-0";
       const arrowDef = LOOT[arrowId];
       const arrowBonus = arrowDef?.arrowBonusDmg ?? ARROW_DMG_BONUS[arrowDef?.arrowStar ?? 0] ?? 2;
       const minD = (st.minBasicAtkDmg + arrowBonus) * gsMult;
@@ -1415,8 +1420,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
         icon: arrowDef?.icon ?? ab.icon,
         title: "Bow Shot",
         subtitle: `2H RANGED · ${wep ? `${wep.name} ${wep.star}★` : "BOW"}`,
-        badgeText: snap.arrowCount > 0 ? `×${snap.arrowCount} ARROWS` : "NO ARROWS",
-        badgeCls: snap.arrowCount > 0 ? "on" : "lock",
+        badgeText: totalArrows > 0 ? `×${totalArrows} ARROWS` : "NO ARROWS",
+        badgeCls: totalArrows > 0 ? "on" : "lock",
         chips: [
           { text: `${minD}–${maxD} DMG`, cls: "dmg" },
           { text: `+${arrowBonus} Arrow (${arrowDef?.star ?? 0}★${arrowDef?.isMasterwork ? " MW" : ""})`, cls: "gold" },
@@ -1428,15 +1433,15 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       };
     }
 
-    const snap = state.bag.snapshot();
-    const arrowId = snap.bestArrowId ?? "ammo-arrow-0";
+    const totalArrows = getTotalArrowCount(state);
+    const arrowId = getBestAvailableArrowId(state) ?? "ammo-arrow-0";
     const arrowDef = LOOT[arrowId];
     const arrowBonus = ab.kind === "volley" ? (arrowDef?.arrowBonusDmg ?? ARROW_DMG_BONUS[arrowDef?.arrowStar ?? 0] ?? 2) : 0;
     const minSkill = Math.round((st.minBasicAtkDmg + arrowBonus) * ab.damageMult) * gsMult;
     const maxSkill = Math.round((st.maxBasicAtkDmg + arrowBonus) * ab.damageMult) * gsMult;
     const epCost = effectiveEpCost(ab.epCost, st);
     const cd = Math.max(0, (hand === "w1" ? state.w1ReadyAt : state.w2ReadyAt) - state.time);
-    const needArrow = ab.kind === "volley" && snap.arrowCount <= 0;
+    const needArrow = ab.kind === "volley" && totalArrows <= 0;
     const ready = cd <= 0.05 && state.ep >= epCost && !needArrow;
     const areaLabel =
       ab.kind === "volley"
@@ -2481,9 +2486,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       gsIconEl.hidden = !gsKnown;
       gsCostEl.hidden = !gsKnown;
       if (!gsKnown) {
-        goldShotBtn.title = "Empty Slot — Buy Gold Shot packs (×5 for 20G) at Goblin Trader or find in loot";
-        goldShotBtn.classList.remove("active");
-        goldShotBtn.disabled = true;
+        goldShotBtn.title = "Empty Slot — Buy Gold Shot packs (×5 for 20G) at Goblin Trader or craft at Camp";
       }
     }
     if (gsKnown) {
@@ -2491,10 +2494,13 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
         gsCostEl.textContent = `×${gsQty}`;
         goldShotBtn.title = `Gold Shots: 2× attack damage (1 shot per hit · ×${gsQty} in Bag)`;
       }
-      if (hudChanged("gsOn", `${gsKnown}:${state.goldShotsOn}`)) goldShotBtn.classList.toggle("active", state.goldShotsOn);
-      const gsDis = !alive || (!state.goldShotsOn && gsQty <= 0);
-      if (hudChanged("gsDis", `${gsKnown}:${gsDis}`)) goldShotBtn.disabled = gsDis;
     }
+    const gsActive = gsKnown && state.goldShotsOn;
+    if (goldShotBtn.classList.contains("active") !== gsActive) {
+      goldShotBtn.classList.toggle("active", gsActive);
+    }
+    const gsDis = !gsKnown || !alive || (!state.goldShotsOn && gsQty <= 0);
+    if (goldShotBtn.disabled !== gsDis) goldShotBtn.disabled = gsDis;
 
     const potUnl = state.unlockedAbilities.goldenPotion;
     const potCost = goldenPotionCost(state);
@@ -2509,7 +2515,6 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       if (!potUnl) {
         potionBtn.title = "Empty Slot — Find & use the Golden Flask in your Bag to unlock";
         potCdEl.hidden = true;
-        potionBtn.disabled = true;
       }
     }
     if (potUnl) {
@@ -2519,15 +2524,15 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       }
       if (hudChanged("potCdH", `${potUnl}:${potCdHidden}`)) potCdEl.hidden = potCdHidden;
       if (!potCdHidden && hudChanged("potCdT", potCdText)) potCdEl.textContent = potCdText;
-      const potDis = !alive || !potCdHidden || curGold < potCost || (hero.hp >= hero.maxHp && state.ep >= state.maxEp);
-      if (hudChanged("potDis", `${potUnl}:${potDis}`)) potionBtn.disabled = potDis;
     }
+    const potDis = !potUnl || !alive || !potCdHidden || curGold < potCost || (hero.hp >= hero.maxHp && state.ep >= state.maxEp);
+    if (potionBtn.disabled !== potDis) potionBtn.disabled = potDis;
 
     const ab1 = handAbility(state, "w1");
     const ab2 = handAbility(state, "w2");
     const bagSnap = state.bag.snapshot();
-    const hudArrows = isBow(hero.equipped.weapon1) ? bagSnap.arrowCount : 0;
-    const hudArrowId = bagSnap.bestArrowId ?? "ammo-arrow-0";
+    const hudArrows = isBow(hero.equipped.weapon1) ? getTotalArrowCount(state) : 0;
+    const hudArrowId = getBestAvailableArrowId(state) ?? "ammo-arrow-0";
 
     const cd1 = Math.max(0, state.w1ReadyAt - time);
     const cd1Hidden = cd1 <= 0.05;
@@ -2553,10 +2558,11 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       if (hudChanged("w1CdH", `${w1Id}:${cd1Hidden}`)) w1CdEl.hidden = cd1Hidden;
       if (!cd1Hidden && hudChanged("w1CdT", cd1Text)) w1CdEl.textContent = cd1Text;
       const w1Dis = !alive || !cd1Hidden || state.ep < ab1Cost || (ab1.kind === "volley" && hudArrows <= 0);
-      if (hudChanged("w1Dis", `${w1Id}:${w1Dis}`)) {
-        w1Btn.disabled = w1Dis;
-        w1Btn.classList.toggle("ready", !w1Dis);
-      }
+      if (w1Btn.disabled !== w1Dis) w1Btn.disabled = w1Dis;
+      if (w1Btn.classList.contains("ready") !== !w1Dis) w1Btn.classList.toggle("ready", !w1Dis);
+    } else if (!w1Btn.disabled) {
+      w1Btn.disabled = true;
+      w1Btn.classList.remove("ready");
     }
 
     const cd2 = Math.max(0, state.w2ReadyAt - time);
@@ -2606,10 +2612,11 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       if (hudChanged("w2CdH", `${w2Id}:${cd2Hidden}`)) w2CdEl.hidden = cd2Hidden;
       if (!cd2Hidden && hudChanged("w2CdT", cd2Text)) w2CdEl.textContent = cd2Text;
       const w2Dis = !alive || !cd2Hidden || state.ep < ab2Cost || (ab2.kind === "shot" && hudArrows <= 0);
-      if (hudChanged("w2Dis", `${w2Id}:${w2Dis}`)) {
-        w2Btn.disabled = w2Dis;
-        w2Btn.classList.toggle("ready", !w2Dis);
-      }
+      if (w2Btn.disabled !== w2Dis) w2Btn.disabled = w2Dis;
+      if (w2Btn.classList.contains("ready") !== !w2Dis) w2Btn.classList.toggle("ready", !w2Dis);
+    } else if (!w2Btn.disabled) {
+      w2Btn.disabled = true;
+      w2Btn.classList.remove("ready");
     }
 
     const syncAbilityBar = (
@@ -2679,13 +2686,9 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
         rescueBtn.disabled = true;
       }
     }
-    if (resUnl) {
-      const rescueDis = !alive || state.grace < 1;
-      if (hudChanged("resDis", `${resUnl}:${rescueDis}`)) {
-        rescueBtn.disabled = rescueDis;
-        rescueBtn.classList.toggle("ready", !rescueDis);
-      }
-    }
+    const rescueDis = !resUnl || !alive || state.grace < 1;
+    if (rescueBtn.disabled !== rescueDis) rescueBtn.disabled = rescueDis;
+    if (rescueBtn.classList.contains("ready") !== !rescueDis) rescueBtn.classList.toggle("ready", !rescueDis);
 
     const atCampFood = canEatOrDrinkAtCamp();
     const eatProg = getEatingProgress(state);
@@ -2741,6 +2744,26 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       const label = loot.tutorialTitle ?? loot.name;
       showToast(`Unlocked ${tm.sp(label)}`, 1.8, loot.icon);
       return { consumed: true, message: `Unlocked ${label}` };
+    }
+    if (loot.isGoldShot) {
+      if (state.hero.hp <= 0 || state.paused) {
+        return { consumed: false, message: "Cannot toggle Gold Shots right now." };
+      }
+      const qty = goldShotCount(state);
+      if (!state.goldShotsOn && qty <= 0) {
+        showToast(STRINGS.combat.needGoldShots(), 1.4, "./hud/gold-shot.png");
+        return { consumed: false, message: "No Gold Shots in Bag" };
+      }
+      state.goldShotsOn = !state.goldShotsOn;
+      sfx.play(state.goldShotsOn ? "goldshot_charge" : "ui_click");
+      if (state.goldShotsOn) vfx.spawnGoldShotChargeVfx(state.hero.x, state.hero.z);
+      updateRunHud();
+      showToast(
+        state.goldShotsOn ? STRINGS.combat.goldShotsOn(qty) : STRINGS.combat.goldShotsOff,
+        1.4,
+        "./hud/gold-shot.png"
+      );
+      return { consumed: false, message: state.goldShotsOn ? "Gold Shots ON (2× DMG)" : "Gold Shots OFF" };
     }
     if (loot.grantGrace) {
       state.grace += loot.grantGrace;
@@ -3017,6 +3040,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     state.devTarget = null;
     state.steerTarget = null;
     if (isDev) {
+      closeUnlockPopup();
       campRef?.leaveCampForAction();
       onDevModeEnterCb?.();
     } else {
@@ -3038,6 +3062,10 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     hero.equipped.boots = "cloth-boots-3";
     hero.equipped.weapon1 = "weapon-sword-1";
     hero.equipped.weapon2 = "weapon-shank-1";
+    hero.equipped.back = "back-cape-2";
+    hero.equipped.wings = "wings-seraph-2";
+    state.quiverArrows = 0;
+    state.quiverArrowId = "ammo-arrow-0";
     if (!hero.equippedEnchants) hero.equippedEnchants = {};
     else {
       for (const k of Object.keys(hero.equippedEnchants) as (keyof typeof hero.equippedEnchants)[]) {
@@ -3064,7 +3092,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       else if (loot.isLanternFuel) qty = 15;
       else if (loot.isLantern) qty = 1;
       else if (loot.isEnchantMat) qty = 999;
-      else if (loot.grantGrace) qty = 3;
+      else if (loot.grantGrace) qty = 20;
       else if (loot.unlockAbility) qty = 1;
       entries.push({ id: loot.id, qty });
     }

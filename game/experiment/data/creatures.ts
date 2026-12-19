@@ -282,6 +282,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       characteristic: [
         { id: "loot-pork-chop", chance: 0.42, offsetX: 10, offsetZ: 2 },
         { id: "loot-lard", chance: 0.48, minQty: 1, maxQty: 2, offsetX: -6, offsetZ: 4 },
+        { id: "loot-raw-hide", chance: 0.55, offsetX: 4, offsetZ: -6 },
       ],
       woodChance: 0.16,
       grassChance: 0.32,
@@ -323,6 +324,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       characteristic: [
         { id: "loot-cow-milk", chance: 0.42, offsetX: 10, offsetZ: 2 },
         { id: "loot-lard", chance: 0.35, minQty: 1, maxQty: 2, offsetX: -6, offsetZ: 4 },
+        { id: "loot-raw-hide", chance: 0.72, offsetX: 4, offsetZ: -6 },
       ],
       woodChance: 0.16,
       grassChance: 0.32,
@@ -403,6 +405,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       characteristic: [
         { id: "loot-boar-tusk", chance: 0.38, offsetX: 10, offsetZ: 2 },
         { id: "loot-lard", chance: 0.52, minQty: 1, maxQty: 2, offsetX: -6, offsetZ: 4 },
+        { id: "loot-raw-hide", chance: 0.65, offsetX: 4, offsetZ: -6 },
       ],
       woodChance: 0.34,
       grassChance: 0.18,
@@ -442,7 +445,10 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
     loot: {
       discoveryTier: "mid",
       baseGold: () => 5,
-      characteristic: [{ id: "loot-shroom-cap", chance: 0.42, offsetX: 10, offsetZ: 2 }],
+      characteristic: [
+        { id: "loot-shroom-cap", chance: 0.42, offsetX: 10, offsetZ: 2 },
+        { id: "loot-aether-quartz", chance: 0.45, offsetX: -6, offsetZ: 4 },
+      ],
       woodChance: 0.34,
       grassChance: 0.18,
       bonusFeatherChance: 0.12,
@@ -518,7 +524,10 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
     },
     loot: {
       discoveryTier: "mid",
-      characteristic: [{ id: "loot-wolf-meat", chance: 0.38, offsetX: 10, offsetZ: 2 }],
+      characteristic: [
+        { id: "loot-wolf-meat", chance: 0.38, offsetX: 10, offsetZ: 2 },
+        { id: "loot-raw-hide", chance: 0.68, offsetX: -6, offsetZ: 4 },
+      ],
       woodChance: 0.16,
       grassChance: 0.18,
       bonusFeatherChance: 0.12,
@@ -729,6 +738,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       characteristic: [
         { id: "loot-pork-chop", chance: 0.72, minQty: 2, maxQty: 2, offsetX: 10, offsetZ: 2 },
         { id: "loot-lard", chance: 0.78, minQty: 2, maxQty: 3, offsetX: -6, offsetZ: 4 },
+        { id: "loot-raw-hide", chance: 0.82, minQty: 1, maxQty: 2, offsetX: 4, offsetZ: -6 },
       ],
       woodChance: 0.18,
       grassChance: 0.3,
@@ -769,6 +779,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       characteristic: [
         { id: "loot-pork-chop", chance: 0.55, offsetX: 10, offsetZ: 2 },
         { id: "loot-lard", chance: 0.62, minQty: 1, maxQty: 2, offsetX: -6, offsetZ: 4 },
+        { id: "loot-raw-hide", chance: 0.78, offsetX: 4, offsetZ: -6 },
       ],
       woodChance: 0.24,
       grassChance: 0.24,
@@ -810,6 +821,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       characteristic: [
         { id: "loot-cow-milk", chance: 0.45, offsetX: 10, offsetZ: 2 },
         { id: "loot-lard", chance: 0.65, minQty: 2, maxQty: 2, offsetX: -6, offsetZ: 4 },
+        { id: "loot-raw-hide", chance: 0.92, minQty: 1, maxQty: 2, offsetX: 4, offsetZ: -6 },
       ],
       woodChance: 0.18,
       grassChance: 0.3,
@@ -851,6 +863,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       characteristic: [
         { id: "loot-cow-milk", chance: 0.82, minQty: 2, maxQty: 2, offsetX: 10, offsetZ: 2 },
         { id: "loot-lard", chance: 0.5, minQty: 1, maxQty: 2, offsetX: -6, offsetZ: 4 },
+        { id: "loot-raw-hide", chance: 0.85, minQty: 1, maxQty: 2, offsetX: 4, offsetZ: -6 },
       ],
       woodChance: 0.16,
       grassChance: 0.32,
@@ -933,6 +946,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       characteristic: [
         { id: "loot-slime-gel", chance: 0.78, minQty: 2, maxQty: 2, offsetX: 10, offsetZ: 2 },
         { id: "loot-bronze", chance: 0.22, offsetX: -6, offsetZ: 4 },
+        { id: "loot-aether-quartz", chance: 0.45, offsetX: 4, offsetZ: -6 },
       ],
       woodChance: 0.18,
       grassChance: 0.2,
@@ -974,6 +988,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       characteristic: [
         { id: "loot-boar-tusk", chance: 0.52, offsetX: 10, offsetZ: 2 },
         { id: "loot-lard", chance: 0.72, minQty: 2, maxQty: 3, offsetX: -6, offsetZ: 4 },
+        { id: "loot-raw-hide", chance: 0.84, minQty: 1, maxQty: 2, offsetX: 4, offsetZ: -6 },
       ],
       woodChance: 0.3,
       grassChance: 0.16,
@@ -1016,6 +1031,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       characteristic: [
         { id: "loot-boar-tusk", chance: 0.65, offsetX: 10, offsetZ: 2 },
         { id: "loot-metal-scraps", chance: 0.55, minQty: 1, maxQty: 2, offsetX: -4, offsetZ: 6 },
+        { id: "loot-raw-hide", chance: 0.88, minQty: 1, maxQty: 2, offsetX: 4, offsetZ: -6 },
         { id: "loot-lard", chance: 0.65, minQty: 2, maxQty: 3, offsetX: -8, offsetZ: 2 },
       ],
       woodChance: 0.24,
@@ -1057,7 +1073,10 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
     loot: {
       discoveryTier: "mid",
       baseGold: () => 8,
-      characteristic: [{ id: "loot-shroom-cap", chance: 0.62, offsetX: 10, offsetZ: 2 }],
+      characteristic: [
+        { id: "loot-shroom-cap", chance: 0.62, offsetX: 10, offsetZ: 2 },
+        { id: "loot-aether-quartz", chance: 0.62, offsetX: -6, offsetZ: 4 },
+      ],
       woodChance: 0.3,
       grassChance: 0.16,
       bonusFeatherChance: 0.1,
@@ -1096,7 +1115,10 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
     loot: {
       discoveryTier: "mid",
       baseGold: () => 12,
-      characteristic: [{ id: "loot-shroom-cap", chance: 0.65, offsetX: 10, offsetZ: 2 }],
+      characteristic: [
+        { id: "loot-shroom-cap", chance: 0.65, offsetX: 10, offsetZ: 2 },
+        { id: "loot-aether-quartz", chance: 0.75, minQty: 1, maxQty: 2, offsetX: -6, offsetZ: 4 },
+      ],
       woodChance: 0.28,
       grassChance: 0.16,
       bonusFeatherChance: 0.1,
@@ -1214,7 +1236,10 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
     },
     loot: {
       discoveryTier: "mid",
-      characteristic: [{ id: "loot-wolf-meat", chance: 0.72, minQty: 2, maxQty: 2, offsetX: 10, offsetZ: 2 }],
+      characteristic: [
+        { id: "loot-wolf-meat", chance: 0.72, minQty: 2, maxQty: 2, offsetX: 10, offsetZ: 2 },
+        { id: "loot-raw-hide", chance: 0.84, minQty: 1, maxQty: 2, offsetX: -6, offsetZ: 4 },
+      ],
       woodChance: 0.16,
       grassChance: 0.16,
       bonusFeatherChance: 0.1,
@@ -1256,6 +1281,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       characteristic: [
         { id: "loot-wolf-meat", chance: 0.72, minQty: 2, maxQty: 2, offsetX: 10, offsetZ: 2 },
         { id: "loot-leather-scraps", chance: 0.58, minQty: 1, maxQty: 2, offsetX: -6, offsetZ: 4 },
+        { id: "loot-raw-hide", chance: 0.88, minQty: 1, maxQty: 2, offsetX: 4, offsetZ: -6 },
       ],
       woodChance: 0.16,
       grassChance: 0.14,
@@ -1386,6 +1412,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       characteristic: [
         { id: "loot-scraps", chance: 0.42, offsetX: 8, offsetZ: 2 },
         { id: "loot-stone", chance: 0.28, offsetX: -6, offsetZ: 3 },
+        { id: "loot-aether-quartz", chance: 0.28, offsetX: 4, offsetZ: -6 },
       ],
       woodChance: 0.14,
       grassChance: 0,

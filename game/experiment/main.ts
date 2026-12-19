@@ -31,6 +31,7 @@ import {
 } from "./equipment";
 import { campfire } from "./fire";
 import { pathRadius, road } from "./ground";
+import { createHeroPreviewRenderer } from "./hero-preview";
 import { createHudSystem } from "./hud";
 import { createInventoryUI } from "./inventory";
 import { createProjectileSystem } from "./projectile";
@@ -74,8 +75,13 @@ import {
   createRunState,
   distTo,
   face,
+  getArrowBonusDmgById,
   getDiscoveryCtx,
+  getEffectiveBagCapacity,
+  getEquippedGatherBonus,
+  getEquippedQuiver,
   getLiveHeroStats,
+  getTotalArrowCount,
   handAbility,
   hasBuff,
   isAttack,
@@ -113,6 +119,7 @@ import {
   getHarvestNode,
   getResolutionInfo,
   isEditorMode,
+  isProceduralStreamerBusy,
   listNearbyGatherNodes,
   mountProceduralChunk,
   randomizeCampfires,
@@ -550,8 +557,24 @@ async function play() {
     return Math.max(minZ, Math.min(maxZ, targetZ));
   }
 
+  let precomputedAheadCache: { key: string; plan: ChunkPlan } | null = null;
+  let pendingAheadEntityPlan: ChunkPlan | null = null;
+  function makeAheadPlanKey(
+    runSeed: number,
+    chunkIndex: number,
+    branchId: string,
+    branchKind: BranchKind,
+    entryX: number,
+    unchosenForkExits: readonly number[],
+    biomeOverride: BiomeId | null
+  ): string {
+    return `${runSeed}:${chunkIndex}:${branchId}:${branchKind}:${Math.round(entryX * 100)}:${unchosenForkExits.join(",")}:${biomeOverride ?? ""}`;
+  }
+
   function mountInitialProceduralRoad(seed: number, saved?: ActiveRunSaveV1 | null) {
     const cleanSeed = (saved ? saved.runSeed : seed) >>> 0 || 1;
+    precomputedAheadCache = null;
+    pendingAheadEntityPlan = null;
     for (let i = 0; i < state.enemies.length; i++) {
       spawner.disposeActor(state.enemies[i]);
     }
@@ -824,6 +847,39 @@ async function play() {
     sheet: hero.sheet!,
     getDiscoveryCtx: () => getDiscoveryCtx(state),
     getHeroStats: () => getLiveHeroStats(state),
+    quiverState: {
+      get: () => ({ arrows: state.quiverArrows, arrowId: state.quiverArrowId }),
+      set: (arrows, arrowId) => {
+        state.quiverArrows = Math.max(0, Math.floor(arrows));
+        state.quiverArrowId = LOOT[arrowId]?.arrowStar !== undefined ? arrowId : "ammo-arrow-0";
+      },
+      loadFromBag: () => {
+        const qDef = getEquippedQuiver(state);
+        if (!qDef?.quiverCapacity) return { loaded: 0, arrowId: state.quiverArrowId };
+        const cap = qDef.quiverCapacity;
+        const room = Math.max(0, cap - state.quiverArrows);
+        if (room <= 0) return { loaded: 0, arrowId: state.quiverArrowId };
+        const bagBest = state.bag.snapshot().bestArrowId;
+        if (!bagBest) return { loaded: 0, arrowId: state.quiverArrowId };
+        // Prefer matching current quiver arrow type if present; otherwise load the best Bag arrows and upgrade the quiver tier.
+        const useId =
+          state.quiverArrows > 0 && state.bag.count(state.quiverArrowId) > 0
+            ? state.quiverArrowId
+            : bagBest;
+        const take = Math.min(room, state.bag.count(useId));
+        if (take <= 0) return { loaded: 0, arrowId: state.quiverArrowId };
+        const removed = state.bag.removeById(useId, take);
+        if (removed <= 0) return { loaded: 0, arrowId: state.quiverArrowId };
+        if (
+          state.quiverArrows <= 0 ||
+          getArrowBonusDmgById(useId) > getArrowBonusDmgById(state.quiverArrowId)
+        ) {
+          state.quiverArrowId = useId;
+        }
+        state.quiverArrows = Math.min(cap, state.quiverArrows + removed);
+        return { loaded: removed, arrowId: state.quiverArrowId };
+      },
+    },
     onVisibilityChange: () => {
       syncMainMenuUIRef?.();
     },
@@ -917,6 +973,12 @@ async function play() {
   if (bootMarkedUids.length > 0) {
     inventory.setMarkedUids(bootMarkedUids);
   }
+  const heroPreview = createHeroPreviewRenderer(
+    inventory.getPreviewCanvas(),
+    hero.sheet!,
+    () => inventory.isPaperdollVisible()
+  );
+  spawner.setHeroPreview(heroPreview);
 
   let canModifyStashRef: () => boolean = () => true;
   const stashUI = createHeirloomStashUI({
@@ -1003,8 +1065,22 @@ async function play() {
   // Extensible herb drop hook table (Dry Grass base + future alchemy herbs).
   const HERB_BONUS_HOOKS: readonly { id: string; chance: number }[] = [];
 
+  const PACK_GATHER_BONUS_IDS = new Set<string>([
+    "loot-dry-grass",
+    "loot-firewood",
+    "loot-wood-scraps",
+    "loot-stone",
+    "loot-coal",
+    "loot-iron-ore",
+    "loot-bronze",
+    "loot-gold-ore",
+    "loot-aether-quartz",
+  ]);
+
   function grantGatheredLoot(itemId: string, qty: number) {
-    const { added, spilled } = state.bag.addOrSpill(itemId, qty, spawner.spillOverflowToGround);
+    const packBonus = PACK_GATHER_BONUS_IDS.has(itemId) ? getEquippedGatherBonus(hero.equipped) : 0;
+    const totalQty = Math.max(1, qty + packBonus);
+    const { added, spilled } = state.bag.addOrSpill(itemId, totalQty, spawner.spillOverflowToGround);
     if (added > 0) {
       const ico = getItemIcon(itemId);
       if (ico) {
@@ -1230,7 +1306,14 @@ async function play() {
       sfx.play(shrineSfx, 0.96);
       vfx.triggerShrineBlessingVfx(node.x, node.z, hero.x, hero.z, pickedId);
       const ownedNow = getActivePrayerBuffCount();
-      hud.showToast(`${tm.gold(def.title)} ${tm.sep} ${tm.sp(`10m (${ownedNow}/3)`)}`, 2.8, def.icon);
+      // Guaranteed Shrine prayer reward: 1–2× Raw Aether Quartz for crafting Magical Quivers & Gold Shots.
+      const quartzQty = ownedNow >= 2 ? 2 : 1;
+      grantGatheredLoot("loot-aether-quartz", quartzQty);
+      hud.showToast(
+        `${tm.gold(def.title)} ${tm.sep} ${tm.sp(`10m (${ownedNow}/3)`)} ${tm.sep} +${quartzQty} Aether Quartz`,
+        2.8,
+        def.icon
+      );
       hud.updateRunHud();
       if (inventory.isOpen()) inventory.refresh();
       requestSave(false);
@@ -1604,6 +1687,10 @@ async function play() {
     const aheadIdx = curPlan.chunkIndex + 1;
     const curAhead = activeChunkPlans.get(aheadIdx);
     if (!curAhead || curAhead.branchId !== opt.branchId || curAhead.entryX !== opt.targetX) {
+      if (pendingAheadEntityPlan?.chunkIndex === aheadIdx) {
+        pendingAheadEntityPlan = null;
+      }
+      precomputedAheadCache = null;
       const nextAhead = generateChunkPlan({
         runSeed: state.runSeed,
         chunkIndex: aheadIdx,
@@ -2109,6 +2196,8 @@ async function play() {
     state.lanternRadiusLvl = 0;
     state.lanternEffLvl = 0;
     state.lanternWarnedNight = false;
+    state.quiverArrows = 0;
+    state.quiverArrowId = "ammo-arrow-0";
     state.tradingWithGoblin = false;
     woodcutting.close();
     mining.close();
@@ -2132,7 +2221,7 @@ async function play() {
     state.w1ReadyAt = 0;
     state.w2ReadyAt = 0;
     clearAllBuffs(state);
-    inventory.setBagCapacity(DEFAULT_BAG_CAPACITY);
+    inventory.setBagCapacity(getEffectiveBagCapacity(hero.equipped));
     hud.setPaused(false);
     for (const k of Object.keys(hero.equipped) as (keyof EquippedMap)[]) delete hero.equipped[k];
     if (hero.equippedEnchants) {
@@ -2353,7 +2442,7 @@ async function play() {
         if (state.eating) cancelEatingFood(state);
         state.priorityTarget = tappedEnemy;
         if (state.pendingSpecial) state.pendingSpecial.target = tappedEnemy;
-        const bowNow = isBow(hero.equipped.weapon1) && state.bag.snapshot().arrowCount > 0;
+        const bowNow = isBow(hero.equipped.weapon1) && getTotalArrowCount(state) > 0;
         const reachNow = bowNow
           ? getBowTiming(hero.equipped.weapon1).range
           : hasBasicAttackAoe(hero.equipped.weapon1)
@@ -2670,9 +2759,20 @@ async function play() {
     tickProceduralGroundPainter();
 
     if (!isEditorMode) {
+      let didHeavyChunkWork = false;
+      if (pendingAheadEntityPlan) {
+        const pending = pendingAheadEntityPlan;
+        pendingAheadEntityPlan = null;
+        if (activeChunkPlans.get(pending.chunkIndex) === pending) {
+          spawner.spawnChunkEntities(pending);
+          didHeavyChunkWork = true;
+        }
+      }
+
       const curPlan = activeChunkPlans.get(state.currentChunkIndex);
       const curHeroRow = rowFromZ(hero.z);
       if (curPlan && curHeroRow <= curPlan.northRow) {
+        didHeavyChunkWork = true;
         const oldBehindIdx = state.currentChunkIndex - 1;
         state.currentChunkIndex += 1;
         state.stretch = 1 + Math.floor(state.currentChunkIndex / 3);
@@ -2716,22 +2816,40 @@ async function play() {
         const unchosenForkExits = newCur.crossroads && defaultOpt
           ? newCur.crossroads.options.filter(o => o.lane !== defaultOpt.lane).map(o => o.targetX)
           : [];
-        const newAhead = generateChunkPlan({
-          runSeed: state.runSeed,
-          chunkIndex: newAheadIdx,
-          branchId: defaultOpt ? defaultOpt.branchId : "main",
-          branchKind: defaultOpt ? defaultOpt.kind : "main",
-          entryX: defaultOpt ? defaultOpt.targetX : newCur.exitX,
+        const aheadBranchId = defaultOpt ? defaultOpt.branchId : "main";
+        const aheadBranchKind: BranchKind = defaultOpt ? defaultOpt.kind : "main";
+        const aheadEntryX = defaultOpt ? defaultOpt.targetX : newCur.exitX;
+        const wantedKey = makeAheadPlanKey(
+          state.runSeed,
+          newAheadIdx,
+          aheadBranchId,
+          aheadBranchKind,
+          aheadEntryX,
           unchosenForkExits,
-          biomeOverride: devBiomeOverride,
-        });
+          devBiomeOverride
+        );
+        let newAhead: ChunkPlan;
+        if (precomputedAheadCache && precomputedAheadCache.key === wantedKey) {
+          newAhead = precomputedAheadCache.plan;
+          precomputedAheadCache = null;
+        } else {
+          newAhead = generateChunkPlan({
+            runSeed: state.runSeed,
+            chunkIndex: newAheadIdx,
+            branchId: aheadBranchId,
+            branchKind: aheadBranchKind,
+            entryX: aheadEntryX,
+            unchosenForkExits,
+            biomeOverride: devBiomeOverride,
+          });
+        }
         activeChunkPlans.set(newAheadIdx, newAhead);
         if (unchosenForkExits.length) chunkUnchosenExits.set(newAheadIdx, [...unchosenForkExits]);
         else chunkUnchosenExits.delete(newAheadIdx);
         mountProceduralChunk(slotForChunk(newAheadIdx), newAhead, newCur.forestShade, false, newCur.biome);
         fire.sync(fires);
-        spawner.spawnChunkEntities(newAhead);
-        requestSave(true);
+        pendingAheadEntityPlan = newAhead;
+        requestSave(false);
 
         if (newCur.weirdEvent) {
           const meta = CROSSROAD_TOAST_STYLE.mystery;
@@ -2739,6 +2857,45 @@ async function play() {
         } else if (newCur.branchKind !== "main") {
           const meta = CROSSROAD_TOAST_STYLE[newCur.branchKind];
           hud.showToast(meta.fmt(newCur.branchLabel), 1.65, meta.icon);
+        }
+      } else if (!didHeavyChunkWork && curPlan && curHeroRow <= curPlan.southRow - 640 && !isProceduralStreamerBusy()) {
+        // Quiet mid-chunk lookahead: pre-generate the next-ahead ChunkPlan on an idle frame (~10s before border crossing).
+        const aheadPlan = activeChunkPlans.get(state.currentChunkIndex + 1);
+        if (aheadPlan) {
+          const nextNextIdx = state.currentChunkIndex + 2;
+          const nextDefaultLane: CrossroadLane = aheadPlan.crossroads ? aheadPlan.crossroads.defaultLane : "main";
+          const defaultOpt = aheadPlan.crossroads
+            ? (aheadPlan.crossroads.options.find(o => o.lane === nextDefaultLane) ?? aheadPlan.crossroads.options[0])
+            : null;
+          const unchosenForkExits = aheadPlan.crossroads && defaultOpt
+            ? aheadPlan.crossroads.options.filter(o => o.lane !== defaultOpt.lane).map(o => o.targetX)
+            : [];
+          const aheadBranchId = defaultOpt ? defaultOpt.branchId : "main";
+          const aheadBranchKind: BranchKind = defaultOpt ? defaultOpt.kind : "main";
+          const aheadEntryX = defaultOpt ? defaultOpt.targetX : aheadPlan.exitX;
+          const wantedKey = makeAheadPlanKey(
+            state.runSeed,
+            nextNextIdx,
+            aheadBranchId,
+            aheadBranchKind,
+            aheadEntryX,
+            unchosenForkExits,
+            devBiomeOverride
+          );
+          if (precomputedAheadCache?.key !== wantedKey) {
+            precomputedAheadCache = {
+              key: wantedKey,
+              plan: generateChunkPlan({
+                runSeed: state.runSeed,
+                chunkIndex: nextNextIdx,
+                branchId: aheadBranchId,
+                branchKind: aheadBranchKind,
+                entryX: aheadEntryX,
+                unchosenForkExits,
+                biomeOverride: devBiomeOverride,
+              }),
+            };
+          }
         }
       }
 
@@ -2763,7 +2920,7 @@ async function play() {
       }
     }
 
-    const heroBowArmed = isBow(hero.equipped.weapon1) && state.bag.snapshot().arrowCount > 0;
+    const heroBowArmed = isBow(hero.equipped.weapon1) && getTotalArrowCount(state) > 0;
     const heroRange = heroBowArmed
       ? getBowTiming(hero.equipped.weapon1).range
       : hasBasicAttackAoe(hero.equipped.weapon1)
@@ -3561,6 +3718,10 @@ async function play() {
       : "grasslands";
     const activeLanternRad =
       state.lanternLit && state.bag.has("loot-lantern") && hero.hp > 0 ? lanternLightRadius(state) : 0;
+    const heroWingDef = hero.hp > 0 && hero.equipped.wings ? ITEMS[hero.equipped.wings] : undefined;
+    const heroWingFloatStar = heroWingDef && heroWingDef.star >= 2 ? heroWingDef.star : 0;
+    const activeWingGlowRad = heroWingFloatStar >= 3 ? 268 : heroWingFloatStar === 2 ? 196 : 0;
+    const heroWingGlowPalette: "gold" | "arcane" = heroWingDef?.wingStyle === "seraph" ? "gold" : "arcane";
     const weatherState = weather.update({
       dt,
       time,
@@ -3577,7 +3738,7 @@ async function play() {
       nearestFire: nearestFogFire,
       brightFlash: vfx.getBrightestFlash(),
       biome: activeBiomeForWeather,
-      lanternRadius: activeLanternRad,
+      lanternRadius: Math.max(activeLanternRad, activeWingGlowRad),
     });
     const weatherLbl = weather.getButtonLabel();
     if (hud.hudChanged("weatherLbl", weatherLbl)) weatherBtn.textContent = weatherLbl;
@@ -3596,6 +3757,7 @@ async function play() {
       campfireLit: Number.isFinite(litFireDist),
       running: !state.paused && heroRunning && hero.hp > 0,
       sprint: hero.sprinting,
+      floating: heroWingFloatStar >= 2,
       alive: hero.hp > 0,
       rainIntensity: weatherState.rainIntensity,
       stormIntensity: weatherState.stormIntensity,
@@ -3723,12 +3885,26 @@ async function play() {
     hud.updateRunHud();
     hud.tickToast(t0);
     const tFire0 = performance.now();
-    fire.update(time, weatherState, {
-      lit: state.lanternLit && state.bag.has("loot-lantern") && hero.hp > 0,
-      x: hero.x,
-      z: hero.z,
-      radius: lanternLightRadius(state),
-    });
+    fire.update(
+      time,
+      weatherState,
+      {
+        lit: state.lanternLit && state.bag.has("loot-lantern") && hero.hp > 0,
+        x: hero.x,
+        z: hero.z,
+        radius: lanternLightRadius(state),
+      },
+      heroWingFloatStar >= 2
+        ? {
+            active: true,
+            x: hero.x,
+            z: hero.z,
+            radius: activeWingGlowRad,
+            palette: heroWingGlowPalette,
+            strength: heroWingFloatStar >= 3 ? 1.05 : 0.78,
+          }
+        : undefined
+    );
     const tRender0 = performance.now();
     scene.render();
     vfx.flushDisposedParticles();
