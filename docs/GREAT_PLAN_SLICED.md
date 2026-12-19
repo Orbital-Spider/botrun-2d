@@ -55,8 +55,8 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 - [x] **Slice 6** — Seamless `2×`-wide 3-chunk procedural road treadmill, per-Bot Director, Weird Deck, AFK-safe Crossroads (`15s` reveal → `27.5s` music) + `2026-12-12` polish *(archived in [BUILD_LOG.md](BUILD_LOG.md))*
 - [x] **Slice 7** — 3D Floating Weapon Cards (`W1`/`W2` Paper-Doll Arcs, 9-frame Bows + Nocked Arrows, Blade Trails) & `+1..+3` Chaos Gem Equipment Enchanting + `2×` Overall Lantern Radius *(awaiting owner playtest; archived in [BUILD_LOG.md](BUILD_LOG.md))*
 - [x] **Slice 8** — Dual-Atlas Multi-Biome Streamer (Desert, Snow, Undead), Standalone `8`-Dir Default `Skeleton`, `0★–3★` Leather/Metal Armor & Peck-the-Vein Ore Mining *(awaiting owner playtest; archived in [BUILD_LOG.md](BUILD_LOG.md))*
-- [x] **Slice 9** — Seamless In-World Main Menu (Zero-Load-Screen Run Transition) & Auto Save / Load (+ Permadeath Wipe & `2`-Slot Cross-Bot Heirloom Stash) *(awaiting owner playtest; archived in [BUILD_LOG.md](BUILD_LOG.md))*
-- [ ] **Slice 10** — Expanded Camp Workbench (`Gold Shots`, Scrap/Ore Gear Forging), Herb Alchemy & `Back`/`Wings` Equipment Slots
+- [x] **Slice 9** — Seamless In-World Main Menu (Zero-Load-Screen Run Transition) & Auto Save / Load (+ Permadeath Wipe & `2`-Slot Cross-Bot Heirloom Stash) *(archived in [BUILD_LOG.md](BUILD_LOG.md))*
+- [x] **Slice 10** — Material Refining, Biome Forge Camps, Semi-Realistic Camp Workbench (`Gold Shots`, `0★` Gear) & 3D `Back` (Capes/Quivers/Packs) + Multi-Plane `Wings` Slots *(awaiting owner playtest; archived in [BUILD_LOG.md](BUILD_LOG.md); Herbalism/Alchemy `[Deferred]`)*
 - [ ] **Slice 11** — Water Terrain (Rivers, Bridges/Fords & Ponds), Pond Assets, `0★–3★` Fishing Rods & Stardew Valley-Style Fishing (`fishing.ts`)
 - [ ] **Slice 12** — `W2` Offhand Shields & `1H` Elemental Staffs (`Fire`, `Ice`, `Lightning`, `Holy`) + Single-Atlas Expansion
 - [ ] **Slice 13** — Boss Encounters (`#boss-hud`, Auto-Run Lock, `Divine Rescue` Boss Rule) & Confirmed Forest Biomes (`Undead` + Grave Robbing & `Grave Shovel`, `Sakura`, SFW `Blood`)
@@ -69,16 +69,6 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 ---
 
 ## Upcoming Slice Specifications
-
-### [ ] Slice 10 — Expanded Camp Workbench, Herb Alchemy & `Back`/`Wings` Equipment Slots
-*Why here:* Gives Slice 8 mined ores, scraps, and `HERB_BONUS_HOOKS` immediate camp sinks and unlocks `back`/`wings` ahead of Boss trophies ([ITEMS_AND_CREATURES.md](ITEMS_AND_CREATURES.md)).
-- **Files:** `game/experiment/{crafting,actor-sheet,camp,main,spawner,inventory}.ts`, `game/experiment/data/{items,loot}.ts`
-- **Deliverables:**
-  1. **Multi-Tab Workbench & Herb Alchemy (`crafting.ts`):** Add craftable `Gold Shots`, craftable `0★` Cloth/Leather/Metal gear (from scraps, `Spider Silk`, `Bronze`, mined ores), and grass-gathered `HERB_BONUS_HOOKS` camp elixirs (`3`-candidate icons).
-  2. **`Back` & `Wings` Slots (`actor-sheet.ts`, `items.ts`):** Wire `back` (Cloaks, Capes, Quivers, Packs) & `wings` trophies with North/South layer sorting in `ActorSheet.compose()` (+ `EnchantArmorPlugin` `+1..+3`; `3`-candidate gate).
-- **Eval checklist:** Craft `Gold Shots`, `0★` gear, and herb elixirs at camp; equip `Back` cloaks/quivers and `Wings` and verify North/South layering while running.
-
----
 
 ### [ ] Slice 11 — Water Terrain (Rivers & Ponds), Pond Assets, `0★–3★` Fishing Rods & Stardew Valley Fishing
 *Why here:* Lands before Forest Biomes (`Slice 13`) so `ground.ts`/`prefabs.ts` natively generate rivers, bridges/fords, ponds, and biome fish across `Undead`, `Sakura`, and `Blood` Forests ([CAMP_AND_CRAFTING.md](CAMP_AND_CRAFTING.md), [WORLD_AND_PVE.md](WORLD_AND_PVE.md)).
@@ -164,6 +154,7 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 ---
 
 ### Explicitly Deferred (`[Deferred]` — Waiting Until Post-Great-Plan)
+- **Herbalism & Herb Alchemy:** Backburnered from Slice 10 (focus on semi-realistic Material Refining, Gear Forging, and `Back`/`Wings` first).
 - **`5★` Item Star-Combines:** Waiting until post-Great-Plan (`3★` remains the combine cap throughout Slices 8–18).
 - **Online Multiplayer:** Dark Souls-style road invasions and Pokémon-style Bot Battles wait until core gameplay, balance, and the post-Great-Plan sim/render code refactor are done.
 - **Sprite Normal Maps:** Waiting until post-Great-Plan.

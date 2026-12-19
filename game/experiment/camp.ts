@@ -4,7 +4,7 @@ import { createCraftingUI } from "./crafting";
 import { STRINGS, tm } from "./data/strings";
 import { LOOT, isCampKindling } from "./equipment";
 import { TRADER_INTERACT_DIST } from "./spawner";
-import { type RunState, cancelEatingFood, distTo } from "./state";
+import { type RunState, cancelEatingFood, distTo, getEquippedQuiver } from "./state";
 import type { VfxSystem } from "./vfx";
 import {
   FIRE_MAX_BURN_SEC,
@@ -38,7 +38,7 @@ export function createCampSystem(opts: {
   state: RunState;
   vfx: VfxSystem;
   inventory: CampInventoryAdapter;
-  spillOverflowToGround: (itemId: string, count: number) => void;
+  spillOverflowToGround: (itemId: string, count: number, meta?: Record<string, unknown>) => void;
   onBagAndHudChanged: () => void;
   onCheckpoint?: (immediate?: boolean) => void;
   isStashOpen?: () => boolean;
@@ -506,6 +506,37 @@ export function createCampSystem(opts: {
       opts.syncSmartUI();
     },
     toast: (text, sec, icon) => opts.showToast(text, sec, icon),
+    getStationState: () => {
+      const spot = state.activeCampFire ?? nearestCampfireDist().spot;
+      return {
+        campLit: Boolean(spot && spot.burnRemaining > 0),
+        hasForge: Boolean(spot?.hasForge),
+        isDev: state.mode === "dev",
+      };
+    },
+    getQuiverRefillState: () => {
+      const qDef = getEquippedQuiver(state);
+      return {
+        equipped: Boolean(qDef?.quiverCapacity),
+        arrows: state.quiverArrows,
+        capacity: qDef?.quiverCapacity ?? 0,
+        arrowId: state.quiverArrowId,
+      };
+    },
+    onApplyQuiverRefill: addQty => {
+      const qDef = getEquippedQuiver(state);
+      if (!qDef?.quiverCapacity) return 0;
+      const before = state.quiverArrows;
+      state.quiverArrows = Math.min(qDef.quiverCapacity, state.quiverArrows + Math.max(0, Math.floor(addQty)));
+      if (!LOOT[state.quiverArrowId]) state.quiverArrowId = "ammo-arrow-0";
+      return state.quiverArrows - before;
+    },
+    getExtraGrace: () => Math.max(0, Math.floor(state.grace)),
+    spendExtraGrace: amt => {
+      const take = Math.min(Math.max(0, Math.floor(state.grace)), Math.max(0, Math.floor(amt)));
+      state.grace = Math.max(0, state.grace - take);
+      return take;
+    },
   });
 
   function closeNonBusyPopups() {
@@ -913,6 +944,7 @@ export function createCampSystem(opts: {
     handleEscapeKey,
     handleCanvasTapDismiss,
     syncCampBar,
+    refreshCrafting: () => crafting.refresh(),
   };
 }
 

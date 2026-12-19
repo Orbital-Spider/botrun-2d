@@ -121,6 +121,55 @@ function getTintedHumanBase(baseImg: HTMLImageElement, baseUrl: string, skinTone
   return c;
 }
 
+const syncBackPreviewCache = new Map<string, HTMLImageElement>();
+const syncBackCropCache = new Map<string, { sx: number; sy: number; sw: number; sh: number }>();
+
+function getBackOpaqueCrop(url: string, img: HTMLImageElement): { sx: number; sy: number; sw: number; sh: number } {
+  const hit = syncBackCropCache.get(url);
+  if (hit) return hit;
+  const w = img.naturalWidth || 32;
+  const h = img.naturalHeight || 32;
+  let crop = { sx: 0, sy: 0, sw: w, sh: h };
+  try {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const g = c.getContext("2d")!;
+    g.drawImage(img, 0, 0);
+    const data = g.getImageData(0, 0, w, h).data;
+    let mx0 = w, mx1 = -1, my0 = h, my1 = -1;
+    for (let py = 0; py < h; py++) {
+      for (let px = 0; px < w; px++) {
+        if (data[(py * w + px) * 4 + 3] > 20) {
+          if (px < mx0) mx0 = px;
+          if (px > mx1) mx1 = px;
+          if (py < my0) my0 = py;
+          if (py > my1) my1 = py;
+        }
+      }
+    }
+    if (mx1 >= mx0 && my1 >= my0) {
+      crop = { sx: mx0, sy: my0, sw: mx1 - mx0 + 1, sh: my1 - my0 + 1 };
+    }
+  } catch {
+    // Fallback to full image bounds
+  }
+  syncBackCropCache.set(url, crop);
+  return crop;
+}
+
+function getCachedBackPreviewImg(url: string, onLoaded: () => void): HTMLImageElement | null {
+  const hit = syncBackPreviewCache.get(url);
+  if (hit) return hit;
+  void loadImage(url).then(img => {
+    if (img && !syncBackPreviewCache.has(url)) {
+      syncBackPreviewCache.set(url, img);
+      onLoaded();
+    }
+  });
+  return null;
+}
+
 const fallbackWeaponCache = new Map<string, Promise<HTMLImageElement | null>>();
 const syncWeaponImgCache = new Map<string, HTMLImageElement>();
 
@@ -256,6 +305,7 @@ export class ActorSheet {
   readonly texture: DynamicTexture;
   private readonly baseUrl: string;
   private version = 0;
+  private composeRev = 0;
   private lastSig: string | null = null;
   private inFlightSig: string | null = null;
   private inFlightPromise: Promise<void> | null = null;
@@ -279,6 +329,14 @@ export class ActorSheet {
 
   get composedSignature(): string | null {
     return this.lastSig;
+  }
+
+  get composeRevision(): number {
+    return this.composeRev;
+  }
+
+  getCanvas(): HTMLCanvasElement {
+    return (this.texture.getContext() as unknown as CanvasRenderingContext2D).canvas;
   }
 
   onUpdate(fn: () => void) {
@@ -357,6 +415,7 @@ export class ActorSheet {
       this.lastSig = sig;
       this.inFlightSig = null;
       this.inFlightPromise = null;
+      this.composeRev++;
       this.texture.update(true);
       for (const fn of this.listeners) fn();
     } finally {
@@ -378,14 +437,73 @@ export class ActorSheet {
     const src = (this.texture.getContext() as unknown as CanvasRenderingContext2D).canvas;
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, width, height);
-    const srcW = Math.min(CELL, Math.round(width / 2));
-    const srcH = Math.min(CELL, Math.round(height / 2));
+    const scale = width === 184 && height === 148 ? 1 : 2;
+    const srcW = Math.min(CELL, Math.round(width / scale));
+    const srcH = Math.min(CELL, Math.round(height / scale));
     const sx = Math.floor((CELL - srcW) / 2);
     const sy = 2 * CELL + Math.floor((CELL - srcH) / 2);
-    ctx.drawImage(src, sx, sy, srcW, srcH, 0, 0, srcW * 2, srcH * 2);
+    const dstW = srcW * scale;
+    const dstH = srcH * scale;
+    const dstX = Math.round((width - dstW) * 0.5);
+    const dstY = Math.round((height - dstH) * 0.5 + (scale === 1 ? 10 : 0));
+    const notify = () => { for (const fn of this.listeners) fn(); };
+
+    // Slice 10: Draw equipped 3D Wings (wide-spaced behind shoulders) & Back gear (Cape/Quiver/Pack) behind South-Idle hero!
+    if (equipped) {
+      const shoulderCx = dstX + (48 - sx) * scale;
+      const shoulderCy = dstY + (36.5 - (sy - 2 * CELL)) * scale;
+      const collarCy = dstY + (29.5 - (sy - 2 * CELL)) * scale;
+      const wingsId = equipped.wings;
+      if (wingsId && ITEMS[wingsId]?.backTexture) {
+        const wDef = ITEMS[wingsId];
+        const wImg = getCachedBackPreviewImg(wDef.backTexture!, notify);
+        if (wImg) {
+          const spanScale = wDef.star === 0 ? 0.82 : wDef.star === 1 ? 0.94 : wDef.star === 2 ? 1.02 : 1.12;
+          const dw = Math.round((wImg.naturalWidth || 48) * spanScale * (0.725 * scale));
+          const dh = Math.round((wImg.naturalHeight || 48) * spanScale * (0.725 * scale));
+          const gap = 5 * scale;
+          for (const side of [-1, 1] as const) {
+            ctx.save();
+            ctx.translate(Math.round(shoulderCx + side * gap), Math.round(shoulderCy));
+            ctx.scale(side, 1);
+            ctx.drawImage(wImg, 0, Math.round(-dh * 0.48), dw, dh);
+            ctx.restore();
+          }
+        }
+      }
+      const backId = equipped.back;
+      if (backId && ITEMS[backId]?.backTexture) {
+        const bDef = ITEMS[backId];
+        const bImg = getCachedBackPreviewImg(bDef.backTexture!, notify);
+        if (bImg) {
+          ctx.save();
+          if (bDef.backKind === "cape") {
+            const crop = getBackOpaqueCrop(bDef.backTexture!, bImg);
+            const drop = Math.min(49 * scale, Math.round((bDef.capeLengthPx ?? 25) * 0.975 * scale));
+            const cw = Math.round((23 + bDef.star * 2.5) * scale);
+            ctx.drawImage(
+              bImg,
+              crop.sx, crop.sy, crop.sw, crop.sh,
+              Math.round(shoulderCx - cw / 2), Math.round(collarCy), cw, drop
+            );
+          } else if (bDef.backKind === "quiver") {
+            const qs = 22 * scale;
+            ctx.translate(Math.round(shoulderCx + 6 * scale), Math.round(shoulderCy + 3 * scale));
+            ctx.rotate(0.24);
+            ctx.drawImage(bImg, -qs / 2, -qs / 2, qs, qs);
+          } else {
+            const ps = 24 * scale;
+            ctx.drawImage(bImg, Math.round(shoulderCx - ps / 2), Math.round(shoulderCy - 3 * scale), ps, ps);
+          }
+          ctx.restore();
+        }
+      }
+    }
+
+    ctx.drawImage(src, sx, sy, srcW, srcH, dstX, dstY, dstW, dstH);
 
     if (!equipped) return;
-    const drawPreviewWeapon = (id: string | undefined, isOffhand: boolean, enchant: EnchantLevel) => {
+    const drawPreviewWeapon = (id: string | undefined, isOffhand: boolean, _enchant: EnchantLevel) => {
       if (!id) return;
       const item = ITEMS[id];
       if (!item) return;
@@ -400,16 +518,11 @@ export class ActorSheet {
       const is2HMelee = Boolean(item.twoHanded && !isBowItem);
       const anchorX = isBowItem ? 37.0 : is2HMelee ? 47.5 : isOffhand ? 57.5 : 37.0;
       const anchorY = 52.5;
-      const cx = (anchorX - sx) * 2;
-      const cy = (anchorY - (sy - 2 * CELL)) * 2;
-      const size = (isBowItem ? 24 : is2HMelee ? 32 : 23) * 2;
+      const cx = dstX + (anchorX - sx) * scale;
+      const cy = dstY + (anchorY - (sy - 2 * CELL)) * scale;
+      const size = (isBowItem ? 24 : is2HMelee ? 32 : 23) * scale;
       ctx.save();
       ctx.translate(Math.round(cx), Math.round(cy));
-      if (enchant > 0) {
-        ctx.shadowColor =
-          enchant >= 3 ? "rgba(255, 76, 152, 0.92)" : enchant === 2 ? "rgba(196, 102, 255, 0.88)" : "rgba(86, 224, 255, 0.82)";
-        ctx.shadowBlur = enchant >= 3 ? 10 : enchant === 2 ? 7 : 5;
-      }
       if (isBowItem) {
         const gripX = (11 / 32) * size;
         const gripY = (11 / 32) * size;
@@ -418,7 +531,6 @@ export class ActorSheet {
       } else {
         const gripX = ((is2HMelee ? 11 : 7.5) / 32) * size;
         const gripY = ((is2HMelee ? 21 : 24.5) / 32) * size;
-        // 1H single/dual weapons angle outward at 75° from horizontal (105° screen-left W1, 75° screen-right W2)
         const previewAngle = is2HMelee ? 22 : isOffhand ? 75 : 105;
         ctx.rotate(((previewAngle + 45) * Math.PI) / 180);
         ctx.drawImage(img, -gripX, -gripY, size, size);
@@ -432,8 +544,6 @@ export class ActorSheet {
       drawPreviewWeapon(equipped.weapon2, true, enchants?.weapon2 ?? 0);
     }
 
-    // Over-stamp South-Idle hand/glove pixels from `src` so preview weapons sit cleanly behind the hands
-    // while blades and 2H shafts remain in front of the legs and torso.
     if (hasPreviewWeapon) {
       if (!cachedBaseHandMask) {
         void loadImage(BASE_HAND_MASK_URL).then(img => {
@@ -467,14 +577,13 @@ export class ActorSheet {
         hCtx.globalCompositeOperation = "source-in";
         hCtx.drawImage(src, 0, 2 * CELL, CELL, CELL, 0, 0, CELL, CELL);
         hCtx.globalCompositeOperation = "source-over";
-        // Normalize ENCHANT_ALPHA_TAG (252/248/244) back to opaque 255 in the tiny hand region for crisp 2D preview
         const band = hCtx.getImageData(30, 44, 34, 16);
         const bd = band.data;
         for (let i = 3; i < bd.length; i += 4) {
           if (bd[i] >= 128) bd[i] = 255;
         }
         hCtx.putImageData(band, 30, 44);
-        ctx.drawImage(previewHandCanvas, sx, sy - 2 * CELL, srcW, srcH, 0, 0, srcW * 2, srcH * 2);
+        ctx.drawImage(previewHandCanvas, sx, sy - 2 * CELL, srcW, srcH, dstX, dstY, dstW, dstH);
       }
     }
   }

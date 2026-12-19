@@ -214,6 +214,24 @@ export interface ItemDef {
   twoHanded?: boolean;
   /** Whether regular basic attacks cleave nearby enemies in an AoE (true on 2H melee weapons; false on unarmed, 1H & 2H bows). */
   basicAttackAoe?: boolean;
+  /** Slice 10 Back equipment archetype (3D flowy Cape, pre-stocked Magical Quiver, or Traveler Pack). */
+  backKind?: "cape" | "quiver" | "pack";
+  /** World 3D texture for Back or Wings attachment (`./equipment/back/<id>.png`). */
+  backTexture?: string;
+  /** Cape vertical drape length in art pixels (`16..48`, `>=40` physically drags on the ground). */
+  capeLengthPx?: number;
+  /** Magical Quiver arrow reservoir capacity (`200 / 320 / 460 / 650`). */
+  quiverCapacity?: number;
+  /** Magical Quiver probability (`0..1`) to save an arrow on bow shot. */
+  arrowSaveChance?: number;
+  /** Traveler Pack bonus Bag slot capacity (`+25..+85`). */
+  bagCapacityBonus?: number;
+  /** Traveler Pack bonus gathered/chopped/mined resource quantity (`+1..+2`). */
+  gatherBonusQty?: number;
+  /** Mu-style 3D Wings archetype (`seraph` | `abyss` | `astral`). */
+  wingStyle?: "seraph" | "abyss" | "astral";
+  /** Direct flat movement speed bonus (`px/s`) granted by Wings for snappy flight/travel speed. */
+  moveSpeedBonus?: number;
 }
 
 export interface WeaponAbility {
@@ -776,10 +794,278 @@ const WEAPON_ITEMS: Record<string, ItemDef> = {
   ...STARTER_TOOL_ITEMS,
 };
 
+// Slice 10: 3D Back Gear (11 Capes across 3 chains, 4 Magical Quivers, 4 Traveler Packs) & 12 Mu-Style 3D Wings
+const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
+  // Cape Chain 1: Wayfarer -> Crimson Warlord
+  "back-cape-0": {
+    id: "back-cape-0", name: "Rough Burlap Half-Mantel", slot: "back", category: "armor",
+    grade: "cloth", material: "cloth", star: 0, nextId: "back-cape-1",
+    backKind: "cape", capeLengthPx: 25, backTexture: "./equipment/back/back-cape-0.png",
+    icon: "./equipment/icons/back-cape-0.png",
+    stats: { hp: 8, ep: 4, luck: 1 }, price: 14, sellPrice: 5,
+    palette: ["#c9b490", "#967e5b", "#5c4a32"],
+  },
+  "back-cape-1": {
+    id: "back-cape-1", name: "Russet Ranger Cloak", slot: "back", category: "armor",
+    grade: "cloth", material: "cloth", star: 1, nextId: "back-cape-2",
+    backKind: "cape", capeLengthPx: 36, backTexture: "./equipment/back/back-cape-1.png",
+    icon: "./equipment/icons/back-cape-1.png",
+    stats: { hp: 18, ep: 10, power: 1, luck: 1 }, price: 32, sellPrice: 12,
+    palette: ["#b36b44", "#7e462a", "#472515"],
+  },
+  "back-cape-2": {
+    id: "back-cape-2", name: "Crimson-Burgundy Knight Cape", slot: "back", category: "armor",
+    grade: "leather", material: "cloth", star: 2, nextId: "back-cape-3",
+    backKind: "cape", capeLengthPx: 46, backTexture: "./equipment/back/back-cape-2.png",
+    icon: "./equipment/icons/back-cape-2.png",
+    stats: { hp: 36, ep: 18, power: 2, energy: 1, luck: 2 }, price: 68, sellPrice: 28,
+    palette: ["#9e3333", "#691e20", "#3a1012"],
+  },
+  "back-cape-3": {
+    id: "back-cape-3", name: "Imperial Crimson Greatcloak", slot: "back", category: "armor",
+    grade: "metal", material: "cloth", star: 3,
+    backKind: "cape", capeLengthPx: 60, backTexture: "./equipment/back/back-cape-3.png",
+    icon: "./equipment/icons/back-cape-3.png",
+    stats: { hp: 64, ep: 30, power: 4, energy: 2, luck: 3 }, price: 138, sellPrice: 56,
+    palette: ["#b83232", "#c99b44", "#401012"],
+  },
+
+  // Cape Chain 2: Scout -> Ranger-Lord
+  "back-cloak-0": {
+    id: "back-cloak-0", name: "Patched Linen Half-Cape", slot: "back", category: "armor",
+    grade: "cloth", material: "cloth", star: 0, nextId: "back-cloak-1",
+    backKind: "cape", capeLengthPx: 25, backTexture: "./equipment/back/back-cloak-0.png",
+    icon: "./equipment/icons/back-cloak-0.png",
+    stats: { hp: 7, ep: 5, speed: 1 }, price: 14, sellPrice: 5,
+    palette: ["#d0c2a4", "#9c8d6f", "#5e5340"],
+  },
+  "back-cloak-1": {
+    id: "back-cloak-1", name: "Forest-Olive Travel Cloak", slot: "back", category: "armor",
+    grade: "cloth", material: "cloth", star: 1, nextId: "back-cloak-2",
+    backKind: "cape", capeLengthPx: 36, backTexture: "./equipment/back/back-cloak-1.png",
+    icon: "./equipment/icons/back-cloak-1.png",
+    stats: { hp: 16, ep: 12, speed: 1, luck: 1 }, price: 32, sellPrice: 12,
+    palette: ["#6d7d52", "#4b5937", "#2b331f"],
+  },
+  "back-cloak-2": {
+    id: "back-cloak-2", name: "Charcoal & Bronze Banded Cape", slot: "back", category: "armor",
+    grade: "leather", material: "cloth", star: 2, nextId: "back-cloak-3",
+    backKind: "cape", capeLengthPx: 46, backTexture: "./equipment/back/back-cloak-2.png",
+    icon: "./equipment/icons/back-cloak-2.png",
+    stats: { hp: 34, ep: 20, speed: 2, energy: 1, luck: 2 }, price: 68, sellPrice: 28,
+    palette: ["#5a5c60", "#b88a46", "#26282b"],
+  },
+  "back-cloak-3": {
+    id: "back-cloak-3", name: "Emerald Ranger-Lord Greatcloak", slot: "back", category: "armor",
+    grade: "metal", material: "cloth", star: 3,
+    backKind: "cape", capeLengthPx: 60, backTexture: "./equipment/back/back-cloak-3.png",
+    icon: "./equipment/icons/back-cloak-3.png",
+    stats: { hp: 60, ep: 34, speed: 4, energy: 2, luck: 3 }, price: 138, sellPrice: 56,
+    palette: ["#385e4c", "#c29c4c", "#182b23"],
+  },
+
+  // Cape Chain 3: Road -> Obsidian Sovereign (1*..3* drop & Trader line)
+  "back-mantle-1": {
+    id: "back-mantle-1", name: "Charcoal-Slate Road Cloak", slot: "back", category: "armor",
+    grade: "cloth", material: "cloth", star: 1, nextId: "back-mantle-2",
+    backKind: "cape", capeLengthPx: 36, backTexture: "./equipment/back/back-mantle-1.png",
+    icon: "./equipment/icons/back-mantle-1.png",
+    stats: { hp: 18, ep: 12, energy: 1, luck: 1 }, price: 34, sellPrice: 13,
+    palette: ["#646a72", "#424850", "#22262b"],
+  },
+  "back-mantle-2": {
+    id: "back-mantle-2", name: "Midnight-Navy War-Cape", slot: "back", category: "armor",
+    grade: "leather", material: "cloth", star: 2, nextId: "back-mantle-3",
+    backKind: "cape", capeLengthPx: 46, backTexture: "./equipment/back/back-mantle-2.png",
+    icon: "./equipment/icons/back-mantle-2.png",
+    stats: { hp: 38, ep: 22, power: 1, energy: 2, luck: 2 }, price: 72, sellPrice: 30,
+    palette: ["#394b6b", "#22304a", "#111826"],
+  },
+  "back-mantle-3": {
+    id: "back-mantle-3", name: "Obsidian Sovereign Greatcloak", slot: "back", category: "armor",
+    grade: "metal", material: "cloth", star: 3,
+    backKind: "cape", capeLengthPx: 60, backTexture: "./equipment/back/back-mantle-3.png",
+    icon: "./equipment/icons/back-mantle-3.png",
+    stats: { hp: 66, ep: 36, power: 3, energy: 3, luck: 3 }, price: 146, sellPrice: 60,
+    palette: ["#323038", "#d6ad4e", "#141318"],
+  },
+
+  // Magical Quivers (0*..3*: pre-stocked 200..650 arrows + 15%..35% Arrow Saver)
+  "back-quiver-0": {
+    id: "back-quiver-0", name: "Rawhide Bundle Quiver", slot: "back", category: "armor",
+    grade: "leather", material: "leather", star: 0, nextId: "back-quiver-1",
+    backKind: "quiver", quiverCapacity: 200, arrowSaveChance: 0.15,
+    backTexture: "./equipment/back/back-quiver-0.png", icon: "./equipment/icons/back-quiver-0.png",
+    stats: { hp: 8, speed: 1, luck: 1 }, price: 24, sellPrice: 9,
+    palette: ["#b07c4b", "#7a512d", "#452c16"],
+  },
+  "back-quiver-1": {
+    id: "back-quiver-1", name: "Ranger Buckled Quiver", slot: "back", category: "armor",
+    grade: "leather", material: "leather", star: 1, nextId: "back-quiver-2",
+    backKind: "quiver", quiverCapacity: 320, arrowSaveChance: 0.22,
+    backTexture: "./equipment/back/back-quiver-1.png", icon: "./equipment/icons/back-quiver-1.png",
+    stats: { hp: 18, ep: 6, speed: 2, luck: 1 }, price: 48, sellPrice: 19,
+    palette: ["#9c683b", "#6e4422", "#3b2210"],
+  },
+  "back-quiver-2": {
+    id: "back-quiver-2", name: "Iron-Banded Huntsman Quiver", slot: "back", category: "armor",
+    grade: "leather", material: "leather", star: 2, nextId: "back-quiver-3",
+    backKind: "quiver", quiverCapacity: 460, arrowSaveChance: 0.28,
+    backTexture: "./equipment/back/back-quiver-2.png", icon: "./equipment/icons/back-quiver-2.png",
+    stats: { hp: 32, ep: 12, power: 1, speed: 3, luck: 2 }, price: 88, sellPrice: 36,
+    palette: ["#754e30", "#6c747e", "#2b1b10"],
+  },
+  "back-quiver-3": {
+    id: "back-quiver-3", name: "Masterwork Aether Quiver", slot: "back", category: "armor",
+    grade: "metal", material: "leather", star: 3,
+    backKind: "quiver", quiverCapacity: 650, arrowSaveChance: 0.35,
+    backTexture: "./equipment/back/back-quiver-3.png", icon: "./equipment/icons/back-quiver-3.png",
+    stats: { hp: 54, ep: 22, power: 2, speed: 5, luck: 3 }, price: 158, sellPrice: 64,
+    palette: ["#5a3b26", "#d4a648", "#24170f"],
+  },
+
+  // Traveler Packs (0*..3*: +Bag Capacity & +1..+2 Gather/Chop/Mine yield)
+  "back-pack-0": {
+    id: "back-pack-0", name: "Knotted Canvas Bindle-Sack", slot: "back", category: "armor",
+    grade: "cloth", material: "cloth", star: 0, nextId: "back-pack-1",
+    backKind: "pack", bagCapacityBonus: 25, gatherBonusQty: 1,
+    backTexture: "./equipment/back/back-pack-0.png", icon: "./equipment/icons/back-pack-0.png",
+    stats: { hp: 10, ep: 4, energy: 1 }, price: 18, sellPrice: 7,
+    palette: ["#ccb896", "#948060", "#594b36"],
+  },
+  "back-pack-1": {
+    id: "back-pack-1", name: "Drawstring Cowhide Pack", slot: "back", category: "armor",
+    grade: "leather", material: "leather", star: 1, nextId: "back-pack-2",
+    backKind: "pack", bagCapacityBonus: 40, gatherBonusQty: 1,
+    backTexture: "./equipment/back/back-pack-1.png", icon: "./equipment/icons/back-pack-1.png",
+    stats: { hp: 22, ep: 10, energy: 2, luck: 1 }, price: 42, sellPrice: 16,
+    palette: ["#ab7546", "#784d2a", "#422814"],
+  },
+  "back-pack-2": {
+    id: "back-pack-2", name: "Timber-Frame Prospector Pack", slot: "back", category: "armor",
+    grade: "leather", material: "leather", star: 2, nextId: "back-pack-3",
+    backKind: "pack", bagCapacityBonus: 60, gatherBonusQty: 1,
+    backTexture: "./equipment/back/back-pack-2.png", icon: "./equipment/icons/back-pack-2.png",
+    stats: { hp: 40, ep: 18, energy: 3, luck: 2 }, price: 82, sellPrice: 34,
+    palette: ["#8f6239", "#614023", "#332010"],
+  },
+  "back-pack-3": {
+    id: "back-pack-3", name: "Oiled-Hide Quartermaster Pack", slot: "back", category: "armor",
+    grade: "metal", material: "leather", star: 3,
+    backKind: "pack", bagCapacityBonus: 85, gatherBonusQty: 2,
+    backTexture: "./equipment/back/back-pack-3.png", icon: "./equipment/icons/back-pack-3.png",
+    stats: { hp: 66, ep: 28, power: 1, energy: 4, luck: 3 }, price: 148, sellPrice: 60,
+    palette: ["#6b4528", "#9e8e78", "#2b1a0e"],
+  },
+
+  // 3D Wings — Seraph Chain (0*..3*: High SPD + Move Speed + EP/ENR; 2*–3* Float & Warm Gold Wing Glow)
+  "wings-seraph-0": {
+    id: "wings-seraph-0", name: "Raven Fledgling Wings", slot: "wings", category: "armor",
+    grade: "cloth", material: "cloth", star: 0, nextId: "wings-seraph-1",
+    wingStyle: "seraph", moveSpeedBonus: 8, backTexture: "./equipment/back/wings-seraph-0.png",
+    icon: "./equipment/icons/wings-seraph-0.png",
+    stats: { hp: 10, ep: 8, energy: 1, speed: 4 }, price: 48, sellPrice: 18,
+    palette: ["#4a4d54", "#2a2c32", "#141518"],
+  },
+  "wings-seraph-1": {
+    id: "wings-seraph-1", name: "Ivory Swan-Angel Wings", slot: "wings", category: "armor",
+    grade: "leather", material: "cloth", star: 1, nextId: "wings-seraph-2",
+    wingStyle: "seraph", moveSpeedBonus: 15, backTexture: "./equipment/back/wings-seraph-1.png",
+    icon: "./equipment/icons/wings-seraph-1.png",
+    stats: { hp: 24, ep: 18, energy: 2, speed: 8, luck: 1 }, price: 98, sellPrice: 38,
+    palette: ["#f2ece0", "#cfc5b4", "#877c6b"],
+  },
+  "wings-seraph-2": {
+    id: "wings-seraph-2", name: "Valkyrie Bronze Pinions", slot: "wings", category: "armor",
+    grade: "metal", material: "metal", star: 2, nextId: "wings-seraph-3",
+    wingStyle: "seraph", moveSpeedBonus: 24, backTexture: "./equipment/back/wings-seraph-2.png",
+    icon: "./equipment/icons/wings-seraph-2.png",
+    stats: { hp: 46, ep: 32, power: 2, energy: 3, speed: 13 }, price: 185, sellPrice: 74,
+    palette: ["#f0e4c8", "#c89b44", "#6e5120"],
+  },
+  "wings-seraph-3": {
+    id: "wings-seraph-3", name: "Radiant Seraphim Greatwings", slot: "wings", category: "armor",
+    grade: "metal", material: "metal", star: 3,
+    wingStyle: "seraph", moveSpeedBonus: 34, backTexture: "./equipment/back/wings-seraph-3.png",
+    icon: "./equipment/icons/wings-seraph-3.png",
+    stats: { hp: 78, ep: 52, power: 3, energy: 5, speed: 20, luck: 2 }, price: 320, sellPrice: 128,
+    palette: ["#fff6dc", "#e6b84c", "#8c641c"],
+  },
+
+  // 3D Wings — Abyss Chain (0*..3*: High SPD + Move Speed + PWR/LCK; 2*–3* Float & Arcane Glow)
+  "wings-abyss-0": {
+    id: "wings-abyss-0", name: "Amber Fae Gossamer Wings", slot: "wings", category: "armor",
+    grade: "cloth", material: "cloth", star: 0, nextId: "wings-abyss-1",
+    wingStyle: "abyss", moveSpeedBonus: 8, backTexture: "./equipment/back/wings-abyss-0.png",
+    icon: "./equipment/icons/wings-abyss-0.png",
+    stats: { hp: 10, ep: 6, power: 1, speed: 4, luck: 1 }, price: 48, sellPrice: 18,
+    palette: ["#ebb95e", "#b87c2a", "#633f12"],
+  },
+  "wings-abyss-1": {
+    id: "wings-abyss-1", name: "Gargoyle Bat-Membrane Wings", slot: "wings", category: "armor",
+    grade: "leather", material: "leather", star: 1, nextId: "wings-abyss-2",
+    wingStyle: "abyss", moveSpeedBonus: 15, backTexture: "./equipment/back/wings-abyss-1.png",
+    icon: "./equipment/icons/wings-abyss-1.png",
+    stats: { hp: 26, ep: 12, power: 2, speed: 8, luck: 1 }, price: 98, sellPrice: 38,
+    palette: ["#8c3a32", "#54221e", "#261010"],
+  },
+  "wings-abyss-2": {
+    id: "wings-abyss-2", name: "Crypt Bone & Shadow Wings", slot: "wings", category: "armor",
+    grade: "metal", material: "leather", star: 2, nextId: "wings-abyss-3",
+    wingStyle: "abyss", moveSpeedBonus: 24, backTexture: "./equipment/back/wings-abyss-2.png",
+    icon: "./equipment/icons/wings-abyss-2.png",
+    stats: { hp: 50, ep: 22, power: 4, speed: 13, luck: 2 }, price: 185, sellPrice: 74,
+    palette: ["#d8cfb8", "#584463", "#231a29"],
+  },
+  "wings-abyss-3": {
+    id: "wings-abyss-3", name: "Obsidian Abyssal Dragon Wings", slot: "wings", category: "armor",
+    grade: "metal", material: "metal", star: 3,
+    wingStyle: "abyss", moveSpeedBonus: 34, backTexture: "./equipment/back/wings-abyss-3.png",
+    icon: "./equipment/icons/wings-abyss-3.png",
+    stats: { hp: 84, ep: 36, power: 6, speed: 20, luck: 3 }, price: 320, sellPrice: 128,
+    palette: ["#4a364c", "#c83848", "#17111a"],
+  },
+
+  // 3D Wings — Astral Chain (0*..3*: Highest SPD + Move Speed + LCK/EP; 2*–3* Float & Arcane Glow)
+  "wings-astral-0": {
+    id: "wings-astral-0", name: "Tawny Hawk Fledgling Wings", slot: "wings", category: "armor",
+    grade: "cloth", material: "cloth", star: 0, nextId: "wings-astral-1",
+    wingStyle: "astral", moveSpeedBonus: 9, backTexture: "./equipment/back/wings-astral-0.png",
+    icon: "./equipment/icons/wings-astral-0.png",
+    stats: { hp: 8, ep: 6, speed: 5, luck: 1 }, price: 48, sellPrice: 18,
+    palette: ["#c29868", "#8a633b", "#4a321b"],
+  },
+  "wings-astral-1": {
+    id: "wings-astral-1", name: "Storm-Silver Falcon Wings", slot: "wings", category: "armor",
+    grade: "leather", material: "cloth", star: 1, nextId: "wings-astral-2",
+    wingStyle: "astral", moveSpeedBonus: 16, backTexture: "./equipment/back/wings-astral-1.png",
+    icon: "./equipment/icons/wings-astral-1.png",
+    stats: { hp: 20, ep: 14, speed: 9, luck: 2 }, price: 98, sellPrice: 38,
+    palette: ["#b8c2cc", "#768290", "#3b434d"],
+  },
+  "wings-astral-2": {
+    id: "wings-astral-2", name: "Ember-Tipped Phoenix Wings", slot: "wings", category: "armor",
+    grade: "metal", material: "cloth", star: 2, nextId: "wings-astral-3",
+    wingStyle: "astral", moveSpeedBonus: 26, backTexture: "./equipment/back/wings-astral-2.png",
+    icon: "./equipment/icons/wings-astral-2.png",
+    stats: { hp: 42, ep: 26, power: 2, speed: 15, luck: 3 }, price: 185, sellPrice: 74,
+    palette: ["#e88538", "#b83622", "#541610"],
+  },
+  "wings-astral-3": {
+    id: "wings-astral-3", name: "Astral Sovereign Greatwings", slot: "wings", category: "armor",
+    grade: "metal", material: "metal", star: 3,
+    wingStyle: "astral", moveSpeedBonus: 36, backTexture: "./equipment/back/wings-astral-3.png",
+    icon: "./equipment/icons/wings-astral-3.png",
+    stats: { hp: 72, ep: 44, power: 2, speed: 22, energy: 2, luck: 4 }, price: 320, sellPrice: 128,
+    palette: ["#5a68a6", "#e6ba54", "#1d2342"],
+  },
+};
+
 export const ITEMS: Record<string, ItemDef> = {
   ...buildArmorItems("cloth", CLOTH_SPECS, CLOTH_PRICES, CLOTH_SELL, CLOTH_PALETTES),
   ...buildArmorItems("leather", LEATHER_SPECS, LEATHER_PRICES, LEATHER_SELL, LEATHER_PALETTES),
   ...buildArmorItems("metal", METAL_SPECS, METAL_PRICES, METAL_SELL, METAL_PALETTES),
+  ...BACK_AND_WING_ITEMS,
   ...WEAPON_ITEMS,
 };
 
@@ -1067,6 +1353,10 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
     }
     if (Math.random() < 0.3) items.push("loot-feather", "loot-feather", "loot-feather");
     if (Math.random() < 0.26) items.push(Math.random() < 0.55 ? "loot-bronze" : "loot-iron-ore");
+    if (Math.random() < 0.22) items.push("loot-aether-quartz");
+    if (Math.random() < 0.12 * luckMult) {
+      items.push(pick(["back-cape-1", "back-cloak-1", "back-mantle-1", "back-quiver-1", "back-pack-1"]));
+    }
     if (Math.random() < 0.2) items.push(...Array<string>(5).fill("ammo-arrow-1"));
     const art = pickDiscoverableArtifact(ctx);
     if (art && Math.random() < 0.04 * luckMult) items.push(art);
@@ -1083,6 +1373,13 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
   else { items = [Math.random() < 0.55 ? metalId(3) : leatherId(3), Math.random() < 0.5 ? weaponId(2) : (Math.random() < 0.5 ? metalId(2) : leatherId(2))]; gold = 10; }
   if (Math.random() < 0.6) items.push("loot-firewood", "loot-firewood");
   if (Math.random() < 0.52) items.push(Math.random() < 0.5 ? "loot-gold-ore" : "loot-bronze");
+  if (Math.random() < 0.42) items.push("loot-aether-quartz");
+  if (Math.random() < 0.22 * luckMult) {
+    items.push(pick(["back-cape-2", "back-cloak-2", "back-mantle-2", "back-quiver-2", "back-pack-2", "back-cape-3", "back-mantle-3"]));
+  }
+  if (Math.random() < 0.14 * luckMult) {
+    items.push(pick(["wings-seraph-1", "wings-abyss-1", "wings-astral-1", "wings-seraph-2", "wings-abyss-2", "wings-astral-2"]));
+  }
   const art = pickDiscoverableArtifact(ctx);
   if (art && Math.random() < 0.28 * luckMult) items.push(art);
   if (Math.random() < 0.22 * luckMult) items.push("loot-grace-feather");
@@ -1167,7 +1464,7 @@ export function rollShopStock(tab: ShopCategory, count = 6, ctx?: DiscoveryCtx):
     const pool = [
       "loot-firewood", "loot-firewood", "loot-dry-grass", "loot-lard", "loot-lard", "loot-gold-shot", "loot-gold-shot",
       "loot-cow-milk", "loot-pork-cooked-2", "loot-wolf-cooked-2", "loot-slime-gel", "loot-feather",
-      "loot-iron-ore", "loot-bronze", "ammo-arrow-0", "chest-wooden", "chest-wooden", "chest-iron", "chest-red", "chest-prismatic",
+      "loot-raw-hide", "loot-coal", "loot-iron-ore", "loot-bronze", "ammo-arrow-0", "chest-wooden", "chest-wooden", "chest-iron", "chest-red", "chest-prismatic",
     ];
     const items = Array.from({ length: count }, () => pick(pool));
     const luckMult = Math.max(1, ctx?.luckMult ?? 1);
@@ -1223,6 +1520,9 @@ export function rollShopStock(tab: ShopCategory, count = 6, ctx?: DiscoveryCtx):
   for (const item of Object.values(ITEMS)) {
     if (item.category !== tab) continue;
     if (tab === "weapon" && item.noStar) continue;
+    // Wings & long/grand 2★–3★ Capes are earned from Bosses, Rare Monsters, Events, or arcane Crafting — never ordinary Trader stock.
+    if (item.slot === "wings") continue;
+    if (item.backKind === "cape" && item.star >= 2) continue;
     byStar[item.star].push(item);
   }
   const activeStars = ([0, 1, 2, 3] as const).filter(s => byStar[s].length > 0);
@@ -1245,11 +1545,12 @@ export function rollShopStock(tab: ShopCategory, count = 6, ctx?: DiscoveryCtx):
         leather: 0.68 + 0.15 * luckShift,
         metal: 0.36 + 0.22 * luckShift,
       };
+      const slotWeight = (it: ItemDef) => (it.slot === "wings" ? 0.14 : it.slot === "back" ? 0.42 : 1.0);
       let totalG = 0;
-      for (const it of bucket) totalG += gw[it.grade];
+      for (const it of bucket) totalG += gw[it.grade] * slotWeight(it);
       let gr = Math.random() * totalG;
       for (const it of bucket) {
-        gr -= gw[it.grade];
+        gr -= gw[it.grade] * slotWeight(it);
         if (gr <= 0) return it.id;
       }
     }
@@ -1565,6 +1866,16 @@ export function drawPrototypeIcon(ctx: CanvasRenderingContext2D, item: ItemDef) 
       ctx.fillRect(8, 17, 5, 3);
       ctx.fillRect(19, 17, 5, 3);
     }
+    return;
+  }
+
+  if (item.slot === "back" || item.slot === "wings") {
+    ctx.fillStyle = dark;
+    ctx.fillRect(6, 4, 20, 24);
+    ctx.fillStyle = mid;
+    ctx.fillRect(8, 6, 16, 20);
+    ctx.fillStyle = light;
+    ctx.fillRect(10, 8, 12, 5);
     return;
   }
 

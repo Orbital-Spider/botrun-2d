@@ -66,6 +66,9 @@ import {
   rollNpcEquipment,
   sumEquipmentStats,
 } from "./equipment";
+import { createBackCardSystem } from "./back-cards";
+import { createEnchantTrailSystem } from "./enchant-trails";
+import type { HeroPreviewRenderer } from "./hero-preview";
 import { createWeaponCardSystem } from "./weapon-cards";
 import { road } from "./ground";
 import additions from "./library.json";
@@ -937,8 +940,11 @@ export function createActorFactory(
     128,
     true
   );
-  const weaponCards = createWeaponCardSystem();
+  const enchantTrails = createEnchantTrailSystem();
+  const weaponCards = createWeaponCardSystem(enchantTrails);
   void weaponCards.preload();
+  const backCards = createBackCardSystem(enchantTrails);
+  void backCards.preload();
 
   // 1-draw-call HpBarBatch (4x4 solid white DynamicTexture + per-quad RGB ColorKind; damaged/leader/target/hero only).
   const hpWhiteTex = new DynamicTexture(
@@ -1355,7 +1361,15 @@ export function createActorFactory(
     if (a.hp <= 0 && baseSpecies(a.kind) === "chicken") return;
 
     const step = a.action === "move" ? Math.floor(a.animPhase) : Math.floor((t - a.start) * clip.fps);
-    const column = clip.column + (a.hp > 0 ? step % clip.count : Math.min(step, clip.count - 1));
+    const wingDefDraw = a.kind === "human" && a.hp > 0 && a.equipped.wings ? ITEMS[a.equipped.wings] : undefined;
+    const isWingFloatingDraw = Boolean(wingDefDraw && wingDefDraw.star >= 2);
+    const fastFlight = isWingFloatingDraw && Boolean(a.sprinting || (a.actorStats && a.actorStats.moveSpeed >= 122));
+    const column =
+      a.action === "move" && isWingFloatingDraw
+        ? fastFlight
+          ? 1
+          : 3
+        : clip.column + (a.hp > 0 ? step % clip.count : Math.min(step, clip.count - 1));
     const row = DIR_ROW_MAP[a.dir];
     const safeRow = row !== undefined ? row : 2;
     a.cell = safeRow * a.spec.cols + column;
@@ -1385,9 +1399,15 @@ export function createActorFactory(
 
   let hordeModeLatched = false;
   let hordeModeHoldUntil = 0;
+  let heroPreview: HeroPreviewRenderer | null = null;
+
+  function setHeroPreview(preview: HeroPreviewRenderer | null): void {
+    heroPreview = preview;
+  }
 
   function commitActorFrame(state: RunState): void {
     const n = bufCount;
+    let capturedHeroPreview = false;
 
     heroPair.vis.begin();
     heroPair.shad.begin();
@@ -1406,6 +1426,9 @@ export function createActorFactory(
     hpBarBatch.begin();
     nameTagBatch.begin();
     weaponCards.begin(state.time);
+    backCards.begin(state.time);
+    const invOpenNow = document.querySelector("main.inv-open") !== null;
+    enchantTrails.updateAndBegin(state.time, invOpenNow);
 
     const hero = state.hero;
     const heroX = hero.x;
@@ -1518,8 +1541,15 @@ export function createActorFactory(
         : baseVScale;
       const halfW = spec.cardSize * 0.5 * vScale;
       const halfH = halfW * Math.SQRT2;
+      const wingDefRender = a.kind === "human" && a.hp > 0 && a.equipped.wings ? ITEMS[a.equipped.wings] : undefined;
+      const floatWingStar = wingDefRender && wingDefRender.star >= 2 ? wingDefRender.star : 0;
+      const hoverLift =
+        floatWingStar >= 2
+          ? ((floatWingStar >= 3 ? 9.5 : 6.4) + Math.sin(t * 2.7 + a.uid * 1.3) * 1.65) * vScale
+          : 0;
       const extraLift =
-        (a.action === "death" ? (spec.deathLiftY ?? 0) : a.action === "attack2" ? (spec.atk2LiftY ?? 0) : 0) * vScale;
+        (a.action === "death" ? (spec.deathLiftY ?? 0) : a.action === "attack2" ? (spec.atk2LiftY ?? 0) : 0) * vScale +
+        hoverLift;
       const centerY = y + spec.footY * vScale + extraLift;
       let x0 = x - halfW;
       let x1 = x + halfW;
@@ -1550,9 +1580,12 @@ export function createActorFactory(
       const vTop = (8 - safeRow) * 0.125;
 
       fireTint(scratchTint, x, z);
-      let r = scratchTint.r;
-      let g = scratchTint.g;
-      let b = scratchTint.b;
+      const envR = scratchTint.r;
+      const envG = scratchTint.g;
+      const envB = scratchTint.b;
+      let r = envR;
+      let g = envG;
+      let b = envB;
       if (a.hp > 0 && a.kind === "lantern_shroom") {
         // Bioluminescent Lantern Shroom softly self-illuminates with warm golden light at night.
         r = Math.max(r, 1.05);
@@ -1644,6 +1677,29 @@ export function createActorFactory(
 
       pair.vis.pushUpright(x0, x1, y0, y1, zTie, u0, u1, vBot, vTop, r, g, b);
 
+      const captureHeroNow = a === hero && heroPreview !== null && heroPreview.isActive();
+      if (captureHeroNow && heroPreview) {
+        capturedHeroPreview = true;
+        heroPreview.beginCapture({
+          anchorX: wepX,
+          anchorY: wepY,
+          anchorZ: zTie,
+          vScale,
+          safeRow,
+          col,
+          bodyX0: x0,
+          bodyX1: x1,
+          bodyY0: y0,
+          bodyY1: y1,
+          envR,
+          envG,
+          envB,
+          heroR: rawWepR,
+          heroG: rawWepG,
+          heroB: rawWepB,
+        });
+      }
+
       if (a.kind === "human" && a.hp > 0 && (a.equipped.weapon1 || a.equipped.weapon2)) {
         weaponCards.pushActorWeapons({
           actor: a,
@@ -1661,7 +1717,57 @@ export function createActorFactory(
           b: rawWepB,
           castSunShadow: bufSunShadow[i] === 1,
           state,
+          previewSink: captureHeroNow && heroPreview ? heroPreview.weaponSink : undefined,
         });
+      }
+      if (a.kind === "human" && a.hp > 0 && (a.equipped.back || a.equipped.wings)) {
+        backCards.pushActorBackGear({
+          actor: a,
+          isHero: a === hero,
+          safeRow,
+          col,
+          t,
+          x: wepX,
+          y: wepY,
+          zTie,
+          vScale,
+          extraLift,
+          r: rawWepR,
+          g: rawWepG,
+          b: rawWepB,
+          castSunShadow: bufSunShadow[i] === 1,
+          state,
+          previewSink: captureHeroNow && heroPreview ? heroPreview.backSink : undefined,
+        });
+      }
+      if (
+        a.kind === "human" &&
+        a.hp > 0 &&
+        a.equippedEnchants &&
+        (a === hero || Boolean(a.isBoss) || a === leader1 || a === leader2)
+      ) {
+        const ae = a.equippedEnchants;
+        const hasBackOrWingTrail = (ae.wings ?? 0) >= 1 || (ae.back ?? 0) >= 1;
+        const armorMult = (a === hero ? 1.0 : 0.5) * (hasBackOrWingTrail ? 0.42 : 1.0);
+        const baseZ = zTie - 1.4;
+        if (ae.head && ae.head >= 1) {
+          enchantTrails.emitSource(a.uid * 16 + 7, wepX, wepY + 55 * Math.SQRT2 * vScale + extraLift, baseZ, ae.head, 4.0 * vScale, 0.55 * armorMult);
+        }
+        if (ae.shoulders && ae.shoulders >= 1) {
+          enchantTrails.emitSource(a.uid * 16 + 8, wepX, wepY + 45 * Math.SQRT2 * vScale + extraLift, baseZ, ae.shoulders, 6.5 * vScale, 0.55 * armorMult);
+        }
+        if (ae.chest && ae.chest >= 1) {
+          enchantTrails.emitSource(a.uid * 16 + 9, wepX, wepY + 35 * Math.SQRT2 * vScale + extraLift, baseZ, ae.chest, 6.0 * vScale, 0.65 * armorMult);
+        }
+        if (ae.gloves && ae.gloves >= 1) {
+          enchantTrails.emitSource(a.uid * 16 + 10, wepX, wepY + 29 * Math.SQRT2 * vScale + extraLift, baseZ, ae.gloves, 7.5 * vScale, 0.50 * armorMult);
+        }
+        if (ae.pants && ae.pants >= 1) {
+          enchantTrails.emitSource(a.uid * 16 + 11, wepX, wepY + 19 * Math.SQRT2 * vScale + extraLift, baseZ, ae.pants, 5.5 * vScale, 0.55 * armorMult);
+        }
+        if (ae.boots && ae.boots >= 1) {
+          enchantTrails.emitSource(a.uid * 16 + 12, wepX, wepY + 6 * Math.SQRT2 * vScale + extraLift, baseZ, ae.boots, 5.5 * vScale, 0.60 * armorMult);
+        }
       }
 
       if (bufSunShadow[i] === 1) {
@@ -1815,6 +1921,17 @@ export function createActorFactory(
     hpBarBatch.commit();
     nameTagBatch.commit();
     weaponCards.commit();
+    backCards.commit();
+    enchantTrails.commit();
+    if (capturedHeroPreview && heroPreview) {
+      heroPreview.render(
+        state.paused ? performance.now() * 0.001 : worldFogState.time,
+        backCards.getAtlasSource(),
+        weaponCards.getAtlasSource(),
+        hero.equipped,
+        hero.equippedEnchants ?? {}
+      );
+    }
 
     hordeStats.visibleMobs = visibleMobs;
     hordeStats.visibleHumans = visibleHumans;
@@ -1848,6 +1965,7 @@ export function createActorFactory(
     syncEnemyBucket,
     disableOffscreenEnemy,
     getHpBarMat,
+    setHeroPreview,
     makeActor,
     disposeActor,
     pose,
@@ -1857,8 +1975,12 @@ export function createActorFactory(
     commitActorFrame,
     getHordeStats,
     setMinWorldZ,
-    preloadWeaponCards: weaponCards.preload,
-    rebaseWeaponCardsZ: weaponCards.rebaseZ,
+    preloadWeaponCards: () => Promise.all([weaponCards.preload(), backCards.preload()]).then(() => {}),
+    rebaseWeaponCardsZ: (shiftZ: number) => {
+      weaponCards.rebaseZ(shiftZ);
+      backCards.rebaseZ(shiftZ);
+      enchantTrails.rebaseZ(shiftZ);
+    },
   };
 }
 
@@ -3877,6 +3999,46 @@ export function createSpawnerSystem(
         );
         const bossGemQty = rollBossChaosGemCount(bossToughness01, effRareMult);
         for (let k = 0; k < bossGemQty; k++) parcelItems.push("loot-chaos-gem");
+        // Boss Trophy Drops (~48% base * rareMult): Wings (lower-lvl bosses favor 0★–1★; high-lvl bosses favor 2★–3★) & Long/Grand Capes!
+        const bossTrophyChance = Math.min(0.75, 0.48 * effRareMult);
+        if (Math.random() < bossTrophyChance) {
+          const dropWings = Math.random() < 0.58;
+          const rTier = Math.random();
+          if (dropWings) {
+            const wStar: 0 | 1 | 2 | 3 =
+              bossToughness01 < 0.35
+                ? (rTier < 0.60 ? 0 : rTier < 0.92 ? 1 : 2)
+                : bossToughness01 < 0.70
+                  ? (rTier < 0.15 ? 0 : rTier < 0.60 ? 1 : rTier < 0.93 ? 2 : 3)
+                  : (rTier < 0.12 ? 1 : rTier < 0.65 ? 2 : 3);
+            const sp = baseSpecies(b.kind);
+            const theme: "seraph" | "abyss" | "astral" =
+              sp === "skeleton" || sp === "spider" || sp === "boar"
+                ? "abyss"
+                : sp === "shroom" || sp === "slime" || sp === "wolf"
+                  ? "astral"
+                  : Math.random() < 0.65
+                    ? "seraph"
+                    : "abyss";
+            parcelItems.push(`wings-${theme}-${wStar}`);
+          } else {
+            const capePool =
+              bossToughness01 < 0.35
+                ? (rTier < 0.55
+                    ? ["back-cape-1", "back-cloak-1", "back-mantle-1"]
+                    : ["back-cape-2", "back-cloak-2", "back-mantle-2", "back-quiver-1", "back-pack-1"])
+                : bossToughness01 < 0.70
+                  ? (rTier < 0.20
+                      ? ["back-cape-1", "back-cloak-1", "back-mantle-1"]
+                      : rTier < 0.80
+                        ? ["back-cape-2", "back-cloak-2", "back-mantle-2", "back-quiver-2", "back-pack-2"]
+                        : ["back-cape-3", "back-cloak-3", "back-mantle-3"])
+                  : (rTier < 0.35
+                      ? ["back-cape-2", "back-cloak-2", "back-mantle-2", "back-quiver-2", "back-pack-2"]
+                      : ["back-cape-3", "back-cloak-3", "back-mantle-3", "back-quiver-3", "back-pack-3"]);
+            parcelItems.push(capePool[Math.floor(Math.random() * capePool.length)]);
+          }
+        }
         if (b.kind === "human" && (containerId === "chest-wooden" || containerId === "chest-iron")) {
           containerId = "chest-red";
         } else if (b.kind !== "human" && (CHESTS[containerId]?.star ?? 0) < 3) {
@@ -3908,6 +4070,37 @@ export function createSpawnerSystem(
           parcelItems.push("loot-chaos-gem");
           if (b.kind !== "human" && containerId === "pack-0") {
             containerId = "pack-1";
+          }
+        }
+        // Theme-matched Wing drops from Rare Monsters (Golden Treasure Mobs, 2★–3★ Mutated Beasts, Elite Leaders)
+        const mutStar = b.mutation?.star ?? 0;
+        const rareWingChance = isTreasure
+          ? Math.min(0.48, 0.26 * effRareMult)
+          : mutStar >= 3
+            ? Math.min(0.30, 0.14 * effRareMult)
+            : mutStar >= 2 || b.isLeader
+              ? Math.min(0.16, 0.06 * effRareMult)
+              : 0;
+        if (rareWingChance > 0 && Math.random() < rareWingChance) {
+          const sp = baseSpecies(b.kind);
+          const theme: "seraph" | "abyss" | "astral" =
+            sp === "skeleton" || sp === "spider" || sp === "boar" || b.mutation?.kind === "rabid"
+              ? "abyss"
+              : sp === "shroom" || sp === "slime" || sp === "wolf"
+                ? "astral"
+                : "seraph";
+          const rw = Math.random();
+          const wStar: 0 | 1 | 2 | 3 =
+            isTreasure && b.danger >= 1.25 && rw < 0.14
+              ? 3
+              : (b.danger >= 0.72 || isTreasure) && rw < 0.42
+                ? 2
+                : b.danger >= 0.35 || rw < 0.48
+                  ? 1
+                  : 0;
+          parcelItems.push(`wings-${theme}-${wStar}`);
+          if (b.kind !== "human" && (CHESTS[containerId]?.star ?? 0) < 2) {
+            containerId = "pack-2";
           }
         }
       }
@@ -3983,9 +4176,24 @@ export function createSpawnerSystem(
       };
     }
     const targetGearStar = Math.min(3, Math.max(0, star + (rng.chance(0.28 * plan.rareMult) ? 1 : 0)));
-    const gearPool = Object.keys(ITEMS).filter(id => !ITEMS[id]?.noStar && ITEMS[id]?.star === targetGearStar);
+    const gearPool = Object.keys(ITEMS).filter(id => {
+      const it = ITEMS[id];
+      if (!it || it.noStar || it.star !== targetGearStar) return false;
+      if (it.slot === "wings") return false;
+      if (it.backKind === "cape" && it.star >= 2) return false;
+      return true;
+    });
     if (gearPool.length > 0) {
       items.push(rng.pick(gearPool));
+    }
+    if (star >= 3 && rng.chance(0.26 * plan.rareMult)) {
+      const eventTrophies = [
+        "back-cape-2", "back-cloak-2", "back-mantle-2",
+        "back-cape-3", "back-cloak-3", "back-mantle-3",
+        "wings-seraph-1", "wings-abyss-1", "wings-astral-1",
+        "wings-seraph-2", "wings-abyss-2", "wings-astral-2",
+      ] as const;
+      items.push(rng.pick(eventTrophies));
     }
     if (star >= 3 && rng.chance(0.5)) {
       items.push("loot-gold-ore");
@@ -4262,6 +4470,7 @@ export function createSpawnerSystem(
 
   return {
     getHpBarMat: actorFactory.getHpBarMat,
+    setHeroPreview: actorFactory.setHeroPreview,
     beginActorFrame,
     commitActorFrame,
     getHordeStats,

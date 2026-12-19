@@ -25,13 +25,14 @@ Read this file when working on the Seamless In-World Main Menu, `game/experiment
 - Bottom-right HUD Bag button switches to `CLOSE ×`; tapping the open right meadow also closes Inventory.
 
 ### Camp Paperdoll vs Run Bag-Only
-- **At Camp (`Play` mode, or anytime in `Dev`):** Top area displays an **opaque** `[Left equip col 42px]` – `[Center panel: Bot Lv. N + exact 2×64 live Bot preview + color-coded 2×2 PWR/SPD/ENR/LCK grid]` – `[Right equip col 42px]`.
+- **At Camp (`Play` mode, or anytime in `Dev`):** Top area displays an **opaque** `[Left equip col 42px]` – `[Center panel: Bot Lv. N + live animated 2×64 WebGL2 Bot mirror + color-coded 2×2 PWR/SPD/ENR/LCK grid]` – `[Right equip col 42px]`:
+  - The character preview (`hero-preview.ts`, `184×148` art px → `368×296` CSS px at `2×` inside a `152×152` layout stage with `pointer-events: none`) mirrors the live in-game Bot (all 8 directions, idle/run/attack/bow/flight poses, flapping 3D wings, Verlet capes, 3D weapons) with real GLSL `+1..+3` enchanted shaders and unclipped wing tips extending freely over equip slots.
   - Unspent SP spends exclusively via the HUD `#lvl-box` picker, never inside Inventory.
 - **Outside Camp (`Play` mode):** Shows **Bag only**.
 
 ### Folder Tabs, `200`-Slot Grid & Auto-Sort
 - `4` tall (`42px`) connected folder tabs (`All`, `Armor`, `Weapons`, `Misc`; active tab merges into grid background; green dots flag combinables).
-- Below tabs: a `5-column` `1:1` square `200`-slot scrollable grid that **always displays at least `3` rows (`15` slots) even when empty** (max fitting whole rows `≥ 3` at Camp; `3` rows scrolling above `3` while running).
+- Below tabs: a **virtualized** `5-column` `1:1` square `200`-slot scrollable grid (`<= 45` pooled DOM cells recycled on scroll, single delegated pointer handler, dirty-checked `2×64` paperdoll, pure-math `30Hz` `vfxCanvas`, zero infinite CSS box-shadow/spark DOM loops) that **always displays at least `3` rows (`15` slots) even when empty**.
 - **Auto-sort order:** Relics/Grace → Chests → Weapons *(+ Arrows in `Weapons` tab)* → Armor → Food/Drinks → Firewood/Kindling → Other Loot.
 - **Stacking & UIDs:** Non-equipment stacks by ID (`×N` badge; tap uses/opens `1`; drag-to-sell sells full stack); gear stays `1`-per-slot at native `32×32` with immutable slot `uid`s.
 - **Full-bag (`200/200`) overflow:** Excess chest rewards, crafted arrows, cooked food, and unequipped `W2` off-hands spill onto the ground at the Bot's feet (`1.5s` pickup-settle guard); uncollectable ground items are skipped by auto-loot (`"Bag is full"` walk-over toast) so `Play` auto-run never stalls.
@@ -49,6 +50,9 @@ Read this file when working on the Seamless In-World Main Menu, `game/experiment
 - **Scroll vs drag:** Vertical swipe scrolls the grid; horizontal drag grabs an item to **drag-to-drop** onto the right meadow (with a `10m` / `600s` pickup-ignore guard so intentional drops stay left alone) or drag to sell.
 - **Hold-to-inspect:** Holding any item (Bag, Equipped, Shop) opens an upper-viewport (above-thumb) RPG info card (stats, stars, skill, effects, gold value).
 - **Tap-to-combine (`0★–3★`):** All armor, bows, and **all 7 melee weapon lines** (`0★–3★` chains) highlight **every** full `3×` group (`3, 6, 9…`) in green with floating sparkles — tapping any piece combines immediately with forge VFX + escalating chime SFX.
+- **Equipped-Only Chaos Gem Enchanting Modal:**
+  - Shows **equipped gear only** in a fixed `5×2` mobile grid (`W1, W2, Head, Wings, Back` / `Shoulders, Chest, Hands, Pants, Boots`; zero horizontal scrollbar; Bag inspect cards omit `Enchant`).
+  - Displays only essential info (icon, `+cur → +next` badge, concise stat gains, 1-line `% Success` + fail-risk bar, tall `50px` `ENCHANT +N` CTA) bottom-aligned flush with the Inventory's bottom edge above `#hud-lower` (zero HUD overlap, opaque dark backdrop with no `backdrop-filter`).
 
 ### Goblin Trader Shop, Sell Area & `Mark Sell` Auto-Sell
 - Shop & Sell Area sit **below the inventory** and unlock near the Goblin Trader (`Trade` opens Inventory):

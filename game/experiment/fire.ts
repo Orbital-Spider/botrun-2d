@@ -101,12 +101,12 @@ export function campfire(){
   sharedLight.shadowMinZ = 2;
   sharedLight.shadowMaxZ = 225;
 
-  // Dedicated shadowless Improvised Lantern PointLight (always enabled at 0 during day => zero shader recompile).
+  // Dedicated shadowless Improvised Lantern + Late-Game Wing Glow PointLight (multiplexed to stay strictly within Babylon's 4-light limit).
   const lanternLight = new PointLight("LanternLight", new V(640, 26, 0), scene);
   lanternLight.diffuse = new Color3(1.0, 0.72, 0.34);
   lanternLight.range = 276;
   lanternLight.intensity = 0;
-  const lanternState = { active: false, x: 640, z: 0, range: 276, glow: 0 };
+  const lanternState = { active: false, x: 640, z: 0, range: 276, glow: 0, r: 1.0, g: 0.78, b: 0.42 };
   // Crisp 128×128 6-face cube shadow map (4× less night cubemap fillrate, matching pixel-art shadows).
   const sharedShadows = new ShadowGenerator(128, sharedLight);
   sharedShadows.bias = 0.002;
@@ -212,15 +212,39 @@ export function campfire(){
         const i=4*(y*c.width+x),v=(d[i]+d[i+1]+d[i+2])/765*d[i+3]/255;
         if(v>.25){w+=v;sx+=v*x;sy+=v*y}
       }
-      if(w){anchors.set(key,{x:sx/w,y:sy/w});sources.forEach(s=>s.place(s.spot))}
+      if(w){
+        anchors.set(key,{x:sx/w,y:sy/w});
+        for(let i=0;i<activeSourceCount;i++)sources[i].place(sources[i].spot);
+      }
     }).catch(()=>{});
   }
 
-  let sources=fires.map(build);
+  // Pool campfire ParticleSystems across chunk boundaries so crossing chunks never disposes/re-allocates WebGL VBOs.
+  const sources=fires.map(build);
+  let activeSourceCount=sources.length;
   function sync(spots:FireSpot[]){
-    spots.forEach(s=>measure(s.key));
-    if(spots.length===sources.length&&spots.every((s,i)=>s.key===sources[i].spot.key)){spots.forEach((s,i)=>sources[i].place(s));return}
-    sources.forEach(s=>s.dispose());sources=spots.map(build);
+    for(let i=0;i<spots.length;i++)measure(spots[i].key);
+    while(sources.length<spots.length){
+      sources.push(build(spots[sources.length]));
+    }
+    activeSourceCount=spots.length;
+    for(let i=0;i<spots.length;i++){
+      const s=sources[i];
+      const sp=spots[i];
+      s.lastVisual=sp.visualState;
+      s.place(sp);
+      if(sp.burnRemaining<=0){
+        s.active=false;
+        s.applyRates(false);
+      }
+    }
+    for(let i=spots.length;i<sources.length;i++){
+      const s=sources[i];
+      if(s.active){
+        s.active=false;
+        s.applyRates(false);
+      }
+    }
   }
 
   const bugs=new ParticleSystem("Fireflies",12,scene);
@@ -304,7 +328,8 @@ export function campfire(){
       Math.min(1, skyState.tintG * (1 - c * 0.7) + fl),
       Math.min(1, skyState.tintB * (1 - c * 0.25) + fl * 1.15)
     );
-    for(const s of sources){
+    for(let i=0;i<activeSourceCount;i++){
+      const s=sources[i];
       if (!s.active) continue;
       const distance=Math.hypot(x-s.lightPos.x,z-s.lightPos.z);
       if (distance >= s.range) continue;
@@ -315,9 +340,9 @@ export function campfire(){
       const ld = Math.hypot(x - lanternState.x, (z - lanternState.z) * Math.SQRT1_2);
       if (ld < lanternState.range) {
         const lw = Math.max(0, 1 - ld / lanternState.range) ** 1.75 * 0.94 * lanternState.glow;
-        color.r = Math.min(1.26, color.r + lw);
-        color.g = Math.min(1.18, color.g + lw * 0.78);
-        color.b = Math.min(1.08, color.b + lw * 0.42);
+        color.r = Math.min(1.26, color.r + lw * lanternState.r);
+        color.g = Math.min(1.22, color.g + lw * lanternState.g);
+        color.b = Math.min(1.26, color.b + lw * lanternState.b);
       }
     }
   }
@@ -325,7 +350,8 @@ export function campfire(){
   function update(
     time:number,
     weather?: { cloudCover: number; rainIntensity: number; lightningFlash: number },
-    lantern?: { lit: boolean; x: number; z: number; radius: number }
+    lantern?: { lit: boolean; x: number; z: number; radius: number },
+    wingGlow?: { active: boolean; x: number; z: number; radius: number; palette: "gold" | "arcane"; strength: number }
   ){
     lastTime = time;
     const prevFlash = weatherLightning;
@@ -342,7 +368,8 @@ export function campfire(){
     let nearestFire: (typeof sources)[number] | null = null;
     let nearestDist = Infinity;
 
-    for(const s of sources){
+    for(let i=0;i<activeSourceCount;i++){
+      const s=sources[i];
       const visualChanged=s.spot.visualState!==s.lastVisual;
       if(visualChanged){
         s.lastVisual=s.spot.visualState;
@@ -385,21 +412,46 @@ export function campfire(){
       }
     }
 
-    // Warm, distance-fading Improvised Lantern light sphere around the Bot at Dusk/Night (2x brighter).
+    // Warm Improvised Lantern + 2-Color Late-Game Wing Glow (Celestial Gold / Arcane Cyan-Violet), multiplexed cleanly into 1 PointLight.
     const nightVis = Math.max(0, Math.min(1, (skyState.night - 0.14) / 0.48));
-    if (lantern?.lit && nightVis > 0.01) {
-      const lx = lantern.x;
-      const lz = lantern.z;
-      const lr = Math.max(216, lantern.radius);
-      const lFlicker = 1.52 + 0.08 * Math.sin(time * 9.5) + 0.05 * Math.sin(time * 16.3);
-      lanternLight.position.set(lx, height(lx, lz) + 28, lz);
+    const lanternOn = Boolean(lantern?.lit && nightVis > 0.01);
+    const wingOn = Boolean(wingGlow?.active && wingGlow.strength > 0.01);
+    if (lanternOn || wingOn) {
+      const lx = lanternOn ? lantern!.x : wingGlow!.x;
+      const lz = lanternOn ? lantern!.z : wingGlow!.z;
+      const lRad = lanternOn ? Math.max(216, lantern!.radius) : 0;
+      const wRad = wingOn ? wingGlow!.radius : 0;
+      const lr = Math.max(lRad, wRad);
+
+      const lInt = lanternOn
+        ? (1.52 + 0.08 * Math.sin(time * 9.5) + 0.05 * Math.sin(time * 16.3)) * nightVis
+        : 0;
+      const wPulse = 0.92 + 0.08 * Math.sin(time * 3.1);
+      const wInt = wingOn
+        ? wingGlow!.strength * lerp(0.46, 1.48, nightVis) * wPulse
+        : 0;
+      const totalInt = Math.min(2.15, lInt + wInt);
+      const wFrac = totalInt > 0.001 ? wInt / (lInt + wInt) : 0;
+
+      const wR = wingGlow?.palette === "gold" ? 1.0 : 0.46;
+      const wG = wingGlow?.palette === "gold" ? 0.80 : 0.74;
+      const wB = wingGlow?.palette === "gold" ? 0.36 : 1.0;
+      const cR = lerp(1.0, wR, wFrac);
+      const cG = lerp(0.74, wG, wFrac);
+      const cB = lerp(0.36, wB, wFrac);
+
+      lanternLight.position.set(lx, height(lx, lz) + (wingOn ? 34 : 28), lz);
       lanternLight.range = lr;
-      lanternLight.intensity = lFlicker * nightVis;
+      lanternLight.diffuse.set(cR, cG, cB);
+      lanternLight.intensity = totalInt;
       lanternState.active = true;
       lanternState.x = lx;
       lanternState.z = lz;
       lanternState.range = lr;
-      lanternState.glow = nightVis;
+      lanternState.glow = Math.min(1.15, (lanternOn ? nightVis : 0) + (wingOn ? lerp(0.34, 0.92, nightVis) * wingGlow!.strength : 0));
+      lanternState.r = cR;
+      lanternState.g = cG;
+      lanternState.b = cB;
     } else {
       lanternLight.intensity = 0;
       lanternState.active = false;

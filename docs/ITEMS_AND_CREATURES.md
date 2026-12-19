@@ -134,12 +134,19 @@ At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact 
 | :--- | :--- | :--- | :--- |
 | **Arrow Bundle** (`5` base arrows) | `1× Firewood` *(shaft)* + `1× Tip Material` + `4× Feathers` | `Wood Scraps → 0★` (`3`); `Stone → 1★` (`4`); `Metal Scraps → 2★` (`5`); `Bronze → 3★` (`6`) | `-1` arrow per `Miss`; doing well (`0 Miss`) adds **bonus arrows**; **all Perfect** crafts same-star **Masterwork** arrows (colored name + extra damage, star unchanged) |
 
-### Camp Crafting & Alchemy Expansion *(Slice 10)*
+### Material Refining, Workbench Expansion & `Back`/`Wings` *(Live in Slice 10)*
 
-Scheduled in [GREAT_PLAN_SLICED.md](GREAT_PLAN_SLICED.md) (`Slice 10`):
-- **Multi-Tab Camp Workbench:** Broader recipe book beyond arrows (`[Open]` exact recipes/yields).
-- **Craftable Gold Shots & Starter Gear:** Craft `Gold Shot` stacks plus starter `0★` Cloth/Leather/Metal pieces from `Battle`/`Leather` Scraps, `Spider Silk`, `Bronze`, and Slice 8 mined ores.
-- **Herb Alchemy:** Grass-gathered herbs (`HERB_BONUS_HOOKS`) brewed into camp tonics/elixirs.
+See [CAMP_AND_CRAFTING.md](CAMP_AND_CRAFTING.md) for Forge Camps, `Coal`, and bite-sized refining/crafting UX:
+- **Volumetric 3D `Back` & `Wings` Slots (Simultaneous Wear):**
+  - *Capes (`Back`):* Collar-pinned, tight-cropped volumetric `8×3` Verlet cloth (inner lining + side/bottom hems) across WoW lengths (`25/36/46/60px`, `3★` ground-dragging). `0★` simple capes are craftable; `2★–3★` Grand Capes come from Bosses & `3★`/Event chests (never ordinary Trader stock).
+  - *Wings (`Wings`):* Wide-spaced volumetric `5`-plane flapping Wings (`0★–1★` scaled up) sitting beneath `Back` gear (`+8/+15/+24/+34` Move Speed), scaling flap rate with velocity + 1:1 synced feathered flap SFX. `2★–3★` Wings levitate the Bot in frozen mid-flight run poses (`col 3` glide / `col 1` fast dash) with a `2`-color fog-carving glow (**Gold** Seraph / **Cyan-Violet** Abyss & Astral) and subtle wind-glide SFX.
+  - *Enchanted Gear Trails (`+1..+3`):* All enchanted Weapons, Wingtips, Cape hems, Quivers/Packs & Armor emit colored particle wakes (`+1` Cyan, `+2` Violet-Magenta, `+3` Abyssal Crimson/Violet/Gold) that grow denser & longer with each `+` tier.
+  - *Wing Crafting & Drops:* Craftable `0★–3★` (`Chaos Gems`, `Grace Feathers` from Bag or `Grace` pool, `Sacred Essence`, `Aether Quartz`, `Gold Dust`, `Feathers`; smaller wings cheaper than `2★–3★`); also drop from **Bosses** (high chance; low-lvl bosses favor `0★–1★`, high-lvl favor `2★–3★`) and **theme-matched Rare Monsters** (Golden/Mutated/Leaders: `Abyss` dark/undead, `Astral` arcane/frost, `Seraph` radiant/champions).
+  - *Quivers & Packs (`Back`):* Chunky 4-slice 3D Magical Quivers (`200/320/460/650` arrows outside Bag + `15–35%` Arrow Saver) and Traveler Packs (`+25..+85` Bag slots + `+1/+2` gather/mine yield).
+- **Crushable-Pill `Gold Shots` & 3-Tier Crafting Matrix (Confirmed):**
+  - *`Gold Shots` (`×15`, Perfect `×18`):* `Gold Dust` + `Sacred Essence` + `Brittle Pill Shells` *(baked `Slime Gel`)*.
+  - *`0★` Armor:* Cloth = `Cloth Bolt + Coarse Thread`; Leather = `Cured Leather + Spun Silk Cord`; Metal *(Forge + `Coal`)* = `Iron Ingot + Leather Straps`.
+- **Herbalism & Herb Alchemy (`[Deferred]`):** Put on the backburner.
 
 ## Offhands, Weapon Families & Elemental Arsenal *(Slices 12, 16 & 17)*
 

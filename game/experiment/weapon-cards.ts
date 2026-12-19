@@ -6,14 +6,13 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import type { UniformBuffer } from "@babylonjs/core/Materials/uniformBuffer";
-import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
+import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 as V } from "@babylonjs/core/Maths/math.vector";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
-import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import type { Scene } from "@babylonjs/core/scene";
 import { loadWeaponImage } from "./actor-sheet";
 import {
@@ -21,7 +20,9 @@ import {
   ITEMS,
   isBow,
 } from "./data/items";
-import { type Actor, type RunState, goldShotCount } from "./state";
+import type { EnchantTrailSystem } from "./enchant-trails";
+import type { AtlasCanvasSource, HeroQuadSink } from "./hero-preview";
+import { type Actor, type RunState, getBestAvailableArrowId, goldShotCount } from "./state";
 import { attachWorldFog, worldFogState } from "./weather";
 import { SHADOW_ONLY, cast, scene } from "./world";
 
@@ -496,9 +497,10 @@ export interface PushActorWeaponsInput {
   b: number;
   castSunShadow: boolean;
   state: RunState;
+  previewSink?: HeroQuadSink;
 }
 
-export function createWeaponCardSystem() {
+export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
   const atlasTex = new DynamicTexture(
     "WeaponCardsAtlas",
     { width: ATLAS_SIZE, height: ATLAS_SIZE },
@@ -513,6 +515,8 @@ export function createWeaponCardSystem() {
 
   const entries = new Map<string, WeaponSpriteEntry>();
   let preloadPromise: Promise<void> | null = null;
+  let atlasRev = 0;
+  let activePreviewSink: HeroQuadSink | null = null;
 
   async function buildAtlas(): Promise<void> {
     const ctx = atlasTex.getContext() as unknown as CanvasRenderingContext2D;
@@ -687,6 +691,7 @@ export function createWeaponCardSystem() {
     }
 
     atlasTex.update(true);
+    atlasRev++;
   }
 
   function preload(): Promise<void> {
@@ -766,65 +771,9 @@ export function createWeaponCardSystem() {
     born: new Float32Array(TRAIL_SAMPLES),
   }));
 
-  // 1 resident pre-allocated particle pool (`disposeOnStop = false`, zero runtime VBO alloc) for +2/+3 weapon & +3 armor sparks.
-  const sparkTex = new DynamicTexture("EnchantSparkDot", { width: 16, height: 16 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
-  {
-    sparkTex.hasAlpha = true;
-    const g = sparkTex.getContext() as unknown as CanvasRenderingContext2D;
-    g.clearRect(0, 0, 16, 16);
-    g.fillStyle = "rgba(255,255,255,0.95)";
-    g.fillRect(7, 2, 2, 12);
-    g.fillRect(2, 7, 12, 2);
-    g.fillStyle = "#ffffff";
-    g.fillRect(6, 6, 4, 4);
-    sparkTex.update(true);
-  }
-  const sparkEmitter = new V(0, 0, 0);
-  const enchantSparks = new ParticleSystem("EnchantWeaponSparks", 48, scene);
-  enchantSparks.particleTexture = sparkTex;
-  enchantSparks.emitter = sparkEmitter;
-  enchantSparks.minEmitBox = new V(-2.5, -2.5, -1.5);
-  enchantSparks.maxEmitBox = new V(2.5, 2.5, 1.5);
-  enchantSparks.direction1 = new V(-8, 12, -4);
-  enchantSparks.direction2 = new V(8, 28, 4);
-  enchantSparks.minEmitPower = 0.7;
-  enchantSparks.maxEmitPower = 1.4;
-  enchantSparks.minSize = 1.8;
-  enchantSparks.maxSize = 3.4;
-  enchantSparks.minLifeTime = 0.28;
-  enchantSparks.maxLifeTime = 0.56;
-  enchantSparks.gravity = new V(0, 8, 0);
-  enchantSparks.blendMode = ParticleSystem.BLENDMODE_ADD;
-  enchantSparks.disposeOnStop = false;
-  enchantSparks.emitRate = 0;
-  enchantSparks.start();
-
   let frameStamp = 1;
   let frameTime = 0;
-  let nextW1SparkAt = 0;
-  let nextW2SparkAt = 0;
-  let nextArmorSparkAt = 0;
   let gruntTrailsThisFrame = 0;
-
-  function emitEnchantSpark(
-    wx: number,
-    wy: number,
-    wz: number,
-    tier: 2 | 3,
-    count = 1
-  ) {
-    sparkEmitter.set(wx, wy, wz);
-    if (tier >= 3) {
-      enchantSparks.color1 = new Color4(1.0, 0.24, 0.58, 0.96);
-      enchantSparks.color2 = new Color4(1.0, 0.88, 0.36, 0.96);
-      enchantSparks.colorDead = new Color4(0.64, 0.12, 0.92, 0);
-    } else {
-      enchantSparks.color1 = new Color4(0.76, 0.34, 1.0, 0.92);
-      enchantSparks.color2 = new Color4(0.96, 0.78, 1.0, 0.92);
-      enchantSparks.colorDead = new Color4(0.45, 0.14, 0.95, 0);
-    }
-    enchantSparks.manualEmitCount = count;
-  }
 
   function pushTrailPoint(
     slot: WeaponTrailSlot,
@@ -1062,28 +1011,87 @@ export function createWeaponCardSystem() {
     const y3 = gripY + f3 * fy + p3 * py;
     const z3 = gripZ + f3 * fz + p3 * pz;
 
+    // Surface normal N = W_FWD x W_PERP for volumetric 3D blade/haft thickness extrusion (0 extra draw calls)
+    let nx = fy * pz - fz * py;
+    let ny = fz * px - fx * pz;
+    let nz = fx * py - fy * px;
+    const nLen = Math.hypot(nx, ny, nz) || 1;
+    nx /= nLen;
+    ny /= nLen;
+    nz /= nLen;
+    const useVol = entry.kind !== "arrow";
+    const halfT = useVol
+      ? (entry.kind === "trident2h" ? 1.15 : entry.kind === "bow" ? 0.95 : 0.90) * scale
+      : 0;
+    const zPad = Math.abs(nz * halfT);
+
     // Optional camera-ray depth guard against the vertical actor card (`z = zTie`):
     // shifting `(Δy = -dzVis, Δz = +dzVis)` moves strictly along Botrun's 45° camera ray (`0.000 px` screen shift)
-    // while guaranteeing 100% of the quad stays cleanly in front of or behind the human rig with zero plane slicing.
+    // while guaranteeing 100% of the extruded weapon stays cleanly in front of or behind the human rig with zero plane slicing.
     let dzVis = 0;
     if (zTie !== undefined && layerSide === "front") {
-      const zMax = Math.max(z0, z1, z2, z3);
+      const zMax = Math.max(z0, z1, z2, z3) + zPad;
       if (zMax > zTie - layerMargin) dzVis = (zTie - layerMargin) - zMax;
     } else if (zTie !== undefined && layerSide === "behind") {
-      const zMin = Math.min(z0, z1, z2, z3);
+      const zMin = Math.min(z0, z1, z2, z3) - zPad;
       if (zMin < zTie + layerMargin) dzVis = (zTie + layerMargin) - zMin;
     }
     const dyVis = -dzVis;
 
-    const encR = encodeVertexColorR(r, enchant, isGolden);
-    visBatch.pushQuad(
-      x0, y0 + dyVis, z0 + dzVis,
-      x1, y1 + dyVis, z1 + dzVis,
-      x2, y2 + dyVis, z2 + dzVis,
-      x3, y3 + dyVis, z3 + dzVis,
-      uv.u0, uv.u1, uv.vBot, uv.vTop,
-      encR, g, b
-    );
+    if (useVol) {
+      // 3-slice volumetric extrusion along normal N (-halfT, 0 dark forged-bevel core, +halfT)
+      const slices: readonly [number, number][] = [
+        [-halfT, 0.84],
+        [0, 0.54],
+        [halfT, 1.0],
+      ];
+      for (let s = 0; s < slices.length; s++) {
+        const off = slices[s][0];
+        const sh = slices[s][1];
+        const ox = nx * off;
+        const oy = ny * off + dyVis;
+        const oz = nz * off + dzVis;
+        const encSliceR = encodeVertexColorR(r * sh, enchant, isGolden);
+        visBatch.pushQuad(
+          x0 + ox, y0 + oy, z0 + oz,
+          x1 + ox, y1 + oy, z1 + oz,
+          x2 + ox, y2 + oy, z2 + oz,
+          x3 + ox, y3 + oy, z3 + oz,
+          uv.u0, uv.u1, uv.vBot, uv.vTop,
+          encSliceR, g * sh, b * sh
+        );
+        if (activePreviewSink) {
+          activePreviewSink.pushQuad(
+            x0 + ox, y0 + oy, z0 + oz,
+            x1 + ox, y1 + oy, z1 + oz,
+            x2 + ox, y2 + oy, z2 + oz,
+            x3 + ox, y3 + oy, z3 + oz,
+            uv.u0, uv.u1, uv.vBot, uv.vTop,
+            encSliceR, g * sh, b * sh
+          );
+        }
+      }
+    } else {
+      const encR = encodeVertexColorR(r, enchant, isGolden);
+      visBatch.pushQuad(
+        x0, y0 + dyVis, z0 + dzVis,
+        x1, y1 + dyVis, z1 + dzVis,
+        x2, y2 + dyVis, z2 + dzVis,
+        x3, y3 + dyVis, z3 + dzVis,
+        uv.u0, uv.u1, uv.vBot, uv.vTop,
+        encR, g, b
+      );
+      if (activePreviewSink) {
+        activePreviewSink.pushQuad(
+          x0, y0 + dyVis, z0 + dzVis,
+          x1, y1 + dyVis, z1 + dzVis,
+          x2, y2 + dyVis, z2 + dzVis,
+          x3, y3 + dyVis, z3 + dzVis,
+          uv.u0, uv.u1, uv.vBot, uv.vTop,
+          encR, g, b
+        );
+      }
+    }
     if (castSunShadow) {
       shadBatch.pushQuad(
         x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3,
@@ -1132,6 +1140,15 @@ export function createWeaponCardSystem() {
   }
 
   function pushActorWeapons(inp: PushActorWeaponsInput): void {
+    activePreviewSink = inp.previewSink ?? null;
+    try {
+      pushActorWeaponsInner(inp);
+    } finally {
+      activePreviewSink = null;
+    }
+  }
+
+  function pushActorWeaponsInner(inp: PushActorWeaponsInput): void {
     const { actor: a, isHero, safeRow, col, t, x, y, zTie, vScale, extraLift, r, g, b, castSunShadow, state } = inp;
     const w1Id = a.equipped.weapon1;
     const w1Is2H = Boolean(w1Id && ITEMS[w1Id]?.twoHanded);
@@ -1144,21 +1161,8 @@ export function createWeaponCardSystem() {
     const isMoving = a.action === "move";
     const isAttacking = a.action === "attack1" || a.action === "attack2";
     const activeSwing = a.lastSwing && t - a.lastSwing.startedAt <= a.lastSwing.duration ? a.lastSwing : null;
-
-    // Hero +3 armor ambient micro-sparks (1 resident pool, throttled).
-    if (isHero && t >= nextArmorSparkAt && a.equippedEnchants) {
-      let hasArmor3 = false;
-      const ae = a.equippedEnchants;
-      if ((ae.chest ?? 0) >= 3 || (ae.head ?? 0) >= 3 || (ae.shoulders ?? 0) >= 3 || (ae.gloves ?? 0) >= 3 || (ae.pants ?? 0) >= 3 || (ae.boots ?? 0) >= 3) {
-        hasArmor3 = true;
-      }
-      if (hasArmor3) {
-        nextArmorSparkAt = t + 0.095;
-        const ox = (Math.random() - 0.5) * 20 * vScale;
-        const oy = (16 + Math.random() * 28) * SQRT2 * vScale;
-        emitEnchantSpark(x + ox, y + oy + extraLift, zTie - 2.2, 3, 1);
-      }
-    }
+    const allowEnchantWake = isHero || Boolean(a.isBoss) || Boolean(a.isLeader);
+    const wakeActorMult = isHero ? 1.0 : 0.55;
 
     // 1) TRUE-3D 2H BOW PATH (Right-hand 45° cant carry + raised ~40° canted 3D draw + coplanar nocked arrow + 0-arrow bash)
     if (w1Id && isBow(w1Id)) {
@@ -1356,7 +1360,7 @@ export function createWeaponCardSystem() {
       // Coplanar 3D nocked arrow pinned directly on the per-frame pulled bowstring during aim/draw (frames 1..5).
       // Shares the bow's exact camera-ray shift minus 0.38 so it sits cleanly atop the bow riser without ever clipping the back.
       if (showNockedArrow) {
-        const bestArrowId = isHero ? (state.bag.snapshot().bestArrowId ?? "ammo-arrow-0") : "ammo-arrow-0";
+        const bestArrowId = isHero ? (getBestAvailableArrowId(state) ?? "ammo-arrow-0") : "ammo-arrow-0";
         const arrowEntry = entries.get(bestArrowId) ?? entries.get("ammo-arrow-0");
         if (arrowEntry) {
           const riserPx = entry.riserPx ?? entry.framePx * entry.gx;
@@ -1392,9 +1396,11 @@ export function createWeaponCardSystem() {
         }
       }
 
-      if (isHero && ench1 >= 2 && t >= nextW1SparkAt) {
-        nextW1SparkAt = t + (ench1 >= 3 ? 0.075 : 0.13);
-        emitEnchantSpark(bowPos.tipX, bowPos.tipY, bowPos.tipZ, ench1 as 2 | 3, 1);
+      if (enchantTrails && allowEnchantWake && ench1 >= 1) {
+        const ex = bowPos.midX + (bowPos.tipX - bowPos.midX) * 0.65;
+        const ey = bowPos.midY + (bowPos.tipY - bowPos.midY) * 0.65;
+        const ez = bowPos.midZ + (bowPos.tipZ - bowPos.midZ) * 0.65;
+        enchantTrails.emitSource(a.uid * 16 + 1, ex, ey, ez, ench1, 2.6 * vScale, (trailActive ? 2.2 : 1.0) * wakeActorMult);
       }
       return;
     }
@@ -1603,14 +1609,17 @@ export function createWeaponCardSystem() {
           }
         }
 
-        if (isHero && enchant >= 2) {
-          if (!isOffhand && t >= nextW1SparkAt) {
-            nextW1SparkAt = t + (enchant >= 3 ? 0.068 : 0.12);
-            emitEnchantSpark(pts.tipX, pts.tipY, pts.tipZ, enchant as 2 | 3, enchant >= 3 ? 2 : 1);
-          } else if (isOffhand && t >= nextW2SparkAt) {
-            nextW2SparkAt = t + (enchant >= 3 ? 0.075 : 0.13);
-            emitEnchantSpark(pts.tipX, pts.tipY, pts.tipZ, enchant as 2 | 3, 1);
-          }
+        if (enchantTrails && allowEnchantWake && enchant >= 1) {
+          const ex = pts.midX + (pts.tipX - pts.midX) * 0.65;
+          const ey = pts.midY + (pts.tipY - pts.midY) * 0.65;
+          const ez = pts.midZ + (pts.tipZ - pts.midZ) * 0.65;
+          enchantTrails.emitSource(
+            a.uid * 16 + (isOffhand ? 2 : 1),
+            ex, ey, ez,
+            enchant,
+            2.2 * vScale,
+            (trailActive ? 2.2 : 1.0) * wakeActorMult
+          );
         }
         return;
       }
@@ -1857,10 +1866,17 @@ export function createWeaponCardSystem() {
         }
       }
 
-      // Resident ambient enchant sparks off Hero +2/+3 2H weapon tips (throttled, zero allocation).
-      if (isHero && enchant >= 2 && t >= nextW1SparkAt) {
-        nextW1SparkAt = t + (enchant >= 3 ? 0.068 : 0.12);
-        emitEnchantSpark(pts.tipX, pts.tipY, pts.tipZ, enchant as 2 | 3, enchant >= 3 ? 2 : 1);
+      if (enchantTrails && allowEnchantWake && enchant >= 1) {
+        const ex = pts.midX + (pts.tipX - pts.midX) * 0.65;
+        const ey = pts.midY + (pts.tipY - pts.midY) * 0.65;
+        const ez = pts.midZ + (pts.tipZ - pts.midZ) * 0.65;
+        enchantTrails.emitSource(
+          a.uid * 16 + 1,
+          ex, ey, ez,
+          enchant,
+          3.0 * vScale,
+          (trailActive ? 2.2 : 1.0) * wakeActorMult
+        );
       }
     };
 
@@ -1920,7 +1936,13 @@ export function createWeaponCardSystem() {
         slot.midZ[k] += shiftZ;
       }
     }
-    sparkEmitter.z += shiftZ;
+  }
+
+  function getAtlasSource(): AtlasCanvasSource {
+    return {
+      canvas: (atlasTex.getContext() as unknown as CanvasRenderingContext2D).canvas,
+      rev: atlasRev,
+    };
   }
 
   return {
@@ -1929,6 +1951,7 @@ export function createWeaponCardSystem() {
     pushActorWeapons,
     commit,
     rebaseZ,
+    getAtlasSource,
   };
 }
 

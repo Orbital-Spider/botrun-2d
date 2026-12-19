@@ -712,9 +712,9 @@ export function createWeatherSystem(
     const snowFogFloor = snowFactor * (0.14 + cloudCover * 0.14);
     const effFogBase = Math.max(nightFogBase, undeadFogFloor, snowFogFloor);
     worldFogState.strength = fogScale <= 0 ? 0 : Math.min(0.92, effFogBase * fogScale);
-    // Heavy rain/cloudy daytime mist strictly capped; Desert adds warm sand-haze, Snow adds soft cold mist
+    // Heavy rain/cloudy daytime mist strictly capped; keep Clear sunny Desert/Snow crisp (avoids full-screen fog shader cost)
     const baseDayMist = dayMistFactor * (0.06 + rainIntensity * 0.045);
-    const biomeDayMist = Math.max(desertFactor * 0.075, snowFactor * 0.085, undeadFactor * 0.08);
+    const biomeDayMist = undeadFactor * 0.075;
     worldFogState.dayMist = fogScale <= 0 ? 0 : Math.min(0.12, Math.max(baseDayMist, biomeDayMist) * Math.min(1.15, fogScale));
     worldFogState.r = fr;
     worldFogState.g = fg;
@@ -745,8 +745,8 @@ export function createWeatherSystem(
     const dayMistCap = dayMistFactor * (0.045 + rainIntensity * 0.025);
     const nightMistCap = deepNight * 0.26;
     const undeadMistCap = undeadFactor * 0.34;
-    const snowMistCap = snowFactor * (0.09 + cloudCover * 0.07);
-    const desertMistCap = desertFactor * 0.08;
+    const snowMistCap = snowFactor * cloudCover * 0.12;
+    const desertMistCap = desertFactor * stormIntensity * 0.10;
     const wantMistStrength =
       fogScale <= 0
         ? 0
@@ -794,7 +794,13 @@ export function createWeatherSystem(
       );
       const maxVis = Math.max(lerp(0.26, 0.045, dayMistFactor), undeadFactor * 0.32, snowFactor * 0.14);
       const heroClearSpan = Math.max(110, lanternRadius > 0 ? lanternRadius * 1.85 : 110);
-      for (const b of mistBanks) {
+      const activeBankLimit = undeadFactor > 0.35 && nightFactor < 0.35 && cloudCover < 0.2 ? 5 : mistBanks.length;
+      for (let bi = 0; bi < mistBanks.length; bi++) {
+        const b = mistBanks[bi];
+        if (bi >= activeBankLimit) {
+          if (b.mesh.isEnabled()) b.mesh.setEnabled(false);
+          continue;
+        }
         if (!b.mesh.isEnabled()) b.mesh.setEnabled(true);
         b.x += (b.speedX * 0.4 + windX * 0.25) * dt;
         b.z += (b.speedZ * 0.4 + windZ * 0.25) * dt;
@@ -828,14 +834,14 @@ export function createWeatherSystem(
     const isSnowMode = snowFactor >= 0.45;
     const isDesertMode = desertFactor >= 0.45;
     const effParticleIntensity = isSnowMode
-      ? Math.max(0.36, rainIntensity * 1.05 + cloudCover * 0.25)
+      ? Math.max(0.18, rainIntensity * 1.05 + cloudCover * 0.25)
       : isDesertMode
-        ? Math.max(0.28, 0.24 + stormIntensity * 0.48 + cloudCover * 0.18)
+        ? Math.max(0.10, 0.10 + stormIntensity * 0.45 + cloudCover * 0.14)
         : rainIntensity;
 
     const activeDrops =
       effParticleIntensity > 0.015
-        ? Math.min(MAX_DROPS, Math.max(28, Math.round(effParticleIntensity * MAX_DROPS)))
+        ? Math.min(MAX_DROPS, Math.max(20, Math.round(effParticleIntensity * MAX_DROPS)))
         : 0;
     if (activeDrops > 0) {
       if (!rainMesh.isEnabled()) rainMesh.setEnabled(true);
@@ -949,7 +955,9 @@ export function createWeatherSystem(
         if (bz < minZ) minZ = bz; if (bz > maxZ) maxZ = bz;
         if (tz < minZ) minZ = tz; if (tz > maxZ) maxZ = tz;
       }
-      rainMesh.updateVerticesData(VertexBuffer.PositionKind, rainPos, false, false);
+      const rVb = rainMesh.getVertexBuffer(VertexBuffer.PositionKind);
+      if (rVb) rVb.updateDirectly(rainPos.subarray(0, activeDrops * 12), 0);
+      else rainMesh.updateVerticesData(VertexBuffer.PositionKind, rainPos, false, false);
       rainMesh.subMeshes[0].verticesCount = activeDrops * 4;
       rainMesh.subMeshes[0].indexCount = activeDrops * 6;
       rainBounds.reConstruct(

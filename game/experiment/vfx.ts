@@ -9,7 +9,7 @@ import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { sfx } from "./audio";
 import type { getWeaponAbility } from "./equipment";
 import type { Actor, NpcSpecialCast, RunState } from "./state";
-import { V, camera, height, scene } from "./world";
+import { V, camera, height, isProceduralStreamerBusy, scene } from "./world";
 
 const sharedRingMatCache = new Map<string, StandardMaterial>();
 
@@ -249,14 +249,18 @@ export function createVfxSystem(state: RunState) {
   }
 
   function maxConcurrentFodderParticles(): number {
-    if (crowdVisibleMobs <= 14) return 28;
-    if (crowdVisibleMobs <= 35) return 16;
-    if (crowdVisibleMobs <= 75) return 10;
-    return 8;
+    if (isProceduralStreamerBusy()) return 5;
+    if (crowdVisibleMobs <= 14) return 10;
+    if (crowdVisibleMobs <= 35) return 7;
+    return 5;
   }
 
   function acquirePooledParticles(pool: ParticleSystem[], priority = false): ParticleSystem | null {
-    if (!priority && activeOneShotParticles >= maxConcurrentFodderParticles()) return null;
+    if (priority) {
+      if (activeOneShotParticles >= 14) return null;
+    } else if (activeOneShotParticles >= maxConcurrentFodderParticles()) {
+      return null;
+    }
     const minNeeded = priority ? 1 : PRIORITY_RESERVE + 1;
     if (pool.length < minNeeded) return null;
     return pool.pop() ?? null;
@@ -1737,7 +1741,7 @@ export function createVfxSystem(state: RunState) {
     lastLevelUpAt = now;
 
     // Fast-Leveling Detector: ONLY switch to the single lightweight 2D quad when rapid multi-leveling occurs
-    // (multiple level-ups within 4.5s or gaining 2+ levels in a single burst). Normal level-ups keep the full 3D cylinders!
+    // (multiple level-ups within 4.5s or gaining 2+ levels in a single burst). Normal level-ups keep the full staggered 3D cylinders!
     if (fastLevelStreak >= 2 || levelsGained >= 2) {
       triggerFastLevelQuad();
       return;

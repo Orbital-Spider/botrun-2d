@@ -26,6 +26,7 @@ import {
   LANTERN_RADIUS_TIERS,
   type PendingLocationCue,
   type RunState,
+  getEffectiveBagCapacity,
   recalcHeroCaps,
 } from "./state";
 import { type CoreStatAllocation, createEmptyAllocation } from "./stats";
@@ -44,6 +45,8 @@ const EQUIP_SLOTS: readonly EquipSlot[] = [
   "boots",
   "weapon1",
   "weapon2",
+  "back",
+  "wings",
 ];
 
 const BRANCH_KINDS = new Set<BranchKind>(["main", "safe", "elite", "mystery"]);
@@ -108,6 +111,8 @@ export interface ActiveRunSaveV1 {
   lanternEffLvl: number;
   equipped: Partial<Record<EquipSlot, string>>;
   equippedEnchants: Partial<Record<EquipSlot, 1 | 2 | 3>>;
+  quiverArrows?: number;
+  quiverArrowId?: string;
   bagCapacity: number;
   bagSlots: SavedBagSlot[];
   parcelQueues: Record<string, ContainerParcel[]>;
@@ -120,6 +125,8 @@ export interface HeirloomStashEntry {
   id: string;
   qty: number;
   enchant?: 1 | 2 | 3;
+  quiverQty?: number;
+  quiverArrowId?: string;
 }
 
 function clampInt(v: unknown, min: number, max: number, fallback: number): number {
@@ -258,6 +265,8 @@ export function serializeActiveRun(
     lanternEffLvl: state.lanternEffLvl,
     equipped,
     equippedEnchants,
+    quiverArrows: Math.max(0, Math.floor(state.quiverArrows || 0)),
+    quiverArrowId: state.quiverArrowId || "ammo-arrow-0",
     bagCapacity: Math.max(DEFAULT_BAG_CAPACITY, ctx.bagCapacity),
     bagSlots,
     parcelQueues: state.bag.exportParcels(),
@@ -449,6 +458,11 @@ export function loadActiveRunSave(): ActiveRunSaveV1 | null {
       lanternEffLvl: clampInt(parsed.lanternEffLvl, 0, LANTERN_EFF_TIERS.length - 1, 0),
       equipped,
       equippedEnchants,
+      quiverArrows: clampInt(parsed.quiverArrows, 0, 9999, 0),
+      quiverArrowId:
+        typeof parsed.quiverArrowId === "string" && LOOT[parsed.quiverArrowId]?.arrowStar !== undefined
+          ? parsed.quiverArrowId
+          : "ammo-arrow-0",
       bagCapacity: clampInt(parsed.bagCapacity, DEFAULT_BAG_CAPACITY, 1000, DEFAULT_BAG_CAPACITY),
       bagSlots: Array.isArray(parsed.bagSlots) ? (parsed.bagSlots as SavedBagSlot[]) : [],
       parcelQueues:
@@ -520,7 +534,20 @@ export function applyLoadedRunToState(
     }
   }
 
-  const markedUids = state.bag.restoreSavedState(save.bagSlots, save.parcelQueues, save.bagCapacity);
+  const qDef = hero.equipped.back ? ITEMS[hero.equipped.back] : undefined;
+  if (qDef?.backKind === "quiver" && (qDef.quiverCapacity ?? 0) > 0) {
+    state.quiverArrows = Math.max(0, Math.min(qDef.quiverCapacity!, Math.floor(save.quiverArrows ?? 0)));
+    state.quiverArrowId =
+      save.quiverArrowId && LOOT[save.quiverArrowId]?.arrowStar !== undefined
+        ? save.quiverArrowId
+        : "ammo-arrow-0";
+  } else {
+    state.quiverArrows = 0;
+    state.quiverArrowId = "ammo-arrow-0";
+  }
+
+  const targetCap = Math.max(save.bagCapacity, getEffectiveBagCapacity(hero.equipped));
+  const markedUids = state.bag.restoreSavedState(save.bagSlots, save.parcelQueues, targetCap);
 
   state.buffs.clear();
   for (let i = 0; i < save.buffs.length; i++) {
@@ -571,10 +598,14 @@ export function loadHeirloomStash(): HeirloomStashEntry[] {
       if (!e || typeof e !== "object" || typeof e.id !== "string" || !canStashItem(e.id)) continue;
       if (ITEMS[e.id]) {
         const ench = Number(e.enchant);
+        const qQty = typeof e.quiverQty === "number" && Number.isFinite(e.quiverQty) ? Math.max(0, Math.floor(e.quiverQty)) : undefined;
+        const qAid = typeof e.quiverArrowId === "string" && LOOT[e.quiverArrowId]?.arrowStar !== undefined ? e.quiverArrowId : undefined;
         out.push({
           id: e.id,
           qty: 1,
           ...(ench === 1 || ench === 2 || ench === 3 ? { enchant: ench as 1 | 2 | 3 } : {}),
+          ...(qQty !== undefined ? { quiverQty: qQty } : {}),
+          ...(qAid !== undefined ? { quiverArrowId: qAid } : {}),
         });
       } else {
         const qty = clampInt(e.qty, 1, 99999, 1);
@@ -657,7 +688,16 @@ export function createHeirloomStashUI(opts: {
             opts.showToast("Rest at a Camp to withdraw Heirlooms", 1.6);
             return;
           }
-          const meta = entry.enchant ? withEnchantMeta(undefined, entry.enchant as EnchantLevel) : undefined;
+          let meta: Record<string, unknown> | undefined = entry.enchant
+            ? withEnchantMeta(undefined, entry.enchant as EnchantLevel)
+            : undefined;
+          if (entry.quiverQty !== undefined || entry.quiverArrowId) {
+            meta = {
+              ...(meta ?? {}),
+              ...(entry.quiverQty !== undefined ? { quiverQty: entry.quiverQty } : {}),
+              ...(entry.quiverArrowId ? { quiverArrowId: entry.quiverArrowId } : {}),
+            };
+          }
           const added = state.bag.add(entry.id, entry.qty, meta);
           if (added <= 0) {
             opts.showToast("Bag is full", 1.5);
@@ -742,10 +782,14 @@ export function createHeirloomStashUI(opts: {
         if (mIdx >= 0) {
           entries[mIdx].qty += removed;
         } else {
+          const rawQ = liveSlot.meta?.quiverQty;
+          const rawQa = liveSlot.meta?.quiverArrowId;
           entries.push({
             id: liveSlot.id,
             qty: ITEMS[liveSlot.id] ? 1 : removed,
             ...(slotEnch === 1 || slotEnch === 2 || slotEnch === 3 ? { enchant: slotEnch } : {}),
+            ...(typeof rawQ === "number" && Number.isFinite(rawQ) ? { quiverQty: Math.max(0, Math.floor(rawQ)) } : {}),
+            ...(typeof rawQa === "string" && LOOT[rawQa]?.arrowStar !== undefined ? { quiverArrowId: rawQa } : {}),
           });
         }
         saveHeirloomStash(entries);

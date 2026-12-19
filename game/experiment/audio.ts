@@ -418,6 +418,12 @@ class AudioEngine {
   private rainLightGain: GainNode | null = null;
   private rainHeavyGain: GainNode | null = null;
   private windGain: GainNode | null = null;
+  private glideGain: GainNode | null = null;
+  private glideOsc: OscillatorNode | null = null;
+  private glideNoiseSrc: AudioBufferSourceNode | null = null;
+  private wingFlapBuffers: AudioBuffer[] | null = null;
+  private lastWingFlapIdx = -1;
+  private lastWingFlapAt = 0;
 
   // Active campfire cooking sizzle loop
   private sizzleSrc: AudioBufferSourceNode | null = null;
@@ -566,6 +572,15 @@ class AudioEngine {
     this.rainLightGain = null;
     this.rainHeavyGain = null;
     this.windGain = null;
+    if (this.glideOsc) {
+      try { this.glideOsc.stop(); } catch { /* ignore */ }
+      this.glideOsc = null;
+    }
+    if (this.glideNoiseSrc) {
+      try { this.glideNoiseSrc.stop(); } catch { /* ignore */ }
+      this.glideNoiseSrc = null;
+    }
+    this.glideGain = null;
     this.ambStarted = false;
     if (this.ctx && this.ctx.state !== "closed") {
       void this.ctx.close().catch(() => {});
@@ -583,6 +598,9 @@ class AudioEngine {
     this.loading.clear();
     this.thunderBuffers = null;
     this.thunderCrackBuf = null;
+    this.wingFlapBuffers = null;
+    this.lastWingFlapIdx = -1;
+    this.lastWingFlapAt = 0;
   }
 
   private resetCombatVoiceLimiter() {
@@ -2222,7 +2240,144 @@ class AudioEngine {
     this.playSpecificMusicUrl(url, 0.22);
   }
 
-  /** Call once per frame from the render loop to smoothly crossfade ambience, weather, footsteps, and occasional music. */
+  private ensureGlideNodes() {
+    if (this.glideGain || !this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const bus = ctx.createGain();
+    bus.gain.value = 0;
+    bus.connect(this.master);
+
+    // Subtle airy wind-cushion shimmer (bandpass pink noise)
+    const len = Math.floor(ctx.sampleRate * 2.0);
+    const nBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = nBuf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      b0 = 0.99 * b0 + w * 0.04;
+      b1 = 0.96 * b1 + w * 0.07;
+      b2 = 0.85 * b2 + w * 0.14;
+      ch[i] = (b0 + b1 + b2) * 0.5;
+    }
+    const nSrc = ctx.createBufferSource();
+    nSrc.buffer = nBuf;
+    nSrc.loop = true;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 430;
+    bp.Q.value = 2.1;
+    const nGain = ctx.createGain();
+    nGain.gain.value = 0.82;
+    nSrc.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(bus);
+    nSrc.start();
+
+    // Very quiet warm ethereal hum under the air shimmer
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.value = 196;
+    const oGain = ctx.createGain();
+    oGain.gain.value = 0.12;
+    osc.connect(oGain);
+    oGain.connect(bus);
+    osc.start();
+
+    this.glideNoiseSrc = nSrc;
+    this.glideOsc = osc;
+    this.glideGain = bus;
+  }
+
+  private ensureWingFlapBuffers(): AudioBuffer[] | null {
+    if (this.wingFlapBuffers) return this.wingFlapBuffers;
+    const ctx = this.ctx;
+    if (!ctx) return null;
+    const sr = ctx.sampleRate;
+    const bufs: AudioBuffer[] = [];
+    for (let v = 0; v < 3; v++) {
+      const dur = 0.30 + v * 0.02;
+      const swellSec = 0.095;
+      const len = Math.max(1, Math.floor(sr * dur));
+      const buf = ctx.createBuffer(1, len, sr);
+      const data = buf.getChannelData(0);
+      // 3-stage cascaded one-pole velvet air filter (removes all crisp slap/clap highs) + ultra-low DC block
+      const alpha = 0.14 - v * 0.015;
+      let s1 = 0;
+      let s2 = 0;
+      let s3 = 0;
+      let dc = 0;
+      for (let i = 0; i < len; i++) {
+        const tSec = i / sr;
+        const white = Math.random() * 2 - 1;
+        s1 += (white - s1) * alpha;
+        s2 += (s1 - s2) * alpha;
+        s3 += (s2 - s3) * alpha;
+        dc += (s3 - dc) * 0.012;
+        const air = s3 - dc;
+
+        // Zero-transient raised-cosine swell (95ms) into silky breathy decay (~215ms)
+        let env: number;
+        if (tSec < swellSec) {
+          env = 0.5 - 0.5 * Math.cos(Math.PI * (tSec / swellSec));
+        } else {
+          const tailU = Math.min(1, (tSec - swellSec) / Math.max(0.01, dur - swellSec));
+          env = Math.pow(1 - tailU, 1.6);
+        }
+        data[i] = Math.max(-1, Math.min(1, air * env * 2.8));
+      }
+      bufs.push(buf);
+    }
+    this.wingFlapBuffers = bufs;
+    return bufs;
+  }
+
+  /** Play a gentle, subtle airy wing-whoosh SFX in sync with 3D wing downstrokes (zero percussive slap). */
+  playWingFlap(speed01 = 0.5, wingStar: 0 | 1 | 2 | 3 = 2) {
+    if (this.muted || this.backgrounded || document.hidden || !this.unlocked) return;
+    const ctx = this.ctx;
+    if (!ctx || !this.master || ctx.state !== "running") return;
+    const now = ctx.currentTime;
+    if (now - this.lastWingFlapAt < 0.22) return;
+    this.lastWingFlapAt = now;
+
+    const bufs = this.ensureWingFlapBuffers();
+    if (!bufs || bufs.length === 0) return;
+
+    let idx = Math.floor(Math.random() * bufs.length);
+    if (bufs.length > 1 && idx === this.lastWingFlapIdx) {
+      idx = (idx + 1) % bufs.length;
+    }
+    this.lastWingFlapIdx = idx;
+
+    const clampedSpd = Math.max(0, Math.min(1, speed01));
+    const src = ctx.createBufferSource();
+    src.buffer = bufs[idx];
+    src.playbackRate.value = 0.86 + clampedSpd * 0.20 + (Math.random() - 0.5) * 0.06;
+
+    // Gentle aerodynamic bandpass formant sweep into warm lowpass cushion
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.Q.value = 0.72;
+    bp.frequency.setValueAtTime(210 + clampedSpd * 50, now);
+    bp.frequency.exponentialRampToValueAtTime(330 + clampedSpd * 80, now + 0.10);
+    bp.frequency.exponentialRampToValueAtTime(185, now + 0.30);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 720 + clampedSpd * 200;
+    lp.Q.value = 0.5;
+
+    const gain = ctx.createGain();
+    gain.gain.value = (wingStar >= 2 ? 0.052 : 0.038) + clampedSpd * 0.034;
+
+    src.connect(bp);
+    bp.connect(lp);
+    lp.connect(gain);
+    gain.connect(this.master);
+    src.start(now);
+  }
+
+  /** Call once per frame from the render loop to smoothly crossfade ambience, weather, footsteps/gliding, and occasional music. */
   update(options: {
     dt: number;
     isNight: boolean;
@@ -2231,6 +2386,7 @@ class AudioEngine {
     campfireLit?: boolean;
     running: boolean;
     sprint?: boolean;
+    floating?: boolean;
     alive?: boolean;
     rainIntensity?: number;
     stormIntensity?: number;
@@ -2270,16 +2426,30 @@ class AudioEngine {
       }
     }
 
-    // Soft rhythmic footsteps while moving (relaxed cadence while jogging, brisk while sprinting)
-    if (options.running) {
-      this.stepTimer -= options.dt;
-      if (this.stepTimer <= 0) {
+    // Soft rhythmic footsteps on ground OR subtle airy gliding cushion when floating on late-game (2★–3★) Wings
+    const isFloating = Boolean(options.floating);
+    if (isFloating && options.running) {
+      this.ensureGlideNodes();
+      if (this.glideGain && this.ctx && this.ctx.state === "running") {
         const isSprint = Boolean(options.sprint);
-        this.play("footstep", isSprint ? 0.92 : 0.75);
-        this.stepTimer = isSprint ? 0.25 : 0.36;
+        this.glideGain.gain.setTargetAtTime(isSprint ? 0.044 : 0.028, this.ctx.currentTime, 0.18);
       }
+      this.stepTimer = 0.12;
     } else {
-      this.stepTimer = 0.08;
+      if (this.glideGain && this.ctx && this.ctx.state === "running") {
+        const idleHoverGain = isFloating && (options.alive ?? true) ? 0.012 : 0;
+        this.glideGain.gain.setTargetAtTime(idleHoverGain, this.ctx.currentTime, 0.24);
+      }
+      if (options.running) {
+        this.stepTimer -= options.dt;
+        if (this.stepTimer <= 0) {
+          const isSprint = Boolean(options.sprint);
+          this.play("footstep", isSprint ? 0.92 : 0.75);
+          this.stepTimer = isSprint ? 0.25 : 0.36;
+        }
+      } else {
+        this.stepTimer = 0.08;
+      }
     }
 
     // Occasional gentle travel music cue (only while alive and unmuted)

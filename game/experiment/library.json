@@ -1274,5 +1274,810 @@
     "file": "meadow/woodland/biome-undead-flora-b.png",
     "noAmbient": true,
     "biome": "undead"
+  },
+  {
+    "id": "prop-camp-workbench",
+    "kind": "camp_workbench",
+    "family": "camp timber workbench",
+    "size": 64,
+    "width": 64,
+    "height": 48,
+    "file": "meadow/woodland/prop-camp-workbench.png",
+    "noAmbient": true
+  },
+  {
+    "id": "prop-camp-forge",
+    "kind": "camp_forge",
+    "family": "camp field forge anvil",
+    "size": 80,
+    "width": 80,
+    "height": 64,
+    "file": "meadow/woodland/prop-camp-forge.png",
+    "noAmbient": true
+  },
+  {
+    "id": "prop-desert-tent-a",
+    "kind": "leanto",
+    "family": "desert nomad camp awning",
+    "size": 112,
+    "width": 112,
+    "height": 84,
+    "file": "meadow/woodland/prop-desert-tent-a.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "prop-desert-tent-b",
+    "kind": "leanto",
+    "family": "desert nomad camp awning",
+    "size": 112,
+    "width": 112,
+    "height": 84,
+    "file": "meadow/woodland/prop-desert-tent-b.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "prop-desert-tent-c",
+    "kind": "leanto",
+    "family": "desert nomad camp awning",
+    "size": 112,
+    "width": 112,
+    "height": 84,
+    "file": "meadow/woodland/prop-desert-tent-c.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "prop-desert-forge-b",
+    "kind": "camp_forge",
+    "family": "desert sandstone forge anvil",
+    "size": 80,
+    "width": 80,
+    "height": 64,
+    "file": "meadow/woodland/prop-desert-forge-b.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "prop-desert-forge-c",
+    "kind": "camp_forge",
+    "family": "desert sandstone forge anvil",
+    "size": 80,
+    "width": 80,
+    "height": 64,
+    "file": "meadow/woodland/prop-desert-forge-c.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "prop-desert-supplies-a",
+    "kind": "crates_barrel",
+    "family": "desert caravan amphorae supplies",
+    "size": 48,
+    "file": "meadow/woodland/prop-desert-supplies-a.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "prop-desert-supplies-b",
+    "kind": "crates_barrel",
+    "family": "desert caravan amphorae supplies",
+    "size": 48,
+    "file": "meadow/woodland/prop-desert-supplies-b.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "prop-desert-supplies-c",
+    "kind": "crates_barrel",
+    "family": "desert caravan amphorae supplies",
+    "size": 48,
+    "file": "meadow/woodland/prop-desert-supplies-c.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "prop-desert-rack-a",
+    "kind": "drying_rack",
+    "family": "desert acacia drying rack",
+    "size": 72,
+    "width": 72,
+    "height": 68,
+    "file": "meadow/woodland/prop-desert-rack-a.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "prop-desert-rack-c",
+    "kind": "drying_rack",
+    "family": "desert acacia drying rack",
+    "size": 72,
+    "width": 72,
+    "height": 68,
+    "file": "meadow/woodland/prop-desert-rack-c.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "prop-snow-tent-a",
+    "kind": "leanto",
+    "family": "snow winter fur shelter",
+    "size": 112,
+    "width": 112,
+    "height": 84,
+    "file": "meadow/woodland/prop-snow-tent-a.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "prop-snow-tent-b",
+    "kind": "leanto",
+    "family": "snow winter fur shelter",
+    "size": 112,
+    "width": 112,
+    "height": 84,
+    "file": "meadow/woodland/prop-snow-tent-b.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "prop-snow-tent-c",
+    "kind": "leanto",
+    "family": "snow winter fur shelter",
+    "size": 112,
+    "width": 112,
+    "height": 84,
+    "file": "meadow/woodland/prop-snow-tent-c.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "prop-snow-forge-a",
+    "kind": "camp_forge",
+    "family": "snow granite highland forge",
+    "size": 80,
+    "width": 80,
+    "height": 64,
+    "file": "meadow/woodland/prop-snow-forge-a.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "prop-snow-forge-b",
+    "kind": "camp_forge",
+    "family": "snow granite highland forge",
+    "size": 80,
+    "width": 80,
+    "height": 64,
+    "file": "meadow/woodland/prop-snow-forge-b.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "prop-snow-forge-c",
+    "kind": "camp_forge",
+    "family": "snow granite highland forge",
+    "size": 80,
+    "width": 80,
+    "height": 64,
+    "file": "meadow/woodland/prop-snow-forge-c.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "prop-snow-supplies-b",
+    "kind": "crates_barrel",
+    "family": "snow winter supply crates",
+    "size": 48,
+    "file": "meadow/woodland/prop-snow-supplies-b.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "prop-snow-supplies-c",
+    "kind": "crates_barrel",
+    "family": "snow winter supply crates",
+    "size": 48,
+    "file": "meadow/woodland/prop-snow-supplies-c.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "prop-snow-firewood-a",
+    "kind": "firewood",
+    "family": "snow dusted pine firewood",
+    "size": 48,
+    "file": "meadow/woodland/prop-snow-firewood-a.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "prop-snow-firewood-b",
+    "kind": "firewood",
+    "family": "snow dusted pine firewood",
+    "size": 48,
+    "file": "meadow/woodland/prop-snow-firewood-b.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "prop-snow-firewood-c",
+    "kind": "firewood",
+    "family": "snow dusted pine firewood",
+    "size": 48,
+    "file": "meadow/woodland/prop-snow-firewood-c.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "prop-undead-tent-a",
+    "kind": "leanto",
+    "family": "forsaken deadwood camp shelter",
+    "size": 112,
+    "width": 112,
+    "height": 84,
+    "file": "meadow/woodland/prop-undead-tent-a.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "prop-undead-tent-b",
+    "kind": "leanto",
+    "family": "forsaken deadwood camp shelter",
+    "size": 112,
+    "width": 112,
+    "height": 84,
+    "file": "meadow/woodland/prop-undead-tent-b.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "prop-undead-forge-a",
+    "kind": "camp_forge",
+    "family": "crypt stone forsaken forge",
+    "size": 80,
+    "width": 80,
+    "height": 64,
+    "file": "meadow/woodland/prop-undead-forge-a.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "prop-undead-forge-b",
+    "kind": "camp_forge",
+    "family": "crypt stone forsaken forge",
+    "size": 80,
+    "width": 80,
+    "height": 64,
+    "file": "meadow/woodland/prop-undead-forge-b.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "prop-undead-supplies-b",
+    "kind": "crates_barrel",
+    "family": "forsaken ashwood coffers",
+    "size": 48,
+    "file": "meadow/woodland/prop-undead-supplies-b.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "prop-undead-supplies-c",
+    "kind": "crates_barrel",
+    "family": "forsaken ashwood coffers",
+    "size": 48,
+    "file": "meadow/woodland/prop-undead-supplies-c.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-desert-tuft-a",
+    "kind": "grass",
+    "family": "desert dry bunchgrass tuft",
+    "size": 48,
+    "file": "meadow/woodland/biome-desert-tuft-a.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-tuft-b",
+    "kind": "grass",
+    "family": "desert dry bunchgrass tuft",
+    "size": 48,
+    "file": "meadow/woodland/biome-desert-tuft-b.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-tuft-c",
+    "kind": "grass",
+    "family": "desert dry bunchgrass tuft",
+    "size": 48,
+    "file": "meadow/woodland/biome-desert-tuft-c.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-agave-a",
+    "kind": "desert_agave",
+    "family": "desert agave prickly-pear succulent",
+    "size": 48,
+    "file": "meadow/woodland/biome-desert-agave-a.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-agave-b",
+    "kind": "desert_agave",
+    "family": "desert agave prickly-pear succulent",
+    "size": 48,
+    "file": "meadow/woodland/biome-desert-agave-b.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-agave-c",
+    "kind": "desert_agave",
+    "family": "desert agave prickly-pear succulent",
+    "size": 48,
+    "file": "meadow/woodland/biome-desert-agave-c.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-flower-a",
+    "kind": "flowers",
+    "family": "desert blooming yucca wildflowers",
+    "size": 48,
+    "file": "meadow/woodland/biome-desert-flower-a.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-flower-b",
+    "kind": "flowers",
+    "family": "desert blooming yucca wildflowers",
+    "size": 48,
+    "file": "meadow/woodland/biome-desert-flower-b.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-flower-c",
+    "kind": "flowers",
+    "family": "desert blooming yucca wildflowers",
+    "size": 48,
+    "file": "meadow/woodland/biome-desert-flower-c.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-pebbles-a",
+    "kind": "pebbles",
+    "family": "desert sandstone pebbles",
+    "size": 32,
+    "file": "meadow/woodland/biome-desert-pebbles-a.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-pebbles-b",
+    "kind": "pebbles",
+    "family": "desert sandstone pebbles",
+    "size": 32,
+    "file": "meadow/woodland/biome-desert-pebbles-b.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-pebbles-c",
+    "kind": "pebbles",
+    "family": "desert sandstone pebbles",
+    "size": 32,
+    "file": "meadow/woodland/biome-desert-pebbles-c.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-bones-a",
+    "kind": "bones",
+    "family": "desert sun-bleached beast bones",
+    "size": 64,
+    "width": 64,
+    "height": 48,
+    "file": "meadow/woodland/biome-desert-bones-a.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-bones-b",
+    "kind": "bones",
+    "family": "desert sun-bleached beast bones",
+    "size": 64,
+    "width": 64,
+    "height": 48,
+    "file": "meadow/woodland/biome-desert-bones-b.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-bones-c",
+    "kind": "bones",
+    "family": "desert sun-bleached beast bones",
+    "size": 64,
+    "width": 64,
+    "height": 48,
+    "file": "meadow/woodland/biome-desert-bones-c.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-ruin-a",
+    "kind": "waystone",
+    "family": "desert sandstone ruin obelisk waystone",
+    "size": 80,
+    "width": 64,
+    "height": 80,
+    "file": "meadow/woodland/biome-desert-ruin-a.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-ruin-b",
+    "kind": "waystone",
+    "family": "desert sandstone ruin obelisk waystone",
+    "size": 80,
+    "width": 64,
+    "height": 80,
+    "file": "meadow/woodland/biome-desert-ruin-b.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-desert-ruin-c",
+    "kind": "waystone",
+    "family": "desert sandstone ruin obelisk waystone",
+    "size": 80,
+    "width": 64,
+    "height": 80,
+    "file": "meadow/woodland/biome-desert-ruin-c.png",
+    "noAmbient": true,
+    "biome": "desert"
+  },
+  {
+    "id": "biome-snow-tuft-a",
+    "kind": "grass",
+    "family": "snow frosted dry winter grass tuft",
+    "size": 48,
+    "file": "meadow/woodland/biome-snow-tuft-a.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-tuft-b",
+    "kind": "grass",
+    "family": "snow frosted dry winter grass tuft",
+    "size": 48,
+    "file": "meadow/woodland/biome-snow-tuft-b.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-tuft-c",
+    "kind": "grass",
+    "family": "snow frosted dry winter grass tuft",
+    "size": 48,
+    "file": "meadow/woodland/biome-snow-tuft-c.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-heather-a",
+    "kind": "flowers",
+    "family": "snow alpine winter heather frostberry",
+    "size": 48,
+    "file": "meadow/woodland/biome-snow-heather-a.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-heather-b",
+    "kind": "flowers",
+    "family": "snow alpine winter heather frostberry",
+    "size": 48,
+    "file": "meadow/woodland/biome-snow-heather-b.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-heather-c",
+    "kind": "flowers",
+    "family": "snow alpine winter heather frostberry",
+    "size": 48,
+    "file": "meadow/woodland/biome-snow-heather-c.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-pebbles-a",
+    "kind": "pebbles",
+    "family": "snow frosted granite pebbles",
+    "size": 32,
+    "file": "meadow/woodland/biome-snow-pebbles-a.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-pebbles-b",
+    "kind": "pebbles",
+    "family": "snow frosted granite pebbles",
+    "size": 32,
+    "file": "meadow/woodland/biome-snow-pebbles-b.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-pebbles-c",
+    "kind": "pebbles",
+    "family": "snow frosted granite pebbles",
+    "size": 32,
+    "file": "meadow/woodland/biome-snow-pebbles-c.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-log-a",
+    "kind": "log",
+    "family": "snow blanketed fallen pine log",
+    "size": 64,
+    "width": 64,
+    "height": 48,
+    "file": "meadow/woodland/biome-snow-log-a.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-log-b",
+    "kind": "log",
+    "family": "snow blanketed fallen pine log",
+    "size": 64,
+    "width": 64,
+    "height": 48,
+    "file": "meadow/woodland/biome-snow-log-b.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-log-c",
+    "kind": "log",
+    "family": "snow blanketed fallen pine log",
+    "size": 64,
+    "width": 64,
+    "height": 48,
+    "file": "meadow/woodland/biome-snow-log-c.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-deadtree-a",
+    "kind": "tree",
+    "family": "snow bare frost birch tree",
+    "size": 160,
+    "width": 128,
+    "height": 160,
+    "file": "meadow/woodland/biome-snow-deadtree-a.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-deadtree-b",
+    "kind": "tree",
+    "family": "snow bare frost birch tree",
+    "size": 160,
+    "width": 128,
+    "height": 160,
+    "file": "meadow/woodland/biome-snow-deadtree-b.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-deadtree-c",
+    "kind": "tree",
+    "family": "snow bare frost birch tree",
+    "size": 160,
+    "width": 128,
+    "height": 160,
+    "file": "meadow/woodland/biome-snow-deadtree-c.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-cairn-a",
+    "kind": "waystone",
+    "family": "snow frosted highland cairn waystone",
+    "size": 80,
+    "width": 64,
+    "height": 80,
+    "file": "meadow/woodland/biome-snow-cairn-a.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-cairn-b",
+    "kind": "waystone",
+    "family": "snow frosted highland cairn waystone",
+    "size": 80,
+    "width": 64,
+    "height": 80,
+    "file": "meadow/woodland/biome-snow-cairn-b.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-snow-cairn-c",
+    "kind": "waystone",
+    "family": "snow frosted highland cairn waystone",
+    "size": 80,
+    "width": 64,
+    "height": 80,
+    "file": "meadow/woodland/biome-snow-cairn-c.png",
+    "noAmbient": true,
+    "biome": "snow"
+  },
+  {
+    "id": "biome-undead-tuft-a",
+    "kind": "grass",
+    "family": "undead withered dry graveyard grass tuft",
+    "size": 48,
+    "file": "meadow/woodland/biome-undead-tuft-a.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-tuft-c",
+    "kind": "grass",
+    "family": "undead withered dry graveyard grass tuft",
+    "size": 48,
+    "file": "meadow/woodland/biome-undead-tuft-c.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-shrooms-a",
+    "kind": "flowers",
+    "family": "undead corpse-cap decay mushrooms",
+    "size": 48,
+    "file": "meadow/woodland/biome-undead-shrooms-a.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-shrooms-b",
+    "kind": "flowers",
+    "family": "undead corpse-cap decay mushrooms",
+    "size": 48,
+    "file": "meadow/woodland/biome-undead-shrooms-b.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-shrooms-c",
+    "kind": "flowers",
+    "family": "undead corpse-cap decay mushrooms",
+    "size": 48,
+    "file": "meadow/woodland/biome-undead-shrooms-c.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-rock-a",
+    "kind": "rock",
+    "family": "undead cracked crypt-slate boulder",
+    "size": 64,
+    "file": "meadow/woodland/biome-undead-rock-a.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-rock-b",
+    "kind": "rock",
+    "family": "undead cracked crypt-slate boulder",
+    "size": 64,
+    "file": "meadow/woodland/biome-undead-rock-b.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-rock-c",
+    "kind": "rock",
+    "family": "undead cracked crypt-slate boulder",
+    "size": 64,
+    "file": "meadow/woodland/biome-undead-rock-c.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-gravestone-a",
+    "kind": "gravestone",
+    "family": "undead crooked medieval gravestone",
+    "size": 64,
+    "width": 48,
+    "height": 64,
+    "file": "meadow/woodland/biome-undead-gravestone-a.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-gravestone-b",
+    "kind": "gravestone",
+    "family": "undead crooked medieval gravestone",
+    "size": 64,
+    "width": 48,
+    "height": 64,
+    "file": "meadow/woodland/biome-undead-gravestone-b.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-gravestone-c",
+    "kind": "gravestone",
+    "family": "undead crooked medieval gravestone",
+    "size": 64,
+    "width": 48,
+    "height": 64,
+    "file": "meadow/woodland/biome-undead-gravestone-c.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-bones-a",
+    "kind": "bones",
+    "family": "undead scattered crypt bones skull",
+    "size": 48,
+    "file": "meadow/woodland/biome-undead-bones-a.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-bones-b",
+    "kind": "bones",
+    "family": "undead scattered crypt bones skull",
+    "size": 48,
+    "file": "meadow/woodland/biome-undead-bones-b.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-bones-c",
+    "kind": "bones",
+    "family": "undead scattered crypt bones skull",
+    "size": 48,
+    "file": "meadow/woodland/biome-undead-bones-c.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-fence-b",
+    "kind": "crypt_fence",
+    "family": "undead broken wrought-iron crypt fence",
+    "size": 80,
+    "width": 80,
+    "height": 64,
+    "file": "meadow/woodland/biome-undead-fence-b.png",
+    "noAmbient": true,
+    "biome": "undead"
+  },
+  {
+    "id": "biome-undead-fence-c",
+    "kind": "crypt_fence",
+    "family": "undead broken wrought-iron crypt fence",
+    "size": 80,
+    "width": 80,
+    "height": 64,
+    "file": "meadow/woodland/biome-undead-fence-c.png",
+    "noAmbient": true,
+    "biome": "undead"
   }
 ]

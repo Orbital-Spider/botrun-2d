@@ -83,6 +83,7 @@ interface TilesetPixels {
 }
 
 interface BiomeTilePack {
+  readonly family: GroundBiomeFamily;
   readonly ground64: Uint32Array;
   readonly road64: Uint32Array;
   readonly darkEarth32: number;
@@ -124,6 +125,61 @@ function avgTileRgb(tile: Uint32Array): [number, number, number] {
   return [sr / n, sg / n, sb / n];
 }
 
+/**
+ * Extract a clean 7-stop PixelLab ground/road palette from a standalone 64×64 biome tile (filtering out
+ * baked-on 3D grass tufts, rocks, and non-wrapping border clutter) and remap it onto the proven seamless
+ * `21940b27` micro-grain carrier so biome terrain tiles seamlessly with zero wallpaper streaks.
+ */
+function buildCleanBiomeGrain64(
+  rawTile64: Uint32Array,
+  carrier64: Uint32Array,
+  filterFn: (r: number, g: number, b: number, lum: number) => boolean
+): Uint32Array {
+  const clean: { px: number; lum: number }[] = [];
+  const all: { px: number; lum: number }[] = [];
+  for (let i = 0; i < rawTile64.length; i++) {
+    const px = rawTile64[i];
+    const r = px & 0xff;
+    const g = (px >>> 8) & 0xff;
+    const b = (px >>> 16) & 0xff;
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    const entry = { px: (0xff << 24) | (b << 16) | (g << 8) | r, lum };
+    all.push(entry);
+    if (filterFn(r, g, b, lum)) clean.push(entry);
+  }
+  const src = clean.length >= 256 ? clean : all;
+  src.sort((a, b) => a.lum - b.lum);
+  const quantiles = [0.10, 0.25, 0.40, 0.55, 0.70, 0.84, 0.94] as const;
+  const ramp = new Uint32Array(quantiles.length);
+  for (let k = 0; k < quantiles.length; k++) {
+    ramp[k] = src[Math.min(src.length - 1, Math.floor(src.length * quantiles[k]))].px;
+  }
+
+  let cMin = Infinity;
+  let cMax = -Infinity;
+  const cLum = new Float32Array(carrier64.length);
+  for (let i = 0; i < carrier64.length; i++) {
+    const px = carrier64[i];
+    const l = 0.299 * (px & 0xff) + 0.587 * ((px >>> 8) & 0xff) + 0.114 * ((px >>> 16) & 0xff);
+    cLum[i] = l;
+    if (l < cMin) cMin = l;
+    if (l > cMax) cMax = l;
+  }
+  const invSpan = cMax > cMin + 1 ? 1 / (cMax - cMin) : 0;
+  const out = new Uint32Array(64 * 64);
+  for (let ty = 0; ty < 64; ty++) {
+    const rowOff = ty * 64;
+    for (let tx = 0; tx < 64; tx++) {
+      const idx = rowOff + tx;
+      const norm = (cLum[idx] - cMin) * invSpan;
+      const dither = (hash2(tx, ty) - 0.5) * 0.10;
+      const t = Math.max(0, Math.min(0.9999, norm + dither));
+      out[idx] = ramp[Math.floor(t * ramp.length)];
+    }
+  }
+  return out;
+}
+
 /** Register optional biome ground/road 64×64 tile sprites for Desert, Snow & Undead crossfades. */
 export function registerBiomeGroundTiles(tiles: {
   desertGround?: HTMLImageElement | null;
@@ -135,37 +191,56 @@ export function registerBiomeGroundTiles(tiles: {
 }): void {
   const baseTs = tiles.baseSheet ? getTilesetPixels(tiles.baseSheet) : cachedTileset;
   if (tiles.desertGround && tiles.desertRoad) {
-    const g64 = extractTile64(tiles.desertGround);
-    const r64 = extractTile64(tiles.desertRoad);
+    const rawG = extractTile64(tiles.desertGround);
+    const rawR = extractTile64(tiles.desertRoad);
+    const g64 = baseTs
+      ? buildCleanBiomeGrain64(rawG, baseTs.dirt64, (r, g, b, lum) => lum >= 150 && (r - g) >= 36 && (r - b) >= 74)
+      : rawG;
+    const r64 = baseTs
+      ? buildCleanBiomeGrain64(rawR, baseTs.dirt64, (r, _g, b, lum) => lum >= 98 && lum <= 146 && (r - b) >= 70)
+      : rawR;
     const [gr, gg, gb] = avgTileRgb(g64);
     const [rr, rg, rb] = avgTileRgb(r64);
     biomeTilePacks.set("desert", {
+      family: "desert",
       ground64: g64,
       road64: r64,
-      darkEarth32: packRgba32(rr * 0.64, rg * 0.6, rb * 0.56),
-      turfShadow32: packRgba32(gr * 0.78, gg * 0.74, gb * 0.68),
+      darkEarth32: packRgba32(rr * 0.68, rg * 0.63, rb * 0.56),
+      turfShadow32: packRgba32(gr * 0.80, gg * 0.76, gb * 0.70),
       turfMid32: packRgba32(gr * 0.94, gg * 0.91, gb * 0.86),
-      turfWarm32: packRgba32(gr * 1.04, gg * 1.02, gb * 0.94),
-      turfBright32: packRgba32(gr * 1.13, gg * 1.1, gb * 1.02),
+      turfWarm32: packRgba32(gr * 1.03, gg * 1.01, gb * 0.94),
+      turfBright32: packRgba32(gr * 1.11, gg * 1.08, gb * 1.01),
     });
   }
   if (tiles.snowGround && tiles.snowRoad) {
-    const g64 = extractTile64(tiles.snowGround);
-    const r64 = extractTile64(tiles.snowRoad);
+    const rawG = extractTile64(tiles.snowGround);
+    const rawR = extractTile64(tiles.snowRoad);
+    const g64 = baseTs
+      ? buildCleanBiomeGrain64(rawG, baseTs.grass64, (r, _g, b, lum) => lum >= 200 && b >= r - 18)
+      : rawG;
+    const r64 = baseTs
+      ? buildCleanBiomeGrain64(rawR, baseTs.dirt64, (_r, _g, _b, lum) => lum >= 74 && lum <= 178)
+      : rawR;
     const [gr, gg, gb] = avgTileRgb(g64);
     const [rr, rg, rb] = avgTileRgb(r64);
     biomeTilePacks.set("snow", {
+      family: "snow",
       ground64: g64,
       road64: r64,
       darkEarth32: packRgba32(rr * 0.62, rg * 0.66, rb * 0.74),
-      turfShadow32: packRgba32(gr * 0.74, gg * 0.8, gb * 0.9),
-      turfMid32: packRgba32(gr * 0.9, gg * 0.94, gb * 0.99),
+      turfShadow32: packRgba32(gr * 0.76, gg * 0.81, gb * 0.90),
+      turfMid32: packRgba32(gr * 0.91, gg * 0.95, gb * 0.99),
       turfWarm32: packRgba32(gr * 0.98, gg * 1.0, gb * 1.03),
-      turfBright32: packRgba32(Math.min(252, gr * 1.08), Math.min(254, gg * 1.09), Math.min(255, gb * 1.12)),
+      turfBright32: packRgba32(Math.min(252, gr * 1.07), Math.min(254, gg * 1.08), Math.min(255, gb * 1.10)),
     });
   }
   if (tiles.undeadGround && baseTs) {
-    const g64 = extractTile64(tiles.undeadGround);
+    const rawG = extractTile64(tiles.undeadGround);
+    const g64 = buildCleanBiomeGrain64(
+      rawG,
+      baseTs.grass64,
+      (r, g, _b, lum) => lum >= 42 && lum <= 82 && !(g > r * 0.84 && lum > 68)
+    );
     const r64 = new Uint32Array(64 * 64);
     for (let i = 0; i < r64.length; i++) {
       const px = baseTs.dirt64[i];
@@ -178,13 +253,14 @@ export function registerBiomeGroundTiles(tiles: {
     const [gr, gg, gb] = avgTileRgb(g64);
     const [rr, rg, rb] = avgTileRgb(r64);
     biomeTilePacks.set("undead", {
+      family: "undead",
       ground64: g64,
       road64: r64,
       darkEarth32: packRgba32(rr * 0.58, rg * 0.58, rb * 0.62),
-      turfShadow32: packRgba32(gr * 0.72, gg * 0.76, gb * 0.74),
-      turfMid32: packRgba32(gr * 0.92, gg * 0.94, gb * 0.92),
+      turfShadow32: packRgba32(gr * 0.74, gg * 0.78, gb * 0.76),
+      turfMid32: packRgba32(gr * 0.93, gg * 0.95, gb * 0.93),
       turfWarm32: packRgba32(gr * 1.04, gg * 1.06, gb * 1.02),
-      turfBright32: packRgba32(gr * 1.15, gg * 1.18, gb * 1.12),
+      turfBright32: packRgba32(gr * 1.14, gg * 1.17, gb * 1.11),
     });
   }
 }
@@ -196,6 +272,7 @@ function getBiomeTilePack(sheet: HTMLImageElement, family: GroundBiomeFamily): B
     if (custom) return custom;
   }
   return {
+    family: "temperate",
     ground64: ts.grass64,
     road64: ts.dirt64,
     darkEarth32: ts.darkEarth32,
@@ -284,8 +361,8 @@ function hash2(ix: number, iy: number): number {
 
 /** Smooth Hermite-interpolated 2D value noise in `[0..1]`, seamless across chunk boundaries. */
 function vnoise(x: number, y: number): number {
-  const ix = Math.floor(x);
-  const iy = Math.floor(y);
+  const ix = x >= 0 ? (x | 0) : ((x | 0) === x ? (x | 0) : (x | 0) - 1);
+  const iy = y >= 0 ? (y | 0) : ((y | 0) === y ? (y | 0) : (y | 0) - 1);
   const fx = x - ix;
   const fy = y - iy;
   const ux = fx * fx * (3 - 2 * fx);
@@ -341,6 +418,16 @@ function ellipseSdf(dx: number, dy: number, rx: number, ry: number): number {
   return grad > 1e-6 ? ((q - 1) * q) / grad : (q - 1) * Math.min(rx, ry);
 }
 
+function glazePixel32(px: number, keep256: number, addR: number, addG: number, addB: number): number {
+  let r = ((px & 0xff) * keep256 + addR) >> 8;
+  let g = (((px >>> 8) & 0xff) * keep256 + addG) >> 8;
+  let b = (((px >>> 16) & 0xff) * keep256 + addB) >> 8;
+  if (r > 255) r = 255;
+  if (g > 255) g = 255;
+  if (b > 255) b = 255;
+  return 0xff000000 | (b << 16) | (g << 8) | r;
+}
+
 interface ActiveCampMask {
   x: number;
   row: number;
@@ -353,7 +440,12 @@ interface ActiveCampMask {
   turnoutRad: number;
   turnoutBendY: number;
   turnoutJoinY: number;
+  turnoutY0: number;
+  turnoutY1: number;
   seedOff: number;
+  yPad: number;
+  boundX0: number;
+  boundX1: number;
 }
 
 // Zero-GC per-row road lane buffers & active camp mask scratch list.
@@ -361,6 +453,7 @@ const MAX_ROW_LANES = 8;
 const rowLaneX = new Float64Array(MAX_ROW_LANES);
 const rowLaneRad = new Float64Array(MAX_ROW_LANES);
 const rowLaneInvHypot = new Float64Array(MAX_ROW_LANES);
+const rowLaneAbsOff = new Float64Array(MAX_ROW_LANES);
 const activeMasks: ActiveCampMask[] = [];
 
 interface SdfSample {
@@ -381,23 +474,62 @@ function evalPixelSdf(
   maskCount: number,
   writeScratch = true
 ): number {
-  // Multi-scale organic domain warp breaks up straight ribbons and mathematical ovals.
-  const macroErode = fbm2(x, worldRow, 1 / 52, 1 / 21);
-  const mesoErode = vnoise(x * (1 / 11) + 7.3, worldRow * (1 / 11) - 13.1) - 0.5;
-
-  let d = 1e6;
+  // O(1) horizontal distance pre-pass: enables both outer early-reject (>29px) and solid road-interior fast-path (<-13.8px).
+  let minRawLane = 1e6;
   let nearCenterAbs = 1e6;
   let nearLaneRad = 30;
-
   for (let i = 0; i < laneCount; i++) {
     const absOff = Math.abs(x - rowLaneX[i]) * rowLaneInvHypot[i];
     const rad = rowLaneRad[i];
+    rowLaneAbsOff[i] = absOff;
     if (absOff < nearCenterAbs) {
       nearCenterAbs = absOff;
       nearLaneRad = rad;
     }
+    const g = absOff - rad;
+    if (g < minRawLane) minRawLane = g;
+  }
+
+  if (minRawLane > 29.0 || minRawLane < -13.8) {
+    let inAnyMask = false;
+    for (let m = 0; m < maskCount; m++) {
+      const mk = activeMasks[m];
+      if (Math.abs(worldRow - mk.row) <= mk.yPad && x >= mk.boundX0 && x <= mk.boundX1) {
+        inAnyMask = true;
+        break;
+      }
+    }
+    if (!inAnyMask) {
+      if (minRawLane > 29.0) {
+        if (writeScratch) {
+          sdfScratch.d = 100;
+          sdfScratch.roadCenterAbs = 1e6;
+          sdfScratch.campCoreFrac = 1e6;
+        }
+        return 100;
+      }
+      if (!(laneCount === 1 && nearLaneRad >= 24 && nearCenterAbs < 9.5)) {
+        if (writeScratch) {
+          sdfScratch.d = -10;
+          sdfScratch.roadCenterAbs = nearCenterAbs;
+          sdfScratch.roadRad = nearLaneRad;
+          sdfScratch.campCoreFrac = 1e6;
+        }
+        return -10;
+      }
+    }
+  }
+
+  // Multi-scale organic domain warp breaks up straight ribbons and mathematical ovals.
+  const macroErode = fbm2(x, worldRow, 1 / 52, 1 / 21);
+  const mesoErode = vnoise(x * (1 / 11) + 7.3, worldRow * (1 / 11) - 13.1) - 0.5;
+  const shoulderWave = macroErode * 7.4 + mesoErode * 5.2;
+
+  let d = 1e6;
+  for (let i = 0; i < laneCount; i++) {
+    const absOff = rowLaneAbsOff[i];
+    const rad = rowLaneRad[i];
     // Asymmetric organic road shoulders: eroded coves + subtle grassy encroachment fingers.
-    const shoulderWave = macroErode * 7.4 + mesoErode * 5.2;
     let dl = absOff - rad + shoulderWave;
 
     // Occasional sparse grass islands poking up along the quiet center strip of wider dirt roads.
@@ -418,12 +550,11 @@ function evalPixelSdf(
     d = i === 0 ? dl : sminPoly(d, dl, 12);
   }
 
-  let bestCampCore = 1e6;
+  let bestCampCoreSq = 1e12;
   for (let m = 0; m < maskCount; m++) {
     const mk = activeMasks[m];
     const dy = worldRow - mk.row;
-    const yPad = Math.max(mk.ry + 38, Math.abs(mk.turnoutJoinY) + Math.abs(mk.turnoutBendY) + 42);
-    if (Math.abs(dy) > yPad) continue;
+    if (Math.abs(dy) > mk.yPad || x < mk.boundX0 || x > mk.boundX1) continue;
 
     // Warp camp coordinates with multi-scale FBM so clearings are irregular worn earth, never plain ovals!
     const wx = (x - mk.x) + fbm2(x + mk.seedOff, worldRow - mk.seedOff, 1 / 46, 1 / 19) * (mk.rx * 0.28);
@@ -432,22 +563,42 @@ function evalPixelSdf(
     // Core trodden clearing around firepit/camp center (shrunk slightly vs raw mask so outer fringe breaks into grass).
     const coreRx = mk.rx * 0.78;
     const coreRy = mk.ry * 0.76;
-    const normCore = Math.hypot(wx / coreRx, wy / coreRy);
-    if (normCore < bestCampCore) bestCampCore = normCore;
+    const nx = wx / coreRx;
+    const ny = wy / coreRy;
+    const normCoreSq = nx * nx + ny * ny;
+    if (normCoreSq < bestCampCoreSq) bestCampCoreSq = normCoreSq;
 
-    let dm = ellipseSdf(wx, wy, coreRx, coreRy);
+    const minCoreR = coreRx < coreRy ? coreRx : coreRy;
+    if (minCoreR >= 36 && normCoreSq < 0.36) {
+      // Deep inside packed firepit core (dm < -14.4 < -3.6): skips ellipseSdf, wearField, and turnout math.
+      d = sminPoly(d, -15, 16);
+      continue;
+    }
 
-    // Break up the outer campsite rim with dappled worn soil & creeping grass tufts (eliminates oval blob look!).
-    if (dm > -14 && dm < 24) {
-      const wearField =
-        vnoise((x + mk.seedOff) * (1 / 17), (worldRow - mk.seedOff) * (1 / 17)) * 0.65 +
-        vnoise((x - mk.seedOff) * (1 / 7.5), (worldRow + mk.seedOff) * (1 / 7.5)) * 0.35;
-      // Stronger grass encroachment along the outer third of the campsite; solid trodden earth near the firepit.
-      dm += (wearField - 0.44) * 20;
+    const outRatio = 1 + 26 / Math.max(8, minCoreR);
+    let dm: number;
+    if (normCoreSq > outRatio * outRatio) {
+      dm = 100;
+    } else {
+      dm = ellipseSdf(wx, wy, coreRx, coreRy);
+      // Break up the outer campsite rim with dappled worn soil & creeping grass tufts (eliminates oval blob look!).
+      if (dm > -14 && dm < 24) {
+        const wearField =
+          vnoise((x + mk.seedOff) * (1 / 17), (worldRow - mk.seedOff) * (1 / 17)) * 0.65 +
+          vnoise((x - mk.seedOff) * (1 / 7.5), (worldRow + mk.seedOff) * (1 / 7.5)) * 0.35;
+        // Stronger grass encroachment along the outer third of the campsite; solid trodden earth near the firepit.
+        dm += (wearField - 0.44) * 20;
+      }
     }
 
     // Gently curved, narrow worn footpath connecting roadside camps to the road (replaces stiff horizontal pill bar).
-    if (mk.hasTurnout) {
+    if (
+      mk.hasTurnout &&
+      worldRow >= mk.turnoutY0 &&
+      worldRow <= mk.turnoutY1 &&
+      x >= mk.turnoutX0 - 38 &&
+      x <= mk.turnoutX1 + 38
+    ) {
       const span = Math.max(1, mk.turnoutX1 - mk.turnoutX0);
       const t = Math.max(0, Math.min(1, (x - mk.turnoutX0) / span));
       // Orient `u = 0` at road edge and `u = 1` at camp center.
@@ -490,7 +641,7 @@ function evalPixelSdf(
     sdfScratch.d = d;
     sdfScratch.roadCenterAbs = nearCenterAbs;
     sdfScratch.roadRad = nearLaneRad;
-    sdfScratch.campCoreFrac = bestCampCore;
+    sdfScratch.campCoreFrac = bestCampCoreSq < 0.53 ? Math.sqrt(bestCampCoreSq) : 1e6;
   }
   return d;
 }
@@ -541,34 +692,16 @@ function populateRowLanes(spec: GroundChunkPaintSpec, worldRow: number): number 
   return count;
 }
 
-/**
- * Time-sliced chunk painter (`[yStart, yEnd)` out of `0..spec.height`).
- * Renders an organic, world-locked grass/dirt terrain with eroded roadsides, subtle wagon ruts,
- * dappled non-blob campsites with winding boot-path turnouts, and authentic 360-degree pixel-art
- * grass-blade overhangs from `21940b27`.
- */
-export function paintChunkSlice(
-  ctx: CanvasRenderingContext2D,
-  sheet: HTMLImageElement,
-  spec: GroundChunkPaintSpec,
-  yStart: number,
-  yEnd: number
-): void {
-  const w = spec.width ?? PLAY_CHUNK_WIDTH;
-  const h = spec.height;
-  const y0 = Math.max(0, Math.floor(yStart));
-  const y1 = Math.min(h, Math.ceil(yEnd));
-  if (y0 >= y1) return;
+const CROSSFADE_ROWS = 768; // 512–1024px smooth organic dithered biome border crossfade
 
-  const curFamily = biomeToGroundFamily(spec.biome);
-  const prevFamily = biomeToGroundFamily(spec.prevBiome ?? spec.biome);
-  const curPack = getBiomeTilePack(sheet, curFamily);
-  const prevPack = prevFamily === curFamily ? curPack : getBiomeTilePack(sheet, prevFamily);
-  const hasBiomeCrossfade = curPack !== prevPack;
-  const CROSSFADE_ROWS = 768; // 512–1024px smooth organic dithered biome border crossfade
-  const { imgData, buf32 } = ensureSliceBuffer(ctx, w);
+const GLAZE_RGBA: Record<GroundBiomeFamily, readonly [number, number, number, number]> = {
+  temperate: [255, 221, 149, 0.09],
+  desert: [255, 196, 112, 0.11],
+  snow: [205, 232, 255, 0.10],
+  undead: [28, 38, 44, 0.16],
+};
 
-  // Prefilter dirt masks overlapping `[y0, y1)` and compute organic curved footpath turnouts.
+function prepareActiveMasks(spec: GroundChunkPaintSpec, y0: number, y1: number): number {
   const minWorldRow = spec.northRow + y0 - 48;
   const maxWorldRow = spec.northRow + y1 + 48;
   let maskCount = 0;
@@ -603,6 +736,12 @@ export function paintChunkSlice(
       const h2 = hash2(Math.round(mk.x * 0.27) + 19, Math.round(mk.row * 0.27) - 7);
       const turnoutBendY = (h1 - 0.5) * 34;
       const turnoutJoinY = (h2 - 0.5) * 38;
+      const turnoutX0 = Math.min(mk.x, nearRoadX);
+      const turnoutX1 = Math.max(mk.x, nearRoadX);
+      const minCurveY = Math.min(0, turnoutJoinY) + Math.min(0, turnoutBendY);
+      const maxCurveY = Math.max(0, turnoutJoinY) + Math.max(0, turnoutBendY);
+      const yPad = Math.max(ry + 38, Math.abs(turnoutJoinY) + Math.abs(turnoutBendY) + 42);
+      const campPadX = rx * 1.08 + 34;
 
       let slot = activeMasks[maskCount];
       if (!slot) {
@@ -618,7 +757,12 @@ export function paintChunkSlice(
           turnoutRad: 0,
           turnoutBendY: 0,
           turnoutJoinY: 0,
+          turnoutY0: 0,
+          turnoutY1: 0,
           seedOff: 0,
+          yPad: 0,
+          boundX0: 0,
+          boundX1: 0,
         };
         activeMasks[maskCount] = slot;
       }
@@ -628,106 +772,243 @@ export function paintChunkSlice(
       slot.ry = ry;
       slot.hasTurnout = hasTurnout;
       slot.nearRoadX = nearRoadX;
-      slot.turnoutX0 = Math.min(mk.x, nearRoadX);
-      slot.turnoutX1 = Math.max(mk.x, nearRoadX);
+      slot.turnoutX0 = turnoutX0;
+      slot.turnoutX1 = turnoutX1;
       slot.turnoutRad = turnoutRad;
       slot.turnoutBendY = turnoutBendY;
       slot.turnoutJoinY = turnoutJoinY;
+      slot.turnoutY0 = mk.row + minCurveY - turnoutRad - 16;
+      slot.turnoutY1 = mk.row + maxCurveY + turnoutRad + 16;
       slot.seedOff = (h1 * 173 + h2 * 89) % 251;
+      slot.yPad = yPad;
+      slot.boundX0 = Math.min(mk.x - campPadX, hasTurnout ? turnoutX0 - 54 : Infinity);
+      slot.boundX1 = Math.max(mk.x + campPadX, hasTurnout ? turnoutX1 + 54 : -Infinity);
       maskCount++;
     }
   }
+  return maskCount;
+}
 
+function paintSubSlicePixels(
+  curPack: BiomeTilePack,
+  prevPack: BiomeTilePack,
+  curFamily: GroundBiomeFamily,
+  prevFamily: GroundBiomeFamily,
+  hasBiomeCrossfade: boolean,
+  maskCount: number,
+  spec: GroundChunkPaintSpec,
+  subY0: number,
+  subH: number,
+  outBuf32: Uint32Array,
+  flipRowsInSubSlice: boolean
+): void {
+  const w = spec.width ?? PLAY_CHUNK_WIDTH;
+  const h = spec.height;
+  const hDenom = Math.max(1, h);
   const northShade = Math.max(0, spec.forestShade);
   const southShade = Math.max(0, spec.prevForestShade ?? Math.max(0, northShade - 0.35));
 
-  for (let subY0 = y0; subY0 < y1; subY0 += SLICE_BUF_MAX_ROWS) {
-    const subH = Math.min(SLICE_BUF_MAX_ROWS, y1 - subY0);
-    for (let localY = 0; localY < subH; localY++) {
-      const y = subY0 + localY;
-      const worldRow = spec.northRow + y;
-      const tileRow = ((worldRow % 64) + 64) & 63;
-      const grassRowOff = tileRow * 64;
-      const dirtRowOff = tileRow * 64;
-      const outRowOff = localY * w;
-      const rowShade = northShade + (southShade - northShade) * (y / Math.max(1, h));
+  const cg = GLAZE_RGBA[curFamily];
+  const pg = GLAZE_RGBA[prevFamily];
+  const curGlazeA = cg[3];
+  const curGlazePR = cg[0] * curGlazeA;
+  const curGlazePG = cg[1] * curGlazeA;
+  const curGlazePB = cg[2] * curGlazeA;
+  const prevGlazeA = pg[3];
+  const prevGlazePR = pg[0] * prevGlazeA;
+  const prevGlazePG = pg[1] * prevGlazeA;
+  const prevGlazePB = pg[2] * prevGlazeA;
 
-      const distFromSouth = h - 1 - y;
-      const inCrossfade = hasBiomeCrossfade && distFromSouth < CROSSFADE_ROWS;
-      const tNorth = inCrossfade ? distFromSouth / CROSSFADE_ROWS : 1;
-      const pickPackAt = (pxX: number): BiomeTilePack => {
-        if (!inCrossfade) return curPack;
-        if (distFromSouth <= 2) return prevPack;
-        if (distFromSouth >= CROSSFADE_ROWS - 2) return curPack;
-        const nOrg = fbm2(pxX, worldRow, 1 / 96, 1 / 28) * 0.34;
-        const dith = (hash2(pxX >> 1, worldRow >> 1) - 0.5) * 0.14;
-        return 0.5 + nOrg + dith < tNorth ? curPack : prevPack;
-      };
+  const hasCanopyShade =
+    (northShade > 0.001 || southShade > 0.001) &&
+    (curFamily === "temperate" || prevFamily === "temperate");
+  const canopyNorthAlpha = curFamily === "temperate" ? northShade * 0.16 : 0;
+  const canopySouthAlpha = prevFamily === "temperate" ? southShade * 0.16 : 0;
 
-      // 1) Organic world-aligned biome ground floor (breaks up 64x64 tile repeat + 768px dithered border crossfade).
-      const macroY1 = worldRow * (1 / 112);
-      const macroY2 = worldRow * (1 / 44) - 13.7;
-      const fleckY = worldRow * (1 / 13) + 5.1;
-      const fleckThreshold = 0.875 - rowShade * 0.065;
+  for (let localY = 0; localY < subH; localY++) {
+    const y = subY0 + localY;
+    const worldRow = spec.northRow + y;
+    const tileRow = ((worldRow % 64) + 64) & 63;
+    const grassRowOff = tileRow * 64;
+    const dirtRowOff = tileRow * 64;
+    const outRowOff = (flipRowsInSubSlice ? subH - 1 - localY : localY) * w;
+    const rowShade = northShade + (southShade - northShade) * (y / hDenom);
 
-      for (let gx = 0; gx < w; gx += 4) {
-        const m1 = vnoise(gx * (1 / 112), macroY1) - 0.5;
-        const m2 = vnoise(gx * (1 / 44) + 23.4, macroY2) - 0.5;
-        const meadowShift = m1 * 1.15 + m2 * 0.7; // ~[-0.9..+0.9]
-        const dr = Math.round(meadowShift * 7.5);
-        const dg = Math.round(meadowShift * 9.5);
-        const db = Math.round(meadowShift * 3.5);
-        const fleckVal = vnoise(gx * (1 / 13) - 9.2, fleckY);
-        const hasFleck = fleckVal > fleckThreshold;
+    const distFromSouth = h - 1 - y;
+    const inCrossfade = hasBiomeCrossfade && distFromSouth < CROSSFADE_ROWS;
+    const tNorth = inCrossfade ? distFromSouth / CROSSFADE_ROWS : 1;
+    const needTemp = curFamily === "temperate" || (inCrossfade && prevFamily === "temperate");
+    const needDesert = curFamily === "desert" || (inCrossfade && prevFamily === "desert");
+    const needSnow = curFamily === "snow" || (inCrossfade && prevFamily === "snow");
+    const needUndead = curFamily === "undead" || (inCrossfade && prevFamily === "undead");
 
-        const blockEnd = Math.min(w, gx + 4);
-        for (let x = gx; x < blockEnd; x++) {
-          const pk = pickPackAt(x);
-          let px = pk.ground64[grassRowOff + (x & 63)];
-          if (hasFleck) {
-            const sub = vnoise(x * (1 / 5.5) + 3.1, worldRow * (1 / 5.5) - 2.7);
-            if (sub > 0.68) {
-              px = sub > 0.78 ? pk.road64[dirtRowOff + (x & 63)] : pk.turfShadow32;
-            }
-          }
-          buf32[outRowOff + x] = dr !== 0 || dg !== 0 ? tintPixel32(px, dr, dg, db) : px;
-        }
+    // Precompute per-row biome glaze & south->north temperate canopy shade (fused directly into Step 1 & Step 3 writes).
+    const uGlaze =
+      hasBiomeCrossfade && y > h - CROSSFADE_ROWS
+        ? Math.min(1, Math.max(0, (y - (h - CROSSFADE_ROWS)) / CROSSFADE_ROWS))
+        : 0;
+    const a1 = curGlazeA + (prevGlazeA - curGlazeA) * uGlaze;
+    const pr1 = curGlazePR + (prevGlazePR - curGlazePR) * uGlaze;
+    const pg1 = curGlazePG + (prevGlazePG - curGlazePG) * uGlaze;
+    const pb1 = curGlazePB + (prevGlazePB - curGlazePB) * uGlaze;
+    const a2 = hasCanopyShade
+      ? Math.max(0, Math.min(1, canopyNorthAlpha + (canopySouthAlpha - canopyNorthAlpha) * (y / hDenom)))
+      : 0;
+    const oneMinusA2 = 1 - a2;
+    const keep256 = Math.round((1 - a1) * oneMinusA2 * 256);
+    const addR = Math.round((pr1 * oneMinusA2 + 18 * a2) * 256) + 128;
+    const addG = Math.round((pg1 * oneMinusA2 + 36 * a2) * 256) + 128;
+    const addB = Math.round((pb1 * oneMinusA2 + 14 * a2) * 256) + 128;
+
+    // 1) Organic world-aligned biome ground floor (4px-block crossfade + conditional biome relief + fused glaze).
+    const macroY1 = worldRow * (1 / 112);
+    const macroY2 = worldRow * (1 / 44) - 13.7;
+    const fleckY = worldRow * (1 / 13) + 5.1;
+    const fleckThreshold =
+      0.875 - rowShade * 0.065 + (curFamily === "undead" && !inCrossfade ? 0.045 : 0);
+
+    for (let gx = 0; gx < w; gx += 4) {
+      const m1 = vnoise(gx * (1 / 112), macroY1) - 0.5;
+      const m2 = vnoise(gx * (1 / 44) + 23.4, macroY2) - 0.5;
+      const meadowShift = m1 * 1.15 + m2 * 0.7; // ~[-0.9..+0.9]
+
+      let tempDr = 0, tempDg = 0, tempDb = 0;
+      if (needTemp) {
+        tempDr = Math.round(meadowShift * 7.5);
+        tempDg = Math.round(meadowShift * 9.5);
+        tempDb = Math.round(meadowShift * 3.5);
       }
 
-      // 2) Populate active road/fork/stub lanes and tight horizontal dirty span `[minX..maxX]`.
-      const laneCount = populateRowLanes(spec, worldRow);
-      let minX = w;
-      let maxX = -1;
-      for (let i = 0; i < laneCount; i++) {
-        const span = rowLaneRad[i] / Math.max(0.45, rowLaneInvHypot[i]) + 34;
-        const lx = Math.floor(rowLaneX[i] - span);
-        const rx = Math.ceil(rowLaneX[i] + span);
+      // Smooth domain-warped lookup offsets for non-temperate biomes so micro-grain never aligns on a 64px grid.
+      const warpX = Math.round(m2 * 19);
+      const warpRowOff = ((((worldRow + Math.round(m1 * 19)) % 64) + 64) & 63) * 64;
+
+      // Biome-specific world-space macro relief computed ONLY for active biomes on this row.
+      let desertDr = 0, desertDg = 0, desertDb = 0;
+      if (needDesert) {
+        const desertRipple =
+          Math.sin(gx * 0.21 + worldRow * 0.31 + m1 * 18 + m2 * 9) *
+          (0.45 + 0.55 * Math.max(0, m1 + 0.5));
+        const desertTone = Math.round(meadowShift * 8.5 + desertRipple * 6.5);
+        desertDr = desertTone;
+        desertDg = Math.round(desertTone * 0.78);
+        desertDb = Math.round(desertTone * 0.48);
+      }
+
+      let snowDr = 0, snowDg = 0, snowDb = 0;
+      if (needSnow) {
+        const snowDrift = Math.sin(gx * 0.08 + worldRow * 0.13 + m1 * 14) * 0.55;
+        const snowTone = Math.round(meadowShift * 6.5 + snowDrift * 5.5);
+        snowDr = snowTone;
+        snowDg = Math.round(snowTone * 0.95);
+        snowDb = Math.round(snowTone * 0.78);
+      }
+
+      let undeadDr = 0, undeadDg = 0, undeadDb = 0;
+      if (needUndead) {
+        const undeadTone = Math.round(meadowShift * 4.6);
+        undeadDr = undeadTone;
+        undeadDg = undeadTone;
+        undeadDb = Math.round(undeadTone * 0.85);
+      }
+
+      // Evaluate slow 28..96px crossfade field ONCE per 4px block instead of per 1px!
+      const crossOrg =
+        inCrossfade && distFromSouth > 2 && distFromSouth < CROSSFADE_ROWS - 2
+          ? fbm2(gx, worldRow, 1 / 96, 1 / 28) * 0.34
+          : 0;
+
+      const fleckVal = vnoise(gx * (1 / 13) - 9.2, fleckY);
+      const hasFleck = fleckVal > fleckThreshold;
+
+      const blockEnd = Math.min(w, gx + 4);
+      for (let x = gx; x < blockEnd; x++) {
+        let pk = curPack;
+        if (inCrossfade) {
+          if (distFromSouth <= 2) pk = prevPack;
+          else if (distFromSouth < CROSSFADE_ROWS - 2) {
+            const dith = (hash2(x >> 1, worldRow >> 1) - 0.5) * 0.14;
+            pk = 0.5 + crossOrg + dith < tNorth ? curPack : prevPack;
+          }
+        }
+        const fam = pk.family;
+        const sx = fam === "temperate" ? (x & 63) : ((x + warpX) & 63);
+        const sRowOff = fam === "temperate" ? grassRowOff : warpRowOff;
+        let px = pk.ground64[sRowOff + sx];
+        if (hasFleck) {
+          const sub = hash2(x >> 1, worldRow >> 1);
+          if (sub > 0.68) {
+            px = sub > 0.78 ? pk.road64[sRowOff + sx] : pk.turfShadow32;
+          }
+        }
+        const dr = fam === "desert" ? desertDr : fam === "snow" ? snowDr : fam === "undead" ? undeadDr : tempDr;
+        const dg = fam === "desert" ? desertDg : fam === "snow" ? snowDg : fam === "undead" ? undeadDg : tempDg;
+        const db = fam === "desert" ? desertDb : fam === "snow" ? snowDb : fam === "undead" ? undeadDb : tempDb;
+        if (dr !== 0 || dg !== 0 || db !== 0) px = tintPixel32(px, dr, dg, db);
+        outBuf32[outRowOff + x] = glazePixel32(px, keep256, addR, addG, addB);
+      }
+    }
+
+    // 2) Populate active road/fork/stub lanes and tight horizontal dirty span `[minX..maxX]`.
+    const laneCount = populateRowLanes(spec, worldRow);
+    let minX = w;
+    let maxX = -1;
+    for (let i = 0; i < laneCount; i++) {
+      const span = rowLaneRad[i] / Math.max(0.45, rowLaneInvHypot[i]) + 34;
+      const lx = Math.floor(rowLaneX[i] - span);
+      const rx = Math.ceil(rowLaneX[i] + span);
+      if (lx < minX) minX = lx;
+      if (rx > maxX) maxX = rx;
+    }
+    for (let m = 0; m < maskCount; m++) {
+      const mk = activeMasks[m];
+      if (Math.abs(worldRow - mk.row) <= mk.yPad) {
+        const lx = Math.floor(mk.boundX0);
+        const rx = Math.ceil(mk.boundX1);
         if (lx < minX) minX = lx;
         if (rx > maxX) maxX = rx;
       }
-      for (let m = 0; m < maskCount; m++) {
-        const mk = activeMasks[m];
-        const yPad = Math.max(mk.ry + 36, Math.abs(mk.turnoutJoinY) + Math.abs(mk.turnoutBendY) + 40);
-        if (Math.abs(worldRow - mk.row) <= yPad) {
-          const lx = Math.floor((mk.hasTurnout ? mk.turnoutX0 : mk.x) - mk.rx - 32);
-          const rx = Math.ceil((mk.hasTurnout ? mk.turnoutX1 : mk.x) + mk.rx + 32);
-          if (lx < minX) minX = lx;
-          if (rx > maxX) maxX = rx;
-        }
-      }
+    }
 
-      if (minX < 0) minX = 0;
-      if (maxX >= w) maxX = w - 1;
-      if (minX > maxX) continue;
+    if (minX < 0) minX = 0;
+    if (maxX >= w) maxX = w - 1;
 
-      // 3) Evaluate unified 2D organic dirt SDF + wagon ruts + packed firepit soil + 360-deg pixel-art overhangs.
+    // 3) Evaluate unified 2D organic dirt SDF + wagon ruts + packed firepit soil + 360-deg pixel-art overhangs.
+    if (minX <= maxX) {
+      let roadBlockKey = -1;
+      let roadCrossOrg = 0;
+      let roadWarpX = 0;
+      let roadWarpRowOff = dirtRowOff;
       for (let x = minX; x <= maxX; x++) {
         const d = evalPixelSdf(x, worldRow, laneCount, maskCount, true);
         if (d > 5.8) continue;
-        const pk = pickPackAt(x);
+        const bKey = x >> 2;
+        if (bKey !== roadBlockKey) {
+          roadBlockKey = bKey;
+          const bx = bKey << 2;
+          roadCrossOrg =
+            inCrossfade && distFromSouth > 2 && distFromSouth < CROSSFADE_ROWS - 2
+              ? fbm2(bx, worldRow, 1 / 96, 1 / 28) * 0.34
+              : 0;
+          if (curFamily !== "temperate" || (inCrossfade && prevFamily !== "temperate")) {
+            roadWarpX = Math.round((vnoise(bx * (1 / 44) + 23.4, macroY2) - 0.5) * 17);
+            roadWarpRowOff =
+              ((((worldRow + Math.round((vnoise(bx * (1 / 72), macroY1) - 0.5) * 17)) % 64) + 64) & 63) * 64;
+          }
+        }
+        let pk = curPack;
+        if (inCrossfade) {
+          if (distFromSouth <= 2) pk = prevPack;
+          else if (distFromSouth < CROSSFADE_ROWS - 2) {
+            const dith = (hash2(x >> 1, worldRow >> 1) - 0.5) * 0.14;
+            pk = 0.5 + roadCrossOrg + dith < tNorth ? curPack : prevPack;
+          }
+        }
+        const roadSampleIdx =
+          pk.family === "temperate" ? dirtRowOff + (x & 63) : roadWarpRowOff + ((x + roadWarpX) & 63);
 
         if (d < -3.6) {
-          let px = pk.road64[dirtRowOff + (x & 63)];
+          let px = pk.road64[roadSampleIdx];
           // Subtle packed-earth wagon wheel ruts along the road & warm trodden earth inside camp cores.
           const roadR = sdfScratch.roadRad;
           const absOff = sdfScratch.roadCenterAbs;
@@ -750,68 +1031,123 @@ export function paintChunkSlice(
           if (td !== 0) {
             px = tintPixel32(px, td, Math.round(td * 0.85), Math.round(td * 0.65));
           }
-          buf32[outRowOff + x] = px;
+          outBuf32[outRowOff + x] = glazePixel32(px, keep256, addR, addG, addB);
           continue;
         }
 
         const dj = d + grassTuftJitter(x, worldRow);
         if (dj <= -1.35) {
-          buf32[outRowOff + x] = pk.road64[dirtRowOff + (x & 63)];
+          outBuf32[outRowOff + x] = glazePixel32(pk.road64[roadSampleIdx], keep256, addR, addG, addB);
         } else {
           const dSE = evalPixelSdf(x + 2, worldRow + 2, laneCount, maskCount, false);
           const northWestOverhang = dSE < d - 0.35;
           if (dj <= 0.0) {
-            buf32[outRowOff + x] =
+            const rawPx =
               northWestOverhang || ((x ^ worldRow) & 1) === 0
                 ? pk.darkEarth32
-                : pk.road64[dirtRowOff + (x & 63)];
+                : pk.road64[roadSampleIdx];
+            outBuf32[outRowOff + x] = glazePixel32(rawPx, keep256, addR, addG, addB);
           } else if (dj <= 1.35) {
-            buf32[outRowOff + x] = pk.turfShadow32;
+            outBuf32[outRowOff + x] = glazePixel32(pk.turfShadow32, keep256, addR, addG, addB);
           } else if (dj <= (northWestOverhang ? 3.5 : 2.35)) {
-            buf32[outRowOff + x] = northWestOverhang
+            const rawPx = northWestOverhang
               ? dj > 2.4
                 ? pk.turfBright32
                 : pk.turfWarm32
               : pk.turfMid32;
+            outBuf32[outRowOff + x] = glazePixel32(rawPx, keep256, addR, addG, addB);
           }
         }
       }
     }
+  }
+}
+
+/**
+ * Time-sliced chunk painter (`[yStart, yEnd)` out of `0..spec.height`).
+ * Renders an organic, world-locked grass/dirt terrain with eroded roadsides, subtle wagon ruts,
+ * dappled non-blob campsites with winding boot-path turnouts, and authentic 360-degree pixel-art
+ * grass-blade overhangs from `21940b27`.
+ */
+export function paintChunkSlice(
+  ctx: CanvasRenderingContext2D,
+  sheet: HTMLImageElement,
+  spec: GroundChunkPaintSpec,
+  yStart: number,
+  yEnd: number
+): void {
+  const w = spec.width ?? PLAY_CHUNK_WIDTH;
+  const h = spec.height;
+  const y0 = Math.max(0, Math.floor(yStart));
+  const y1 = Math.min(h, Math.ceil(yEnd));
+  if (y0 >= y1) return;
+
+  const curFamily = biomeToGroundFamily(spec.biome);
+  const prevFamily = biomeToGroundFamily(spec.prevBiome ?? spec.biome);
+  const curPack = getBiomeTilePack(sheet, curFamily);
+  const prevPack = prevFamily === curFamily ? curPack : getBiomeTilePack(sheet, prevFamily);
+  const hasBiomeCrossfade = curPack !== prevPack;
+  const { imgData, buf32 } = ensureSliceBuffer(ctx, w);
+  const maskCount = prepareActiveMasks(spec, y0, y1);
+
+  for (let subY0 = y0; subY0 < y1; subY0 += SLICE_BUF_MAX_ROWS) {
+    const subH = Math.min(SLICE_BUF_MAX_ROWS, y1 - subY0);
+    paintSubSlicePixels(
+      curPack,
+      prevPack,
+      curFamily,
+      prevFamily,
+      hasBiomeCrossfade,
+      maskCount,
+      spec,
+      subY0,
+      subH,
+      buf32,
+      false
+    );
     ctx.putImageData(imgData, 0, subY0, 0, 0, w, subH);
   }
+}
 
-  // 4) Per-slice biome glaze & smooth south->north canopy shade gradient inside `[y0, y1)`.
-  const glazeForFamily = (fam: GroundBiomeFamily): string =>
-    fam === "desert"
-      ? "rgba(255,196,112,.11)"
-      : fam === "snow"
-        ? "rgba(205,232,255,.10)"
-        : fam === "undead"
-          ? "rgba(28,38,44,.16)"
-          : "rgba(255,221,149,.09)";
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, y0, w, y1 - y0);
-  ctx.clip();
-  if (hasBiomeCrossfade) {
-    const gGrad = ctx.createLinearGradient(0, Math.max(0, h - CROSSFADE_ROWS), 0, h);
-    gGrad.addColorStop(0, glazeForFamily(curFamily));
-    gGrad.addColorStop(1, glazeForFamily(prevFamily));
-    ctx.fillStyle = gGrad;
-  } else {
-    ctx.fillStyle = glazeForFamily(curFamily);
-  }
-  ctx.fillRect(0, y0, w, y1 - y0);
-  if ((northShade > 0.001 || southShade > 0.001) && (curFamily === "temperate" || prevFamily === "temperate")) {
-    const nAlpha = curFamily === "temperate" ? northShade * 0.16 : 0;
-    const sAlpha = prevFamily === "temperate" ? southShade * 0.16 : 0;
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, `rgba(18,36,14,${nAlpha.toFixed(3)})`);
-    grad.addColorStop(1, `rgba(18,36,14,${sAlpha.toFixed(3)})`);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, y0, w, y1 - y0);
-  }
-  ctx.restore();
+/**
+ * Zero-canvas WebGL2 streaming painter: renders `[yStart, yEnd)` directly into a Y-flipped
+ * RGBA `Uint32Array` ready for `gl.texSubImage2D(..., UNPACK_FLIP_Y_WEBGL = false)` at
+ * `yoffset = spec.height - y1`. Returns the number of rows painted.
+ */
+export function paintChunkSliceToRgbaFlipped(
+  sheet: HTMLImageElement,
+  spec: GroundChunkPaintSpec,
+  yStart: number,
+  yEnd: number,
+  dstU32: Uint32Array
+): number {
+  const h = spec.height;
+  const y0 = Math.max(0, Math.floor(yStart));
+  const y1 = Math.min(h, Math.ceil(yEnd));
+  const subH = y1 - y0;
+  if (subH <= 0) return 0;
+
+  const curFamily = biomeToGroundFamily(spec.biome);
+  const prevFamily = biomeToGroundFamily(spec.prevBiome ?? spec.biome);
+  const curPack = getBiomeTilePack(sheet, curFamily);
+  const prevPack = prevFamily === curFamily ? curPack : getBiomeTilePack(sheet, prevFamily);
+  const hasBiomeCrossfade = curPack !== prevPack;
+  const maskCount = prepareActiveMasks(spec, y0, y1);
+
+  paintSubSlicePixels(
+    curPack,
+    prevPack,
+    curFamily,
+    prevFamily,
+    hasBiomeCrossfade,
+    maskCount,
+    spec,
+    y0,
+    subH,
+    dstU32,
+    true
+  );
+  return subH;
 }
 
 /** Legacy synchronous single-call painter (used by `?editor` 640x3648 single-chunk mode). */

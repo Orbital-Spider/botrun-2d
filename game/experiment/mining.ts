@@ -286,13 +286,16 @@ export function createMiningUI(opts: {
       const ironQty = 1 + (Math.random() < 0.55 ? 1 : 0) + hamBonus;
       const stoneQty = 1 + (Math.random() < 0.5 ? 1 : 0);
       out.push({ id: "loot-iron-ore", qty: ironQty }, { id: "loot-stone", qty: stoneQty });
+      if (Math.random() < 0.78) out.push({ id: "loot-coal", qty: 1 + (Math.random() < 0.4 ? 1 : 0) });
     } else if (veinType === "bronze") {
       const bronzeQty = 1 + (Math.random() < 0.5 ? 1 : 0) + (hamBonus >= 1 ? 1 : 0);
       out.push({ id: "loot-bronze", qty: bronzeQty }, { id: "loot-stone", qty: 1 });
       if (hamBonus >= 2) out.push({ id: "loot-iron-ore", qty: 1 });
+      if (Math.random() < 0.62) out.push({ id: "loot-coal", qty: 1 + (Math.random() < 0.3 ? 1 : 0) });
     } else {
       const goldQty = 1 + (Math.random() < 0.45 ? 1 : 0) + hamBonus;
       out.push({ id: "loot-gold-ore", qty: goldQty }, { id: "loot-bronze", qty: 1 });
+      if (Math.random() < 0.65) out.push({ id: "loot-aether-quartz", qty: 1 + (Math.random() < 0.35 ? 1 : 0) });
       if (Math.random() < Math.min(0.42, 0.1 * rareMult)) {
         out.push({ id: "loot-chaos-gem", qty: 1 });
       }

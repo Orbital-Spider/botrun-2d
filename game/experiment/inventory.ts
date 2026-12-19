@@ -1,5 +1,5 @@
 import { sfx } from "./audio";
-import type { Bag, ContainerParcel } from "./bag";
+import type { Bag, BagSlot, ContainerParcel } from "./bag";
 import { STRINGS } from "./data/strings";
 import {
   FLASK_COST_TIERS,
@@ -83,22 +83,29 @@ const STYLES = `
 .inv-title b{font-size:12.5px;letter-spacing:.2px;color:#fff4d8;text-shadow:1px 1px 0 #000}
 .inv-title small{color:#d8c49c;font-size:10.5px;text-shadow:1px 1px 0 #000}
 .inv-paperdoll{
+  position:relative;overflow:visible;
   display:grid;grid-template-columns:42px 1fr 42px;
   gap:4px;align-items:start;flex:0 0 auto;width:100%;
 }
-.inv-col{display:flex;flex-direction:column;gap:3px;align-items:center}
+.inv-col{position:relative;z-index:2;display:flex;flex-direction:column;gap:3px;align-items:center}
 .inv-hero-col{
+  position:relative;z-index:3;
   display:flex;flex-direction:column;align-items:center;gap:0;width:100%;min-width:0;
   background:radial-gradient(circle at 50% 48%,#221d16 0%,#120f0b 78%);
   border:1.5px solid #7d6644;border-radius:5px;
   box-shadow:inset 0 0 12px #000a,0 3px 10px #0008;
-  overflow:hidden;
+  overflow:visible;
 }
 .inv-hero-col .inv-head{
+  position:relative;z-index:2;
   background:transparent;border:none;border-radius:0;padding:4px 6px 0;min-height:18px;
 }
+.inv-preview-stage{
+  position:relative;width:152px;height:152px;flex:0 0 152px;overflow:visible;pointer-events:none;z-index:6;
+}
 .inv-preview{
-  position:static;width:152px;height:152px;image-rendering:pixelated;
+  position:absolute;left:50%;top:calc(50% - 20px);transform:translate(-50%,-50%);
+  width:368px;height:296px;image-rendering:pixelated;pointer-events:none;
   background:transparent;border:none;border-radius:0;box-shadow:none;
 }
 .inv-side-col{
@@ -262,7 +269,7 @@ const STYLES = `
 .inv-slot.pack-q3{
   border-color:#d89eff;
   background:radial-gradient(circle at 50% 52%,rgba(68,30,104,0.78),rgba(14,8,24,0.78));
-  animation:chestPrism 2.4s linear infinite;
+  box-shadow:inset 0 0 10px rgba(216,158,255,0.34);
 }
 .inv-cons-tag.pack{color:#ffe6b0;border:1px solid #b9986788;background:rgba(28,20,10,0.84)}
 .inv-slot.lantern-slot,.shop-card-art.lantern-slot,.inv-card-icon.lantern-slot,.flask-upg-ico.lantern-slot{
@@ -278,22 +285,17 @@ const STYLES = `
   box-shadow:inset 0 0 11px rgba(235,84,142,0.36),0 0 6px rgba(176,54,196,0.28);
 }
 .inv-cons-tag.chaos{color:#ffb8e6;border:1px solid #d84b7aaa;background:rgba(44,10,36,0.88)}
-.inv-slot.enchant-1,.inv-card-icon.enchant-1,.ench-pick.enchant-1{
+.inv-slot.enchant-1,.inv-card-icon.enchant-1,.ench-slot.enchant-1{
   border-color:#44dcff;
   box-shadow:inset 0 0 9px rgba(68,220,255,0.34),0 0 5px rgba(68,220,255,0.26);
 }
-.inv-slot.enchant-2,.inv-card-icon.enchant-2,.ench-pick.enchant-2{
+.inv-slot.enchant-2,.inv-card-icon.enchant-2,.ench-slot.enchant-2{
   border-color:#c466ff;
   box-shadow:inset 0 0 10px rgba(196,102,255,0.40),0 0 6px rgba(196,102,255,0.34);
 }
-.inv-slot.enchant-3,.inv-card-icon.enchant-3,.ench-pick.enchant-3{
-  border-color:#ff4c98;
+.inv-slot.enchant-3,.inv-card-icon.enchant-3,.ench-slot.enchant-3{
+  border-color:#ff5ca8;
   box-shadow:inset 0 0 12px rgba(255,76,152,0.48),0 0 8px rgba(255,204,76,0.38);
-  animation:enchTier3Pulse 2.0s ease-in-out infinite;
-}
-@keyframes enchTier3Pulse{
-  0%,100%{border-color:#ff4c98;box-shadow:inset 0 0 12px rgba(255,76,152,0.50),0 0 7px rgba(255,76,152,0.42)}
-  50%{border-color:#ffd866;box-shadow:inset 0 0 14px rgba(255,216,102,0.52),0 0 9px rgba(192,68,255,0.52)}
 }
 .inv-ench-badge{
   position:absolute;top:1px;right:1px;padding:1px 3px;border-radius:3px;
@@ -313,94 +315,112 @@ const STYLES = `
 }
 .inv-card-enchant-btn:active{transform:scale(0.98)}
 .ench-backdrop{
-  position:absolute;inset:0;z-index:42;display:flex;align-items:center;justify-content:center;
-  padding:10px;background:rgba(4,2,8,0.72);backdrop-filter:blur(2px);
+  position:absolute;inset:0;z-index:42;display:flex;align-items:flex-end;justify-content:center;
+  padding:max(10px,calc(env(safe-area-inset-top) + 8px)) 12px 162px;
+  background:rgba(6,4,10,0.82);box-sizing:border-box;
 }
 .ench-backdrop[hidden]{display:none}
 .ench-modal{
-  width:min(324px,94vw);max-height:84vh;overflow:auto;display:flex;flex-direction:column;gap:8px;
-  padding:10px;border-radius:10px;border:1.5px solid #c9488a;color:#f7eef8;
-  background:radial-gradient(circle at 50% 0%,rgba(74,18,64,0.97),rgba(16,8,22,0.98) 72%);
-  box-shadow:0 10px 30px rgba(0,0,0,0.78),inset 0 0 16px rgba(196,62,150,0.22);
+  width:min(312px,92vw);max-height:100%;overflow-y:auto;display:flex;flex-direction:column;gap:8px;
+  padding:10px 12px;border-radius:12px;border:1.5px solid #c9488a;color:#f7eef8;
+  background:radial-gradient(circle at 50% 0%,rgba(68,18,60,0.98),rgba(14,8,20,0.99) 74%);
+  box-shadow:0 12px 32px rgba(0,0,0,0.82),inset 0 0 14px rgba(196,62,150,0.18);
+  box-sizing:border-box;
 }
 .ench-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.ench-head-title{display:flex;align-items:center;gap:6px;font:800 13px/1.1 system-ui;color:#ffd8f0;text-shadow:1px 1px 0 #000}
+.ench-head-title{display:flex;align-items:center;gap:7px;font:900 14px/1 system-ui;letter-spacing:.5px;color:#ffe2f4;text-shadow:1px 1px 0 #000}
 .ench-head-title img{width:22px;height:22px;image-rendering:pixelated}
+.ench-head-right{display:flex;align-items:center;gap:7px}
 .ench-gem-pill{
-  padding:2px 6px;border-radius:99px;font:800 11px/1.1 system-ui;color:#ffb8e6;
-  border:1px solid #d84b7aaa;background:rgba(52,12,42,0.9);
+  display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:99px;
+  font:800 11.5px/1 system-ui;color:#ffc4eb;font-variant-numeric:tabular-nums;
+  border:1px solid #d84b7aaa;background:rgba(48,12,40,0.92);
 }
-.ench-picker{
-  display:flex;gap:4px;overflow-x:auto;padding:4px;border-radius:7px;
-  background:rgba(0,0,0,0.44);border:1px solid #4e2b4b;scrollbar-width:thin;
+.ench-gem-pill img{width:14px;height:14px;image-rendering:pixelated}
+.ench-close-btn{
+  width:32px;height:32px;border-radius:7px;border:1px solid #6f4b6d;
+  background:rgba(20,12,26,0.88);color:#eedff2;font:700 18px/1 system-ui;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;padding:0;
 }
-.ench-pick{
-  position:relative;flex:0 0 44px;width:44px;height:44px;padding:0;border-radius:6px;
-  border:1px solid #594458;background:rgba(20,12,26,0.85);cursor:pointer;
-  display:flex;align-items:center;justify-content:center;
+.ench-grid{
+  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;
 }
-.ench-pick img,.ench-pick canvas{width:34px;height:34px;image-rendering:pixelated;pointer-events:none}
-.ench-pick.selected{outline:2px solid #ffe066;outline-offset:-1px;background:rgba(66,24,58,0.92)}
-.ench-pick.maxed{opacity:0.65}
-.ench-pick-eq{
-  position:absolute;top:1px;left:1px;padding:0 3px;border-radius:2px;
-  font:800 7px/1.2 system-ui;color:#ffe680;background:rgba(0,0,0,0.82);pointer-events:none;
+.ench-slot{
+  position:relative;height:48px;padding:0;border-radius:7px;
+  border:1.5px solid #564059;background:rgba(20,12,26,0.9);color:#b7a8c2;
+  cursor:pointer;display:flex;align-items:center;justify-content:center;box-sizing:border-box;
 }
-.ench-preview{
-  display:flex;flex-direction:column;gap:7px;padding:8px;border-radius:8px;
-  background:rgba(0,0,0,0.45);border:1px solid #5c3358;
+.ench-slot img,.ench-slot canvas{width:36px;height:36px;object-fit:contain;image-rendering:pixelated;pointer-events:none}
+.ench-slot.empty{opacity:0.34;cursor:default;font:800 8.5px/1 system-ui;letter-spacing:.2px;text-transform:uppercase}
+.ench-slot.selected{
+  border-color:#ffe066 !important;background:rgba(70,26,62,0.95);
+  box-shadow:inset 0 0 0 1.5px #ffe066,0 0 10px rgba(255,224,102,0.34) !important;
 }
-.ench-preview.flash-ok{animation:enchFlashOk 0.55s ease-out}
-.ench-preview.flash-fail{animation:enchFlashFail 0.48s ease-out}
+.ench-slot.maxed:not(.selected){opacity:0.74}
+.ench-stage{
+  display:flex;flex-direction:column;gap:9px;padding:10px;border-radius:9px;
+  background:rgba(0,0,0,0.44);border:1px solid #5c3358;
+}
+.ench-stage.flash-ok{animation:enchFlashOk 0.42s ease-out}
+.ench-stage.flash-fail{animation:enchFlashFail 0.4s ease-out}
 @keyframes enchFlashOk{
-  0%{box-shadow:0 0 0 2px #7cf6ff,inset 0 0 24px rgba(130,245,255,0.68)}
-  100%{box-shadow:none}
+  0%{border-color:#7cf6ff;background:rgba(30,72,88,0.58)}
+  100%{border-color:#5c3358;background:rgba(0,0,0,0.44)}
 }
 @keyframes enchFlashFail{
   0%,100%{transform:translateX(0)}
-  20%{transform:translateX(-5px);box-shadow:0 0 0 2px #ff4c6a,inset 0 0 22px rgba(255,52,82,0.58)}
-  45%{transform:translateX(5px)}
-  70%{transform:translateX(-3px)}
+  25%{transform:translateX(-4px);border-color:#ff5470}
+  55%{transform:translateX(4px)}
+  80%{transform:translateX(-2px)}
 }
-.ench-target-row{display:flex;align-items:center;gap:8px}
+.ench-empty-msg{
+  padding:18px 10px;text-align:center;font:700 12px/1.35 system-ui;color:#ccb8d4;
+}
+.ench-target-row{display:flex;align-items:center;gap:10px}
 .ench-target-ico{
-  position:relative;width:46px;height:46px;flex:0 0 46px;border-radius:7px;
-  border:1.5px solid #6b4d68;background:rgba(12,8,16,0.85);
+  position:relative;width:50px;height:50px;flex:0 0 50px;border-radius:8px;
+  border:1.5px solid #6b4d68;background:rgba(12,8,16,0.9);
   display:flex;align-items:center;justify-content:center;
 }
-.ench-target-ico img,.ench-target-ico canvas{width:36px;height:36px;image-rendering:pixelated}
-.ench-target-meta{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
-.ench-target-name{font:800 12.5px/1.15 system-ui;color:#fff4fa}
-.ench-target-step{font:700 11px/1.15 system-ui;color:#d6b8e0}
-.ench-deltas{display:flex;flex-wrap:wrap;gap:4px}
+.ench-target-ico img,.ench-target-ico canvas{width:38px;height:38px;object-fit:contain;image-rendering:pixelated}
+.ench-target-meta{display:flex;flex-direction:column;gap:5px;min-width:0;flex:1}
+.ench-target-name{
+  font:800 13.5px/1.15 system-ui;color:#fff6fc;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.ench-step-pill{
+  align-self:flex-start;padding:3px 8px;border-radius:99px;font:900 11px/1 system-ui;letter-spacing:.35px;
+  background:rgba(16,44,58,0.9);border:1px solid #44dcff99;color:#8bf0ff;
+}
+.ench-step-pill.t2{background:rgba(46,16,66,0.92);border-color:#c466ffaa;color:#e6b4ff}
+.ench-step-pill.t3{background:rgba(82,14,48,0.94);border-color:#ff6aa8cc;color:#ffe47a}
+.ench-step-pill.max{background:rgba(66,46,10,0.92);border-color:#f5cc54cc;color:#ffe88a}
+.ench-deltas{display:flex;flex-wrap:wrap;gap:5px}
 .ench-delta-chip{
-  padding:2px 6px;border-radius:5px;font:700 10.5px/1.2 system-ui;
-  background:rgba(28,16,38,0.88);border:1px solid #694178;color:#e9daf4;
+  padding:4px 8px;border-radius:6px;font:700 11px/1.15 system-ui;font-variant-numeric:tabular-nums;
+  background:rgba(28,16,38,0.88);border:1px solid #643d72;color:#e9daf4;
 }
-.ench-delta-chip b{color:#7dffae}
-.ench-odds-row{
-  display:flex;align-items:center;justify-content:space-between;font:800 11.5px/1.2 system-ui;
-  padding:4px 7px;border-radius:6px;background:rgba(36,16,44,0.72);border:1px solid #663462;
+.ench-delta-chip b{color:#7dffae;font-weight:900}
+.ench-odds-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:6px 9px;border-radius:7px;font:800 11px/1.2 system-ui;
+  background:rgba(48,18,30,0.68);border:1px solid #a8426688;color:#ffd0da;
 }
-.ench-odds-val{color:#7ef8ff}
-.ench-odds-val.mid{color:#ffd866}
-.ench-odds-val.risk{color:#ff86b0}
-.ench-warn{
-  font:700 10.5px/1.25 system-ui;padding:5px 7px;border-radius:6px;
-  color:#ffb4be;background:rgba(82,14,26,0.68);border:1px solid #c43a54aa;
-}
-.ench-warn.safe{color:#b6f7cf;background:rgba(14,54,32,0.58);border-color:#3a996499}
+.ench-odds-bar.safe{background:rgba(14,50,32,0.62);border-color:#3a996499;color:#bdf7d4}
+.ench-odds-pct{font:900 12px/1 system-ui;color:#fff}
 .ench-status{
-  font:800 11px/1.2 system-ui;text-align:center;min-height:14px;color:#ffe694;
+  font:800 11.5px/1.2 system-ui;text-align:center;color:#9cf7ff;
 }
 .ench-status.fail{color:#ff8699}
 .ench-roll-btn{
-  width:100%;padding:8px 10px;border-radius:7px;cursor:pointer;
-  border:1.5px solid #f060a6;color:#fff;font:900 12px/1.1 system-ui;letter-spacing:.4px;
-  background:linear-gradient(180deg,#b82972,#6b1566);
-  box-shadow:inset 0 1px 0 rgba(255,214,238,0.35),0 2px 10px rgba(212,56,144,0.42);
+  width:100%;height:50px;padding:0 14px;border-radius:9px;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  border:1.5px solid #f060a6;color:#fff;font:900 13.5px/1 system-ui;letter-spacing:.5px;
+  background:linear-gradient(180deg,#be2c76,#6f1669);
+  box-shadow:inset 0 1px 0 rgba(255,214,238,0.35),0 3px 12px rgba(212,56,144,0.38);
   text-shadow:1px 1px 0 #000;
 }
+.ench-roll-btn img{width:20px;height:20px;image-rendering:pixelated;pointer-events:none}
 .ench-roll-btn:disabled{opacity:0.45;cursor:not-allowed;box-shadow:none}
 .ench-roll-btn:not(:disabled):active{transform:scale(0.985)}
 .inv-slot.match{
@@ -485,23 +505,36 @@ const STYLES = `
   pointer-events:none;z-index:5;display:block;
 }
 .inv-grid{
+  display:block;width:100%;flex:0 0 auto;min-height:0;margin:0;
+  overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+  touch-action:pan-y;scrollbar-width:thin;scrollbar-color:#7d6644 rgba(0,0,0,0.45);
+  padding:0;background:rgba(0,0,0,0.7);border:1px solid #6b563c;border-top:none;border-radius:0 0 4px 4px;
+  box-sizing:border-box;position:relative;z-index:2;contain:layout style paint;
+}
+.inv-grid-sizer{width:100%;pointer-events:none}
+.inv-grid-window{
+  position:absolute;left:4px;right:4px;top:0;
   display:grid;grid-template-columns:repeat(5,var(--bag-slot-sz,50px));
   grid-auto-rows:var(--bag-slot-sz,50px);
   justify-content:space-between;align-content:start;gap:3px;
-  width:100%;flex:0 0 auto;min-height:0;margin:0;
-  overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
-  touch-action:pan-y;scrollbar-width:thin;scrollbar-color:#7d6644 rgba(0,0,0,0.45);
-  padding:5px 4px 4px;background:rgba(0,0,0,0.7);border:1px solid #6b563c;border-top:none;border-radius:0 0 4px 4px;
-  box-sizing:border-box;position:relative;z-index:2;contain:layout style paint;
+  will-change:transform;
 }
 .inv-grid::-webkit-scrollbar{width:5px}
 .inv-grid::-webkit-scrollbar-track{background:rgba(0,0,0,0.35);border-radius:3px}
 .inv-grid::-webkit-scrollbar-thumb{background:#7d6644;border-radius:3px}
-.inv-grid .inv-slot{
+.inv-grid-window .inv-slot{
   width:var(--bag-slot-sz,50px);height:var(--bag-slot-sz,50px);
   aspect-ratio:auto;min-width:0;min-height:0;touch-action:pan-y;
   contain:layout style paint;
 }
+.inv-slot[hidden]{display:none}
+.inv-sell-badge[hidden],
+.inv-cons-tag[hidden],
+.inv-star[hidden],
+.inv-qty[hidden],
+.inv-ench-badge[hidden],
+.inv-slot img[hidden],
+.inv-slot canvas[hidden]{display:none !important}
 
 /* Yellow Sell Area sitting cleanly above the Bag stage */
 .inv-sell-wrap{
@@ -754,6 +787,8 @@ export interface InventoryController {
   getMarkedUids(): number[];
   setMarkedUids(uids: readonly number[]): void;
   restockShop(): void;
+  getPreviewCanvas(): HTMLCanvasElement;
+  isPaperdollVisible(): boolean;
   refresh(): void;
 }
 
@@ -784,6 +819,11 @@ export function createInventoryUI(options: {
   onBuyLanternUpgrade?: (kind: "radius" | "eff") => boolean;
   getDiscoveryCtx?: () => DiscoveryCtx;
   getHeroStats?: () => ComputedStats;
+  quiverState?: {
+    get: () => { arrows: number; arrowId: string };
+    set: (arrows: number, arrowId: string) => void;
+    loadFromBag: () => { loaded: number; arrowId: string };
+  };
   onVisibilityChange?: (open: boolean) => void;
 }): InventoryController {
   const {
@@ -791,7 +831,6 @@ export function createInventoryUI(options: {
     equipped,
     equippedEnchants = {},
     bag,
-    sheet,
     onChange,
     onGoldChange,
     onConsume,
@@ -806,7 +845,45 @@ export function createInventoryUI(options: {
     onBuyLanternUpgrade,
     getDiscoveryCtx,
     getHeroStats,
+    quiverState,
   } = options;
+
+  function buildEquippedOutMeta(itemId: string, enchant: EnchantLevel): Record<string, unknown> | undefined {
+    let outMeta = withEnchantMeta(undefined, enchant);
+    const def = ITEMS[itemId];
+    if (def?.backKind === "quiver" && quiverState) {
+      const q = quiverState.get();
+      outMeta = { ...(outMeta ?? {}), quiverQty: Math.max(0, Math.floor(q.arrows)), quiverArrowId: q.arrowId };
+    }
+    return outMeta;
+  }
+
+  function syncPackBagCapacity(prevBackId?: string, nextBackId?: string) {
+    const prevBonus = prevBackId ? (ITEMS[prevBackId]?.bagCapacityBonus ?? 0) : 0;
+    const nextBonus = nextBackId ? (ITEMS[nextBackId]?.bagCapacityBonus ?? 0) : 0;
+    if (prevBonus === nextBonus) return;
+    const delta = nextBonus - prevBonus;
+    const minNeeded = Math.max(DEFAULT_BAG_CAPACITY + nextBonus, bag.length);
+    const nextCap = Math.max(minNeeded, bag.getCapacity() + delta);
+    bag.setCapacity(nextCap);
+  }
+
+  function applyIncomingBackMeta(nextId: string | undefined, incomingMeta?: Record<string, unknown>) {
+    const def = nextId ? ITEMS[nextId] : undefined;
+    if (def?.backKind === "quiver" && (def.quiverCapacity ?? 0) > 0 && quiverState) {
+      const cap = def.quiverCapacity!;
+      const rawQty = incomingMeta?.quiverQty;
+      const qty =
+        typeof rawQty === "number" && Number.isFinite(rawQty)
+          ? Math.max(0, Math.min(cap, Math.floor(rawQty)))
+          : Math.round(cap * 0.45);
+      const rawAid = incomingMeta?.quiverArrowId;
+      const arrowId = typeof rawAid === "string" && LOOT[rawAid]?.arrowStar !== undefined ? rawAid : "ammo-arrow-0";
+      quiverState.set(qty, arrowId);
+    } else {
+      quiverState?.set(0, "ammo-arrow-0");
+    }
+  }
 
   if (!document.getElementById("inv-styles")) {
     const style = document.createElement("style");
@@ -834,7 +911,7 @@ export function createInventoryUI(options: {
           <header class="inv-head">
             <div class="inv-title"><b>Bot</b><small>Lv. 1</small></div>
           </header>
-          <canvas class="inv-preview" width="152" height="152"></canvas>
+          <div class="inv-preview-stage"><canvas class="inv-preview" width="184" height="148"></canvas></div>
           <div class="inv-stats"></div>
         </div>
         <div class="inv-col" data-col="right"></div>
@@ -856,7 +933,10 @@ export function createInventoryUI(options: {
             <button type="button" class="inv-bag-tab" data-bag-tab="misc" role="tab" aria-selected="false">Misc</button>
           </div>
           <div class="inv-grid-wrap">
-            <div class="inv-grid"></div>
+            <div class="inv-grid">
+              <div class="inv-grid-sizer"></div>
+              <div class="inv-grid-window"></div>
+            </div>
             <canvas class="inv-vfx-canvas"></canvas>
           </div>
         </div>
@@ -911,7 +991,6 @@ export function createInventoryUI(options: {
   const leftCol = root.querySelector<HTMLElement>('[data-col="left"]')!;
   const rightCol = root.querySelector<HTMLElement>('[data-col="right"]')!;
   const preview = root.querySelector<HTMLCanvasElement>(".inv-preview")!;
-  const previewCtx = preview.getContext("2d")!;
   const statsEl = root.querySelector<HTMLElement>(".inv-stats")!;
   const goldEl = root.querySelector<HTMLElement>("[data-gold]")!;
   const levelEl = root.querySelector<HTMLElement>(".inv-title small")!;
@@ -919,6 +998,8 @@ export function createInventoryUI(options: {
   const bagTabs = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-bag-tab]"));
   const bagStage = root.querySelector<HTMLElement>("[data-bag-stage]")!;
   const gridEl = root.querySelector<HTMLElement>(".inv-grid")!;
+  const gridSizerEl = root.querySelector<HTMLElement>(".inv-grid-sizer")!;
+  const gridWindowEl = root.querySelector<HTMLElement>(".inv-grid-window")!;
   const vfxCanvas = root.querySelector<HTMLCanvasElement>(".inv-vfx-canvas")!;
   const vfxCtx = vfxCanvas.getContext("2d")!;
   const sellBar = root.querySelector<HTMLElement>("[data-sellbar]")!;
@@ -972,23 +1053,22 @@ export function createInventoryUI(options: {
   function advanceChestSpins() {
     if (root.hidden) return;
     spinFrame = (spinFrame + 1) % 8;
-    const gTop = gridEl.scrollTop - 48;
-    const gBot = gridEl.scrollTop + gridEl.clientHeight + 48;
-    const imgs = root.querySelectorAll<HTMLImageElement>("img[data-chest]");
-    for (const img of imgs) {
-      const slot = img.parentElement;
-      if (slot && slot.parentElement === gridEl) {
-        if (slot.offsetTop + slot.offsetHeight < gTop || slot.offsetTop > gBot) continue;
-      }
-      const chest = CHESTS[img.dataset.chest!];
+    for (let i = 0; i < slotPool.length; i++) {
+      const cell = slotPool[i];
+      if (cell.hidden || !cell.chestId) continue;
+      const chest = CHESTS[cell.chestId];
       if (chest && chest.frames.length > 1) {
-        img.src = chest.frames[spinFrame % chest.frames.length];
+        const nextSrc = chest.frames[spinFrame % chest.frames.length];
+        if (cell.curSrc !== nextSrc) {
+          cell.curSrc = nextSrc;
+          cell.icoImg.src = nextSrc;
+        }
       }
     }
     if (shopOpen) {
       coinTick = (coinTick + 1) % 24;
       const coinSrc = COIN_FRAMES[Math.min(8, coinTick)];
-      const coins = root.querySelectorAll<HTMLImageElement>("img[data-coin]");
+      const coins = shopDrawer.querySelectorAll<HTMLImageElement>("img[data-coin]");
       for (const img of coins) {
         if (img.src !== coinSrc) img.src = coinSrc;
       }
@@ -1066,11 +1146,20 @@ export function createInventoryUI(options: {
     return parts.join(" · ");
   }
 
-  type EnchantTargetRef =
-    | { kind: "equip"; slot: EquipSlot }
-    | { kind: "bag"; uid: number };
+  const ENCHANT_EQUIP_GRID: readonly { slot: EquipSlot; label: string }[] = [
+    { slot: "weapon1", label: "W1" },
+    { slot: "weapon2", label: "W2" },
+    { slot: "head", label: "HEAD" },
+    { slot: "wings", label: "WINGS" },
+    { slot: "back", label: "BACK" },
+    { slot: "shoulders", label: "SHLD" },
+    { slot: "chest", label: "CHEST" },
+    { slot: "gloves", label: "HANDS" },
+    { slot: "pants", label: "PANTS" },
+    { slot: "boots", label: "BOOTS" },
+  ];
 
-  let enchTarget: EnchantTargetRef | null = null;
+  let enchSlot: EquipSlot | null = null;
   let enchStatusText = "";
   let enchStatusFail = false;
   let enchFlash: "ok" | "fail" | null = null;
@@ -1088,38 +1177,30 @@ export function createInventoryUI(options: {
     }
   });
 
-  function resolveEnchantTargets(): { ref: EnchantTargetRef; itemId: string; enchant: EnchantLevel; isEquipped: boolean }[] {
-    const out: { ref: EnchantTargetRef; itemId: string; enchant: EnchantLevel; isEquipped: boolean }[] = [];
-    const eqOrder: readonly EquipSlot[] = [
-      "weapon1", "weapon2", "head", "shoulders", "chest", "gloves", "pants", "boots", "back", "wings",
-    ];
-    for (const slot of eqOrder) {
-      const id = equipped[slot];
-      if (id && ITEMS[id]) {
-        out.push({ ref: { kind: "equip", slot }, itemId: id, enchant: equippedEnchants[slot] ?? 0, isEquipped: true });
-      }
-    }
-    for (const s of bag.slots) {
-      if (ITEMS[s.id]) {
-        out.push({ ref: { kind: "bag", uid: s.uid }, itemId: s.id, enchant: getSlotEnchant(s.meta), isEquipped: false });
-      }
-    }
-    return out;
-  }
-
-  function sameEnchantRef(a: EnchantTargetRef | null, b: EnchantTargetRef): boolean {
-    if (!a || a.kind !== b.kind) return false;
-    return a.kind === "equip" && b.kind === "equip" ? a.slot === b.slot : a.kind === "bag" && b.kind === "bag" && a.uid === b.uid;
+  function isSlotEnchantable(slot: EquipSlot): boolean {
+    if (slot === "weapon2" && equipped.weapon1 && ITEMS[equipped.weapon1]?.twoHanded) return false;
+    const id = equipped[slot];
+    return Boolean(id && ITEMS[id] && !ITEMS[id].noStar);
   }
 
   function renderEnchantModal() {
-    const targets = resolveEnchantTargets();
     const gemCount = bag.count("loot-chaos-gem");
-    if (!enchTarget || !targets.some(t => sameEnchantRef(enchTarget, t.ref))) {
-      const firstUpgradeable = targets.find(t => t.enchant < MAX_ENCHANT_LEVEL);
-      enchTarget = firstUpgradeable?.ref ?? targets[0]?.ref ?? null;
+    const candidates: { slot: EquipSlot; itemId: string; enchant: EnchantLevel }[] = [];
+    for (const def of ENCHANT_EQUIP_GRID) {
+      if (isSlotEnchantable(def.slot)) {
+        candidates.push({
+          slot: def.slot,
+          itemId: equipped[def.slot]!,
+          enchant: equippedEnchants[def.slot] ?? 0,
+        });
+      }
     }
-    const sel = targets.find(t => sameEnchantRef(enchTarget, t.ref)) ?? null;
+
+    if (!enchSlot || !isSlotEnchantable(enchSlot)) {
+      const firstUpgradeable = candidates.find(c => c.enchant < MAX_ENCHANT_LEVEL);
+      enchSlot = firstUpgradeable?.slot ?? candidates[0]?.slot ?? null;
+    }
+    const sel = enchSlot ? candidates.find(c => c.slot === enchSlot) ?? null : null;
 
     enchModal.innerHTML = "";
     const head = document.createElement("div");
@@ -1128,68 +1209,86 @@ export function createInventoryUI(options: {
     headTitle.className = "ench-head-title";
     const gemIco = document.createElement("img");
     gemIco.src = LOOT["loot-chaos-gem"].icon;
-    gemIco.alt = "Chaos Gem";
+    gemIco.alt = "";
     const titleSpan = document.createElement("span");
-    titleSpan.textContent = "Chaos Enchanting";
+    titleSpan.textContent = "ENCHANT";
+    headTitle.append(gemIco, titleSpan);
+
+    const headRight = document.createElement("div");
+    headRight.className = "ench-head-right";
     const gemPill = document.createElement("span");
     gemPill.className = "ench-gem-pill";
-    gemPill.textContent = `×${gemCount}`;
-    headTitle.append(gemIco, titleSpan, gemPill);
+    const pillIco = document.createElement("img");
+    pillIco.src = LOOT["loot-chaos-gem"].icon;
+    pillIco.alt = "";
+    const pillQty = document.createElement("span");
+    pillQty.textContent = String(gemCount);
+    gemPill.append(pillIco, pillQty);
+
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
-    closeBtn.className = "inv-card-x";
+    closeBtn.className = "ench-close-btn";
     closeBtn.textContent = "×";
     closeBtn.onclick = () => {
       suppressCloseUntil = performance.now() + 220;
       closeEnchantModal();
     };
-    head.append(headTitle, closeBtn);
+    headRight.append(gemPill, closeBtn);
+    head.append(headTitle, headRight);
     enchModal.appendChild(head);
 
-    if (targets.length === 0) {
-      const empty = document.createElement("div");
-      empty.className = "ench-warn";
-      empty.textContent = "No weapons or armor in Equipment or Bag to enchant.";
-      enchModal.appendChild(empty);
-      return;
-    }
-
-    const picker = document.createElement("div");
-    picker.className = "ench-picker";
-    for (const t of targets) {
-      const item = ITEMS[t.itemId];
-      const pBtn = document.createElement("button");
-      pBtn.type = "button";
-      pBtn.className = "ench-pick";
-      if (sameEnchantRef(enchTarget, t.ref)) pBtn.classList.add("selected");
-      if (t.enchant >= MAX_ENCHANT_LEVEL) pBtn.classList.add("maxed");
-      pBtn.appendChild(renderIcon(t.itemId));
-      if (t.isEquipped) {
-        const eq = document.createElement("span");
-        eq.className = "ench-pick-eq";
-        eq.textContent = "EQ";
-        pBtn.appendChild(eq);
-      }
-      if (!item.noStar) {
+    // Fixed 5x2 Equipped Gear Grid (zero horizontal scrolling, consistent paperdoll positions)
+    const grid = document.createElement("div");
+    grid.className = "ench-grid";
+    for (const def of ENCHANT_EQUIP_GRID) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ench-slot";
+      const ok = isSlotEnchantable(def.slot);
+      if (!ok) {
+        btn.classList.add("empty");
+        btn.disabled = true;
+        btn.textContent = def.label;
+      } else {
+        const itemId = equipped[def.slot]!;
+        const item = ITEMS[itemId];
+        const enchant: EnchantLevel = equippedEnchants[def.slot] ?? 0;
+        if (def.slot === enchSlot) btn.classList.add("selected");
+        if (enchant >= MAX_ENCHANT_LEVEL) btn.classList.add("maxed");
+        btn.appendChild(renderIcon(itemId));
         const st = document.createElement("span");
         st.className = "inv-star";
         st.style.color = STAR_COLOR[item.star];
         st.textContent = `${item.star}★`;
-        pBtn.appendChild(st);
+        btn.appendChild(st);
+        appendEnchantBadge(btn, enchant);
+        btn.onclick = () => {
+          enchSlot = def.slot;
+          enchStatusText = "";
+          enchFlash = null;
+          sfx.play("ui_click", 0.55);
+          renderEnchantModal();
+        };
       }
-      appendEnchantBadge(pBtn, t.enchant);
-      pBtn.onclick = () => {
-        enchTarget = t.ref;
-        enchStatusText = "";
-        enchFlash = null;
-        sfx.play("ui_click", 0.55);
-        renderEnchantModal();
-      };
-      picker.appendChild(pBtn);
+      grid.appendChild(btn);
     }
-    enchModal.appendChild(picker);
+    enchModal.appendChild(grid);
 
-    if (!sel) return;
+    const stage = document.createElement("div");
+    stage.className = "ench-stage";
+    if (enchFlash === "ok") stage.classList.add("flash-ok");
+    else if (enchFlash === "fail") stage.classList.add("flash-fail");
+    enchFlash = null;
+
+    if (!sel) {
+      const empty = document.createElement("div");
+      empty.className = "ench-empty-msg";
+      empty.textContent = "Equip weapons or armor to enchant.";
+      stage.appendChild(empty);
+      enchModal.appendChild(stage);
+      return;
+    }
+
     const item = ITEMS[sel.itemId];
     const cur = sel.enchant;
     const isMax = cur >= MAX_ENCHANT_LEVEL;
@@ -1199,31 +1298,29 @@ export function createInventoryUI(options: {
     const heroLuck = getHeroStats?.().luck ?? 1;
     const chancePct = Math.round(getEnchantSuccessChance(cur, heroLuck) * 100);
 
-    const previewBox = document.createElement("div");
-    previewBox.className = "ench-preview";
-    if (enchFlash === "ok") previewBox.classList.add("flash-ok");
-    else if (enchFlash === "fail") previewBox.classList.add("flash-fail");
-    enchFlash = null;
-
     const row = document.createElement("div");
     row.className = "ench-target-row";
     const icoBox = document.createElement("div");
     icoBox.className = "ench-target-ico";
     icoBox.appendChild(renderIcon(sel.itemId));
+    const tStar = document.createElement("span");
+    tStar.className = "inv-star";
+    tStar.style.color = STAR_COLOR[item.star];
+    tStar.textContent = `${item.star}★`;
+    icoBox.appendChild(tStar);
     appendEnchantBadge(icoBox, cur);
+
     const metaBox = document.createElement("div");
     metaBox.className = "ench-target-meta";
     const tName = document.createElement("div");
     tName.className = "ench-target-name";
-    tName.textContent = `${itemDisplayName(item)}${cur > 0 ? ` +${cur}` : ""}`;
-    const tStep = document.createElement("div");
-    tStep.className = "ench-target-step";
-    tStep.textContent = isMax
-      ? "Maximum Enchant Tier (+3) Reached"
-      : `${sel.isEquipped ? "Equipped" : "In Bag"} · Imbue +${cur} → +${next}`;
-    metaBox.append(tName, tStep);
+    tName.textContent = item.name;
+    const stepPill = document.createElement("span");
+    stepPill.className = `ench-step-pill${isMax ? " max" : next === 2 ? " t2" : next === 3 ? " t3" : ""}`;
+    stepPill.textContent = isMax ? "MAX +3" : `+${cur}  →  +${next}`;
+    metaBox.append(tName, stepPill);
     row.append(icoBox, metaBox);
-    previewBox.appendChild(row);
+    stage.appendChild(row);
 
     const deltas = document.createElement("div");
     deltas.className = "ench-deltas";
@@ -1241,73 +1338,59 @@ export function createInventoryUI(options: {
       const chip = document.createElement("span");
       chip.className = "ench-delta-chip";
       if (isMax || aVal === bVal) {
-        chip.textContent = `+${bVal} ${label}`;
+        chip.textContent = `${label} +${bVal}`;
       } else {
-        chip.innerHTML = `${label}: +${bVal} → <b>+${aVal}</b>`;
+        chip.innerHTML = `${label} +${bVal} → <b>+${aVal}</b>`;
       }
       deltas.appendChild(chip);
     }
-    previewBox.appendChild(deltas);
+    if (deltas.childElementCount > 0) stage.appendChild(deltas);
 
     if (!isMax) {
-      const oddsRow = document.createElement("div");
-      oddsRow.className = "ench-odds-row";
-      const oddsCls = cur === 0 ? "" : cur === 1 ? " mid" : " risk";
-      oddsRow.innerHTML = `<span>Success Chance</span><span class="ench-odds-val${oddsCls}">${chancePct}%</span>`;
-      previewBox.appendChild(oddsRow);
-
-      const warn = document.createElement("div");
-      warn.className = cur >= 1 ? "ench-warn" : "ench-warn safe";
-      warn.textContent =
-        cur >= 1
-          ? "Risk: Failure resets enchant back to +0 (item is never destroyed)."
-          : "Safe attempt: +0 gear stays intact if the roll fails.";
-      previewBox.appendChild(warn);
+      const oddsBar = document.createElement("div");
+      oddsBar.className = `ench-odds-bar${cur === 0 ? " safe" : ""}`;
+      oddsBar.innerHTML = `<span class="ench-odds-pct">${chancePct}% Success</span><span>${cur === 0 ? "Safe · +0 kept" : "Fail resets to +0"}</span>`;
+      stage.appendChild(oddsBar);
     }
 
     if (enchStatusText) {
       const stEl = document.createElement("div");
       stEl.className = `ench-status${enchStatusFail ? " fail" : ""}`;
       stEl.textContent = enchStatusText;
-      previewBox.appendChild(stEl);
+      stage.appendChild(stEl);
     }
 
     const rollBtn = document.createElement("button");
     rollBtn.type = "button";
     rollBtn.className = "ench-roll-btn";
     rollBtn.disabled = isMax || gemCount <= 0;
-    rollBtn.textContent = isMax
-      ? "MAX ENCHANT (+3)"
-      : gemCount <= 0
-        ? "NEED 1 CHAOS GEM"
-        : `IMBUE CHAOS GEM (${chancePct}%)`;
+    if (isMax) {
+      rollBtn.textContent = "MAXED (+3)";
+    } else if (gemCount <= 0) {
+      rollBtn.textContent = "NO CHAOS GEMS";
+    } else {
+      const bIco = document.createElement("img");
+      bIco.src = LOOT["loot-chaos-gem"].icon;
+      bIco.alt = "";
+      const bTxt = document.createElement("span");
+      bTxt.textContent = `ENCHANT +${next}`;
+      rollBtn.append(bIco, bTxt);
+    }
     rollBtn.onclick = () => {
-      if (isMax || bag.count("loot-chaos-gem") <= 0) return;
+      if (!enchSlot || isMax || bag.count("loot-chaos-gem") <= 0) return;
       if (bag.removeById("loot-chaos-gem", 1) <= 0) return;
       const res = rollChaosEnchant(cur, getHeroStats?.().luck ?? 1);
-      if (sel.ref.kind === "equip") {
-        if (res.nextLevel > 0) equippedEnchants[sel.ref.slot] = res.nextLevel;
-        else delete equippedEnchants[sel.ref.slot];
-      } else {
-        const slot = bag.findByUid(sel.ref.uid);
-        if (slot) {
-          const nextMeta = withEnchantMeta(slot.meta, res.nextLevel);
-          if (nextMeta) slot.meta = nextMeta;
-          else delete slot.meta;
-          bag.sort();
-        }
-      }
+      if (res.nextLevel > 0) equippedEnchants[enchSlot] = res.nextLevel;
+      else delete equippedEnchants[enchSlot];
       if (res.ok) {
         sfx.playEnchantSuccess(res.nextLevel as 1 | 2 | 3);
-        enchStatusText = `Success! ${item.name} is now +${res.nextLevel}!`;
+        enchStatusText = `+${res.nextLevel} Success!`;
         enchStatusFail = false;
         enchFlash = "ok";
-        note = enchStatusText;
+        note = `${item.name} is now +${res.nextLevel}!`;
       } else {
         sfx.playEnchantFail(res.wasReset);
-        enchStatusText = res.wasReset
-          ? `Failed! ${item.name} reset back to +0 (item intact).`
-          : `Failed! ${item.name} remains +0.`;
+        enchStatusText = res.wasReset ? "Failed · Reset to +0" : "Failed · Still +0";
         enchStatusFail = true;
         enchFlash = "fail";
         note = enchStatusText;
@@ -1316,13 +1399,28 @@ export function createInventoryUI(options: {
       refresh();
       renderEnchantModal();
     };
-    previewBox.appendChild(rollBtn);
-    enchModal.appendChild(previewBox);
+    stage.appendChild(rollBtn);
+    enchModal.appendChild(stage);
   }
 
-  function openEnchantModal(preselect?: EnchantTargetRef) {
+  function syncEnchantBottomToInventory(fallbackPadBottom?: number) {
+    const hudLower = document.querySelector<HTMLElement>("#hud-lower");
+    const padBottom = fallbackPadBottom ?? (hudLower && hudLower.offsetHeight > 0 ? hudLower.offsetHeight + 8 : 162);
+    const rootRect = root.getBoundingClientRect();
+    const stackRect = leftStack.getBoundingClientRect();
+    if (!root.hidden && rootRect.height > 0 && stackRect.height > 0 && stackRect.bottom <= rootRect.bottom) {
+      enchWrap.style.paddingBottom = `${Math.max(padBottom, Math.round(rootRect.bottom - stackRect.bottom))}px`;
+    } else {
+      enchWrap.style.paddingBottom = `${padBottom}px`;
+    }
+  }
+
+  function openEnchantModal(preselectSlot?: EquipSlot) {
     closeItemCard();
-    enchTarget = preselect ?? enchTarget;
+    syncEnchantBottomToInventory();
+    if (preselectSlot && isSlotEnchantable(preselectSlot)) {
+      enchSlot = preselectSlot;
+    }
     enchStatusText = "";
     enchStatusFail = false;
     enchFlash = null;
@@ -1409,6 +1507,40 @@ export function createInventoryUI(options: {
       if (st.speed) chips.push({ text: `+${st.speed} SPD`, cls: "spd" });
       if (st.energy) chips.push({ text: `+${st.energy} ENR`, cls: "enr" });
       if (st.luck) chips.push({ text: `+${st.luck} LCK`, cls: "lck" });
+      if (item.backKind === "quiver" && item.quiverCapacity) {
+        const cap = item.quiverCapacity;
+        const bagSlotMeta = inspectCtx?.bagUid !== undefined ? bag.findByUid(inspectCtx.bagUid)?.meta : undefined;
+        const qArrows =
+          inspectCtx?.equipSlot === "back" && quiverState
+            ? quiverState.get().arrows
+            : typeof bagSlotMeta?.quiverQty === "number"
+              ? Math.min(cap, Math.max(0, Math.floor(bagSlotMeta.quiverQty)))
+              : Math.round(cap * 0.45);
+        const qArrowId =
+          inspectCtx?.equipSlot === "back" && quiverState
+            ? quiverState.get().arrowId
+            : typeof bagSlotMeta?.quiverArrowId === "string" && LOOT[bagSlotMeta.quiverArrowId]
+              ? bagSlotMeta.quiverArrowId
+              : "ammo-arrow-0";
+        const aName = LOOT[qArrowId]?.name ?? "Arrows";
+        chips.push({ text: `Quiver: ${qArrows}/${cap} (${aName})`, cls: "lck" });
+        if (item.arrowSaveChance) {
+          chips.push({ text: `${Math.round(item.arrowSaveChance * 100)}% Arrow Saver`, cls: "enr" });
+        }
+      } else if (item.backKind === "pack") {
+        if (item.bagCapacityBonus) chips.push({ text: `+${item.bagCapacityBonus} Bag Slots`, cls: "ep" });
+        if (item.gatherBonusQty) chips.push({ text: `+${item.gatherBonusQty} Gather/Chop/Mine`, cls: "enr" });
+      } else if (item.backKind === "cape") {
+        chips.push({ text: "Flowy 3D Back Cape", cls: "spd" });
+      } else if (item.slot === "wings") {
+        if (item.moveSpeedBonus) chips.push({ text: `+${item.moveSpeedBonus} Move SPD`, cls: "spd" });
+        if (item.star >= 2) {
+          const glowCol = item.wingStyle === "seraph" ? "Gold" : "Arcane";
+          chips.push({ text: `Hover Flight · ${glowCol} Glow`, cls: "lck" });
+        } else {
+          chips.push({ text: "3D Wings · Wearable w/ Back", cls: "lck" });
+        }
+      }
     } else if (chest) {
       const nextParcel = bag.peekParcel(itemId);
       const qCount = bag.queuedParcelCount(itemId);
@@ -1555,28 +1687,51 @@ export function createInventoryUI(options: {
     foot.innerHTML = `<span>Sell: <img class="inv-coin" data-coin src="${COIN_FRAMES[0]}" alt="G">${sellVal}</span><span>Value: <img class="inv-coin" data-coin src="${COIN_FRAMES[0]}" alt="G">${buyVal}</span>`;
     cardEl.appendChild(foot);
 
+    if (
+      item &&
+      item.backKind === "quiver" &&
+      item.quiverCapacity &&
+      inspectCtx?.equipSlot === "back" &&
+      quiverState &&
+      canEquip &&
+      quiverState.get().arrows < item.quiverCapacity &&
+      bag.snapshot().arrowCount > 0
+    ) {
+      const qRow = document.createElement("div");
+      qRow.className = "inv-card-actions";
+      const qBtn = document.createElement("button");
+      qBtn.type = "button";
+      qBtn.className = "inv-card-enchant-btn";
+      qBtn.textContent = `🏹 Load Bag Arrows (${quiverState.get().arrows}/${item.quiverCapacity})`;
+      qBtn.onclick = () => {
+        const res = quiverState.loadFromBag();
+        if (res.loaded > 0) {
+          sfx.play("equip_gear", 0.72);
+          note = `Loaded +${res.loaded} ${LOOT[res.arrowId]?.name ?? "Arrows"} into Quiver`;
+          onChange();
+          refresh();
+          openItemCard(itemId, inspectCtx);
+        }
+      };
+      qRow.appendChild(qBtn);
+      cardEl.appendChild(qRow);
+    }
+
     const gemCount = bag.count("loot-chaos-gem");
     if (
       item &&
+      !item.noStar &&
       gemCount > 0 &&
       enchant < MAX_ENCHANT_LEVEL &&
-      (inspectCtx?.equipSlot !== undefined || inspectCtx?.bagUid !== undefined)
+      inspectCtx?.equipSlot !== undefined
     ) {
       const actRow = document.createElement("div");
       actRow.className = "inv-card-actions";
       const eBtn = document.createElement("button");
       eBtn.type = "button";
       eBtn.className = "inv-card-enchant-btn";
-      eBtn.textContent = `✨ Enchant (+${enchant} → +${enchant + 1} · ${gemCount} Gem${gemCount > 1 ? "s" : ""})`;
-      eBtn.onclick = () => {
-        const ref: EnchantTargetRef | undefined =
-          inspectCtx.equipSlot !== undefined
-            ? { kind: "equip", slot: inspectCtx.equipSlot }
-            : inspectCtx.bagUid !== undefined
-              ? { kind: "bag", uid: inspectCtx.bagUid }
-              : undefined;
-        openEnchantModal(ref);
-      };
+      eBtn.textContent = `✨ Enchant (+${enchant} → +${enchant + 1})`;
+      eBtn.onclick = () => openEnchantModal(inspectCtx.equipSlot);
       actRow.appendChild(eBtn);
       cardEl.appendChild(actRow);
     } else if (loot?.isEnchantMat && gemCount > 0) {
@@ -1585,7 +1740,7 @@ export function createInventoryUI(options: {
       const eBtn = document.createElement("button");
       eBtn.type = "button";
       eBtn.className = "inv-card-enchant-btn";
-      eBtn.textContent = `✨ Open Chaos Enchanting (×${gemCount})`;
+      eBtn.textContent = `✨ Enchant Equipped Gear (×${gemCount})`;
       eBtn.onclick = () => openEnchantModal();
       actRow.appendChild(eBtn);
       cardEl.appendChild(actRow);
@@ -1847,14 +2002,14 @@ export function createInventoryUI(options: {
 
   function decorateSlotMarkVisual(slotBtn: HTMLElement, marked: boolean) {
     slotBtn.classList.toggle("marked-sell", marked);
-    const existing = slotBtn.querySelector(".inv-sell-badge");
-    if (marked && !existing) {
+    const existing = slotBtn.querySelector<HTMLElement>(".inv-sell-badge");
+    if (existing) {
+      existing.hidden = !marked;
+    } else if (marked) {
       const badge = document.createElement("span");
       badge.className = "inv-sell-badge";
-      badge.innerHTML = `<img class="inv-coin" data-coin src="${COIN_FRAMES[Math.min(8, coinTick)]}" alt="">SELL`;
+      badge.innerHTML = `<img class="inv-coin" data-coin src="${COIN_FRAMES[0]}" alt="">SELL`;
       slotBtn.appendChild(badge);
-    } else if (!marked && existing) {
-      existing.remove();
     }
   }
 
@@ -2278,221 +2433,479 @@ export function createInventoryUI(options: {
   }
 
   let activeDragUid: number | null = null;
+  let cachedFilteredEntries: BagSlot[] = [];
+  let cachedMatchBagUidSet = new Set<number>();
+  let cachedTotalCells = 15;
+  let cachedTotalRows = 3;
+  let cachedSlotSz = 50;
+  let cachedGridInnerW = 280;
+  let cachedColStride = 53;
+  let layoutDirty = true;
+  let lastWindowFirstRow = -1;
+  let lastWindowRows = -1;
 
-  /**
-   * Attach horizontal-drag-to-sell/drop bound to immutable `slotUid` (immune to live auto-loot / arrow-fire re-sorts)
-   * while preserving native vertical touch scroll and instant tap behavior.
-   */
-  function attachDragToSell(btn: HTMLButtonElement, slotUid: number, itemId: string, onTap: () => void) {
-    btn.addEventListener("pointerdown", e => {
-      if (e.pointerType === "mouse" && e.button !== 0) return;
-      const pointerId = e.pointerId;
-      const startX = e.clientX;
-      const startY = e.clientY;
-      const startScrollTop = gridEl.scrollTop;
-      let dragging = false;
-      let scrolling = false;
-      let held = false;
-      let ghost: HTMLDivElement | null = null;
-      let ghostQtyEl: HTMLSpanElement | null = null;
-      const initSlot = bag.findByUid(slotUid);
-      const slotEnchant = getSlotEnchant(initSlot?.meta);
-      const sellVal = getSellPrice(itemId, slotEnchant);
-      const liveQty = () => {
-        const s = bag.findByUid(slotUid);
-        return s && s.id === itemId ? s.qty : 0;
-      };
-      const holdTimer = window.setTimeout(() => {
-        if (dragging || scrolling) return;
-        if (Math.abs(gridEl.scrollTop - startScrollTop) > 3) return;
-        if (liveQty() <= 0) return;
-        held = true;
-        suppressCloseUntil = performance.now() + 300;
-        const curSlot = bag.findByUid(slotUid);
-        openItemCard(itemId, { bagUid: slotUid, enchant: getSlotEnchant(curSlot?.meta) });
-      }, 300);
+  interface SlotCellView {
+    btn: HTMLButtonElement;
+    icoImg: HTMLImageElement;
+    protoCanvas: HTMLCanvasElement | null;
+    starEl: HTMLSpanElement;
+    qtyEl: HTMLSpanElement;
+    tagEl: HTMLSpanElement;
+    enchEl: HTMLSpanElement;
+    sellEl: HTMLSpanElement;
+    chestId: string;
+    curSrc: string;
+    slotUid: number;
+    itemId: string;
+    hidden: boolean;
+  }
+  const slotPool: SlotCellView[] = [];
 
-      const isOverSell = (cx: number, cy: number) => {
-        if (!canTrade) return false;
-        const r = sellBar.getBoundingClientRect();
-        return cx >= r.left && cx <= r.right && cy >= r.top - 24 && cy <= r.bottom + 12;
-      };
-      const isOutsideInv = (cx: number, cy: number) => {
-        const r = leftStack.getBoundingClientRect();
-        return cx < r.left - 10 || cx > r.right + 10 || cy < r.top - 10 || cy > r.bottom + 10;
-      };
-      let ghostTag: HTMLSpanElement | null = null;
+  function createPooledSlotCell(): SlotCellView {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "inv-slot";
 
-      const positionGhost = (ev: PointerEvent) => {
-        if (!ghost) return;
-        const qtyNow = liveQty();
-        if (qtyNow <= 0) {
-          cleanup();
-          return;
-        }
-        const totalSellVal = sellVal * qtyNow;
-        if (ghostQtyEl) {
-          ghostQtyEl.textContent = qtyNow > 1 ? `×${qtyNow}` : "";
-          ghostQtyEl.hidden = qtyNow <= 1;
-        }
-        const lift = ev.pointerType === "touch" ? 14 : 0;
-        ghost.style.left = `${ev.clientX}px`;
-        ghost.style.top = `${ev.clientY - lift}px`;
-        const overSell = isOverSell(ev.clientX, ev.clientY);
-        const outside = !overSell && isOutsideInv(ev.clientX, ev.clientY);
-        ghost.classList.toggle("hot", overSell);
-        ghost.classList.toggle("drop-hot", outside);
-        sellBar.classList.toggle("hot", overSell);
-        if (ghostTag) {
-          if (overSell) {
-            ghostTag.textContent = `+${totalSellVal}G`;
-            ghostTag.hidden = false;
-          } else if (outside) {
-            ghostTag.textContent = qtyNow > 1 ? `DROP ×${qtyNow}` : "DROP";
-            ghostTag.hidden = false;
-          } else {
-            ghostTag.hidden = true;
-          }
-        }
-        if (canTrade) {
-          sellLeft.textContent =
-            qtyNow > 1 ? `DROP TO SELL ×${qtyNow} (+${totalSellVal}G)` : `DROP TO SELL (+${totalSellVal}G)`;
-          sellRight.textContent = "";
-        }
-      };
+    const icoImg = document.createElement("img");
+    icoImg.draggable = false;
+    icoImg.alt = "";
+    icoImg.hidden = true;
 
-      const onMove = (ev: PointerEvent) => {
-        if (ev.pointerId !== pointerId || held || scrolling) return;
-        const dx = ev.clientX - startX;
-        const dy = ev.clientY - startY;
-        const dist = Math.hypot(dx, dy);
-        if (!dragging && dist > 8) {
-          window.clearTimeout(holdTimer);
-          if (ev.pointerType === "touch" && Math.abs(dy) > Math.abs(dx) * 1.15) {
-            scrolling = true;
-            return;
-          }
-          const qtyNow = liveQty();
-          if (qtyNow <= 0) return;
-          dragging = true;
-          activeDragUid = slotUid;
-          // Capture on persistent overlay root so mid-drag bag refreshes never detach the capture target!
-          try {
-            root.setPointerCapture(pointerId);
-          } catch {
-            // Ignore capture failures on synthetic events
-          }
-          btn.classList.add("dragging");
-          ghost = document.createElement("div");
-          ghost.className = "inv-ghost";
-          ghostTag = document.createElement("span");
-          ghostTag.className = "inv-ghost-tag";
-          ghostTag.hidden = true;
-          ghost.appendChild(ghostTag);
-          ghost.appendChild(renderIcon(itemId));
-          const starVal = itemStarNum(ITEMS[itemId]) ?? CHESTS[itemId]?.star ?? LOOT[itemId]?.star;
-          if (starVal !== undefined) {
-            const star = document.createElement("span");
-            star.className = "inv-star";
-            star.style.color = STAR_COLOR[starVal];
-            star.textContent = `${starVal}★`;
-            ghost.appendChild(star);
-          }
-          ghostQtyEl = document.createElement("span");
-          ghostQtyEl.className = "inv-qty";
-          ghostQtyEl.textContent = qtyNow > 1 ? `×${qtyNow}` : "";
-          ghostQtyEl.hidden = qtyNow <= 1;
-          ghost.appendChild(ghostQtyEl);
-          root.appendChild(ghost);
-        }
-        if (dragging) {
-          ev.preventDefault();
-          positionGhost(ev);
-        }
-      };
+    const tagEl = document.createElement("span");
+    tagEl.className = "inv-cons-tag";
+    tagEl.hidden = true;
 
-      const cleanup = () => {
-        window.clearTimeout(holdTimer);
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", onUp);
-        window.removeEventListener("pointercancel", onCancel);
-        try {
-          if (root.hasPointerCapture(pointerId)) root.releasePointerCapture(pointerId);
-        } catch {
-          // Ignore release failures
-        }
-        if (activeDragUid === slotUid) activeDragUid = null;
-        btn.classList.remove("dragging");
-        gridEl.querySelector<HTMLElement>(`[data-slot-uid="${slotUid}"]`)?.classList.remove("dragging");
-        ghost?.remove();
-        ghost = null;
-        ghostTag = null;
-        ghostQtyEl = null;
-        sellBar.classList.remove("hot");
-        sellLeft.textContent = "SELL AREA";
-        sellRight.textContent = shopOpen ? "TAP OR DRAG DOWN TO CLOSE" : "TAP OR DRAG UP FOR SHOP";
-      };
+    const starEl = document.createElement("span");
+    starEl.className = "inv-star";
+    starEl.hidden = true;
 
-      const onUp = (ev: PointerEvent) => {
-        if (ev.pointerId !== pointerId) return;
-        const wasDragging = dragging;
-        const wasScrolling = scrolling || Math.abs(gridEl.scrollTop - startScrollTop) > 3;
-        const wasHeld = held;
-        const droppedOnSell = wasDragging && isOverSell(ev.clientX, ev.clientY);
-        const droppedOutside = wasDragging && !droppedOnSell && isOutsideInv(ev.clientX, ev.clientY);
-        cleanup();
-        if (wasDragging || wasHeld) suppressCloseUntil = performance.now() + 260;
-        const live = bag.findByUid(slotUid);
-        if (!live || live.id !== itemId || live.qty <= 0) return;
-        if (droppedOnSell) {
-          const taken = bag.removeByUid(slotUid);
-          if (taken <= 0) return;
-          const earned = sellVal * taken;
-          const soldName = ITEMS[itemId]
-            ? itemDisplayName(ITEMS[itemId])
-            : CHESTS[itemId]?.name ?? LOOT[itemId]?.name ?? itemId;
-          applyGoldDelta(earned);
-          sfx.play("coin_pickup");
-          note = `Sold ${soldName}${taken > 1 ? ` ×${taken}` : ""} for +${earned}G`;
-          onChange();
-          refresh();
-        } else if (droppedOutside) {
-          const droppedParcels = isChest(itemId) ? bag.dequeueParcels(itemId, live.qty) : undefined;
-          const droppedMeta = live.meta ? { ...live.meta } : undefined;
-          const taken = bag.removeByUid(slotUid);
-          if (taken <= 0) return;
-          const dropName = ITEMS[itemId]
-            ? itemDisplayName(ITEMS[itemId])
-            : CHESTS[itemId]?.name ?? LOOT[itemId]?.name ?? itemId;
-          onDropItem?.(itemId, taken, droppedParcels, droppedMeta);
-          note = `Dropped ${dropName}${taken > 1 ? ` ×${taken}` : ""}`;
-          onChange();
-          refresh();
-        } else if (!wasDragging && !wasScrolling && !wasHeld) {
-          onTap();
-        }
-      };
+    const qtyEl = document.createElement("span");
+    qtyEl.className = "inv-qty";
+    qtyEl.hidden = true;
 
-      const onCancel = (ev: PointerEvent) => {
-        if (ev.pointerId !== pointerId) return;
-        cleanup();
-      };
+    const enchEl = document.createElement("span");
+    enchEl.className = "inv-ench-badge";
+    enchEl.hidden = true;
 
-      window.addEventListener("pointermove", onMove, { passive: false });
-      window.addEventListener("pointerup", onUp);
-      window.addEventListener("pointercancel", onCancel);
-    });
+    const sellEl = document.createElement("span");
+    sellEl.className = "inv-sell-badge";
+    sellEl.innerHTML = `<img class="inv-coin" data-coin src="${COIN_FRAMES[0]}" alt="">SELL`;
+    sellEl.hidden = true;
+
+    btn.append(sellEl, tagEl, icoImg, starEl, qtyEl, enchEl);
+    gridWindowEl.appendChild(btn);
+
+    const cell: SlotCellView = {
+      btn,
+      icoImg,
+      protoCanvas: null,
+      starEl,
+      qtyEl,
+      tagEl,
+      enchEl,
+      sellEl,
+      chestId: "",
+      curSrc: "",
+      slotUid: -1,
+      itemId: "",
+      hidden: false,
+    };
+
+    icoImg.onerror = () => {
+      const it = cell.itemId ? ITEMS[cell.itemId] : undefined;
+      if (!it) return;
+      icoImg.hidden = true;
+      if (!cell.protoCanvas) {
+        const c = document.createElement("canvas");
+        c.width = 32;
+        c.height = 32;
+        cell.protoCanvas = c;
+        btn.insertBefore(c, starEl);
+      }
+      cell.protoCanvas.hidden = false;
+      drawPrototypeIcon(cell.protoCanvas.getContext("2d")!, it);
+    };
+    return cell;
   }
 
-  let pendingCombineVfx: { itemId: string; equippedSlot?: EquipSlot; createdUid?: number } | null = null;
-
-  function appendCombineSparks(btn: HTMLElement) {
-    for (const cls of ["s1", "s2", "s3"]) {
-      const sp = document.createElement("span");
-      sp.className = `combine-spark ${cls}`;
-      btn.appendChild(sp);
+  function ensureSlotPool(needed: number) {
+    while (slotPool.length < needed) {
+      slotPool.push(createPooledSlotCell());
     }
   }
+
+  function handleBagSlotTap(slotUid: number, itemId: string) {
+    const live = bag.findByUid(slotUid);
+    if (!live || live.id !== itemId || live.qty <= 0) return;
+
+    if (isChest(itemId)) {
+      const chest = CHESTS[itemId];
+      const queued = bag.dequeueParcel(itemId);
+      if (bag.removeByUid(slotUid, 1) <= 0) return;
+      sfx.play("chest_open");
+      const reward = queued ?? openChest(itemId, getDiscoveryCtx?.());
+      const groupedCounts = new Map<string, number>();
+      for (const rId of reward.items) {
+        groupedCounts.set(rId, (groupedCounts.get(rId) ?? 0) + 1);
+      }
+      const gained: string[] = [];
+      const addedItems: { id: string; qty: number }[] = [];
+      let spilledCount = 0;
+      const spillToGround = (idOut: string, countOut: number, metaOut?: Record<string, unknown>) => {
+        if (onOverflowDrop) onOverflowDrop(idOut, countOut, metaOut);
+        else onDropItem?.(idOut, countOut, undefined, metaOut);
+      };
+      for (const [rId, count] of groupedCounts) {
+        const { added, spilled } = bag.addOrSpill(rId, count, spillToGround);
+        if (added > 0) addedItems.push({ id: rId, qty: added });
+        spilledCount += spilled;
+        const it = ITEMS[rId];
+        const lt = LOOT[rId];
+        const ch = CHESTS[rId];
+        const baseName = it ? itemDisplayName(it) : lt ? lt.name : ch ? ch.name : rId;
+        const name = count > 1 ? `${baseName} ×${count}` : baseName;
+        gained.push(spilled > 0 ? `${name} (ground)` : name);
+      }
+      if (reward.gold > 0) {
+        applyGoldDelta(reward.gold);
+        gained.push(`+${reward.gold}G`);
+      }
+      note = gained.length
+        ? `Opened ${chest.name}: ${gained.join(", ")}`
+        : `Opened ${chest.name}: empty!`;
+      onOpenContainer?.({
+        containerId: itemId,
+        items: addedItems,
+        gold: reward.gold,
+        spilled: spilledCount,
+        source: queued?.source,
+      });
+      if (spilledCount > 0) {
+        onBlockedAction?.(`Bag Full · +${spilledCount} Ground`);
+      }
+      onChange();
+      refresh();
+      return;
+    }
+
+    if (isLoot(itemId)) {
+      const loot = LOOT[itemId];
+      if (loot.isEnchantMat) {
+        openEnchantModal();
+        return;
+      }
+      const canConsume = Boolean(
+        loot.unlockAbility || loot.grantGrace || loot.isFood || loot.isDrink || loot.healHp || loot.restoreEp || loot.speedBoostSec || loot.powerBoostSec
+      );
+      if (!canConsume) {
+        note = canTrade
+          ? `${loot.name}: drag to Sell Area for ${loot.sellPrice}G${live.qty > 1 ? ` each` : ""}.`
+          : `${loot.name}: sell to Goblin Trader (+${loot.sellPrice}G${live.qty > 1 ? ` each` : ""}).`;
+        return;
+      }
+      const res = onConsume ? onConsume(itemId, slotUid) : `Used ${loot.name} (${loot.description})`;
+      const consumed = typeof res === "string" ? true : res.consumed;
+      note = typeof res === "string" ? res : res.message;
+      if (consumed) bag.removeByUid(slotUid, 1);
+      onChange();
+      refresh();
+      return;
+    }
+
+    const item = ITEMS[itemId];
+    if (!item) return;
+    const incomingEnch = getSlotEnchant(live.meta);
+    if (cachedMatchBagUidSet.has(slotUid) && triggerCombine(itemId, slotUid, incomingEnch)) return;
+    if (!canEquip) {
+      sfx.play("ui_click", 0.55);
+      note = STRINGS.camp.equipAtCamp;
+      onBlockedAction?.(STRINGS.camp.equipAtCamp);
+      return;
+    }
+    const incomingMeta = live.meta ? { ...live.meta } : undefined;
+    let targetSlot: EquipSlot = item.slot;
+    const mainIsTwoHanded = Boolean(equipped.weapon1 && ITEMS[equipped.weapon1]?.twoHanded);
+    if (item.slot === "weapon1" && !item.twoHanded && !mainIsTwoHanded && equipped.weapon1 && !equipped.weapon2) {
+      targetSlot = "weapon2";
+    }
+    const prev = equipped[targetSlot];
+    const prevEnch: EnchantLevel = equippedEnchants[targetSlot] ?? 0;
+    const prevOutMeta = prev ? buildEquippedOutMeta(prev, prevEnch) : undefined;
+    equipped[targetSlot] = itemId;
+    if (incomingEnch > 0) equippedEnchants[targetSlot] = incomingEnch;
+    else delete equippedEnchants[targetSlot];
+
+    if (prev) bag.replaceByUid(slotUid, prev, prevOutMeta);
+    else bag.removeByUid(slotUid, 1);
+    if (targetSlot === "back") {
+      applyIncomingBackMeta(itemId, incomingMeta);
+      syncPackBagCapacity(prev, itemId);
+    }
+    if (item.twoHanded && equipped.weapon2) {
+      const offhandId = equipped.weapon2;
+      const offhandEnch: EnchantLevel = equippedEnchants.weapon2 ?? 0;
+      delete equipped.weapon2;
+      delete equippedEnchants.weapon2;
+      const { spilled } = bag.addOrSpill(
+        offhandId,
+        1,
+        (idOut, cntOut, metaOut) => {
+          if (onOverflowDrop) onOverflowDrop(idOut, cntOut, metaOut);
+          else onDropItem?.(idOut, cntOut, undefined, metaOut);
+        },
+        withEnchantMeta(undefined, offhandEnch)
+      );
+      if (spilled > 0) {
+        const offName = ITEMS[offhandId]?.name ?? offhandId;
+        onBlockedAction?.(`Bag Full · ${offName} Dropped`);
+      }
+    }
+    sfx.play("equip_gear");
+    note = `Equipped ${itemDisplayName(item)}${incomingEnch > 0 ? ` +${incomingEnch}` : ""} · ${formatStats(itemId, incomingEnch)}`;
+    onChange();
+    refresh();
+  }
+
+  // Single delegated pointer handler across the virtualized bag window (zero per-slot listener churn on refresh/scroll).
+  gridWindowEl.addEventListener("pointerdown", e => {
+    if (markSellMode) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-slot-uid]");
+    if (!btn) return;
+    const slotUid = Number(btn.dataset.slotUid);
+    const itemId = btn.dataset.itemId;
+    if (!Number.isFinite(slotUid) || !itemId) return;
+
+    const pointerId = e.pointerId;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startScrollTop = gridEl.scrollTop;
+    let dragging = false;
+    let scrolling = false;
+    let held = false;
+    let ghost: HTMLDivElement | null = null;
+    let ghostQtyEl: HTMLSpanElement | null = null;
+    let ghostTag: HTMLSpanElement | null = null;
+    let cachedSellRect: DOMRect | null = null;
+    let cachedStackRect: DOMRect | null = null;
+
+    const initSlot = bag.findByUid(slotUid);
+    const slotEnchant = getSlotEnchant(initSlot?.meta);
+    const sellVal = getSellPrice(itemId, slotEnchant);
+    const liveQty = () => {
+      const s = bag.findByUid(slotUid);
+      return s && s.id === itemId ? s.qty : 0;
+    };
+    const holdTimer = window.setTimeout(() => {
+      if (dragging || scrolling) return;
+      if (Math.abs(gridEl.scrollTop - startScrollTop) > 3) return;
+      if (liveQty() <= 0) return;
+      held = true;
+      suppressCloseUntil = performance.now() + 300;
+      const curSlot = bag.findByUid(slotUid);
+      openItemCard(itemId, { bagUid: slotUid, enchant: getSlotEnchant(curSlot?.meta) });
+    }, 300);
+
+    const isOverSell = (cx: number, cy: number) => {
+      if (!canTrade || !cachedSellRect) return false;
+      return cx >= cachedSellRect.left && cx <= cachedSellRect.right && cy >= cachedSellRect.top - 24 && cy <= cachedSellRect.bottom + 12;
+    };
+    const isOutsideInv = (cx: number, cy: number) => {
+      if (!cachedStackRect) return false;
+      return cx < cachedStackRect.left - 10 || cx > cachedStackRect.right + 10 || cy < cachedStackRect.top - 10 || cy > cachedStackRect.bottom + 10;
+    };
+
+    const positionGhost = (ev: PointerEvent) => {
+      if (!ghost) return;
+      const qtyNow = liveQty();
+      if (qtyNow <= 0) {
+        cleanup();
+        return;
+      }
+      const totalSellVal = sellVal * qtyNow;
+      if (ghostQtyEl) {
+        ghostQtyEl.textContent = qtyNow > 1 ? `×${qtyNow}` : "";
+        ghostQtyEl.hidden = qtyNow <= 1;
+      }
+      const lift = ev.pointerType === "touch" ? 14 : 0;
+      ghost.style.left = `${ev.clientX}px`;
+      ghost.style.top = `${ev.clientY - lift}px`;
+      const overSell = isOverSell(ev.clientX, ev.clientY);
+      const outside = !overSell && isOutsideInv(ev.clientX, ev.clientY);
+      ghost.classList.toggle("hot", overSell);
+      ghost.classList.toggle("drop-hot", outside);
+      sellBar.classList.toggle("hot", overSell);
+      if (ghostTag) {
+        if (overSell) {
+          ghostTag.textContent = `+${totalSellVal}G`;
+          ghostTag.hidden = false;
+        } else if (outside) {
+          ghostTag.textContent = qtyNow > 1 ? `DROP ×${qtyNow}` : "DROP";
+          ghostTag.hidden = false;
+        } else {
+          ghostTag.hidden = true;
+        }
+      }
+      if (canTrade) {
+        sellLeft.textContent =
+          qtyNow > 1 ? `DROP TO SELL ×${qtyNow} (+${totalSellVal}G)` : `DROP TO SELL (+${totalSellVal}G)`;
+        sellRight.textContent = "";
+      }
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId || held || scrolling) return;
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      const dist = Math.hypot(dx, dy);
+      if (!dragging && dist > 8) {
+        window.clearTimeout(holdTimer);
+        if (ev.pointerType === "touch" && Math.abs(dy) > Math.abs(dx) * 1.15) {
+          scrolling = true;
+          return;
+        }
+        const qtyNow = liveQty();
+        if (qtyNow <= 0) return;
+        dragging = true;
+        activeDragUid = slotUid;
+        cachedSellRect = canTrade ? sellBar.getBoundingClientRect() : null;
+        cachedStackRect = leftStack.getBoundingClientRect();
+        try {
+          root.setPointerCapture(pointerId);
+        } catch {
+          // Ignore capture failures on synthetic events
+        }
+        btn.classList.add("dragging");
+        ghost = document.createElement("div");
+        ghost.className = "inv-ghost";
+        ghostTag = document.createElement("span");
+        ghostTag.className = "inv-ghost-tag";
+        ghostTag.hidden = true;
+        ghost.appendChild(ghostTag);
+        ghost.appendChild(renderIcon(itemId));
+        const starVal = itemStarNum(ITEMS[itemId]) ?? CHESTS[itemId]?.star ?? LOOT[itemId]?.star;
+        if (starVal !== undefined) {
+          const star = document.createElement("span");
+          star.className = "inv-star";
+          star.style.color = STAR_COLOR[starVal];
+          star.textContent = `${starVal}★`;
+          ghost.appendChild(star);
+        }
+        ghostQtyEl = document.createElement("span");
+        ghostQtyEl.className = "inv-qty";
+        ghostQtyEl.textContent = qtyNow > 1 ? `×${qtyNow}` : "";
+        ghostQtyEl.hidden = qtyNow <= 1;
+        ghost.appendChild(ghostQtyEl);
+        root.appendChild(ghost);
+      }
+      if (dragging) {
+        ev.preventDefault();
+        positionGhost(ev);
+      }
+    };
+
+    const cleanup = () => {
+      window.clearTimeout(holdTimer);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      try {
+        if (root.hasPointerCapture(pointerId)) root.releasePointerCapture(pointerId);
+      } catch {
+        // Ignore release failures
+      }
+      if (activeDragUid === slotUid) activeDragUid = null;
+      btn.classList.remove("dragging");
+      gridWindowEl.querySelector<HTMLElement>(`[data-slot-uid="${slotUid}"]`)?.classList.remove("dragging");
+      ghost?.remove();
+      ghost = null;
+      ghostTag = null;
+      ghostQtyEl = null;
+      sellBar.classList.remove("hot");
+      sellLeft.textContent = "SELL AREA";
+      sellRight.textContent = shopOpen ? "TAP OR DRAG DOWN TO CLOSE" : "TAP OR DRAG UP FOR SHOP";
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      const wasDragging = dragging;
+      const wasScrolling = scrolling || Math.abs(gridEl.scrollTop - startScrollTop) > 3;
+      const wasHeld = held;
+      const droppedOnSell = wasDragging && isOverSell(ev.clientX, ev.clientY);
+      const droppedOutside = wasDragging && !droppedOnSell && isOutsideInv(ev.clientX, ev.clientY);
+      cleanup();
+      if (wasDragging || wasHeld) suppressCloseUntil = performance.now() + 260;
+      const live = bag.findByUid(slotUid);
+      if (!live || live.id !== itemId || live.qty <= 0) return;
+      if (droppedOnSell) {
+        const taken = bag.removeByUid(slotUid);
+        if (taken <= 0) return;
+        const earned = sellVal * taken;
+        const soldName = ITEMS[itemId]
+          ? itemDisplayName(ITEMS[itemId])
+          : CHESTS[itemId]?.name ?? LOOT[itemId]?.name ?? itemId;
+        applyGoldDelta(earned);
+        sfx.play("coin_pickup");
+        note = `Sold ${soldName}${taken > 1 ? ` ×${taken}` : ""} for +${earned}G`;
+        onChange();
+        refresh();
+      } else if (droppedOutside) {
+        const droppedParcels = isChest(itemId) ? bag.dequeueParcels(itemId, live.qty) : undefined;
+        const droppedMeta = live.meta ? { ...live.meta } : undefined;
+        const taken = bag.removeByUid(slotUid);
+        if (taken <= 0) return;
+        const dropName = ITEMS[itemId]
+          ? itemDisplayName(ITEMS[itemId])
+          : CHESTS[itemId]?.name ?? LOOT[itemId]?.name ?? itemId;
+        onDropItem?.(itemId, taken, droppedParcels, droppedMeta);
+        note = `Dropped ${dropName}${taken > 1 ? ` ×${taken}` : ""}`;
+        onChange();
+        refresh();
+      } else if (!wasDragging && !wasScrolling && !wasHeld) {
+        handleBagSlotTap(slotUid, itemId);
+      }
+    };
+
+    const onCancel = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      cleanup();
+    };
+
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+  });
+
+  // Lazy desktop hover tooltip (avoids formatting 240 title strings on every bag refresh)
+  gridWindowEl.addEventListener(
+    "pointerenter",
+    e => {
+      if (e.pointerType !== "mouse") return;
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-slot-uid]");
+      if (!btn || btn.title) return;
+      const uid = Number(btn.dataset.slotUid);
+      const entry = bag.findByUid(uid);
+      if (!entry) return;
+      const id = entry.id;
+      if (isChest(id)) {
+        const chest = CHESTS[id];
+        const nextSrc = bag.peekParcel(id)?.source;
+        btn.title = `${chest.name} (${chest.star}★)${entry.qty > 1 ? ` ×${entry.qty}` : ""}${nextSrc ? ` · ${nextSrc}` : ""}`;
+      } else if (isLoot(id)) {
+        const loot = LOOT[id];
+        btn.title = `${loot.name}${entry.qty > 1 ? ` ×${entry.qty}` : ""} — ${loot.description}`;
+      } else if (ITEMS[id]) {
+        const item = ITEMS[id];
+        const ench = getSlotEnchant(entry.meta);
+        btn.title = cachedMatchBagUidSet.has(uid)
+          ? `${itemDisplayName(item)}${ench > 0 ? ` +${ench}` : ""} — Tap to COMBINE 3× into ${item.star + 1}★!`
+          : `${itemDisplayName(item)}${ench > 0 ? ` +${ench}` : ""} ${formatStats(id, ench)} · Sell ${getSellPrice(id, ench)}G`;
+      }
+    },
+    true
+  );
+
+  let pendingCombineVfx: { itemId: string; equippedSlot?: EquipSlot; createdUid?: number } | null = null;
 
   function spawnCombineVfx(slotEl: HTMLElement, star: number) {
     slotEl.classList.remove("combine-pop");
@@ -2550,7 +2963,6 @@ export function createInventoryUI(options: {
       btn.classList.add("filled", `eq-q${item.star}`);
       if (matched) {
         btn.classList.add("match");
-        appendCombineSparks(btn);
       }
       btn.title = matched
         ? `${itemDisplayName(item)}${enchant > 0 ? ` +${enchant}` : ""} — Tap to COMBINE 3× into ${item.star + 1}★!`
@@ -2573,7 +2985,7 @@ export function createInventoryUI(options: {
             onBlockedAction?.(STRINGS.camp.equipAtCamp);
             return;
           }
-          const outMeta = withEnchantMeta(undefined, enchant);
+          const outMeta = buildEquippedOutMeta(id, enchant);
           if (!bag.canAdd(id, 1, outMeta)) {
             note = "Bag is full.";
             onBlockedAction?.("Bag Full");
@@ -2582,7 +2994,13 @@ export function createInventoryUI(options: {
           }
           delete equipped[slot];
           delete equippedEnchants[slot];
+          if (slot === "back") {
+            applyIncomingBackMeta(undefined, undefined);
+          }
           bag.add(id, 1, outMeta);
+          if (slot === "back") {
+            syncPackBagCapacity(id, undefined);
+          }
           sfx.play("equip_gear");
           note = `Unequipped ${itemDisplayName(item)}${enchant > 0 ? ` +${enchant}` : ""}`;
           onChange();
@@ -2606,23 +3024,21 @@ export function createInventoryUI(options: {
   }
 
   let visibleBagRows = 5;
-  let lastFilteredCount = 0;
 
-  function sizePreviewTo2xGamePixels(filteredCount = lastFilteredCount) {
-    lastFilteredCount = filteredCount;
+  function sizePreviewTo2xGamePixels(force = false) {
+    if (!force && !layoutDirty) return;
+    layoutDirty = false;
     // Dynamically match #hud-lower's real height so Inventory NEVER intersects or overlaps the HUD on any device.
     const hudLower = document.querySelector<HTMLElement>("#hud-lower");
     const padBottom = hudLower && hudLower.offsetHeight > 0 ? hudLower.offsetHeight + 8 : 162;
     root.style.paddingBottom = `${padBottom}px`;
-    // Keep preview at exact integer 2x scale (152px CSS for 152px canvas cropping 76x76 art px -> 2x64 = 128px char, zero fractional scaling).
-    preview.style.width = "152px";
-    preview.style.height = "152px";
 
     // Compute exact rigid 1:1 square slot size & adaptive visible row count so slots never squish or overlap on mobile browsers.
     const stackW = leftStack.clientWidth || Math.min(304, Math.max(220, (root.clientWidth || window.innerWidth) - 76));
     const gap = 3;
     const innerW = Math.max(180, stackW - 16); // 2px borders + 8px padding + 6px scrollbar margin
     const slotSz = Math.max(34, Math.floor((innerW - gap * 4) / 5));
+    cachedSlotSz = slotSz;
     gridEl.style.setProperty("--bag-slot-sz", `${slotSz}px`);
 
     const rootRect = root.getBoundingClientRect();
@@ -2643,10 +3059,6 @@ export function createInventoryUI(options: {
       availGridH = availStackH - paperH - sellH - markH - tabsH - 2;
     }
     const fitRows = Math.max(3, Math.floor((Math.max(0, availGridH) - gridPadY + gap) / (slotSz + gap)));
-    // Adaptive row display (NEVER changes height when Shop opens/closes so drawer stays rock-steady with zero jitter):
-    // - Always show at least 3 rows (15 slots), even when the Bag is empty.
-    // - At Camp: show whole unclipped square rows fitting cleanly above HUD (>= 3).
-    // - While running (Bag-only): always show 3 rows (scrolling cleanly above 3 filled rows).
     let displayRows: number;
     if (canEquip) {
       visibleBagRows = fitRows;
@@ -2660,14 +3072,19 @@ export function createInventoryUI(options: {
     gridEl.style.maxHeight = `${snappedGridH}px`;
     const cw = Math.max(1, Math.round(gridEl.clientWidth || innerW + 8));
     const ch = Math.max(1, Math.round(snappedGridH));
+    cachedGridInnerW = Math.max(slotSz * 5, cw - 8);
+    cachedColStride = slotSz + Math.max(gap, (cachedGridInnerW - slotSz * 5) / 4);
     if (vfxCanvas.width !== cw || vfxCanvas.height !== ch) {
       vfxCanvas.width = cw;
       vfxCanvas.height = ch;
     }
+    syncEnchantBottomToInventory(padBottom);
   }
   window.addEventListener("resize", () => {
+    layoutDirty = true;
     if (!root.hidden) {
-      sizePreviewTo2xGamePixels();
+      sizePreviewTo2xGamePixels(true);
+      renderVirtualBagWindow(true);
       rebuildBagVfxCache();
     }
   });
@@ -2709,10 +3126,224 @@ export function createInventoryUI(options: {
     });
   }
 
+  function bindPooledSlotCell(cell: SlotCellView, entry: BagSlot | undefined) {
+    const btn = cell.btn;
+    btn.title = "";
+    cell.chestId = "";
+    cell.slotUid = -1;
+    cell.itemId = "";
+    cell.starEl.hidden = true;
+    cell.qtyEl.hidden = true;
+    cell.tagEl.hidden = true;
+    cell.enchEl.hidden = true;
+    cell.sellEl.hidden = true;
+    if (cell.protoCanvas) cell.protoCanvas.hidden = true;
+
+    const id = entry?.id;
+    if (!entry || !id) {
+      btn.className = "inv-slot";
+      delete btn.dataset.slotUid;
+      delete btn.dataset.itemId;
+      delete btn.dataset.bagItem;
+      cell.icoImg.hidden = true;
+      return;
+    }
+
+    cell.slotUid = entry.uid;
+    cell.itemId = id;
+    btn.dataset.slotUid = String(entry.uid);
+    btn.dataset.itemId = id;
+
+    let cls = "inv-slot filled";
+    if (activeDragUid === entry.uid) cls += " dragging";
+    if (markedForSaleUids.has(entry.uid)) {
+      cls += " marked-sell";
+      cell.sellEl.hidden = false;
+    } else if (markSellMode && isSlotProtectedFromMark(id, entry.meta)) {
+      cls += " sell-protected";
+    }
+
+    let iconSrc = "";
+    let protoItem: ItemDef | null = null;
+
+    if (isChest(id)) {
+      delete btn.dataset.bagItem;
+      const chest = CHESTS[id];
+      const isPack = isMaterialPack(id);
+      cls += isPack ? " pack-slot" : " chest-slot";
+      if (isPack) {
+        if (chest.star >= 1) cls += ` pack-q${chest.star}`;
+        cell.tagEl.className = "inv-cons-tag pack";
+        cell.tagEl.textContent = "LOOT";
+        cell.tagEl.hidden = false;
+      } else if (id.includes("iron")) {
+        cls += " chest-iron";
+      } else if (id.includes("red")) {
+        cls += " chest-red";
+      } else if (id.includes("prismatic")) {
+        cls += " chest-prism";
+      }
+      if (chest.frames.length > 1) cell.chestId = id;
+      iconSrc = chest.frames[spinFrame % chest.frames.length];
+      cell.starEl.style.color = STAR_COLOR[chest.star];
+      cell.starEl.textContent = `${chest.star}★`;
+      cell.starEl.hidden = false;
+      if (entry.qty > 1) {
+        cell.qtyEl.textContent = `×${entry.qty}`;
+        cell.qtyEl.hidden = false;
+      }
+    } else if (isLoot(id)) {
+      delete btn.dataset.bagItem;
+      const loot = LOOT[id];
+      const isRelic = Boolean(loot.unlockAbility);
+      const isGrace = Boolean(loot.grantGrace);
+      const canConsume = Boolean(
+        isRelic || isGrace || loot.isFood || loot.isDrink || loot.healHp || loot.restoreEp || loot.speedBoostSec || loot.powerBoostSec
+      );
+      if (isRelic) {
+        cls += " relic-slot";
+        cell.tagEl.className = "inv-cons-tag relic";
+        cell.tagEl.textContent = "RELIC";
+        cell.tagEl.hidden = false;
+      } else if (isGrace) {
+        cls += " grace-slot";
+        cell.tagEl.className = "inv-cons-tag grace";
+        cell.tagEl.textContent = "GRACE";
+        cell.tagEl.hidden = false;
+      } else if (canConsume) {
+        cls += " cons-slot";
+        if (loot.cookable) {
+          cls += " cons-raw";
+          cell.tagEl.className = "inv-cons-tag raw";
+          cell.tagEl.textContent = "RAW";
+        } else if (loot.powerBoostSec || loot.speedBoostSec) {
+          cls += " cons-buff";
+          cell.tagEl.className = "inv-cons-tag buff";
+          cell.tagEl.textContent = "BUFF";
+        } else if (loot.isDrink || (!loot.isFood && loot.restoreEp && !loot.healHp)) {
+          cls += " cons-ep";
+          cell.tagEl.className = "inv-cons-tag ep";
+          cell.tagEl.textContent = "EP";
+        } else {
+          cls += " cons-hp";
+          cell.tagEl.className = "inv-cons-tag hp";
+          cell.tagEl.textContent = "HP";
+        }
+        if (loot.star !== undefined) cls += ` cons-q${loot.star}`;
+        cell.tagEl.hidden = false;
+      } else if (loot.isMasterwork) {
+        cell.tagEl.className = "inv-cons-tag mw";
+        cell.tagEl.textContent = "MW";
+        cell.tagEl.hidden = false;
+      } else if (loot.isLantern) {
+        cls += " lantern-slot";
+        cell.tagEl.className = "inv-cons-tag lantern";
+        cell.tagEl.textContent = "LIGHT";
+        cell.tagEl.hidden = false;
+      } else if (loot.isEnchantMat) {
+        cls += " chaos-slot";
+        cell.tagEl.className = "inv-cons-tag chaos";
+        cell.tagEl.textContent = "CHAOS";
+        cell.tagEl.hidden = false;
+      } else if (loot.isGoldShot) {
+        cell.tagEl.className = "inv-cons-tag gshot";
+        cell.tagEl.textContent = "2×";
+        cell.tagEl.hidden = false;
+      } else if (loot.isFuel || loot.isKindling) {
+        cell.tagEl.className = `inv-cons-tag ${loot.isFuel ? "fuel" : "kindling"}`;
+        cell.tagEl.textContent = loot.isFuel ? "WOOD" : "FIRE";
+        cell.tagEl.hidden = false;
+      }
+      iconSrc = loot.icon;
+      if (loot.star !== undefined) {
+        cell.starEl.style.color = STAR_COLOR[loot.star];
+        cell.starEl.textContent = `${loot.star}★`;
+        cell.starEl.hidden = false;
+      }
+      if (entry.qty > 1) {
+        cell.qtyEl.textContent = `×${entry.qty}`;
+        cell.qtyEl.hidden = false;
+      }
+    } else if (ITEMS[id]) {
+      const item = ITEMS[id];
+      const enchant = getSlotEnchant(entry.meta);
+      cls += ` eq-q${item.star}`;
+      btn.dataset.bagItem = id;
+      if (cachedMatchBagUidSet.has(entry.uid)) cls += " match";
+      if (enchant > 0) {
+        cls += ` enchant-${enchant}`;
+        cell.enchEl.className = `inv-ench-badge e${enchant}`;
+        cell.enchEl.textContent = `+${enchant}`;
+        cell.enchEl.hidden = false;
+      }
+      if (!item.noStar) {
+        cell.starEl.style.color = STAR_COLOR[item.star];
+        cell.starEl.textContent = `${item.star}★`;
+        cell.starEl.hidden = false;
+      }
+      if (item.icon) iconSrc = item.icon;
+      else protoItem = item;
+    }
+
+    btn.className = cls;
+    if (iconSrc) {
+      if (cell.curSrc !== iconSrc) {
+        cell.curSrc = iconSrc;
+        cell.icoImg.src = iconSrc;
+      }
+      cell.icoImg.hidden = false;
+    } else if (protoItem) {
+      cell.icoImg.hidden = true;
+      if (!cell.protoCanvas) {
+        const c = document.createElement("canvas");
+        c.width = 32;
+        c.height = 32;
+        cell.protoCanvas = c;
+        btn.insertBefore(c, cell.starEl);
+      }
+      cell.protoCanvas.hidden = false;
+      drawPrototypeIcon(cell.protoCanvas.getContext("2d")!, protoItem);
+    } else {
+      cell.icoImg.hidden = true;
+    }
+  }
+
+  function renderVirtualBagWindow(forceRebind: boolean) {
+    const rowPitch = cachedSlotSz + 3;
+    const scrollTop = gridEl.scrollTop;
+    const firstRow = Math.max(0, Math.floor((scrollTop - 5) / rowPitch) - 1);
+    const endRow = Math.min(cachedTotalRows, firstRow + visibleBagRows + 3);
+    const windowRows = Math.max(0, endRow - firstRow);
+    if (!forceRebind && firstRow === lastWindowFirstRow && windowRows === lastWindowRows) return;
+    lastWindowFirstRow = firstRow;
+    lastWindowRows = windowRows;
+
+    const startIdx = firstRow * 5;
+    const visibleCells = Math.max(0, Math.min(windowRows * 5, cachedTotalCells - startIdx));
+    ensureSlotPool(visibleCells);
+    gridWindowEl.style.transform = `translate3d(0,${5 + firstRow * rowPitch}px,0)`;
+
+    for (let i = 0; i < visibleCells; i++) {
+      const cell = slotPool[i];
+      if (cell.hidden) {
+        cell.hidden = false;
+        cell.btn.hidden = false;
+      }
+      bindPooledSlotCell(cell, cachedFilteredEntries[startIdx + i]);
+    }
+    for (let i = visibleCells; i < slotPool.length; i++) {
+      const cell = slotPool[i];
+      if (!cell.hidden) {
+        cell.hidden = true;
+        cell.btn.hidden = true;
+        cell.chestId = "";
+      }
+    }
+  }
+
   function refresh() {
     const bagCap = bag.getCapacity();
-    sheet.drawSouthIdle(previewCtx, preview.width, preview.height, equipped, equippedEnchants);
-    renderStatsPanel(true);
+    renderStatsPanel(false);
     goldEl.textContent = String(gold);
     const allEntries = bag.slots;
     countEl.textContent = `${allEntries.length}/${bagCap}`;
@@ -2720,6 +3351,7 @@ export function createInventoryUI(options: {
     const combinable = findCombinableGroups(bag, equipped, equippedEnchants);
     const matchBagUidSet = new Set(combinable.flatMap(g => g.bagUids));
     const matchEquipSet = new Set(combinable.flatMap(g => g.equippedSlots));
+    cachedMatchBagUidSet = matchBagUidSet;
     syncMarkBarUI();
 
     // Sync active bag tab state + green combine dots when matches exist in a tab.
@@ -2744,296 +3376,19 @@ export function createInventoryUI(options: {
 
     const entries =
       activeBagTab === "all" ? allEntries : allEntries.filter(e => matchesBagTab(e.id, activeBagTab));
-    // Measure exact available grid height AFTER paperdoll, stats, equip columns, and active tab filtering are known.
-    sizePreviewTo2xGamePixels(entries.length);
+    cachedFilteredEntries = entries;
+    sizePreviewTo2xGamePixels(false);
 
-    const prevScrollTop = gridEl.scrollTop;
     const filledRows = Math.max(3, Math.ceil(entries.length / 5));
     const targetRows = canEquip
       ? Math.max(visibleBagRows, filledRows + (entries.length > visibleBagRows * 5 ? 1 : 0))
       : filledRows;
-    const totalCells = Math.min(bagCap, Math.max(15, targetRows * 5));
-    const cells: HTMLButtonElement[] = [];
-    for (let i = 0; i < totalCells; i++) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "inv-slot";
-      const entry = entries[i];
-      const id = entry?.id;
-      if (entry) {
-        btn.dataset.slotUid = String(entry.uid);
-        if (activeDragUid === entry.uid) btn.classList.add("dragging");
-      }
-      if (entry && id) {
-        if (markedForSaleUids.has(entry.uid)) {
-          decorateSlotMarkVisual(btn, true);
-        } else if (markSellMode && isSlotProtectedFromMark(id, entry.meta)) {
-          btn.classList.add("sell-protected");
-        }
-      }
-      if (entry && id && isChest(id)) {
-        const chest = CHESTS[id];
-        const isPack = isMaterialPack(id);
-        btn.classList.add("filled", isPack ? "pack-slot" : "chest-slot");
-        if (isPack) {
-          if (chest.star >= 1) btn.classList.add(`pack-q${chest.star}`);
-        } else if (id.includes("iron")) {
-          btn.classList.add("chest-iron");
-        } else if (id.includes("red")) {
-          btn.classList.add("chest-red");
-        } else if (id.includes("prismatic")) {
-          btn.classList.add("chest-prism");
-        }
-        const nextSrc = bag.peekParcel(id)?.source;
-        btn.title = `${chest.name} (${chest.star}★)${entry.qty > 1 ? ` ×${entry.qty}` : ""}${nextSrc ? ` · ${nextSrc}` : ""} (tap to open${canTrade ? `, drag to sell for ${chest.sellPrice}G each` : ", drag out to drop"})`;
-        btn.appendChild(renderIcon(id));
-        if (isPack) {
-          const tag = document.createElement("span");
-          tag.className = "inv-cons-tag pack";
-          tag.textContent = "LOOT";
-          btn.appendChild(tag);
-        }
-        const star = document.createElement("span");
-        star.className = "inv-star";
-        star.style.color = STAR_COLOR[chest.star];
-        star.textContent = `${chest.star}★`;
-        btn.appendChild(star);
-        if (entry.qty > 1) {
-          const qty = document.createElement("span");
-          qty.className = "inv-qty";
-          qty.textContent = `×${entry.qty}`;
-          btn.appendChild(qty);
-        }
-        attachDragToSell(btn, entry.uid, id, () => {
-          if (!bag.findByUid(entry.uid)) return;
-          const queued = bag.dequeueParcel(id);
-          if (bag.removeByUid(entry.uid, 1) <= 0) return;
-          sfx.play("chest_open");
-          const reward = queued ?? openChest(id, getDiscoveryCtx?.());
-          const groupedCounts = new Map<string, number>();
-          for (const itemId of reward.items) {
-            groupedCounts.set(itemId, (groupedCounts.get(itemId) ?? 0) + 1);
-          }
-          const gained: string[] = [];
-          const addedItems: { id: string; qty: number }[] = [];
-          let spilledCount = 0;
-          for (const [itemId, count] of groupedCounts) {
-  const spillToGround = (itemId: string, count: number, meta?: Record<string, unknown>) => {
-    if (onOverflowDrop) onOverflowDrop(itemId, count, meta);
-    else onDropItem?.(itemId, count, undefined, meta);
-  };
+    cachedTotalCells = Math.min(bagCap, Math.max(15, targetRows * 5));
+    cachedTotalRows = Math.max(3, Math.ceil(cachedTotalCells / 5));
+    const totalContentH = 5 + cachedTotalRows * cachedSlotSz + Math.max(0, cachedTotalRows - 1) * 3 + 4;
+    gridSizerEl.style.height = `${totalContentH}px`;
 
-  const { added, spilled } = bag.addOrSpill(itemId, count, spillToGround);
-            if (added > 0) addedItems.push({ id: itemId, qty: added });
-            spilledCount += spilled;
-            const it = ITEMS[itemId];
-            const lt = LOOT[itemId];
-            const ch = CHESTS[itemId];
-            const baseName = it ? itemDisplayName(it) : lt ? lt.name : ch ? ch.name : itemId;
-            const name = count > 1 ? `${baseName} ×${count}` : baseName;
-            gained.push(spilled > 0 ? `${name} (ground)` : name);
-          }
-          if (reward.gold > 0) {
-            applyGoldDelta(reward.gold);
-            gained.push(`+${reward.gold}G`);
-          }
-          note = gained.length
-            ? `Opened ${chest.name}: ${gained.join(", ")}`
-            : `Opened ${chest.name}: empty!`;
-          onOpenContainer?.({
-            containerId: id,
-            items: addedItems,
-            gold: reward.gold,
-            spilled: spilledCount,
-            source: queued?.source,
-          });
-          if (spilledCount > 0) {
-            onBlockedAction?.(`Bag Full · +${spilledCount} Ground`);
-          }
-          onChange();
-          refresh();
-        });
-      } else if (entry && id && isLoot(id)) {
-        const loot = LOOT[id];
-        const isRelic = Boolean(loot.unlockAbility);
-        const isGrace = Boolean(loot.grantGrace);
-        const canConsume = Boolean(
-          isRelic || isGrace || loot.isFood || loot.isDrink || loot.healHp || loot.restoreEp || loot.speedBoostSec || loot.powerBoostSec
-        );
-        btn.classList.add("filled");
-        if (isRelic) {
-          btn.classList.add("relic-slot");
-          const tag = document.createElement("span");
-          tag.className = "inv-cons-tag relic";
-          tag.textContent = "RELIC";
-          btn.appendChild(tag);
-        } else if (isGrace) {
-          btn.classList.add("grace-slot");
-          const tag = document.createElement("span");
-          tag.className = "inv-cons-tag grace";
-          tag.textContent = "GRACE";
-          btn.appendChild(tag);
-        } else if (canConsume) {
-          btn.classList.add("cons-slot");
-          const tag = document.createElement("span");
-          if (loot.cookable) {
-            btn.classList.add("cons-raw");
-            tag.className = "inv-cons-tag raw";
-            tag.textContent = "RAW";
-          } else if (loot.powerBoostSec || loot.speedBoostSec) {
-            btn.classList.add("cons-buff");
-            tag.className = "inv-cons-tag buff";
-            tag.textContent = "BUFF";
-          } else if (loot.isDrink || (!loot.isFood && loot.restoreEp && !loot.healHp)) {
-            btn.classList.add("cons-ep");
-            tag.className = "inv-cons-tag ep";
-            tag.textContent = "EP";
-          } else {
-            btn.classList.add("cons-hp");
-            tag.className = "inv-cons-tag hp";
-            tag.textContent = "HP";
-          }
-          if (loot.star !== undefined) btn.classList.add(`cons-q${loot.star}`);
-          btn.appendChild(tag);
-        } else if (loot.isMasterwork) {
-          const tag = document.createElement("span");
-          tag.className = "inv-cons-tag mw";
-          tag.textContent = "MW";
-          btn.appendChild(tag);
-        } else if (loot.isLantern) {
-          btn.classList.add("lantern-slot");
-          const tag = document.createElement("span");
-          tag.className = "inv-cons-tag lantern";
-          tag.textContent = "LIGHT";
-          btn.appendChild(tag);
-        } else if (loot.isEnchantMat) {
-          btn.classList.add("chaos-slot");
-          const tag = document.createElement("span");
-          tag.className = "inv-cons-tag chaos";
-          tag.textContent = "CHAOS";
-          btn.appendChild(tag);
-        } else if (loot.isGoldShot) {
-          const tag = document.createElement("span");
-          tag.className = "inv-cons-tag gshot";
-          tag.textContent = "2×";
-          btn.appendChild(tag);
-        } else if (loot.isFuel || loot.isKindling) {
-          const tag = document.createElement("span");
-          tag.className = `inv-cons-tag ${loot.isFuel ? "fuel" : "kindling"}`;
-          tag.textContent = loot.isFuel ? "WOOD" : "FIRE";
-          btn.appendChild(tag);
-        }
-        btn.title = `${loot.name}${entry.qty > 1 ? ` ×${entry.qty}` : ""} — ${loot.description} (${canConsume ? (isRelic ? "tap to unlock, " : "tap to use 1, ") : ""}hold for info${canTrade ? `, drag to sell for ${loot.sellPrice}G each` : ", drag out to drop"})`;
-        btn.appendChild(renderIcon(id));
-        if (loot.star !== undefined) {
-          const star = document.createElement("span");
-          star.className = "inv-star";
-          star.style.color = STAR_COLOR[loot.star];
-          star.textContent = `${loot.star}★`;
-          btn.appendChild(star);
-        }
-        if (entry.qty > 1) {
-          const qty = document.createElement("span");
-          qty.className = "inv-qty";
-          qty.textContent = `×${entry.qty}`;
-          btn.appendChild(qty);
-        }
-        attachDragToSell(btn, entry.uid, id, () => {
-          if (loot.isEnchantMat) {
-            openEnchantModal();
-            return;
-          }
-          if (!canConsume) {
-            note = canTrade
-              ? `${loot.name}: drag to Sell Area for ${loot.sellPrice}G${entry.qty > 1 ? ` each` : ""}.`
-              : `${loot.name}: sell to Goblin Trader (+${loot.sellPrice}G${entry.qty > 1 ? ` each` : ""}).`;
-            refresh();
-            return;
-          }
-          if (!bag.findByUid(entry.uid)) return;
-          const res = onConsume ? onConsume(id, entry.uid) : `Used ${loot.name} (${loot.description})`;
-          const consumed = typeof res === "string" ? true : res.consumed;
-          note = typeof res === "string" ? res : res.message;
-          if (consumed) bag.removeByUid(entry.uid, 1);
-          onChange();
-          refresh();
-        });
-      } else if (entry && id && ITEMS[id]) {
-        const item = ITEMS[id];
-        const enchant = getSlotEnchant(entry.meta);
-        const isMatched = matchBagUidSet.has(entry.uid);
-        btn.classList.add("filled", `eq-q${item.star}`);
-        btn.dataset.bagItem = id;
-        if (isMatched) {
-          btn.classList.add("match");
-        }
-        btn.title = isMatched
-          ? `${itemDisplayName(item)}${enchant > 0 ? ` +${enchant}` : ""} — Tap to COMBINE 3× into ${item.star + 1}★!`
-          : `${itemDisplayName(item)}${enchant > 0 ? ` +${enchant}` : ""} ${formatStats(id, enchant)} · Sell ${getSellPrice(id, enchant)}G`;
-        btn.appendChild(renderIcon(id));
-        if (!item.noStar) {
-          const star = document.createElement("span");
-          star.className = "inv-star";
-          star.style.color = STAR_COLOR[item.star];
-          star.textContent = `${item.star}★`;
-          btn.appendChild(star);
-        }
-        appendEnchantBadge(btn, enchant);
-        attachDragToSell(btn, entry.uid, id, () => {
-          if (isMatched && triggerCombine(id, entry.uid, enchant)) return;
-          if (!canEquip) {
-            sfx.play("ui_click", 0.55);
-            note = STRINGS.camp.equipAtCamp;
-            onBlockedAction?.(STRINGS.camp.equipAtCamp);
-            return;
-          }
-          const live = bag.findByUid(entry.uid);
-          if (!live || live.id !== id) return;
-          const incomingEnch = getSlotEnchant(live.meta);
-          let targetSlot: EquipSlot = item.slot;
-          const mainIsTwoHanded = Boolean(equipped.weapon1 && ITEMS[equipped.weapon1]?.twoHanded);
-          // Fill W2 offhand automatically when equipping a second weapon while W1 is occupied (never next to a two-handed bow).
-          if (item.slot === "weapon1" && !item.twoHanded && !mainIsTwoHanded && equipped.weapon1 && !equipped.weapon2) {
-            targetSlot = "weapon2";
-          }
-          const prev = equipped[targetSlot];
-          const prevEnch: EnchantLevel = equippedEnchants[targetSlot] ?? 0;
-          equipped[targetSlot] = id;
-          if (incomingEnch > 0) equippedEnchants[targetSlot] = incomingEnch;
-          else delete equippedEnchants[targetSlot];
-
-          if (prev) bag.replaceByUid(entry.uid, prev, withEnchantMeta(undefined, prevEnch));
-          else bag.removeByUid(entry.uid, 1);
-          // Two-handed weapons take both hands: return off-hand weapon (preserving enchant) to bag, or spill onto ground if bag is full.
-          if (item.twoHanded && equipped.weapon2) {
-            const offhandId = equipped.weapon2;
-            const offhandEnch: EnchantLevel = equippedEnchants.weapon2 ?? 0;
-            delete equipped.weapon2;
-            delete equippedEnchants.weapon2;
-            const { spilled } = bag.addOrSpill(
-              offhandId,
-              1,
-              (idOut, cntOut, metaOut) => {
-                if (onOverflowDrop) onOverflowDrop(idOut, cntOut, metaOut);
-                else onDropItem?.(idOut, cntOut, undefined, metaOut);
-              },
-              withEnchantMeta(undefined, offhandEnch)
-            );
-            if (spilled > 0) {
-              const offName = ITEMS[offhandId]?.name ?? offhandId;
-              onBlockedAction?.(`Bag Full · ${offName} Dropped`);
-            }
-          }
-          sfx.play("equip_gear");
-          note = `Equipped ${itemDisplayName(item)}${incomingEnch > 0 ? ` +${incomingEnch}` : ""} · ${formatStats(id, incomingEnch)}`;
-          onChange();
-          refresh();
-        });
-      }
-      cells.push(btn);
-    }
-    gridEl.replaceChildren(...cells);
-    gridEl.scrollTop = prevScrollTop;
+    renderVirtualBagWindow(true);
     rebuildBagVfxCache();
     if (pendingCombineVfx) {
       const target = pendingCombineVfx;
@@ -3042,11 +3397,12 @@ export function createInventoryUI(options: {
       const slotEl = target.equippedSlot
         ? root.querySelector<HTMLElement>(`[data-eq-slot="${target.equippedSlot}"]`)
         : (target.createdUid
-            ? gridEl.querySelector<HTMLElement>(`[data-slot-uid="${target.createdUid}"]`)
-            : null) ?? gridEl.querySelector<HTMLElement>(`[data-bag-item="${target.itemId}"]`);
+            ? gridWindowEl.querySelector<HTMLElement>(`[data-slot-uid="${target.createdUid}"]`)
+            : null) ?? gridWindowEl.querySelector<HTMLElement>(`[data-bag-item="${target.itemId}"]`);
       if (slotEl) spawnCombineVfx(slotEl, star);
     }
     if (shopOpen) renderShop();
+    if (!enchWrap.hidden) syncEnchantBottomToInventory();
   }
 
   type BagVfxKind = "combine" | "chest" | "iron" | "prism" | "relic" | "chaos" | "ench1" | "ench2" | "ench3";
@@ -3064,6 +3420,7 @@ export function createInventoryUI(options: {
   gridEl.addEventListener(
     "scroll",
     () => {
+      renderVirtualBagWindow(false);
       bagVfxLastDraw = 0;
     },
     { passive: true }
@@ -3079,40 +3436,47 @@ export function createInventoryUI(options: {
 
   function rebuildBagVfxCache() {
     bagVfxEntries.length = 0;
-    if (root.hidden) {
+    if (root.hidden || shopOpen) {
       stopBagVfxLoop();
       return;
     }
-    const cw = Math.max(1, Math.round(gridEl.clientWidth));
-    const ch = Math.max(1, Math.round(gridEl.clientHeight));
-    if (cw > 1 && ch > 1 && (vfxCanvas.width !== cw || vfxCanvas.height !== ch)) {
-      vfxCanvas.width = cw;
-      vfxCanvas.height = ch;
-    }
-    const children = gridEl.children;
-    for (let i = 0; i < children.length; i++) {
-      const el = children[i] as HTMLElement;
+    const slotSz = cachedSlotSz;
+    const rowPitch = slotSz + 3;
+    const colStride = cachedColStride;
+    for (let i = 0; i < cachedFilteredEntries.length; i++) {
+      const entry = cachedFilteredEntries[i];
+      const id = entry?.id;
+      if (!entry || !id) continue;
       let kind: BagVfxKind | null = null;
-      if (el.classList.contains("match")) kind = "combine";
-      else if (el.classList.contains("chest-prism")) kind = "prism";
-      else if (el.classList.contains("chest-iron")) kind = "iron";
-      else if (el.classList.contains("chest-slot")) kind = "chest";
-      else if (el.classList.contains("relic-slot")) kind = "relic";
-      else if (el.classList.contains("chaos-slot")) kind = "chaos";
-      else if (el.classList.contains("enchant-3")) kind = "ench3";
-      else if (el.classList.contains("enchant-2")) kind = "ench2";
-      else if (el.classList.contains("enchant-1")) kind = "ench1";
+      if (cachedMatchBagUidSet.has(entry.uid)) {
+        kind = "combine";
+      } else if (isChest(id)) {
+        if (!isMaterialPack(id)) {
+          kind = id.includes("prismatic") ? "prism" : id.includes("iron") ? "iron" : "chest";
+        }
+      } else if (isLoot(id)) {
+        const lt = LOOT[id];
+        if (lt.unlockAbility) kind = "relic";
+        else if (lt.isEnchantMat) kind = "chaos";
+      } else if (ITEMS[id]) {
+        const ench = getSlotEnchant(entry.meta);
+        if (ench >= 3) kind = "ench3";
+        else if (ench === 2) kind = "ench2";
+        else if (ench === 1) kind = "ench1";
+      }
       if (!kind) continue;
+      const row = Math.floor(i / 5);
+      const col = i - row * 5;
       bagVfxEntries.push({
-        x: el.offsetLeft,
-        y: el.offsetTop,
-        w: el.offsetWidth,
-        h: el.offsetHeight,
+        x: Math.round(4 + col * colStride),
+        y: 5 + row * rowPitch,
+        w: slotSz,
+        h: slotSz,
         kind,
         phase: (i * 0.37) % 1,
       });
     }
-    if (bagVfxEntries.length === 0 || shopOpen) {
+    if (bagVfxEntries.length === 0) {
       stopBagVfxLoop();
       return;
     }
@@ -3215,10 +3579,6 @@ export function createInventoryUI(options: {
     }
   }
 
-  sheet.onUpdate(() => {
-    if (!root.hidden) sheet.drawSouthIdle(previewCtx, preview.width, preview.height, equipped, equippedEnchants);
-  });
-
   const setInvVisible = (open: boolean) => {
     if (!open) {
       stopBagVfxLoop();
@@ -3226,6 +3586,8 @@ export function createInventoryUI(options: {
       closeItemCard();
       closeEnchantModal();
       setShopOpen(false);
+    } else {
+      layoutDirty = true;
     }
     root.hidden = !open;
     mount.classList.toggle("inv-open", open);
@@ -3314,12 +3676,14 @@ export function createInventoryUI(options: {
     setCanEquip(allowed: boolean) {
       if (canEquip === allowed) return;
       canEquip = allowed;
+      layoutDirty = true;
       root.classList.toggle("bag-only", !canEquip);
       if (!root.hidden) refresh();
     },
     setCanTrade(allowed: boolean) {
       if (canTrade === allowed) return;
       canTrade = allowed;
+      layoutDirty = true;
       root.classList.toggle("no-trade", !canTrade);
       if (!canTrade && shopOpen) setShopOpen(false, false);
       if (!root.hidden) refresh();
@@ -3355,6 +3719,12 @@ export function createInventoryUI(options: {
       stock.armor = rollShopStock("armor", 6, ctx);
       stock.misc = rollShopStock("misc", 6, ctx);
       if (shopOpen) renderShop();
+    },
+    getPreviewCanvas() {
+      return preview;
+    },
+    isPaperdollVisible() {
+      return !root.hidden && canEquip;
     },
     refresh,
   };

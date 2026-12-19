@@ -31,6 +31,7 @@ import {
   face,
   getEatingProgress,
   getLiveHeroStats,
+  getTotalArrowCount,
   goldShotCount,
   goldenPotionCost,
   goldenPotionRestore,
@@ -320,7 +321,6 @@ export function createCombatSystem(opts: {
       if (!inventory.isOpen() && state.hero.hp > 0 && vfx.getCrowdCount() <= 18) {
         opts.openSpChoiceUI(true);
       }
-      if (inventory.isOpen()) inventory.refresh();
       opts.onCheckpoint?.(false);
     }
   }
@@ -802,13 +802,31 @@ export function createCombatSystem(opts: {
   }
 
   function takeBestArrow(): number | null {
-    const id = state.bag.snapshot().bestArrowId;
-    if (!id) return null;
-    if (state.bag.removeById(id, 1) <= 0) return null;
-    opts.updateBagLabel();
-    if (inventory.isOpen()) inventory.refresh();
-    const def = LOOT[id];
-    return def.arrowBonusDmg ?? ARROW_DMG_BONUS[def.arrowStar ?? 0];
+    const bagId = state.bag.snapshot().bestArrowId;
+    const backDef = state.hero.equipped.back ? ITEMS[state.hero.equipped.back] : undefined;
+    const hasQuiver = backDef?.backKind === "quiver" && (backDef.quiverCapacity ?? 0) > 0;
+    const qId = hasQuiver && state.quiverArrows > 0 && LOOT[state.quiverArrowId] ? state.quiverArrowId : null;
+    if (!bagId && !qId) return null;
+
+    const bagBonus = bagId ? (LOOT[bagId].arrowBonusDmg ?? ARROW_DMG_BONUS[LOOT[bagId].arrowStar ?? 0]) : -1;
+    const qBonus = qId ? (LOOT[qId].arrowBonusDmg ?? ARROW_DMG_BONUS[LOOT[qId].arrowStar ?? 0]) : -1;
+    const useQuiver = Boolean(qId && qBonus >= bagBonus);
+    const chosenId = (useQuiver ? qId : bagId)!;
+    const chosenBonus = useQuiver ? qBonus : bagBonus;
+
+    // Magical Quiver Arrow Saver passive: chance to fire without consuming an arrow!
+    const saveChance = hasQuiver ? (backDef?.arrowSaveChance ?? 0) : 0;
+    const saved = saveChance > 0 && Math.random() < saveChance;
+    if (!saved) {
+      if (useQuiver) {
+        state.quiverArrows = Math.max(0, state.quiverArrows - 1);
+      } else if (state.bag.removeById(chosenId, 1) <= 0) {
+        return null;
+      }
+      opts.updateBagLabel();
+      if (inventory.isOpen()) inventory.refresh();
+    }
+    return chosenBonus;
   }
 
   function spawnArrowProjectile(target: Actor, bonus: number) {
@@ -1202,7 +1220,7 @@ export function createCombatSystem(opts: {
   function startBowShot(target: Actor, special?: "w1" | "w2", manual = false): boolean {
     const { hero, time } = state;
     if (!isBow(hero.equipped.weapon1) || target.hp <= 0 || time < hero.stunUntil) return false;
-    if (state.bag.snapshot().arrowCount <= 0) return false;
+    if (getTotalArrowCount(state) <= 0) return false;
     cancelEatingFood(state);
     if (manual && state.bowKite) {
       state.bowKite = null;
@@ -1264,7 +1282,7 @@ export function createCombatSystem(opts: {
       hero.hp <= 0 ||
       !isBow(hero.equipped.weapon1) ||
       state.atCamp ||
-      state.bag.snapshot().arrowCount <= 0
+      getTotalArrowCount(state) <= 0
     ) {
       state.bowShot = null;
       return;
@@ -1324,7 +1342,7 @@ export function createCombatSystem(opts: {
     const ab = handAbility(state, hand);
     if (!ab) return;
     cancelEatingFood(state);
-    if ((ab.kind === "shot" || ab.kind === "volley") && state.bag.snapshot().arrowCount <= 0) {
+    if ((ab.kind === "shot" || ab.kind === "volley") && getTotalArrowCount(state) <= 0) {
       opts.showToast(STRINGS.combat.outOfArrows, 1.6, "./equipment/icons/ammo-arrow-0.png");
       return;
     }
