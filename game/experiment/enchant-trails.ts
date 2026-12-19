@@ -97,6 +97,27 @@ const TIER_PROFILES: Record<1 | 2 | 3, EnchantTierProfile> = {
   },
 };
 
+const WING_THEME_PALETTES: Record<"seraph" | "abyss" | "astral", readonly (readonly [number, number, number])[]> = {
+  // Radiant Seraphim 3★: Celestial Gold & Warm Sunlight Ivory
+  seraph: [
+    [1.0, 0.86, 0.36],
+    [1.0, 0.96, 0.72],
+    [0.98, 0.74, 0.24],
+  ],
+  // Obsidian Abyssal Dragon 3★: Hellfire Crimson-Ruby & Ember Rose
+  abyss: [
+    [1.0, 0.20, 0.30],
+    [1.0, 0.42, 0.36],
+    [0.86, 0.12, 0.28],
+  ],
+  // Astral Sovereign 3★: Cosmic Starlight Sapphire-Indigo & Star-Gold
+  astral: [
+    [0.44, 0.62, 1.0],
+    [0.64, 0.78, 1.0],
+    [1.0, 0.86, 0.40],
+  ],
+};
+
 interface EmitterTrack {
   lastStamp: number;
   lastX: number;
@@ -270,7 +291,8 @@ export function createEnchantTrailSystem() {
     enchant: 1 | 2 | 3,
     jitterRadius: number,
     backVx: number,
-    backVz: number
+    backVz: number,
+    paletteOverride?: readonly (readonly [number, number, number])[]
   ): void {
     const prof = TIER_PROFILES[enchant];
     let slot: number;
@@ -298,7 +320,7 @@ export function createEnchantTrailSystem() {
     life[slot] = prof.lifeMin + Math.random() * (prof.lifeMax - prof.lifeMin);
     baseSize[slot] = prof.halfSizeMin + Math.random() * (prof.halfSizeMax - prof.halfSizeMin);
 
-    const pal = prof.palette;
+    const pal = paletteOverride ?? prof.palette;
     const rgb = pal[Math.floor(Math.random() * pal.length)];
     colR[slot] = rgb[0];
     colG[slot] = rgb[1];
@@ -308,12 +330,14 @@ export function createEnchantTrailSystem() {
     swirlFreq[slot] = prof.swirlFreq * (0.85 + Math.random() * 0.35);
     phase[slot] = Math.random() * Math.PI * 2;
     spriteIdx[slot] =
-      enchant === 1
-        ? (Math.random() < 0.55 ? 1 : 3)
-        : enchant === 2
-          ? (Math.random() < 0.45 ? 0 : Math.random() < 0.72 ? 1 : 2)
-          : Math.floor(Math.random() * 4);
-    twinkle[slot] = prof.twinkle ? 1 : 0;
+      paletteOverride
+        ? (Math.random() < 0.45 ? 0 : Math.random() < 0.78 ? 3 : 1)
+        : enchant === 1
+          ? (Math.random() < 0.55 ? 1 : 3)
+          : enchant === 2
+            ? (Math.random() < 0.45 ? 0 : Math.random() < 0.72 ? 1 : 2)
+            : Math.floor(Math.random() * 4);
+    twinkle[slot] = prof.twinkle || paletteOverride ? 1 : 0;
   }
 
   function updateAndBegin(t: number, uiOverlayOpen = false): void {
@@ -472,6 +496,72 @@ export function createEnchantTrailSystem() {
     tr.lastStamp = frameStamp;
   }
 
+  /** Emit subtle innate theme-colored glow motes from 3★ wingtips (Celestial Gold, Abyssal Crimson, Astral Sapphire/Gold). */
+  function emitWingThemeMotes(
+    ownerKey: number,
+    x: number,
+    y: number,
+    z: number,
+    style: "seraph" | "abyss" | "astral",
+    jitterRadius = 3.6,
+    rateMult = 0.85
+  ): void {
+    const prof = TIER_PROFILES[2];
+    const pal = WING_THEME_PALETTES[style];
+    let tr = emitters.get(ownerKey);
+    if (!tr || frameStamp - tr.lastStamp > 4) {
+      tr = { lastStamp: frameStamp, lastX: x, lastY: y, lastZ: z, distCarry: 0, timeCarry: Math.random() * 0.6 };
+      emitters.set(ownerKey, tr);
+      return;
+    }
+    const dx = x - tr.lastX;
+    const dy = y - tr.lastY;
+    const dz = z - tr.lastZ;
+    const dist = Math.hypot(dx, dy * SQRT1_2, dz * SQRT1_2);
+    if (dist > 140) {
+      tr.lastX = x; tr.lastY = y; tr.lastZ = z; tr.lastStamp = frameStamp;
+      return;
+    }
+    let spawnCount = 0;
+    const effDistPerMote = prof.distPerMote / Math.max(0.1, rateMult);
+    tr.distCarry += dist;
+    if (tr.distCarry >= effDistPerMote) {
+      const nDist = Math.min(aliveCount >= activeCap ? 1 : 2, Math.floor(tr.distCarry / effDistPerMote));
+      tr.distCarry -= nDist * effDistPerMote;
+      spawnCount += nDist;
+    }
+    if (curDt > 0) {
+      tr.timeCarry += curDt * prof.idleRate * rateMult;
+      if (tr.timeCarry >= 1) {
+        const nIdle = Math.min(aliveCount >= activeCap ? 0 : 1, Math.floor(tr.timeCarry));
+        tr.timeCarry = Math.min(tr.timeCarry - nIdle, 1.2);
+        spawnCount += nIdle;
+      }
+    }
+    if (spawnCount > 0) {
+      const invDt = curDt > 0.001 ? 1 / curDt : 0;
+      const backVx = -Math.max(-80, Math.min(80, dx * invDt));
+      const backVz = -Math.max(-80, Math.min(80, dz * invDt));
+      for (let s = 0; s < spawnCount; s++) {
+        const frac = (s + 0.5) / spawnCount;
+        spawnParticle(
+          tr.lastX + dx * frac,
+          tr.lastY + dy * frac,
+          tr.lastZ + dz * frac,
+          2,
+          jitterRadius,
+          backVx,
+          backVz,
+          pal
+        );
+      }
+    }
+    tr.lastX = x;
+    tr.lastY = y;
+    tr.lastZ = z;
+    tr.lastStamp = frameStamp;
+  }
+
   function commit(): void {
     const n = aliveCount;
     if (n === 0) {
@@ -555,6 +645,7 @@ export function createEnchantTrailSystem() {
   return {
     updateAndBegin,
     emitSource,
+    emitWingThemeMotes,
     commit,
     rebaseZ,
   };

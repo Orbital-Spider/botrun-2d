@@ -187,7 +187,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 13, count: 7, fps: 8 },
       },
     },
-    stats: { hp: [72, 155], dmg: [8, 20], speed: [44, 54], aggro: 108, xp: [26, 62] },
+    stats: { hp: [216, 465], dmg: [8, 20], speed: [44, 54], aggro: 108, xp: [18, 40] },
     combat: {
       attackCd: 0.85,
       attack2Cd: 0.96,
@@ -225,7 +225,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 0, count: 1, fps: 6 },
       },
     },
-    stats: { hp: [18, 26], dmg: [1, 3], speed: [40, 46], aggro: 60, xp: [5, 7] },
+    stats: { hp: [54, 78], dmg: [1, 3], speed: [40, 46], aggro: 60, xp: [3, 5] },
     combat: {
       attackCd: 0.85,
       attackSfx: "beast_fowl_atk",
@@ -266,7 +266,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 15, count: 8, fps: 10 },
       },
     },
-    stats: { hp: [42, 56], dmg: [4, 6], speed: [42, 48], aggro: 82, xp: [10, 13] },
+    stats: { hp: [126, 168], dmg: [4, 6], speed: [42, 48], aggro: 82, xp: [7, 10] },
     combat: {
       attackCd: 0.85,
       attackSfx: "beast_hoof_atk",
@@ -281,7 +281,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       discoveryTier: "weak",
       characteristic: [
         { id: "loot-pork-chop", chance: 0.42, offsetX: 10, offsetZ: 2 },
-        { id: "loot-lard", chance: 0.48, minQty: 1, maxQty: 2, offsetX: -6, offsetZ: 4 },
+        { id: "loot-lard", chance: 0.68, minQty: 1, maxQty: 2, offsetX: -6, offsetZ: 4 },
         { id: "loot-raw-hide", chance: 0.55, offsetX: 4, offsetZ: -6 },
       ],
       woodChance: 0.16,
@@ -308,7 +308,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 15, count: 6, fps: 9 },
       },
     },
-    stats: { hp: [66, 86], dmg: [5, 7], speed: [34, 40], aggro: 78, xp: [13, 17] },
+    stats: { hp: [198, 258], dmg: [5, 7], speed: [34, 40], aggro: 78, xp: [10, 13] },
     combat: {
       attackCd: 1.15,
       attackSfx: "beast_hoof_atk",
@@ -323,7 +323,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       discoveryTier: "weak",
       characteristic: [
         { id: "loot-cow-milk", chance: 0.42, offsetX: 10, offsetZ: 2 },
-        { id: "loot-lard", chance: 0.35, minQty: 1, maxQty: 2, offsetX: -6, offsetZ: 4 },
+        { id: "loot-lard", chance: 0.56, minQty: 1, maxQty: 2, offsetX: -6, offsetZ: 4 },
         { id: "loot-raw-hide", chance: 0.72, offsetX: 4, offsetZ: -6 },
       ],
       woodChance: 0.16,
@@ -350,7 +350,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 17, count: 8, fps: 10 },
       },
     },
-    stats: { hp: [74, 98], dmg: [6, 9], speed: [32, 38], aggro: 90, xp: [15, 19] },
+    stats: { hp: [111, 147], dmg: [3, 4], speed: [32, 38], aggro: 90, xp: [13, 17] },
     combat: {
       attackCd: 1.15,
       attackSfx: "beast_slime_atk",
@@ -388,7 +388,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 15, count: 8, fps: 10 },
       },
     },
-    stats: { hp: [72, 96], dmg: [9, 13], speed: [62, 70], aggro: 118, xp: [19, 24] },
+    stats: { hp: [216, 288], dmg: [9, 13], speed: [62, 70], aggro: 118, xp: [17, 22] },
     combat: {
       attackCd: 0.85,
       attackSfx: "beast_hoof_atk",
@@ -430,7 +430,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 17, count: 8, fps: 10 },
       },
     },
-    stats: { hp: [78, 104], dmg: [8, 12], speed: [38, 46], aggro: 96, xp: [20, 26] },
+    stats: { hp: [234, 312], dmg: [8, 12], speed: [38, 46], aggro: 96, xp: [18, 24] },
     combat: {
       attackCd: 0.85,
       attackSfx: "beast_slime_atk",
@@ -473,7 +473,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 17, count: 8, fps: 10 },
       },
     },
-    stats: { hp: [58, 78], dmg: [10, 14], speed: [66, 74], aggro: 122, xp: [20, 25] },
+    stats: { hp: [174, 234], dmg: [10, 14], speed: [66, 74], aggro: 122, xp: [18, 23] },
     combat: {
       attackCd: 0.76,
       attackSfx: "beast_spider_atk",
@@ -510,7 +510,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 15, count: 8, fps: 10 },
       },
     },
-    stats: { hp: [62, 84], dmg: [10, 14], speed: [70, 78], aggro: 128, xp: [20, 26] },
+    stats: { hp: [186, 252], dmg: [10, 14], speed: [70, 78], aggro: 128, xp: [19, 25] },
     combat: {
       attackCd: 0.76,
       attackSfx: "beast_predator_atk",
@@ -551,7 +551,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 14, count: 8, fps: 9 },
       },
     },
-    stats: { hp: [420, 640], dmg: [32, 48], speed: [50, 58], aggro: 118, xp: [105, 145] },
+    stats: { hp: [1260, 1920], dmg: [32, 48], speed: [50, 58], aggro: 118, xp: [120, 165] },
     combat: {
       attackCd: 1.05,
       attackSfx: "beast_predator_atk",
@@ -595,7 +595,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 0, count: 1, fps: 6 },
       },
     },
-    stats: { hp: [100, 100], dmg: [0, 0], speed: [36, 36], aggro: 0, xp: [0, 0] },
+    stats: { hp: [300, 300], dmg: [0, 0], speed: [36, 36], aggro: 0, xp: [0, 0] },
     combat: { attackCd: 1, attackSfx: "hit_unarmed", splatter: "blood", deathVfx: "blood", deathSplatterCount: 0 },
     loot: { discoveryTier: "weak", characteristic: [], woodChance: 0, grassChance: 0, bonusFeatherChance: 0 },
   },
@@ -618,7 +618,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 0, count: 1, fps: 6 },
       },
     },
-    stats: { hp: [100, 100], dmg: [0, 0], speed: [36, 36], aggro: 0, xp: [0, 0] },
+    stats: { hp: [300, 300], dmg: [0, 0], speed: [36, 36], aggro: 0, xp: [0, 0] },
     combat: { attackCd: 1, attackSfx: "hit_unarmed", splatter: "blood", deathVfx: "blood", deathSplatterCount: 0 },
     loot: { discoveryTier: "weak", characteristic: [], woodChance: 0, grassChance: 0, bonusFeatherChance: 0 },
   },
@@ -640,7 +640,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 0, count: 1, fps: 6 },
       },
     },
-    stats: { hp: [30, 42], dmg: [3, 5], speed: [48, 56], aggro: 92, xp: [8, 11] },
+    stats: { hp: [90, 126], dmg: [3, 5], speed: [48, 56], aggro: 92, xp: [6, 8] },
     combat: {
       attackCd: 0.72,
       attackSfx: "beast_fowl_atk",
@@ -681,7 +681,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 0, count: 1, fps: 6 },
       },
     },
-    stats: { hp: [24, 34], dmg: [2, 3], speed: [42, 48], aggro: 60, xp: [7, 10] },
+    stats: { hp: [72, 102], dmg: [2, 3], speed: [42, 48], aggro: 60, xp: [5, 7] },
     combat: {
       attackCd: 0.85,
       attackSfx: "beast_fowl_atk",
@@ -722,7 +722,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 15, count: 8, fps: 10 },
       },
     },
-    stats: { hp: [76, 98], dmg: [6, 9], speed: [38, 44], aggro: 92, xp: [16, 21] },
+    stats: { hp: [228, 294], dmg: [6, 9], speed: [38, 44], aggro: 92, xp: [12, 16] },
     combat: {
       attackCd: 0.92,
       attackSfx: "beast_hoof_atk",
@@ -737,7 +737,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       discoveryTier: "weak",
       characteristic: [
         { id: "loot-pork-chop", chance: 0.72, minQty: 2, maxQty: 2, offsetX: 10, offsetZ: 2 },
-        { id: "loot-lard", chance: 0.78, minQty: 2, maxQty: 3, offsetX: -6, offsetZ: 4 },
+        { id: "loot-lard", chance: 0.92, minQty: 2, maxQty: 4, offsetX: -6, offsetZ: 4 },
         { id: "loot-raw-hide", chance: 0.82, minQty: 1, maxQty: 2, offsetX: 4, offsetZ: -6 },
       ],
       woodChance: 0.18,
@@ -763,7 +763,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 15, count: 8, fps: 10 },
       },
     },
-    stats: { hp: [68, 88], dmg: [8, 12], speed: [54, 62], aggro: 112, xp: [18, 24] },
+    stats: { hp: [204, 264], dmg: [8, 12], speed: [54, 62], aggro: 112, xp: [16, 21] },
     combat: {
       attackCd: 0.84,
       attackSfx: "beast_hoof_atk",
@@ -778,7 +778,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       discoveryTier: "mid",
       characteristic: [
         { id: "loot-pork-chop", chance: 0.55, offsetX: 10, offsetZ: 2 },
-        { id: "loot-lard", chance: 0.62, minQty: 1, maxQty: 2, offsetX: -6, offsetZ: 4 },
+        { id: "loot-lard", chance: 0.78, minQty: 2, maxQty: 3, offsetX: -6, offsetZ: 4 },
         { id: "loot-raw-hide", chance: 0.78, offsetX: 4, offsetZ: -6 },
       ],
       woodChance: 0.24,
@@ -805,7 +805,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 15, count: 6, fps: 9 },
       },
     },
-    stats: { hp: [108, 138], dmg: [10, 14], speed: [48, 56], aggro: 112, xp: [24, 31] },
+    stats: { hp: [324, 414], dmg: [10, 14], speed: [48, 56], aggro: 112, xp: [20, 26] },
     combat: {
       attackCd: 1.0,
       attackSfx: "beast_hoof_atk",
@@ -820,7 +820,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       discoveryTier: "mid",
       characteristic: [
         { id: "loot-cow-milk", chance: 0.45, offsetX: 10, offsetZ: 2 },
-        { id: "loot-lard", chance: 0.65, minQty: 2, maxQty: 2, offsetX: -6, offsetZ: 4 },
+        { id: "loot-lard", chance: 0.82, minQty: 2, maxQty: 3, offsetX: -6, offsetZ: 4 },
         { id: "loot-raw-hide", chance: 0.92, minQty: 1, maxQty: 2, offsetX: 4, offsetZ: -6 },
       ],
       woodChance: 0.18,
@@ -847,7 +847,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 15, count: 6, fps: 9 },
       },
     },
-    stats: { hp: [92, 118], dmg: [7, 10], speed: [36, 42], aggro: 84, xp: [19, 25] },
+    stats: { hp: [276, 354], dmg: [7, 10], speed: [36, 42], aggro: 84, xp: [14, 19] },
     combat: {
       attackCd: 1.12,
       attackSfx: "beast_hoof_atk",
@@ -862,7 +862,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
       discoveryTier: "weak",
       characteristic: [
         { id: "loot-cow-milk", chance: 0.82, minQty: 2, maxQty: 2, offsetX: 10, offsetZ: 2 },
-        { id: "loot-lard", chance: 0.5, minQty: 1, maxQty: 2, offsetX: -6, offsetZ: 4 },
+        { id: "loot-lard", chance: 0.68, minQty: 2, maxQty: 3, offsetX: -6, offsetZ: 4 },
         { id: "loot-raw-hide", chance: 0.85, minQty: 1, maxQty: 2, offsetX: 4, offsetZ: -6 },
       ],
       woodChance: 0.16,
@@ -889,7 +889,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 17, count: 8, fps: 10 },
       },
     },
-    stats: { hp: [108, 142], dmg: [9, 13], speed: [34, 40], aggro: 98, xp: [24, 31] },
+    stats: { hp: [162, 213], dmg: [4, 6], speed: [34, 40], aggro: 98, xp: [21, 28] },
     combat: {
       attackCd: 1.1,
       attackSfx: "beast_slime_atk",
@@ -928,7 +928,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 17, count: 8, fps: 10 },
       },
     },
-    stats: { hp: [102, 134], dmg: [10, 14], speed: [36, 42], aggro: 118, xp: [28, 36] },
+    stats: { hp: [153, 201], dmg: [5, 7], speed: [36, 42], aggro: 118, xp: [23, 30] },
     combat: {
       attackCd: 1.05,
       attackSfx: "beast_slime_atk",
@@ -971,7 +971,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 15, count: 8, fps: 10 },
       },
     },
-    stats: { hp: [118, 152], dmg: [13, 18], speed: [60, 68], aggro: 124, xp: [30, 39] },
+    stats: { hp: [354, 456], dmg: [13, 18], speed: [60, 68], aggro: 124, xp: [26, 34] },
     combat: {
       attackCd: 0.84,
       attackSfx: "beast_hoof_atk",
@@ -1013,7 +1013,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 15, count: 8, fps: 10 },
       },
     },
-    stats: { hp: [142, 184], dmg: [16, 22], speed: [66, 74], aggro: 136, xp: [38, 48] },
+    stats: { hp: [426, 552], dmg: [16, 22], speed: [66, 74], aggro: 136, xp: [34, 44] },
     combat: {
       attackCd: 0.78,
       attackSfx: "beast_hoof_atk",
@@ -1058,7 +1058,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 17, count: 8, fps: 10 },
       },
     },
-    stats: { hp: [118, 156], dmg: [12, 17], speed: [40, 48], aggro: 108, xp: [31, 40] },
+    stats: { hp: [354, 468], dmg: [12, 17], speed: [40, 48], aggro: 108, xp: [26, 34] },
     combat: {
       attackCd: 0.84,
       attackSfx: "beast_slime_atk",
@@ -1100,7 +1100,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 17, count: 8, fps: 10 },
       },
     },
-    stats: { hp: [104, 136], dmg: [10, 14], speed: [42, 50], aggro: 102, xp: [30, 38] },
+    stats: { hp: [312, 408], dmg: [10, 14], speed: [42, 50], aggro: 102, xp: [24, 32] },
     combat: {
       attackCd: 0.86,
       attackSfx: "beast_slime_atk",
@@ -1143,7 +1143,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 17, count: 8, fps: 10 },
       },
     },
-    stats: { hp: [94, 124], dmg: [15, 20], speed: [74, 82], aggro: 132, xp: [32, 41] },
+    stats: { hp: [282, 372], dmg: [15, 20], speed: [74, 82], aggro: 132, xp: [28, 36] },
     combat: {
       attackCd: 0.68,
       attackSfx: "beast_spider_atk",
@@ -1181,7 +1181,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 17, count: 8, fps: 10 },
       },
     },
-    stats: { hp: [128, 168], dmg: [17, 23], speed: [68, 76], aggro: 138, xp: [40, 50] },
+    stats: { hp: [384, 504], dmg: [17, 23], speed: [68, 76], aggro: 138, xp: [34, 44] },
     combat: {
       attackCd: 0.74,
       attackSfx: "beast_spider_atk",
@@ -1222,7 +1222,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 15, count: 8, fps: 10 },
       },
     },
-    stats: { hp: [108, 142], dmg: [15, 21], speed: [74, 84], aggro: 138, xp: [34, 44] },
+    stats: { hp: [324, 426], dmg: [15, 21], speed: [74, 84], aggro: 138, xp: [30, 38] },
     combat: {
       attackCd: 0.72,
       attackSfx: "beast_predator_atk",
@@ -1263,7 +1263,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 15, count: 8, fps: 10 },
       },
     },
-    stats: { hp: [138, 178], dmg: [18, 25], speed: [76, 86], aggro: 148, xp: [44, 56] },
+    stats: { hp: [414, 534], dmg: [18, 25], speed: [76, 86], aggro: 148, xp: [38, 48] },
     combat: {
       attackCd: 0.7,
       attackSfx: "beast_predator_atk",
@@ -1307,7 +1307,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 14, count: 8, fps: 9 },
       },
     },
-    stats: { hp: [580, 820], dmg: [40, 56], speed: [52, 60], aggro: 126, xp: [145, 195] },
+    stats: { hp: [1740, 2460], dmg: [40, 56], speed: [52, 60], aggro: 126, xp: [165, 220] },
     combat: {
       attackCd: 1.0,
       attackSfx: "beast_predator_atk",
@@ -1350,7 +1350,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 14, count: 8, fps: 9 },
       },
     },
-    stats: { hp: [720, 980], dmg: [48, 66], speed: [54, 62], aggro: 138, xp: [195, 255] },
+    stats: { hp: [2160, 2940], dmg: [48, 66], speed: [54, 62], aggro: 138, xp: [220, 290] },
     combat: {
       attackCd: 0.96,
       attackSfx: "beast_predator_atk",
@@ -1394,7 +1394,7 @@ export const CREATURES: Record<MobKind, CreatureDef> = {
         death: { column: 13, count: 7, fps: 8 },
       },
     },
-    stats: { hp: [68, 138], dmg: [10, 22], speed: [46, 56], aggro: 112, xp: [24, 54] },
+    stats: { hp: [204, 414], dmg: [10, 22], speed: [46, 56], aggro: 112, xp: [18, 38] },
     combat: {
       attackCd: 0.85,
       attackSfx: "skeleton_atk",
@@ -1454,17 +1454,32 @@ export function rollCreatureStats(kind: MobKind, zoneHint = 0.5) {
   };
 }
 
+export const FARM_ANIMAL_KINDS: ReadonlySet<MobKind> = new Set<MobKind>([
+  "chicken",
+  "speckled_hen",
+  "barn_rooster",
+  "pig",
+  "brood_sow",
+  "cow",
+  "highland_cow",
+  "pasture_bull",
+]);
+
+export function isFarmAnimalKind(kind: MobKind): boolean {
+  return FARM_ANIMAL_KINDS.has(kind);
+}
+
 /**
  * Sparse short-road 3-chunk test stretch encounters (south meadow -> woodland edge -> deep northern forest).
  * Kept intentionally sparse (~1 encounter per ~950px, well clear of all 5 campfires at rows 2805, 1757, 690, -1840, -5420);
  * bandits + their Boss/Chieftain garrison one overrun camp per stretch via `spawner.ts`.
  */
 export const ENCOUNTER_SLOTS: readonly { row: number; kind: MobKind; offsetX: number }[] = [
-  { row: 3100, kind: "chicken", offsetX: 20 },
-  { row: 2320, kind: "pig", offsetX: -14 },
+  { row: 3100, kind: "slime", offsetX: 20 },
+  { row: 2320, kind: "boar", offsetX: -14 },
   { row: 1360, kind: "chicken", offsetX: 18 },
-  { row: 1010, kind: "cow", offsetX: -12 },
-  { row: 210, kind: "slime", offsetX: 10 },
+  { row: 1010, kind: "slime", offsetX: -12 },
+  { row: 210, kind: "shroom", offsetX: 10 },
   { row: -620, kind: "boar", offsetX: -12 },
   { row: -1280, kind: "shroom", offsetX: 10 },
   { row: -2640, kind: "wolf", offsetX: -10 },
@@ -1474,7 +1489,7 @@ export const ENCOUNTER_SLOTS: readonly { row: number; kind: MobKind; offsetX: nu
 ];
 
 export const BIOME_SPAWN_POOLS: readonly { kinds: readonly MobKind[]; minRow: number; maxRow: number }[] = [
-  { kinds: ["pig", "cow", "slime", "boar", "chicken"], minRow: 320, maxRow: 2980 },
+  { kinds: ["slime", "boar", "shroom", "wolf", "pig", "chicken"], minRow: 320, maxRow: 2980 },
   { kinds: ["boar", "wolf", "spider", "shroom", "skeleton"], minRow: -3520, maxRow: -60 },
   { kinds: ["wolf", "spider", "shroom", "boar", "skeleton"], minRow: -6820, maxRow: -3720 },
 ];

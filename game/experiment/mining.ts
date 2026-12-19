@@ -30,6 +30,17 @@ interface MinePopText {
   maxLife: number;
 }
 
+interface MineShockRing {
+  x: number;
+  y: number;
+  r0: number;
+  r1: number;
+  color: string;
+  lineWidth: number;
+  life: number;
+  maxLife: number;
+}
+
 interface VeinProfile {
   readonly title: string;
   readonly spriteUrl: string;
@@ -81,8 +92,8 @@ const VEIN_PROFILES: Record<OreVeinType, VeinProfile> = {
 const MINE_CSS = `
 #mine-pop{
   position:absolute;left:50%;bottom:var(--hud-bottom);transform:translateX(-50%);z-index:24;
-  width:min(312px,calc(100% - 12px));background:rgba(0,0,0,0.74);
-  border:1.5px solid #6b5a42;border-radius:6px;box-shadow:0 6px 20px #000a;
+  width:min(236px,calc(100% - 28px));background:rgba(0,0,0,0.78);
+  border:1.5px solid #6b5a42;border-radius:7px;box-shadow:0 8px 24px #000b;
   padding:5px 6px;display:flex;flex-direction:column;gap:4px;color:#f5efe0;
 }
 #mine-pop[hidden]{display:none}
@@ -92,33 +103,36 @@ const MINE_CSS = `
   font:800 8.5px/1.1 system-ui;letter-spacing:.25px;white-space:nowrap;
 }
 .mine-ham-pill[hidden]{display:none}
-#mine-status{
-  flex:1;min-width:0;text-align:right;padding-right:3px;
-  font:700 10px/1.15 system-ui;color:#dfd0b0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-}
-#mine-status.crit{color:#ffe468;font-weight:800}
-#mine-status.chip{color:#b7f5a8;font-weight:800}
-#mine-status.bounce{color:#ff5e52;font-weight:800}
 .mine-stage-wrap{
-  position:relative;height:126px;border-radius:5px;overflow:hidden;border:1.5px solid #594a38;
-  background:#14171a;box-shadow:inset 0 2px 8px #000b;touch-action:none;
+  position:relative;height:244px;border-radius:6px;overflow:hidden;border:1.5px solid #594a38;
+  background:#14171a;box-shadow:inset 0 3px 12px #000c;touch-action:none;
 }
+#mine-status{
+  position:absolute;top:6px;left:50%;transform:translateX(-50%);z-index:2;pointer-events:none;
+  max-width:calc(100% - 14px);padding:2px 8px;border-radius:999px;
+  background:rgba(8,10,12,0.76);border:1px solid rgba(255,236,188,0.22);
+  font:800 10.5px/1.2 system-ui;color:#dfd0b0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  text-shadow:0 1px 2px #000;
+}
+#mine-status.crit{color:#ffe468;border-color:rgba(255,228,104,0.55);font-weight:900}
+#mine-status.chip{color:#b7f5a8;border-color:rgba(183,245,168,0.45);font-weight:900}
+#mine-status.bounce{color:#ff6a5e;border-color:rgba(255,106,94,0.55);font-weight:900}
 .mine-canvas{
   position:relative;display:block;width:100%;height:100%;image-rendering:pixelated;touch-action:none;cursor:crosshair;
 }
 .mine-foot{
-  display:flex;align-items:center;justify-content:space-between;gap:7px;padding:1px 2px 0;
+  display:flex;align-items:center;justify-content:space-between;gap:6px;padding:1px 2px 0;
 }
 .mine-pips{display:flex;flex:1;align-items:center;gap:3px;min-width:0}
 .mine-pip{
-  flex:1 1 0;height:9px;max-width:24px;border-radius:2.5px;background:rgba(0,0,0,0.72);border:1px solid #594a38;
+  flex:1 1 0;height:10px;max-width:24px;border-radius:3px;background:rgba(0,0,0,0.72);border:1px solid #594a38;
   transition:background .12s ease,border-color .12s ease,transform .12s ease;
 }
 .mine-pip.done{background:#d8e3ef;border-color:#ffffff}
 .mine-pip.crit{background:#ffcf4a;border-color:#fff5bf;box-shadow:0 0 6px rgba(255,214,74,0.55)}
 .mine-pip.lost{background:#ff4238;border-color:#ffb3ad;box-shadow:0 0 7px rgba(255,66,56,0.65);transform:scaleY(1.16)}
 .mine-count{
-  font:800 10px/1 system-ui;color:#dfd2b5;letter-spacing:.2px;white-space:nowrap;min-width:34px;text-align:right;
+  font:800 10.5px/1 system-ui;color:#dfd2b5;letter-spacing:.2px;white-space:nowrap;min-width:32px;text-align:right;
 }
 `;
 
@@ -143,9 +157,9 @@ function ensureVeinSprite(type: OreVeinType): HTMLImageElement {
 }
 
 const SEAM_PRESETS: readonly (readonly [number, number][])[] = [
-  [[112, 76], [134, 52], [162, 68], [184, 46]],
-  [[116, 48], [142, 68], [166, 46], [182, 78]],
-  [[118, 80], [148, 72], [156, 44], [184, 58]],
+  [[48, 166], [88, 102], [140, 146], [176, 84]],
+  [[52, 92], [100, 152], [148, 88], [174, 174]],
+  [[54, 178], [108, 154], [122, 82], [178, 120]],
 ];
 
 export function createMiningUI(opts: {
@@ -177,11 +191,11 @@ export function createMiningUI(opts: {
         <b data-mine-title>IRON VEIN</b>
         <span class="mine-ham-pill" data-ham-pill hidden>HAMMER +1</span>
       </span>
-      <div id="mine-status">${STRINGS.gather.minePrompt}</div>
       <button class="cook-close" type="button" aria-label="Close mining">×</button>
     </div>
     <div class="mine-stage-wrap">
-      <canvas class="mine-canvas" width="296" height="126"></canvas>
+      <div id="mine-status">${STRINGS.gather.minePrompt}</div>
+      <canvas class="mine-canvas" width="224" height="244"></canvas>
     </div>
     <div class="mine-foot">
       <div class="mine-pips" data-mine-pips></div>
@@ -201,7 +215,7 @@ export function createMiningUI(opts: {
 
   const W = canvas.width;
   const H = canvas.height;
-  const HIT_RADIUS = 28;
+  const HIT_RADIUS = 62;
 
   let activeNode: HarvestNodeView | null = null;
   let veinType: OreVeinType = "iron";
@@ -219,6 +233,7 @@ export function createMiningUI(opts: {
   let pipQualities: ("chip" | "crit")[] = [];
   const sparks: OreSpark[] = [];
   const popTexts: MinePopText[] = [];
+  const shockRings: MineShockRing[] = [];
 
   function setStatus(text: string, cls: "" | "crit" | "chip" | "bounce" = "") {
     statusEl.textContent = text;
@@ -259,22 +274,28 @@ export function createMiningUI(opts: {
   function spawnSparks(x: number, y: number, count: number, colorA: string, colorB: string) {
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
-      const spd = 42 + Math.random() * 115;
+      const spd = 85 + Math.random() * 215;
       sparks.push({
         x,
         y,
         vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 35,
-        size: Math.random() < 0.45 ? 3 : 2,
+        vy: Math.sin(ang) * spd - 65,
+        size: 4 + Math.floor(Math.random() * 6),
         color: Math.random() < 0.62 ? colorA : colorB,
         life: 0,
-        maxLife: 0.28 + Math.random() * 0.22,
+        maxLife: 0.34 + Math.random() * 0.28,
       });
     }
   }
 
+  function spawnShockRing(x: number, y: number, r0: number, r1: number, color: string, lineWidth = 5) {
+    shockRings.push({ x, y, r0, r1, color, lineWidth, life: 0, maxLife: 0.34 });
+  }
+
   function spawnPopText(x: number, y: number, text: string, color: string) {
-    popTexts.push({ x, y, vy: -34, text, color, life: 0, maxLife: 0.68 });
+    const cx = Math.max(46, Math.min(W - 46, x));
+    const cy = Math.max(52, Math.min(H - 18, y));
+    popTexts.push({ x: cx, y: cy, vy: -52, text, color, life: 0, maxLife: 0.74 });
   }
 
   function buildRewards(): MineRewardItem[] {
@@ -312,6 +333,7 @@ export function createMiningUI(opts: {
     pipQualities = [];
     sparks.length = 0;
     popTexts.length = 0;
+    shockRings.length = 0;
     animTime = 0;
     shakeTime = 0;
     shakeAmp = 0;
@@ -344,6 +366,7 @@ export function createMiningUI(opts: {
     shatterTimer = -1;
     sparks.length = 0;
     popTexts.length = 0;
+    shockRings.length = 0;
     opts.onLayout();
   }
 
@@ -363,20 +386,23 @@ export function createMiningUI(opts: {
       const add = Math.min(2, targetPips - progress);
       for (let k = 0; k < add; k++) pipQualities[progress + k] = "crit";
       progress += add;
-      shakeTime = 0.16;
-      shakeAmp = 4.2;
-      spawnSparks(nx, ny, 16, prof.sparkCore, prof.sparkAlt);
-      spawnPopText(nx, ny - 10, "CRIT +2", "#ffe672");
+      shakeTime = 0.2;
+      shakeAmp = 8.5;
+      spawnSparks(nx, ny, 28, prof.sparkCore, prof.sparkAlt);
+      spawnShockRing(nx, ny, 14, 78, "#ffe875", 6.5);
+      spawnShockRing(nx, ny, 8, 52, "#ffffff", 3.5);
+      spawnPopText(nx, ny - 18, "CRIT +2", "#ffe672");
       setStatus(STRINGS.gather.mineCrit, "crit");
       opts.onStrike(activeNode, "crit");
       advanceActiveNode(true);
     } else if (dist <= HIT_RADIUS && pulse >= 0.24) {
       pipQualities[progress] = "chip";
       progress = Math.min(targetPips, progress + 1);
-      shakeTime = 0.11;
-      shakeAmp = 2.4;
-      spawnSparks(nx, ny, 9, prof.sparkAlt, "#e8edf5");
-      spawnPopText(nx, ny - 8, "CHIP +1", "#c2f7b5");
+      shakeTime = 0.14;
+      shakeAmp = 5.0;
+      spawnSparks(nx, ny, 16, prof.sparkAlt, "#e8edf5");
+      spawnShockRing(nx, ny, 12, 56, prof.seamGlow, 4.5);
+      spawnPopText(nx, ny - 14, "CHIP +1", "#c2f7b5");
       setStatus(STRINGS.gather.mineChip, "chip");
       opts.onStrike(activeNode, "chip");
       advanceActiveNode(true);
@@ -386,11 +412,12 @@ export function createMiningUI(opts: {
         lastLostIdx = progress;
         lostFlashUntil = animTime + 0.45;
       }
-      shakeTime = 0.22;
-      shakeAmp = 5.2;
-      spawnSparks(px, py, 8, "#ff685c", "#9fa6b0");
+      shakeTime = 0.24;
+      shakeAmp = 9.5;
+      spawnSparks(px, py, 14, "#ff685c", "#9fa6b0");
+      spawnShockRing(px, py, 10, 46, "#ff685c", 4.5);
       const coldMiss = dist <= HIT_RADIUS;
-      spawnPopText(px, py - 8, coldMiss ? "COLD -1" : "BOUNCE -1", "#ff7266");
+      spawnPopText(px, py - 14, coldMiss ? "COLD -1" : "BOUNCE -1", "#ff7266");
       setStatus(coldMiss ? STRINGS.gather.mineCold : STRINGS.gather.mineBounce, "bounce");
       opts.onStrike(activeNode, "bounce");
       advanceActiveNode(true);
@@ -398,10 +425,11 @@ export function createMiningUI(opts: {
 
     renderPips();
     if (progress >= targetPips) {
-      shatterTimer = 0.22;
-      shakeTime = 0.22;
-      shakeAmp = 6.0;
-      spawnSparks(W * 0.5, H * 0.52, 26, prof.sparkCore, prof.sparkAlt);
+      shatterTimer = 0.24;
+      shakeTime = 0.24;
+      shakeAmp = 11.0;
+      spawnSparks(W * 0.5, H * 0.54, 42, prof.sparkCore, prof.sparkAlt);
+      spawnShockRing(W * 0.5, H * 0.54, 18, 126, "#fff2a6", 8);
       setStatus("VEIN SHATTERED!", "crit");
     }
     drawStage();
@@ -423,24 +451,24 @@ export function createMiningUI(opts: {
     ctx.fillRect(0, 0, W, H);
 
     // Subtle ground horizon & rocky quarry backdrop
-    ctx.fillStyle = "rgba(255,255,255,0.035)";
-    ctx.fillRect(0, H - 28, W, 28);
-    ctx.fillStyle = "rgba(0,0,0,0.42)";
+    ctx.fillStyle = "rgba(255,255,255,0.04)";
+    ctx.fillRect(0, H - 54, W, 54);
+    ctx.fillStyle = "rgba(0,0,0,0.48)";
     ctx.beginPath();
-    ctx.ellipse(W * 0.5, H - 18, 66, 13, 0, 0, Math.PI * 2);
+    ctx.ellipse(W * 0.5, H - 24, 96, 22, 0, 0, Math.PI * 2);
     ctx.fill();
 
     const sx = shakeTime > 0 ? (Math.random() * 2 - 1) * shakeAmp : 0;
-    const sy = shakeTime > 0 ? (Math.random() * 2 - 1) * shakeAmp * 0.7 : 0;
+    const sy = shakeTime > 0 ? (Math.random() * 2 - 1) * shakeAmp * 0.75 : 0;
     ctx.save();
     ctx.translate(Math.round(sx), Math.round(sy));
 
-    // Crisp 2x pixel-art vein boulder
+    // Enlarged 4x crisp pixel-art vein boulder (~2.25x previous 114px)
     const img = ensureVeinSprite(veinType);
     if (img.complete && img.naturalWidth > 0) {
       ctx.imageSmoothingEnabled = false;
-      const drawSize = 114;
-      ctx.drawImage(img, Math.round(W * 0.5 - drawSize * 0.5), Math.round(H * 0.5 - drawSize * 0.5 + 3), drawSize, drawSize);
+      const drawSize = 256;
+      ctx.drawImage(img, Math.round(W * 0.5 - drawSize * 0.5), Math.round(H * 0.52 - drawSize * 0.5 + 10), drawSize, drawSize);
     }
 
     // Spreading mineral fracture seam across the boulder face
@@ -448,9 +476,9 @@ export function createMiningUI(opts: {
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
 
-    // Base faint hairline seam guide
-    ctx.strokeStyle = "rgba(18, 14, 12, 0.78)";
-    ctx.lineWidth = 3.5;
+    // Base dark fracture channel
+    ctx.strokeStyle = "rgba(18, 14, 12, 0.84)";
+    ctx.lineWidth = 9.0;
     ctx.beginPath();
     for (let i = 0; i < seamNodes.length; i++) {
       const [x, y] = seamNodes[i];
@@ -464,7 +492,7 @@ export function createMiningUI(opts: {
       const totalSegs = seamNodes.length - 1;
       const litSegs = frac * totalSegs;
       ctx.strokeStyle = prof.seamGlow;
-      ctx.lineWidth = 1.8 + frac * 2.4;
+      ctx.lineWidth = 4.5 + frac * 6.0;
       ctx.beginPath();
       ctx.moveTo(seamNodes[0][0], seamNodes[0][1]);
       for (let i = 0; i < totalSegs; i++) {
@@ -477,86 +505,112 @@ export function createMiningUI(opts: {
       ctx.stroke();
     }
 
-    // Inactive fracture nodes (subtle dim pins)
+    // Inactive fracture nodes (bold dim pins)
     for (let i = 0; i < seamNodes.length; i++) {
       if (i === activeIdx || shatterTimer >= 0) continue;
       const [nx, ny] = seamNodes[i];
-      ctx.fillStyle = "rgba(12,10,8,0.75)";
+      ctx.fillStyle = "rgba(12,10,8,0.82)";
       ctx.beginPath();
-      ctx.arc(nx, ny, 4.5, 0, Math.PI * 2);
+      ctx.arc(nx, ny, 10.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "rgba(220,210,190,0.32)";
+      ctx.fillStyle = "rgba(220,210,190,0.38)";
       ctx.beginPath();
-      ctx.arc(nx, ny, 2.2, 0, Math.PI * 2);
+      ctx.arc(nx, ny, 5.2, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Active pulsing weak-point target ring + peak-glint star
+    // Active pulsing weak-point target ring + enlarged 8-ray peak-glint star
     if (shatterTimer < 0) {
       const [ax, ay] = seamNodes[activeIdx];
       const pulse = currentPulse();
       const inCrit = pulse >= 0.66;
       const inChip = pulse >= 0.24;
 
-      // Contracting alignment ring
-      const ringR = 26 - pulse * 14;
-      ctx.strokeStyle = inCrit ? "#ffe875" : inChip ? prof.seamGlow : "rgba(160,165,175,0.45)";
-      ctx.lineWidth = inCrit ? 2.4 : 1.5;
+      // Contracting alignment ring (2.3x larger)
+      const ringR = 58 - pulse * 30;
+      ctx.strokeStyle = inCrit ? "#ffe875" : inChip ? prof.seamGlow : "rgba(160,165,175,0.48)";
+      ctx.lineWidth = inCrit ? 5.5 : 3.5;
       ctx.beginPath();
       ctx.arc(ax, ay, ringR, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Inner sweet-spot core
-      const coreR = 5 + pulse * 5;
-      ctx.fillStyle = inCrit ? "rgba(255, 236, 128, 0.42)" : "rgba(255, 255, 255, 0.14)";
+      // Inner sweet-spot halo & core
+      const coreR = 11 + pulse * 11;
+      ctx.fillStyle = inCrit ? "rgba(255, 236, 128, 0.44)" : "rgba(255, 255, 255, 0.16)";
       ctx.beginPath();
-      ctx.arc(ax, ay, coreR + 3, 0, Math.PI * 2);
+      ctx.arc(ax, ay, coreR + 8, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = inCrit ? "#fff9d2" : inChip ? prof.seamGlow : "#7b828c";
       ctx.beginPath();
-      ctx.arc(ax, ay, 3.6 + pulse * 2.2, 0, Math.PI * 2);
+      ctx.arc(ax, ay, 8.5 + pulse * 5.2, 0, Math.PI * 2);
       ctx.fill();
 
-      // Crisp pixel glint cross at peak shine
+      // Crisp 8-ray glint star at peak shine
       if (inCrit) {
-        const arm = 7 + (pulse - 0.66) * 18;
+        const arm = 16 + (pulse - 0.66) * 44;
+        const diag = arm * 0.62;
         ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 3.6;
         ctx.beginPath();
         ctx.moveTo(ax - arm, ay);
         ctx.lineTo(ax + arm, ay);
         ctx.moveTo(ax, ay - arm);
         ctx.lineTo(ax, ay + arm);
         ctx.stroke();
+        ctx.strokeStyle = "rgba(255, 238, 145, 0.85)";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(ax - diag, ay - diag);
+        ctx.lineTo(ax + diag, ay + diag);
+        ctx.moveTo(ax - diag, ay + diag);
+        ctx.lineTo(ax + diag, ay - diag);
+        ctx.stroke();
       }
     } else {
       // Shatter flash
-      ctx.fillStyle = `rgba(255, 244, 186, ${Math.min(0.65, shatterTimer * 3.2)})`;
+      ctx.fillStyle = `rgba(255, 244, 186, ${Math.min(0.68, shatterTimer * 3.2)})`;
       ctx.fillRect(0, 0, W, H);
     }
 
     ctx.restore();
 
-    // Sparks
+    // Expanding strike shockwave rings (tap VFX)
+    for (let i = 0; i < shockRings.length; i++) {
+      const r = shockRings[i];
+      const t = Math.min(1, r.life / r.maxLife);
+      const ease = 1 - (1 - t) * (1 - t);
+      const rad = r.r0 + (r.r1 - r.r0) * ease;
+      ctx.globalAlpha = Math.max(0, 1 - t);
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = Math.max(1.2, r.lineWidth * (1 - t * 0.65));
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, rad, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // Enlarged tap sparks
     for (let i = 0; i < sparks.length; i++) {
       const s = sparks[i];
       const a = Math.max(0, 1 - s.life / s.maxLife);
       ctx.globalAlpha = a;
       ctx.fillStyle = s.color;
-      ctx.fillRect(Math.round(s.x), Math.round(s.y), s.size, s.size);
+      ctx.fillRect(Math.round(s.x - s.size * 0.5), Math.round(s.y - s.size * 0.5), s.size, s.size);
     }
     ctx.globalAlpha = 1;
 
-    // Floating hit quality tags
-    ctx.font = "900 11px system-ui,sans-serif";
+    // Large outlined floating hit quality tags
+    ctx.font = "900 22px system-ui,sans-serif";
     ctx.textAlign = "center";
+    ctx.lineJoin = "round";
     for (let i = 0; i < popTexts.length; i++) {
       const p = popTexts[i];
       const a = Math.max(0, 1 - p.life / p.maxLife);
       ctx.globalAlpha = a;
-      ctx.fillStyle = "#000000";
-      ctx.fillText(p.text, Math.round(p.x) + 1, Math.round(p.y) + 1);
+      ctx.strokeStyle = "rgba(0,0,0,0.92)";
+      ctx.lineWidth = 4.5;
+      ctx.strokeText(p.text, Math.round(p.x), Math.round(p.y));
       ctx.fillStyle = p.color;
       ctx.fillText(p.text, Math.round(p.x), Math.round(p.y));
     }
@@ -596,7 +650,12 @@ export function createMiningUI(opts: {
       }
       s.x += s.vx * dt;
       s.y += s.vy * dt;
-      s.vy += 260 * dt;
+      s.vy += 420 * dt;
+    }
+    for (let i = shockRings.length - 1; i >= 0; i--) {
+      const r = shockRings[i];
+      r.life += dt;
+      if (r.life >= r.maxLife) shockRings.splice(i, 1);
     }
     for (let i = popTexts.length - 1; i >= 0; i--) {
       const p = popTexts[i];

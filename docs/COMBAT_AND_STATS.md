@@ -6,11 +6,12 @@ Read this file when working on weapons, bows, skills (`W1`/`W2`), Parry/Block/Do
 
 ## Combat, Weapons & Bows
 
-### Classless Auto-Combat & Basic AoE
+### Classless Auto-Combat, Unit Exclusion, Surround & Melee Footwork
 - Weapons and armor mix freely with no class restrictions.
-- Basic attacks are **single-target by default** (unarmed, 1H weapons, and 2H Bows).
-- **Only 2H melee weapons** (e.g. `Trident` / `Pitchfork`) cleave regular basic attacks in an AoE.
+- Basic attacks are **single-target by default** (unarmed, 1H weapons, and 2H Bows); **only 2H melee weapons** (e.g. `Trident`) cleave regular basic attacks in an AoE.
 - 1H weapons and Bows pair single-target basic attacks with AoE or piercing active skills.
+- **StarCraft Surround & Mob Exclusion Cage (`spawner.ts`, `main.ts`):** Arriving mobs organize into universal `12`-inner / `16`-outer surround rings with dynamic melee reach scaled for large Beasts/Bears. Circular actor exclusion cages (`resolveActorCollisions`) are `[Deferred]` (currently disabled for future rework).
+- **Realistic Duel Footwork (`main.ts`):** Between melee swings, both the Bot (`Play` mode) and aggroed mobs (most agile/frequent on Human Bandits) periodically sidestep and circle around their opponent away from nearby crowds so duels feel lively and organic.
 
 ### Dual-Wield, 2H Melee & Weapon Specials (`W1` / `W2`)
 - **3D Floating Weapon Cards (`weapon-cards.ts`):**
@@ -60,7 +61,7 @@ Read this file when working on weapons, bows, skills (`W1`/`W2`), Parry/Block/Do
 
 ## 4-Stat Parent/Child System (`game/experiment/stats.ts`)
 
-Leveling grants **`+3 SP`** (`UnspentSP`), allocatable only to `PWR`, `SPD`, `ENR`, or `LCK` (`Level` is unmodified). Every NPC and animal shares this exact stat engine.
+Leveling requires **`80 + 60·(Lv−1) + 6·(Lv−1)²` XP** (`~2×` slower curve) and grants **`+3 SP`** (`UnspentSP`), allocatable only to `PWR`, `SPD`, `ENR`, or `LCK` (`Level` is unmodified). Every NPC and animal shares this exact stat engine, with **`3×` base health** across the player (`270` base HP, `+26/ENR`, `+22/Lv`) and all creatures.
 
 - **Parent formula:** `(Base + AddMods) * (1 + MultBonus)` *(in `StatModifiers.mult`, `0.10` = `+10%`)*
 - **Child formula:** `(Base + ParentCurrent * ScalingFactor + AddMods) * (1 + MultBonus)` *(exact scaling factors & costs `[Open]` for tuning)*
@@ -81,6 +82,7 @@ Leveling grants **`+3 SP`** (`UnspentSP`), allocatable only to `PWR`, `SPD`, `EN
 Full creature stats/drops, `0★–3★` Cloth/Leather/Metal catalogs, weapon/arrow tiers, scrap mappings, and recipes live in [ITEMS_AND_CREATURES.md](ITEMS_AND_CREATURES.md). Core laws:
 
 - **Visible modular equipment:** Each worn piece renders independently over the boxer-clad Bot (`10` slots, offscreen composited per human). **No physical/magical resists and no durability** — armor adds HP, EP, and Stat bonuses only.
+- **Gathering tools vs combat weapons (`isGatheringTool`):** Fishing rods (`weapon-rod-0..3`), `Woodcutter's Hatchet`, and `Miner's Pickaxe` work directly from Bag without equipping, have **zero weapon abilities (`W1`/`W2`)** and **zero main combat stats** (rods grant `Luck` only, including `+1..+3` enchants), do not grant armed parry or dual-wield speed, and deal **flimsy minimal basic damage** (`1–2` base on rods, `2–4` on hatchet/pickaxe) if equipped in hand.
 - **3-of-a-kind star combine (`0★–3★`, `5★` `[Deferred]`):** `3` matching gear copies sharing the same item, star, **and exact same enchant level (`+0..+3`)** (bag + equipped) combine into `1` next-star piece preserving that enchant level (mixed enchant tiers cannot combine; arrows do **not** combine).
 - **Chaos Gem enchanting (`+1` to `+3`):** **Equipped** enchantable gear (armor, weapons, wings & back gear — selected from a fixed `5×2` mobile equipped-gear grid) enchants up to **`+3`** using **`Chaos Gems`**, with rising failure odds that consume the gem and reset previous enchants on that item to `+0` (base item survives), plus escalating per-level visuals (**particles, animated shader, glow**).
 - **70% Bandit gear destruction:** Defeated Bandits destroy `70%` of worn gear into material-matched scraps (`Battle`, `Wood`, `Stone`, `Metal`, `Leather` — `Rusty Metal Scraps` retired in favor of `Stone`) at base Luck (`30%` intact base → `55%` cap with `LCK`).
@@ -99,7 +101,7 @@ Full creature stats/drops, `0★–3★` Cloth/Leather/Metal catalogs, weapon/ar
   - At `0 HP` with `Grace ≥ 1`: consumes `1 Grace` and revives with crimson-red VFX, a downward-drifting animated Grace feather sprite, and resurrection SFX (`[Open]` revival HP & position).
   - At `0 HP` with `0 Grace`: dramatic death SFX plays, the Bot is permanently deleted, the active Auto-Save (`botrun.activeRun.v1`) is wiped immediately, and **Bot Lost** returns smoothly to **Start New Bot** or **Main Menu** (preserving the `2`-slot **Cross-Bot Heirloom Stash** `botrun.heirloomStash.v1` accessible via `#stash-pop` at safe Camps & Main Menu; `[Open]` final slot cap).
 - **Auto-Save & Load (`Slice 9` — `game/experiment/save.ts`):**
-  - String-ID-based, schema-versioned (`v1`) local Auto-Save (`localStorage`) persists active Bot state: equipped gear + `+1..+3` enchants, Bag + `Mark Sell` tags + external FIFO container parcels, Gold, Level/XP/SP/allocated stats, unlocked Relics, Grace, Flask/Lantern upgrade tiers & fuel, active buffs (preserving buffed Max HP on reload), skill cooldowns, `runSeed`, `chunkSpecs`, rebase-invariant `heroRow`/`heroX`, `atCamp`, and `distanceMeters`.
+  - String-ID-based, schema-versioned (`v1`) local Auto-Save (`localStorage`) persists active Bot state: equipped gear + `+1..+3` enchants, Bag + `Mark Sell` tags + FIFO container parcels, Gold, Level/XP/SP/allocated stats, `hp` + `savedMaxHp` (migrating legacy saves to the `3×` HP scale), unlocked Relics, Grace, Flask/Lantern tiers & fuel, active buffs (preserving buffed Max HP), cooldowns, `runSeed`, `chunkSpecs`, `heroRow`/`heroX`, `atCamp`, and `distanceMeters`.
   - Checkpoints automatically on camp rest, equip/combine/enchant, loot/gather/shrine/crossroads, container open, level-up/SP spend, chunk crossing, `visibilitychange` hidden / `pagehide` / `beforeunload`, and periodic `10s` intervals, safely ignoring any removed/unknown item IDs on load and clearing hostiles within a `210px` safe bubble.
 - **Level-up presentation & fast-level governor:**
   - Normal level-ups play staggered volumetric **3D divine light cylinder pillars** (`1..6` beams at `0.22s` stagger: `outerCyl`/`coreCyl` + flare cone + dual rings + sparks + staggered thunder/choir/holy SFX), with lightweight `#sp-choice-ui` (no animated CSS motes or aura pulse) and zero redundant Inventory DOM refreshes.

@@ -5,7 +5,7 @@ import {
   toPlayChunkX,
   tryStampAuthoredArea,
 } from "./data/authored-stamps";
-import type { MobKind } from "./data/creatures";
+import { type MobKind, isFarmAnimalKind } from "./data/creatures";
 import {
   ALL_WEIRD_EVENTS,
   BIOME_LABELS,
@@ -19,17 +19,32 @@ import {
   type WeirdEventId,
   isInsideClearing,
   scatterBiomeScenery,
+  stampAbandonedFarmstead,
   stampBanditOverrunCamp,
+  stampBanditPoacherSnare,
   stampCrossroadsPlaza,
+  stampEncounterHabitat,
   stampHiddenOffroadCamp,
   stampNarrowAmbushPass,
+  stampPondAndScenery,
   stampProceduralRoadsideLandmark,
+  stampRiverAndCrossings,
   stampRoadsideCamp,
   stampStarterHaven,
   stampTrailGate,
   stampWeirdEvent,
 } from "./data/prefabs";
-import { type GroundStubRoadSpan, PLAY_CHUNK_HEIGHT, PLAY_CHUNK_WIDTH, PLAY_ROAD_CENTER_X } from "./ground";
+import {
+  type GroundPondMask,
+  type GroundRiverCrossing,
+  type GroundRiverSpec,
+  type GroundStubRoadSpan,
+  PLAY_CHUNK_HEIGHT,
+  PLAY_CHUNK_WIDTH,
+  PLAY_ROAD_CENTER_X,
+  evalRiverCenterRow,
+  evalWaterAt,
+} from "./ground";
 import { type SeededRng, createChunkRng, createRng, hashSeed } from "./rng";
 
 export {
@@ -83,6 +98,8 @@ export interface PlannedCamp {
   burnSec: number;
   rx?: number;
   ry?: number;
+  zoneX?: number;
+  zoneRow?: number;
   campTier?: "small" | "medium" | "large";
   hasForge?: boolean;
   isOverrun?: boolean;
@@ -97,12 +114,15 @@ export interface PlannedEncounter {
   row: number;
   epbMult?: number;
   forceSingle?: boolean;
+  minCountOverride?: number;
+  maxCountOverride?: number;
   forceShortSparse?: boolean;
   isOverrunGarrison?: boolean;
   brawlFaction?: "bandit" | "wildlife";
   isAmbushHidden?: boolean;
   ambushTriggerX?: number;
   ambushTriggerRow?: number;
+  ambushSnare?: boolean;
   isSiegeRaider?: boolean;
   customTitle?: string;
   forceTreasure?: boolean;
@@ -149,6 +169,8 @@ export interface ChunkPlan {
   exitX: number;
   placements: PlacementTuple[];
   dirtMasks: DirtPatchMask[];
+  ponds: GroundPondMask[];
+  river: GroundRiverSpec | null;
   camps: PlannedCamp[];
   encounters: PlannedEncounter[];
   groundDrops: PlannedGroundDrop[];
@@ -319,7 +341,7 @@ function resolveBiomeAndShade(
 function isNaturalCuriosityChunk(runSeed: number, chunkIndex: number): boolean {
   if (chunkIndex < 3 || isCrossroadsChunk(runSeed, chunkIndex)) return false;
   const rng = createRng(hashSeed(runSeed, "curiosity-roll", chunkIndex));
-  return rng.chance(0.24);
+  return rng.chance(0.32);
 }
 
 function getShuffleBagCard(runSeed: number, ordinal: number): WeirdEventId {
@@ -540,39 +562,57 @@ function pickEncounterKindForBiome(
   rng: SeededRng,
   biome: BiomeId,
   chunkIndex: number,
-  branchKind: BranchKind
+  branchKind: BranchKind,
+  allowFarm = true
 ): MobKind {
-  // Early Grasslands chunks (1..2): pure base starter wildlife so the player learns baseline mobs first.
+  // Helper: pick from a pool while respecting per-chunk farm cap (farm animals are ~3x rarer outside farmsteads!).
+  const pickFiltered = (pool: readonly MobKind[], fallbackWild: readonly MobKind[]): MobKind => {
+    if (allowFarm) return rng.pick(pool);
+    const wildOnly = pool.filter(k => !isFarmAnimalKind(k));
+    return rng.pick(wildOnly.length > 0 ? wildOnly : fallbackWild);
+  };
+
+  // Early Grasslands chunks (1..2): wild slimes, boars, shrooms & occasional escaped farm bunch.
   if (chunkIndex <= 2) {
-    const earlyPool: readonly MobKind[] = ["chicken", "pig", "slime", "cow", "chicken"];
-    return rng.pick(earlyPool);
+    const earlyWild: readonly MobKind[] = ["slime", "slime", "boar", "shroom", "slime", "boar"];
+    if (allowFarm && rng.chance(0.22)) {
+      return rng.pick(["chicken", "pig", "cow"] as const);
+    }
+    return rng.pick(earlyWild);
   }
-  // Chunks 3..4: gentle intro of first meadow progression variants (Barn Rooster, Brood Sow) + Haven Trail exclusives.
+  // Chunks 3..4: wild meadow/woodland creatures dominate, with rarer escaped farm bunches.
   if (chunkIndex <= 4) {
-    const gentlePool: readonly MobKind[] =
-      branchKind === "safe"
-        ? ["speckled_hen", "highland_cow", "chicken", "pig", "barn_rooster"]
-        : ["chicken", "pig", "cow", "slime", "boar", "barn_rooster", "brood_sow"];
-    return rng.pick(gentlePool);
+    const gentleWild: readonly MobKind[] = ["slime", "boar", "shroom", "wolf", "feral_mudback", "human"];
+    if (allowFarm && rng.chance(branchKind === "safe" ? 0.32 : 0.2)) {
+      return rng.pick(
+        branchKind === "safe"
+          ? (["speckled_hen", "highland_cow", "barn_rooster", "brood_sow"] as const)
+          : (["chicken", "pig", "cow", "barn_rooster", "brood_sow"] as const)
+      );
+    }
+    return rng.pick(gentleWild);
   }
   // Location-exclusive fork pools (Haven Trail / Wild Detour / Warlord's Pass) layered with biome progression:
   if (branchKind === "safe") {
     const safePool: readonly MobKind[] =
       biome === "grasslands" || biome === "meadow"
-        ? ["speckled_hen", "highland_cow", "speckled_hen", "barn_rooster", "brood_sow", "cow", "pig"]
-        : ["highland_cow", "speckled_hen", "brood_sow", "boar", "shroom", "slime", "barn_rooster"];
-    return rng.pick(safePool);
+        ? ["slime", "boar", "shroom", "feral_mudback", "speckled_hen", "highland_cow", "brood_sow"]
+        : ["boar", "shroom", "slime", "feral_mudback", "wolf", "highland_cow", "speckled_hen"];
+    return pickFiltered(safePool, ["slime", "boar", "shroom"]);
   }
   if (branchKind === "mystery") {
     const detourPool: readonly MobKind[] =
       biome === "grasslands" || biome === "meadow"
-        ? ["amber_ooze", "lantern_shroom", "bog_slime", "feral_mudback", "brood_sow", "slime", "human"]
+        ? ["amber_ooze", "lantern_shroom", "bog_slime", "feral_mudback", "slime", "human"]
         : ["amber_ooze", "lantern_shroom", "amber_ooze", "lantern_shroom", "bog_slime", "blightcap_shroom", "nightfang_widow", "skeleton", "human"];
-    return rng.pick(detourPool);
+    return pickFiltered(detourPool, ["amber_ooze", "lantern_shroom", "bog_slime"]);
   }
   if (branchKind === "elite") {
     if (biome === "grasslands" || biome === "meadow") {
-      return rng.pick(["pasture_bull", "warboar_tusker", "feral_mudback", "human", "boar", "wolf"] as const);
+      return pickFiltered(
+        ["warboar_tusker", "feral_mudback", "human", "boar", "wolf", "pasture_bull"] as const,
+        ["warboar_tusker", "feral_mudback", "human", "boar", "wolf"]
+      );
     }
     if (biome === "woodland") {
       return rng.pick([
@@ -597,35 +637,34 @@ function pickEncounterKindForBiome(
     ] as const);
   }
 
-  // Main Road biome progression (visible progression as player pushes further north):
+  // Main Road biome progression (visible progression as player pushes further north; farm bunches rare outside farmsteads):
   if (biome === "grasslands") {
-    return rng.pick(["chicken", "barn_rooster", "pig", "brood_sow", "cow", "pasture_bull", "slime", "boar"] as const);
+    if (allowFarm && rng.chance(0.24)) {
+      return rng.pick(["chicken", "barn_rooster", "pig", "brood_sow", "cow", "pasture_bull"] as const);
+    }
+    return rng.pick(["slime", "boar", "shroom", "feral_mudback", "wolf", "human"] as const);
   }
   if (biome === "meadow") {
-    return rng.pick([
-      "barn_rooster",
-      "brood_sow",
-      "pasture_bull",
-      "feral_mudback",
-      "slime",
-      "boar",
-      "human",
-      "cow",
-    ] as const);
+    if (allowFarm && rng.chance(0.2)) {
+      return rng.pick(["barn_rooster", "brood_sow", "pasture_bull", "cow"] as const);
+    }
+    return rng.pick(["feral_mudback", "slime", "boar", "shroom", "wolf", "human", "bog_slime"] as const);
   }
   if (biome === "woodland") {
-    return rng.pick([
-      "feral_mudback",
-      "bog_slime",
-      "boar",
-      "ironback_boar",
-      "wolf",
-      "spider",
-      "shroom",
-      "skeleton",
-      "human",
-      "pasture_bull",
-    ] as const);
+    return pickFiltered(
+      [
+        "feral_mudback",
+        "bog_slime",
+        "boar",
+        "ironback_boar",
+        "wolf",
+        "spider",
+        "shroom",
+        "skeleton",
+        "human",
+      ] as const,
+      ["boar", "wolf", "spider", "shroom", "human"]
+    );
   }
   if (biome === "desert") {
     return rng.pick([
@@ -642,18 +681,21 @@ function pickEncounterKindForBiome(
     ] as const);
   }
   if (biome === "snow") {
-    return rng.pick([
-      "wolf",
-      "blackfang_wolf",
-      "ash_warhound",
-      "bear",
-      "silverback_grizzly",
-      "scarred_war_bear",
-      "highland_cow",
-      "ironback_boar",
-      "skeleton",
-      "human",
-    ] as const);
+    return pickFiltered(
+      [
+        "wolf",
+        "blackfang_wolf",
+        "ash_warhound",
+        "bear",
+        "silverback_grizzly",
+        "scarred_war_bear",
+        "highland_cow",
+        "ironback_boar",
+        "skeleton",
+        "human",
+      ] as const,
+      ["wolf", "bear", "ironback_boar", "skeleton", "human"]
+    );
   }
   if (biome === "undead") {
     return rng.pick([
@@ -917,23 +959,63 @@ export function generateChunkPlan(opts: {
     return clamped;
   };
 
+  // Narrow manual-only dirt footpaths leading from the main road to far-edge fishing ponds (never followed by `evalRoadX` auto-run).
+  const pondFootpaths: {
+    startRow: number;
+    endRow: number;
+    startX: number;
+    endX: number;
+    swayAmp: number;
+    swayPhase: number;
+    radius: number;
+  }[] = [];
+
   // Smoothly continue & taper any unchosen Crossroad exits across the southern 360 rows of `[Ahead]`
-  // so no road EVER visibly cuts off at a chunk boundary even under manual panning.
+  // and render narrow winding footpaths to far-edge ponds without affecting `evalRoadX`.
   const evalStubRoads = (row: number): readonly GroundStubRoadSpan[] => {
-    if (unchosenForkExits.length === 0) return [];
-    const distNorth = southRow - row;
-    if (distNorth < 0 || distNorth > 360) return [];
-    const t = distNorth / 360;
-    const h = smoothHermite(t);
-    const baseR = Math.round(evalPathRadius(row) * 0.9 * (1 - h * 0.85));
-    if (baseR < 6) return [];
     const out: GroundStubRoadSpan[] = [];
-    for (let i = 0; i < unchosenForkExits.length; i++) {
-      const sx = unchosenForkExits[i];
-      const awayDir = sx < CROSSROAD_MAIN_X - 40 ? -1 : sx > CROSSROAD_MAIN_X + 40 ? 1 : entryX < CROSSROAD_MAIN_X ? 1 : -1;
+    if (unchosenForkExits.length > 0) {
+      const distNorth = southRow - row;
+      if (distNorth >= 0 && distNorth <= 360) {
+        const t = distNorth / 360;
+        const h = smoothHermite(t);
+        const baseR = Math.round(evalPathRadius(row) * 0.9 * (1 - h * 0.85));
+        if (baseR >= 6) {
+          for (let i = 0; i < unchosenForkExits.length; i++) {
+            const sx = unchosenForkExits[i];
+            const awayDir =
+              sx < CROSSROAD_MAIN_X - 40
+                ? -1
+                : sx > CROSSROAD_MAIN_X + 40
+                  ? 1
+                  : entryX < CROSSROAD_MAIN_X
+                    ? 1
+                    : -1;
+            out.push({
+              x: sx + awayDir * h * 170,
+              radius: baseR,
+            });
+          }
+        }
+      }
+    }
+    for (let i = 0; i < pondFootpaths.length; i++) {
+      const fp = pondFootpaths[i];
+      const lo = Math.min(fp.startRow, fp.endRow);
+      const hi = Math.max(fp.startRow, fp.endRow);
+      if (row < lo || row > hi) continue;
+      const span = fp.endRow - fp.startRow || 1;
+      const evalX = (r: number) => {
+        const tt = Math.max(0, Math.min(1, (r - fp.startRow) / span));
+        const hh = smoothHermite(tt);
+        return fp.startX + (fp.endX - fp.startX) * hh + Math.sin(tt * Math.PI * 2 + fp.swayPhase) * fp.swayAmp * Math.sin(tt * Math.PI);
+      };
+      const cx = evalX(row);
+      const slope = (evalX(row + 2) - evalX(row - 2)) * 0.25;
       out.push({
-        x: sx + awayDir * h * 170,
-        radius: baseR,
+        x: cx,
+        radius: fp.radius,
+        invHypot: 1 / Math.sqrt(1 + slope * slope),
       });
     }
     return out;
@@ -946,6 +1028,8 @@ export function generateChunkPlan(opts: {
     camps: [],
     encounters: [],
     groundDrops: [],
+    ponds: [],
+    river: null,
   };
 
   if (chunkIndex < 0) {
@@ -979,6 +1063,8 @@ export function generateChunkPlan(opts: {
       exitX,
       placements: acc.placements,
       dirtMasks: acc.dirtMasks,
+      ponds: acc.ponds,
+      river: acc.river,
       camps: [],
       encounters: [],
       groundDrops: [],
@@ -1205,6 +1291,68 @@ export function generateChunkPlan(opts: {
       stampHiddenOffroadCamp(acc, stampRng, evalRoadX(hidRow), hidRow, hidSide, biome);
     }
 
+    // Abandoned Farmstead: crumbling fenced ruins where escaped farm animals linger in bunches (~26% of rural chunks)
+    if (
+      chunkIndex >= 1 &&
+      !hasCrossroads &&
+      (biome === "grasslands" || biome === "meadow" || biome === "woodland") &&
+      stampRng.chance(0.26)
+    ) {
+      const farmCandidates = stampRng.shuffle([southRow - 480, southRow - 1020, southRow - 1560]);
+      for (let fi = 0; fi < farmCandidates.length; fi++) {
+        const fRow = farmCandidates[fi];
+        const hitsCamp = acc.camps.some(c => Math.abs(c.row - fRow) < 230);
+        const hitsWeird = weirdEvent !== null && Math.abs(weirdEvent.centerRow - fRow) < 230;
+        if (hitsCamp || hitsWeird) continue;
+        const fSide: -1 | 1 = stampRng.chance(0.5) ? 1 : -1;
+        if (
+          stampAbandonedFarmstead(
+            acc,
+            stampRng,
+            chunkIndex,
+            evalRoadX(fRow),
+            fRow,
+            fSide,
+            mod.epbMult,
+            biome
+          )
+        ) {
+          break;
+        }
+      }
+    }
+
+    // Crafty Bandit Poacher Snare: baited roadside trap pocket on tension / elite chunks
+    if (
+      chunkIndex >= 2 &&
+      !hasCrossroads &&
+      weirdEvent === null &&
+      (pacing === "tension" || branchKind === "elite") &&
+      stampRng.chance(0.34)
+    ) {
+      const snareCandidates = stampRng.shuffle([southRow - 560, southRow - 1120, southRow - 1600]);
+      for (let si = 0; si < snareCandidates.length; si++) {
+        const sRow = snareCandidates[si];
+        const hitsCamp = acc.camps.some(c => Math.abs(c.row - sRow) < 230);
+        if (hitsCamp) continue;
+        const sSide: -1 | 1 = stampRng.chance(0.5) ? 1 : -1;
+        if (
+          stampBanditPoacherSnare(
+            acc,
+            stampRng,
+            chunkIndex,
+            evalRoadX(sRow),
+            sRow,
+            sSide,
+            mod.epbMult,
+            biome
+          )
+        ) {
+          break;
+        }
+      }
+    }
+
     // Semi-procedural mix: blend hand-painted roadside area stamps & procedural micro-landmarks!
     if (stampRng.chance(0.58)) {
       tryStampAuthoredArea({
@@ -1233,13 +1381,417 @@ export function generateChunkPlan(opts: {
     }
   }
 
+  // --- Slice 11: Water Terrain — Rivers (Bridges/Fords) & Off-Road Ponds ---
+  if (!authoredFullChunk) {
+    const waterRng = createChunkRng(runSeed, chunkIndex, `${branchId}:water`);
+    if (chunkIndex === 0) {
+      // Guaranteed cozy Starter Pond near Runner's Hub (north of camp clearing, opposite shrine, free 0★ Willow Rod post!)
+      const pRow = southRow - 620;
+      const roadAtPond = evalRoadX(pRow);
+      const pSide: -1 | 1 = roadAtPond > PLAY_ROAD_CENTER_X ? -1 : 1;
+      const pRx = 86;
+      const pRy = 62;
+      const pX = Math.max(150, Math.min(PLAY_CHUNK_WIDTH - 150, Math.round(roadAtPond + pSide * (pRx + 110))));
+      stampPondAndScenery(
+        acc,
+        waterRng,
+        { x: pX, row: pRow, rx: pRx, ry: pRy, seed: waterRng.range(0, Math.PI * 2), sizeClass: "small" },
+        biome,
+        { roadX: roadAtPond, includeDock: true, includeRodPost: true, fishSpotCount: 1, offRoad01: 0 }
+      );
+    } else {
+      // 1) Meandering River (~42% of non-Crossroads chunks, kept >= 240 rows from seams and clear of camps/weird events)
+      if (!hasCrossroads && waterRng.chance(0.42)) {
+        const candidates = waterRng.shuffle([
+          southRow - waterRng.int(420, 680),
+          southRow - waterRng.int(900, 1160),
+          southRow - waterRng.int(1380, 1640),
+        ]);
+        for (let ci = 0; ci < candidates.length; ci++) {
+          const baseRow = candidates[ci];
+          if (baseRow > southRow - 240 || baseRow < northRow + 240) continue;
+          const hitsCamp = acc.camps.some(c => Math.abs(c.row - baseRow) < 210);
+          const hitsWeird = weirdEvent !== null && Math.abs(weirdEvent.centerRow - baseRow) < 210;
+          if (hitsCamp || hitsWeird) continue;
+
+          const halfWidth = waterRng.int(27, 34);
+          const riverSpec: GroundRiverSpec = {
+            baseRow,
+            halfWidth,
+            amp1: waterRng.range(26, 46) * (waterRng.chance(0.5) ? 1 : -1),
+            freq1: (Math.PI * 2) / waterRng.range(580, 780),
+            phase1: waterRng.range(0, Math.PI * 2),
+            amp2: waterRng.range(10, 18),
+            freq2: (Math.PI * 2) / waterRng.range(240, 340),
+            phase2: waterRng.range(0, Math.PI * 2),
+            crossings: [],
+          };
+          // Fixed-point solve exact road crossing `(crossX, crossRow)` along the meandering river
+          let cx = evalRoadX(baseRow);
+          let cRow = evalRiverCenterRow(riverSpec, cx);
+          for (let it = 0; it < 4; it++) {
+            cx = evalRoadX(cRow);
+            cRow = evalRiverCenterRow(riverSpec, cx);
+          }
+          const fordChance = biome === "desert" ? 0.58 : biome === "grasslands" ? 0.42 : 0.28;
+          const crossing: GroundRiverCrossing = {
+            x: Math.round(cx),
+            row: Math.round(cRow),
+            halfWidth: Math.max(36, evalPathRadius(cRow) + 10),
+            kind: waterRng.chance(fordChance) ? "ford" : "bridge",
+          };
+          const fullRiver: GroundRiverSpec = { ...riverSpec, crossings: [crossing] };
+          stampRiverAndCrossings(acc, waterRng, fullRiver, biome);
+          break;
+        }
+      }
+
+      // 2a) Camp-Companion Pond (~58% chance when a roadside camp exists in this chunk: cozy pond nearby camp!)
+      let placedCampPond = false;
+      if (acc.camps.length > 0 && waterRng.chance(0.58)) {
+        const camp = acc.camps[0];
+        const campSide: -1 | 1 = camp.x >= evalRoadX(camp.row) ? 1 : -1;
+        for (let attempt = 0; attempt < 12; attempt++) {
+          const sizeRoll = waterRng.next();
+          const sizeClass: "small" | "medium" | "large" =
+            sizeRoll < 0.34 ? "small" : sizeRoll < 0.82 ? "medium" : "large";
+          const pRx = sizeClass === "small" ? waterRng.int(68, 86) : sizeClass === "medium" ? waterRng.int(94, 122) : waterRng.int(128, 152);
+          const pRy = sizeClass === "small" ? waterRng.int(50, 66) : sizeClass === "medium" ? waterRng.int(72, 94) : waterRng.int(96, 118);
+          const rowShift = waterRng.int(-195, 195);
+          const pRow = Math.round(camp.row + rowShift);
+          if (pRow > southRow - pRy - 95 || pRow < northRow + pRy + 95) continue;
+          const roadAtP = evalRoadX(pRow);
+          const trySide: -1 | 1 = attempt % 2 === 0 ? campSide : (campSide * -1) as -1 | 1;
+          const pX =
+            trySide === campSide
+              ? Math.round(camp.x + campSide * waterRng.range(165, 255))
+              : Math.round(roadAtP + trySide * (evalPathRadius(pRow) + pRx + waterRng.range(48, 145)));
+          if (pX < 46 + pRx || pX > PLAY_CHUNK_WIDTH - 46 - pRx) continue;
+          if (Math.hypot(pX - camp.x, pRow - camp.row) < (camp.rx ?? 95) + pRx + 52) continue;
+          let hitsLane = false;
+          for (let k = -2; k <= 2; k++) {
+            const sr = pRow + Math.round((k / 2) * (pRy + 16));
+            const lanes = evalForkXs(sr);
+            const minSep = evalPathRadius(sr) + pRx + 28;
+            if (lanes.some(lx => Math.abs(pX - lx) < minSep)) {
+              hitsLane = true;
+              break;
+            }
+          }
+          if (hitsLane) continue;
+          if (isInsideClearing(acc.clearings, pX, pRow, Math.max(pRx, pRy) + 26)) continue;
+          if (acc.river && Math.abs(pRow - evalRiverCenterRow(acc.river, pX)) < acc.river.halfWidth + pRy + 68) continue;
+
+          const offRoad01 = clamp01((Math.abs(pX - roadAtP) - (pRx + 40)) / 320);
+          const includeDock = sizeClass !== "small" && waterRng.chance(0.42);
+          const includeRodPost = includeDock && waterRng.chance(0.24);
+          const fishSpotCount = sizeClass === "large" ? 2 : waterRng.chance(0.76) ? 1 : 2;
+          stampPondAndScenery(
+            acc,
+            waterRng,
+            {
+              x: pX,
+              row: pRow,
+              rx: pRx,
+              ry: pRy,
+              seed: waterRng.range(0, Math.PI * 2),
+              sizeClass,
+            },
+            biome,
+            {
+              roadX: roadAtP,
+              includeDock,
+              includeRodPost,
+              fishSpotCount,
+              offRoad01,
+            }
+          );
+          placedCampPond = true;
+          break;
+        }
+      }
+
+      // 2b) Standalone Wild Ponds & Far-Edge Exploration Lakes (2× rarer overall; ~50% far-edge lakes with manual footpaths & guards!)
+      const pondChance = placedCampPond ? 0.05 : acc.river ? 0.14 : 0.12;
+      if (waterRng.chance(pondChance)) {
+        const wantFarEdgeLake = !acc.river && waterRng.chance(0.55);
+        const pondTarget = !wantFarEdgeLake && waterRng.chance(0.10) ? 2 : 1;
+        for (let pi = 0; pi < pondTarget; pi++) {
+          const wantRiverFed = Boolean(acc.river && pi === 0 && waterRng.chance(0.62));
+          for (let attempt = 0; attempt < 16; attempt++) {
+            const sizeRoll = waterRng.next();
+            let sizeClass: "small" | "medium" | "large" | "lake" = wantFarEdgeLake
+              ? sizeRoll < 0.55
+                ? "large"
+                : "lake"
+              : sizeRoll < 0.22
+                ? "small"
+                : sizeRoll < 0.56
+                  ? "medium"
+                  : sizeRoll < 0.82
+                    ? "large"
+                    : "lake";
+            let pRx =
+              sizeClass === "small"
+                ? waterRng.int(68, 88)
+                : sizeClass === "medium"
+                  ? waterRng.int(98, 130)
+                  : sizeClass === "large"
+                    ? waterRng.int(134, 170)
+                    : waterRng.int(174, 218);
+            let pRy =
+              sizeClass === "small"
+                ? waterRng.int(50, 66)
+                : sizeClass === "medium"
+                  ? waterRng.int(74, 98)
+                  : sizeClass === "large"
+                    ? waterRng.int(100, 128)
+                    : waterRng.int(130, 168);
+
+            let pRow: number;
+            if (wantRiverFed && acc.river) {
+              const upOrDown = waterRng.chance(0.5) ? -1 : 1;
+              const isOxbow = waterRng.chance(0.28);
+              const offset = isOxbow
+                ? Math.round(acc.river.halfWidth + pRy * waterRng.range(0.58, 0.86))
+                : Math.round(acc.river.halfWidth + pRy + waterRng.range(48, 145));
+              pRow = Math.round(acc.river.baseRow + upOrDown * offset);
+              if (pRow > southRow - pRy - 90 || pRow < northRow + pRy + 90) continue;
+            } else {
+              const rowMargin = Math.max(260, pRy + 110);
+              if (southRow - rowMargin <= northRow + rowMargin) continue;
+              pRow = southRow - waterRng.int(rowMargin, PLAY_CHUNK_HEIGHT - rowMargin);
+            }
+
+            // Sample road/fork lanes across the full vertical span of the pond/lake to pick the widest clear off-road side
+            let leftMinRoom = Infinity;
+            let rightMinRoom = Infinity;
+            let roadAtCenter = PLAY_ROAD_CENTER_X;
+            let hasForkSplit = false;
+            for (let k = -2; k <= 2; k++) {
+              const sr = pRow + Math.round((k / 2) * (pRy + 24));
+              const lanes = evalForkXs(sr);
+              if (lanes.length > 1) hasForkSplit = true;
+              const rPad = evalPathRadius(sr) + 32;
+              const minLane = Math.min(...lanes);
+              const maxLane = Math.max(...lanes);
+              if (k === 0) roadAtCenter = lanes[0] ?? PLAY_ROAD_CENTER_X;
+              leftMinRoom = Math.min(leftMinRoom, minLane - rPad - 40);
+              rightMinRoom = Math.min(rightMinRoom, PLAY_CHUNK_WIDTH - 40 - (maxLane + rPad));
+            }
+            if (hasForkSplit && sizeClass === "lake") {
+              sizeClass = "medium";
+              pRx = waterRng.int(92, 118);
+              pRy = waterRng.int(70, 90);
+            }
+            const side: -1 | 1 =
+              leftMinRoom >= rightMinRoom + 24
+                ? -1
+                : rightMinRoom >= leftMinRoom + 24
+                  ? 1
+                  : waterRng.chance(0.5)
+                    ? -1
+                    : 1;
+            const availRoom = side < 0 ? leftMinRoom : rightMinRoom;
+            if (availRoom < 140) continue;
+            if (pRx * 2 > availRoom - 16) {
+              pRx = Math.floor((availRoom - 16) * 0.5);
+              pRy = Math.min(pRy, Math.round(pRx * 0.78));
+              if (pRx < 64) continue;
+              sizeClass = pRx >= 165 ? "lake" : pRx >= 128 ? "large" : pRx >= 94 ? "medium" : "small";
+            }
+
+            const roadPad = evalPathRadius(pRow) + 34;
+            const minEdgeX = side < 0 ? 42 + pRx : roadAtCenter + roadPad + pRx;
+            const maxEdgeX = side < 0 ? roadAtCenter - roadPad - pRx : PLAY_CHUNK_WIDTH - 42 - pRx;
+            if (maxEdgeX < minEdgeX) continue;
+            const pX = wantFarEdgeLake
+              ? side < 0
+                ? Math.round(waterRng.range(minEdgeX, Math.min(maxEdgeX, minEdgeX + 75)))
+                : Math.round(waterRng.range(Math.max(minEdgeX, maxEdgeX - 75), maxEdgeX))
+              : Math.round(waterRng.range(minEdgeX, maxEdgeX));
+
+            // Confirm zero overlap with any road/fork lane across the full pond/lake height
+            let hitsLane = false;
+            for (let k = -2; k <= 2; k++) {
+              const sr = pRow + Math.round((k / 2) * (pRy + 16));
+              const lanes = evalForkXs(sr);
+              const minSep = evalPathRadius(sr) + pRx + 28;
+              if (lanes.some(lx => Math.abs(pX - lx) < minSep)) {
+                hitsLane = true;
+                break;
+              }
+            }
+            if (hitsLane) continue;
+            if (isInsideClearing(acc.clearings, pX, pRow, Math.max(pRx, pRy) + 28)) continue;
+            if (acc.ponds.some(op => Math.hypot(op.x - pX, op.row - pRow) < op.rx + pRx + 84)) continue;
+
+            // River distance / river-fed tributary channel check
+            let tributary: GroundPondMask["tributary"] = undefined;
+            if (acc.river) {
+              const rivRowAtP = evalRiverCenterRow(acc.river, pX);
+              const dRiv = Math.abs(pRow - rivRowAtP);
+              const touchingOxbow = wantRiverFed && dRiv <= acc.river.halfWidth + pRy * 0.92;
+              if (wantRiverFed && !touchingOxbow) {
+                const cr = acc.river.crossings[0];
+                const minFromX = side > 0 ? Math.max(68, (cr ? cr.x + cr.halfWidth + 52 : roadAtCenter + 84)) : 68;
+                const maxFromX =
+                  side < 0
+                    ? Math.min(PLAY_CHUNK_WIDTH - 68, (cr ? cr.x - cr.halfWidth - 52 : roadAtCenter - 84))
+                    : PLAY_CHUNK_WIDTH - 68;
+                if (maxFromX > minFromX + 20) {
+                  const fromX = Math.round(Math.max(minFromX, Math.min(maxFromX, pX + waterRng.range(-70, 70))));
+                  const fromRow = Math.round(evalRiverCenterRow(acc.river, fromX));
+                  const ctrlX = Math.round((fromX + pX) * 0.5 + side * waterRng.range(12, 44));
+                  const ctrlRow = Math.round((fromRow + pRow) * 0.5);
+                  const ctrlRoad = evalRoadX(ctrlRow);
+                  const fromRoad = evalRoadX(fromRow);
+                  const tribClearRoad =
+                    (fromX - fromRoad) * side > evalPathRadius(fromRow) + 28 &&
+                    (ctrlX - ctrlRoad) * side > evalPathRadius(ctrlRow) + 28 &&
+                    ctrlX >= 48 &&
+                    ctrlX <= PLAY_CHUNK_WIDTH - 48;
+                  if (tribClearRoad) {
+                    tributary = {
+                      fromX,
+                      fromRow,
+                      ctrlX,
+                      ctrlRow,
+                      toX: pX,
+                      toRow: pRow,
+                      halfWidth: sizeClass === "lake" || sizeClass === "large" ? 13 : 9.5,
+                      seed: waterRng.range(0, Math.PI * 2),
+                    };
+                  }
+                }
+              } else if (!touchingOxbow && dRiv < acc.river.halfWidth + pRy + 72) {
+                continue;
+              }
+            }
+
+            // Optional wild docks & rod posts (not every pond has a dock or post!)
+            const dockProb =
+              sizeClass === "small" ? 0 : sizeClass === "medium" ? 0.24 : sizeClass === "large" ? 0.42 : 0.54;
+            const includeDock = waterRng.chance(dockProb);
+            const includeRodPost = includeDock && waterRng.chance(0.22);
+            const offRoad01 = clamp01((Math.abs(pX - roadAtCenter) - (pRx + 40)) / 320);
+            const isFarEdge = offRoad01 >= 0.34;
+            const fishSpotCount = isFarEdge && (sizeClass === "large" || sizeClass === "lake")
+              ? waterRng.chance(0.55)
+                ? 3
+                : 2
+              : sizeClass === "small"
+                ? waterRng.chance(0.45 + offRoad01 * 0.35)
+                  ? 1
+                  : 0
+                : sizeClass === "medium"
+                  ? waterRng.chance(0.68 + offRoad01 * 0.22)
+                    ? waterRng.chance(0.12 + offRoad01 * 0.16)
+                      ? 2
+                      : 1
+                    : 0
+                  : sizeClass === "large"
+                    ? waterRng.chance(0.32 + offRoad01 * 0.30)
+                      ? 2
+                      : 1
+                    : waterRng.chance(0.62 + offRoad01 * 0.26)
+                      ? 2
+                      : 1;
+
+            stampPondAndScenery(
+              acc,
+              waterRng,
+              {
+                x: pX,
+                row: pRow,
+                rx: pRx,
+                ry: pRy,
+                seed: waterRng.range(0, Math.PI * 2),
+                sizeClass,
+                tributary,
+              },
+              biome,
+              {
+                roadX: roadAtCenter,
+                includeDock,
+                includeRodPost,
+                fishSpotCount,
+                offRoad01,
+              }
+            );
+
+            // Narrow manual-only dirt footpath from main road to far-edge ponds + optional guarding mob pack!
+            if (isFarEdge) {
+              const startRow = Math.min(southRow - 64, pRow + Math.round(pRy + 96));
+              const endRow = pRow + Math.round(pRy * 0.2);
+              if (startRow - endRow >= 95) {
+                const startX = evalRoadX(startRow);
+                const endX = Math.round(pX - side * (pRx + 14));
+                const swayAmp = waterRng.range(10, 22);
+                const swayPhase = waterRng.range(0, Math.PI * 2);
+                pondFootpaths.push({
+                  startRow,
+                  endRow,
+                  startX,
+                  endX,
+                  swayAmp,
+                  swayPhase,
+                  radius: 9.5,
+                });
+                // Keep footpath clear of blocking trees
+                const steps = 6;
+                for (let fs = 1; fs <= steps; fs++) {
+                  const tt = fs / (steps + 1);
+                  const rMid = Math.round(startRow + (endRow - startRow) * tt);
+                  const hh = smoothHermite(tt);
+                  const xMid = Math.round(
+                    startX + (endX - startX) * hh + Math.sin(tt * Math.PI * 2 + swayPhase) * swayAmp * Math.sin(tt * Math.PI)
+                  );
+                  acc.clearings.push({ x: xMid, row: rMid, rx: 28, ry: 24 });
+                }
+                // Subtle trailhead waystone milepost beside the main road hinting at the secret fishing trail
+                const trailMarkX = Math.round(startX + side * (evalPathRadius(startRow) + 14));
+                const waystoneId = waterRng.pick(["prop-waystone-a", "prop-waystone-b", "prop-waystone-c"] as const);
+                acc.placements.push([waystoneId, trailMarkX, startRow]);
+              }
+              if (waterRng.chance(0.65)) {
+                const guardPool: readonly MobKind[] =
+                  biome === "desert"
+                    ? ["spider", "boar", "human"]
+                    : biome === "snow"
+                      ? ["wolf", "blackfang_wolf", "human"]
+                      : biome === "undead"
+                        ? ["skeleton", "nightfang_widow", "human"]
+                        : ["wolf", "boar", "human"];
+                const gKind = waterRng.pick(guardPool);
+                const gx = Math.max(54, Math.min(PLAY_CHUNK_WIDTH - 54, Math.round(pX - side * (pRx + 36))));
+                const gRow = Math.round(pRow + waterRng.range(-pRy * 0.45, pRy * 0.55));
+                acc.encounters.push({
+                  id: `pond-guard-${chunkIndex}-${pi}`,
+                  kind: gKind,
+                  x: gx,
+                  row: gRow,
+                  epbMult: 0.85,
+                  minCountOverride: 2,
+                  maxCountOverride: 3,
+                });
+              }
+            }
+            break;
+          }
+        }
+      }
+    }
+  }
+
   // --- Road Encounter Scheduling (100% seeded per Bot from Chunk 0 onward) ---
   if (!authoredFullChunk && chunkIndex === 0) {
     const c0Count = mobRng.int(3, 4);
-    const c0Pool: readonly MobKind[] = ["chicken", "pig", "slime", "cow", "chicken", "pig"];
+    const c0WildPool: readonly MobKind[] = ["slime", "slime", "boar", "shroom"];
     const usableStart = southRow - 470; // keep Starter Haven camp + shrine calm
     const usableEnd = northRow + 170;
     const bandH = (usableStart - usableEnd) / c0Count;
+    let c0FarmBunches = 0;
 
     for (let i = 0; i < c0Count; i++) {
       const bandTop = usableStart - i * bandH;
@@ -1259,16 +1811,34 @@ export function generateChunkPlan(opts: {
         }
       }
       if (pickedRow === null) continue;
-      const kind: MobKind = i === 0 ? mobRng.pick(["chicken", "pig", "slime"] as const) : mobRng.pick(c0Pool);
-      const dx = Math.round(mobRng.range(-26, 26));
+      const rollFarm = c0FarmBunches === 0 && i >= 1 && mobRng.chance(0.32);
+      const kind: MobKind = rollFarm
+        ? mobRng.pick(["chicken", "pig"] as const)
+        : i === 0
+          ? "slime"
+          : mobRng.pick(c0WildPool);
+      const isFarm = isFarmAnimalKind(kind);
+      if (isFarm) c0FarmBunches++;
+
+      const laneX = evalRoadX(pickedRow);
+      const hab = stampEncounterHabitat(acc, mobRng, kind, laneX, pickedRow, biome);
+      const safeX =
+        evalWaterAt(hab.x, hab.row, acc.ponds, acc.river).dWater >= 14
+          ? hab.x
+          : Math.max(64, Math.min(PLAY_CHUNK_WIDTH - 64, Math.round(laneX + mobRng.range(-24, 24))));
+      const safeRow =
+        evalWaterAt(hab.x, hab.row, acc.ponds, acc.river).dWater >= 14 ? hab.row : pickedRow;
+
       acc.encounters.push({
         id: `c0-onboard-${i}`,
         kind,
-        x: Math.max(64, Math.min(PLAY_CHUNK_WIDTH - 64, Math.round(evalRoadX(pickedRow) + dx))),
-        row: pickedRow,
+        x: safeX,
+        row: safeRow,
         epbMult: +mobRng.range(0.72, 0.84).toFixed(2),
-        forceSingle: true,
-        forceShortSparse: true,
+        forceSingle: isFarm ? undefined : true,
+        minCountOverride: isFarm ? 3 : undefined,
+        maxCountOverride: isFarm ? 4 : undefined,
+        forceShortSparse: isFarm ? false : true,
       });
     }
   } else if (!authoredFullChunk) {
@@ -1297,12 +1867,17 @@ export function generateChunkPlan(opts: {
       }
       if (weirdEvent && Math.abs(r - weirdEvent.centerRow) < 225) return false;
       if (crossroads && Math.abs(r - crossroads.apexRow) < 190) return false;
+      if (acc.river && Math.abs(r - acc.river.baseRow) < acc.river.halfWidth + 88) return false;
+      for (let i = 0; i < acc.encounters.length; i++) {
+        if (Math.abs(r - acc.encounters[i].row) < 165) return false;
+      }
       return true;
     };
 
     const usableSpan = PLAY_CHUNK_HEIGHT - 320;
     const bandHeight = usableSpan / Math.max(1, targetRoadEncounters);
     const earlyEpbDamp = chunkIndex <= 2 ? 0.78 : chunkIndex <= 5 ? 0.88 : 1.0;
+    let wildFarmBunches = acc.encounters.some(e => isFarmAnimalKind(e.kind)) ? 1 : 0;
 
     for (let i = 0; i < targetRoadEncounters; i++) {
       const bandTop = southRow - 160 - i * bandHeight;
@@ -1318,20 +1893,27 @@ export function generateChunkPlan(opts: {
 
       const lanes = evalForkXs(pickedRow);
       const laneX = lanes[i % lanes.length];
-      const spawnX = Math.max(
-        64,
-        Math.min(PLAY_CHUNK_WIDTH - 64, Math.round(laneX + mobRng.range(-24, 24)))
-      );
-      const kind = pickEncounterKindForBiome(mobRng, biome, chunkIndex, branchKind);
+      const kind = pickEncounterKindForBiome(mobRng, biome, chunkIndex, branchKind, wildFarmBunches === 0);
+      const isFarm = isFarmAnimalKind(kind);
+      if (isFarm) wildFarmBunches++;
+
+      const hab = stampEncounterHabitat(acc, mobRng, kind, laneX, pickedRow, biome);
+      let spawnX = hab.x;
+      let spawnRow = hab.row;
+      if (evalWaterAt(spawnX, spawnRow, acc.ponds, acc.river).dWater < 14) {
+        spawnX = Math.max(64, Math.min(PLAY_CHUNK_WIDTH - 64, Math.round(laneX + mobRng.range(-24, 24))));
+        spawnRow = pickedRow;
+        if (evalWaterAt(spawnX, spawnRow, acc.ponds, acc.river).dWater < 14) continue;
+      }
 
       acc.encounters.push({
         id: `c${chunkIndex}-enc-${i}`,
         kind,
         x: spawnX,
-        row: pickedRow,
+        row: spawnRow,
         epbMult: +(mod.epbMult * earlyEpbDamp).toFixed(2),
-        forceSingle: chunkIndex <= 4 ? true : undefined,
-        forceShortSparse: isEarlyGrasslands ? true : undefined,
+        forceSingle: isFarm ? undefined : chunkIndex <= 4 ? true : undefined,
+        forceShortSparse: isFarm ? false : isEarlyGrasslands ? true : undefined,
       });
     }
   }
@@ -1371,6 +1953,8 @@ export function generateChunkPlan(opts: {
     exitX,
     placements: acc.placements,
     dirtMasks: acc.dirtMasks,
+    ponds: acc.ponds,
+    river: acc.river,
     camps: acc.camps,
     encounters: acc.encounters,
     groundDrops: acc.groundDrops,

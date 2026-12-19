@@ -1,61 +1,6 @@
-# Botrun 2D — Creatures, Items, Loot & Recipes Catalog
+# Botrun 2D — Items, Equipment, Fishes & Recipes Catalog
 
-Read this file when adding or tuning mobs, NPCs, drop tables, scraps, chests, gold sources, armor sets, weapons/arrows, consumable buffs, or crafting recipes. Keep under `32 KB` / `500 lines` (`< 500 chars/line`). When this catalog nears `28 KB`, split into `docs/CREATURES.md` and `docs/ITEMS.md` and update the Document Router in [BOTRUN_DESIGN.md](../BOTRUN_DESIGN.md).
-
-## Creatures, NPCs & Drop Table
-
-- **Drop pacing:** Wildlife and chest drop rates are restrained (`50%` reduced from early alpha). Any mob can drop a chest at low odds, and plain `Feather` also drops occasionally from weak/mid random loot pools and chests.
-- **Gold & pack drop scaling:** Solo baseline wildlife drops usable/tradeable loot while **Human Bandits, Brown Bears, and Walking Toadstools** always drop Gold. Under the live `EPB` spawner (`data/progression.ts`), **Lucky Treasure Mobs** also drop `~3×` Gold & `2★–3★` Chests/Loot Bags, and `Count > 1` packs scale down per-minion item/intact-gear drop odds ($1 / \text{Count}^{0.75}$) while consolidating pack value into leader Gold drops (`[Open]` exact values/sinks).
-- **`EPB` & shared 4-stat creature scaling *(see [docs/WORLD_AND_PVE.md](WORLD_AND_PVE.md))*:** All NPCs and wildlife run on `stats.ts`'s `computeActorStats()` (`Level` + `+3 SP` across `PWR/SPD/ENR/LCK` atop baseline species ranges below); humanoids shop via virtual Gold (casting `~0.6s`-telegraphed weapon specials at `1.85×` EP cost with a `≤ 3` horde cast cap), and wildlife upgrades via `1★–3★` **Mutations** (*Alpha*, *Rabid*, *Hardened*, *Venomous/Spitter*).
-- **`0★–3★` corpse chests & animal loot bags:** Defeated armed enemies drop `1` **`0★–3★` Chest** (`0★ Wooden` → `1★ Ironbound` → `2★ Red & Gold` → `3★ Prismatic`, by worn gear value); defeated wildlife drops a **`0★–3★` Loot Bag** (`LOOT` tag in Bag) holding **that creature's materials/food** (Chicken → `10–20 Feathers` + rolled `Egg`/`Raw Chicken`), pulsing inside a white bubble aura with drop chime SFX & starburst VFX.
-  - **Pickup & Inventory opening:** The Bot collects **100%** of loot it steps over or passes in close range (`≤ 68px` melee / `≤ 230px` bow), while active players can also sweep distant drops via `Swipe` / `Tap` (`MENU` switch `[Experiment]`). Both stack cleanly in the **Bag** and **open inside Inventory**.
-
-| Creature / NPC | Zone & Spawn Role | Behavior & Combat Profile | Characteristic Drops |
-| :--- | :--- | :--- | :--- |
-| **Chicken** | Meadow (`6` camp-area slots + meadow pool) | Passive small 4-dir mob; reacts within `60px` (`18–26 HP`, `1–3 dmg`, `5–7 XP`); vanishes in white feather burst | Always `10–20 Feathers` *(plain crafting material)*; `45%` `Raw Chicken` *(4-tier cook)*; `30%` `Egg` *(raw small HP or 4-tier `Scrambled Eggs`)* (`× DropRateMult`, cap `95%`) |
-| **Farm Pig** | Meadow wildlife | Low-tier meadow creature | `Pork Chops` *(high-HP cooked camp food)*, `Lard` *(lantern fuel)* |
-| **Meadow Cow** | Meadow wildlife | Passive/low-tier meadow creature | `Fresh Milk` *(restores EP)*, `Lard` *(lantern fuel)* |
-| **Forest Slime** | Meadow / Forest | Low/mid creature | `Slime Gel` *(`10m` Haste consumable buff)* |
-| **Wild Boar** | Meadow / Forest | Mid creature | `Boar Tusk` *(`10m` `+5 PWR` consumable buff)*, `Lard` *(lantern fuel)* |
-| **Walking Toadstool** | Forest *(special)* | Weird forest mob | `Glowing Shroom Cap` *(`10m` Frenzy consumable buff)*, **Gold** |
-| **Wild Wolf** | Forest wildlife | Aggressive hunter | `Wolf Meat` *(cookable camp food)* |
-| **Forest Spider** | Forest wildlife | Forest creature | `Spider Silk` *(crafting material; non-consumable)* |
-| **Brown Bear** | Forest mini-boss | `3×` stronger; lean vs alpha variants challenge up to ~`Lv. 10` | `Bear Fur` *(high value)*, `Lard` *(lantern fuel)*, **Gold**, reliable **HUD Artifact / Grace** drop source |
-| **Human Bandit** | Rare road encounter | Wears `EPB`-budgeted `Cloth → Leather → Metal` gear & starter weapons; early-to-mid stat range | **Gold**, reliable **HUD Artifact / Grace** source, worn gear (`30%–55%` intact, else material scraps) |
-| **Goblin Trader + Mule** | Random camps (`5–20m`) & off-road crossings | Friendly shorter green goblin + separate pack-mule sprite; spoken English quips | Proximity `Trade` button enables Inventory **Shop drawer** (`52/30/14/4%` `0★–3★` gear odds + `LCK`) & **Sell Area** |
-| **Skeleton** | Woodland / Forest / Undead | Standalone `8`-dir `96×96` undead enemy (`Cross Punch` bone strike, bone-chip death burst; pre-dressed equipped Skeleton variants `[Deferred]`) | **Gold**, `Battle Scraps`, `Stone`, occasional `0★–2★` Chests |
-
-### Creature Variants, Location Exclusives & Human Skin Variety
-
-Visually distinct `1–2` custom PixelLab Pro Flash (`V3`, no legacy models; mandatory 3-candidate static gate before animating) species variants per mob — acting as visible progression milestones as the player runs further north and into forks (`Haven Trail`, `Wild Detour`, `Warlord's Pass`, `Deep Forest`). Each variant has its own grounded natural strength band above its base species, and **Mutations** (*Alpha*, *Rabid*, *Hardened*, *Venomous*) can also roll on top of variants:
-
-| Base Mob | Variant 1 *(General / Biome)* | Variant 2 *(Location-Exclusive)* | Visual Method |
-| :--- | :--- | :--- | :--- |
-| **Chicken** | **Barn Rooster** *(Meadow/Haven, `48×48`, russet-copper plumage, aggressive peck)* | **Speckled Hen** *(`Haven Trail`, `48×48`, warm tan/ivory speckles, guaranteed `2–3` Eggs)* | Custom PixelLab Pro Flash (`V3`) |
-| **Farm Pig** | **Brood Sow** *(Meadow, `64×64`, large muddy-spotted mother pig, heavy HP, `2×` Pork + `2–3` Lard)* | **Feral Mudback** *(Woodland edge, `56×56`, dark mud-caked bristle hog, aggressive)* | Custom PixelLab Pro Flash (`V3`) |
-| **Meadow Cow** | **Pasture Bull** *(Grasslands/Meadow, `96×96`, massive charcoal-chestnut bull, horn charge)* | **Highland Cow** *(`Haven Trail`, `80×80`, shaggy ochre-cream coat, `2× Fresh Milk`)* | Custom PixelLab Pro Flash (`V3`) |
-| **Forest Slime** | **Bog Slime** *(Woodland/Forest, `48×48`, dark mossy olive-amber mire blob, Slow on hit)* | **Amber Ooze** *(`Wild Detour`, `48×48`, glowing honey-amber ooze, ranged spit, `2×` Gel + Gold/Bronze)* | Custom PixelLab Pro Flash (`V3`) |
-| **Wild Boar** | **Ironback Boar** *(Deep Forest, `64×64`, dark charcoal + pale silver-grey spine ridge, Block, `2–3` Lard)* | **Warboar Tusker** *(`Warlord's Pass`, `64×64`, scarred black-russet beast, huge tusks, Tusk + `Metal Scraps`)* | Custom PixelLab Pro Flash (`V3`) |
-| **Toadstool** | **Blightcap Shroom** *(Deep Forest, `48×48`, deep violet spotted cap, Venom burst)* | **Lantern Shroom** *(`Wild Detour`, `48×48`, warm golden glowing cap at night, extra Gold)* | Custom PixelLab Pro Flash (`V3`) |
-| **Forest Spider** | **Nightfang Widow** *(Deep Forest, `64×64`, jet-charcoal + crimson abdomen markings, fast Venom, `2×` Silk)* | **Boneback Spider** *(`Warlord's Pass`, `64×64`, pale bone-striped carapace, web-slow + Silk/`Metal Scraps`)* | Custom PixelLab Pro Flash (`V3`) |
-| **Wild Wolf** | **Blackfang Wolf** *(Deep Forest, `80×80`, charcoal-black coat + silver mane ridge, pack hunter, `2×` Wolf Meat)* | **Ash Warhound** *(`Warlord's Pass`, `96×96`, scarred iron-grey/russet hound, relentless aggro, Meat + Leather/Gold)* | Custom PixelLab Pro Flash (`V3`) |
-| **Brown Bear** | **Silverback Grizzly** *(Deep Forest, `96×96`, frosted silver-grey shoulders, `2×` Bear Fur + Lard)* | **Scarred War Bear** *(`Warlord's Pass`, `96×96`, dark obsidian-brown apex beast, Fur + Bronze + high chest odds)* | Custom PixelLab Pro Flash (`V3`) |
-| **Human Bandits** | **Skin-tone variety** *(fair, warm tan, olive, sun-bronzed, deep umber — visual variety only, zero stat change)* | — | Per-human palette remap in `ActorSheet` |
-
-## Bandit Gear Destruction & Material Scraps
-
-At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact base → `55%` cap with `LCK`) and packs into their corpse chest as material-matched scraps. Composite wooden-hafted gear (axes, hammers, spears) also yields `Wood Scraps` when destroyed:
-
-| Material / Source | Resulting Item | Crafting & Camp Uses |
-| :--- | :--- | :--- |
-| **Cloth** | `Battle Scraps` (`Linen Rag`, `Bound Cloth`, `Burlap Rag`) | Campfire kindling (`5` kindling lights a cold fire) |
-| **Wood** *(tree woodcutting minigame, wooden weapons, axe/hammer hafts, humanoids, wood mobs)* | `Wood Scraps` *(+ `Firewood` from trees & firewood stacks)* | `0★` Wooden Arrow tip; campfire kindling |
-| **Stone** *(roadside small stone clusters, low-tier mobs/animals, chests, broken `0★` shanks/stone hammers — replaces retired `Rusty Metal Scraps`)* | `Stone` (`loot-stone`) | `1★` Stone-Tipped Arrow tip |
-| **Clean Iron / Metal** | `Metal Scraps` | `2★` Metal-Tipped Arrow tip |
-| **Bronze** *(low-chance drop from Bandits, Bears, Toadstools & Red/Prismatic chests; Bronze gear `[Deferred]`)* | `Bronze` (`loot-bronze`) | `3★` Bronze-Tipped Arrow tip |
-| **Leather** | `Leather Scraps` | Future leather crafting / repairs |
-| **Iron Ore** *(Iron Ore Veins via `#mine-pop`, chests)* | `Raw Iron Ore` (`loot-iron-ore`, `10G/4G`) | Trade value & Slice 10 Camp Workbench forging |
-| **Gold Ore** *(Gold-Quartz Veins via `#mine-pop`, chests)* | `Raw Gold Ore` (`loot-gold-ore`, `28G/12G`) | High trade value & Slice 10 Camp Workbench forging |
+Read this file when adding or tuning equipment sets, weapons/arrows, the Improvised Lantern, chests, `0★–3★` fishes, consumable buffs, or crafting/refining recipes. For the Creature Roster, V3 variants, drop tables, farm-mob Lard yields, and Bandit scrap matrix, see [CREATURES.md](CREATURES.md). Keep under `32 KB` / `500 lines` (`< 500 chars/line`).
 
 ## Chests, Relics & Consumables
 
@@ -64,7 +9,7 @@ At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact 
   - **Wildlife Loot Bags (`0★–3★`, `LOOT` tag):** **`0★` Forager Loot Bag** → **`1★` Hunter Loot Bag** → **`2★` Prime Loot Bag** → **`3★` Alpha Loot Bag**, queuing each killed creature's guaranteed signature materials/food (+ Bear/Toadstool Gold).
 - **Improvised Lantern & `Lard` Fuel (`32×32`, 3-candidate PixelLab gate):**
   - **Improvised Lantern (`60G` at Goblin Trader, rare loot/chest drop):** Sits in Bag (warm subtle gold radial gradient slot BG + auto-pausing tutorial popup on first acquisition) and emits a `2×`-brighter, **`2×`-wider (`276..392 px` across `0..3` Trader radius tiers)** soft distance-fading warm light sphere around the Bot at night.
-  - **Lighting & Fuel:** Auto-lights mid-evening (spending **`1` Kindling / `Wood Scraps`** to ignite the wick/candle), then passively burns **`Lard`** *(dropped by Pig, Boar, Bear, Cow)* at a reasonable rate while lit at night; **pauses Lard burn while resting beside a lit campfire**.
+  - **Manual Toggle & Fuel (Confirmed):** **No longer auto-lights** — tap `loot-lantern` in Inventory to toggle **`ON` / `OFF`** (lighting from `OFF` spends `1` Kindling and requires `Lard` fuel). While lit, burns **`Lard`** passively and **pauses Lard burn beside lit campfires** (or in the Lobby).
   - **Trader Upgrades (like `FLASK`):** Separate **Light Radius** upgrades *(modest radius increase, also increases Lard burn rate)* and **Fuel Efficiency** upgrades *(reduces Lard burn rate to offset radius upgrades)* (`[Open]` upgrade tier count & prices).
 - **Consumable `Gold Shots`, HUD Relics, Grace Feathers & Chaos Gems:**
   - **`Gold Shots` (`loot-gold-shot`, Combat Consumable; legacy `"HUD Artifact"` relic removed):** Sold in **`×5` packs for `20G`** (`4G/shot`, sells for `2G`) by Goblin Trader (`MISC`) and dropped in multi-shot stacks (`2–4` mobs, `3–5` bandits / Iron chests, `4–7` Red chests, `5–10` bosses & Prismatic chests — never `1`).
@@ -122,30 +67,46 @@ At base Luck, **`70%` of a defeated NPC's worn equipment breaks** (`30%` intact 
   - *1H Melee (`24` items, dual-wieldable across `W1`/`W2`, **single-target basic attacks**, full **`0★ → 3★` combine chains** `weapon-{club|shank|hammer|mace|axe|sword}-{0..3}`):*
     - Clubs/blunt (`Wooden Club`..`Heavy Ironbound Club`, `Stone Hammer`..`Forged War Hammer`, `Spiked Mace`..`Tempered War Mace`) → single-target basic attacks + `Crushing Blow` (`60 EP`, `6s` CD, AoE slam).
     - Light blades (`Rusty Shank`..`Fine Stiletto`) → single-target basic attacks + `Flurry Stab` (`42 EP`, `4s` CD, burst + `3s` Haste); heavy 1H blades (`Iron Hatchet`..`Tempered Battle Axe`, `Shortsword`..`Tempered Knight Sword`) → single-target basic attacks + `Whirlwind Cleave` (`54 EP`, `5s` CD, AoE sweep; `Power Strike` VFX reserved).
-  - *No-Star Utility Tools (`2`, `noStar: true`, `1H`, `+2 PWR`):* `Woodcutter's Hatchet` (`weapon-hatchet`, unlocks Tree Woodcutting) & `Miner's Pickaxe` (`weapon-pickaxe`, `Crushing Blow`, `14G/5G` in Trader `MISC` or pulled from `prop-pickaxe-rock`, unlocks Ore Mining; excluded from combat `WEAPON` shop/chest rolls).
+  - *No-Star Gathering Tools (`2`, `noStar: true`, `stats: {}`, zero weapon skills, work directly from Bag with 3D swings, flimsy `2–4` base dmg if equipped):* `Woodcutter's Hatchet` (`weapon-hatchet`, unlocks Tree Woodcutting) & `Miner's Pickaxe` (`weapon-pickaxe`, `14G/5G` in Trader `MISC` or pulled from `prop-pickaxe-rock`, unlocks Ore Mining; excluded from combat `WEAPON` shop/chest rolls).
   - *2H Melee Polearms (`4`, `twoHanded`, `basicAttackAoe: true`, `weapon-spear-{0..3}`):* `0★ Iron Trident` → `1★ Barbed Trident` → `2★ Steel War Trident` → `3★ Champion Trident` (locks `W2`, upgrades basics to **AoE Cleave** + `W1` `Whirlwind Cleave`; `32×32` inventory icons + `64×64` Slice 7 3D weapon sprites).
   - *2H Bows (`4`, `twoHanded`, `basicAttackAoe: false`):* `0★ Short Bow` → `1★ Recurve Bow` → `2★ Hunting Bow` → `3★ Reinforced Longbow` (`3`-of-a-kind combine; `32×32` inventory icons + `48×48` (`0★–2★`) / `64×64` (`3★` Longbow) **empty-string draw clips** where the engine renders the equipped arrow tier on the string). **Single-target** `W2` `Shot` (`0 EP`, `122px`) + `W1` `Piercing Shot` (`48 EP`, `4.5s` CD, `155px` line).
   - *Arrows (`0★–3★` + same-star **Masterwork**):* `0★` **Wood-Tipped Arrow** (`+2`, MW `+4`), `1★` **Stone-Tipped Arrow** (`+4`, MW `+6`), `2★` **Metal-Tipped Arrow** (`+7`, MW `+9`), `3★` **Bronze-Tipped Arrow** (`+10`, MW `+13`). Workbench **all-Perfect** crafts a **Masterwork** version (`ammo-arrow-mw-0..3`) at the *same* star (golden name + `MW` tag + bonus damage); stackable in `Weapons` tab, highest-damage loaded first, never combines.
-  - *`0★–3★` Fishing Rods & Biome Fish (`Slice 11`):* `3`-of-a-kind combinable rods (`0★ Willow` → `1★ Ashwood` → `2★ Brass-Reel` → `3★ Masterwork Bronze`) unlocking Stardew Valley-style fishing & campfire-cookable biome fish ([CAMP_AND_CRAFTING.md](CAMP_AND_CRAFTING.md)).
+  - *`0★–3★` Fishing Rods (`Slice 11`, `weapon-rod-0..3`, **`Luck`-only** `+1/+2/+4/+7`, zero weapon skills, works directly from Bag, flimsy `1–2` base dmg if equipped):* `0★ Improvised Willow Rod` → `1★ Ashwood Angler Rod` → `2★ Brass-Reel River Rod` → `3★ Masterwork Bronze Rod` (combinable `3`-of-a-kind; `+1..+3` enchants scale `Luck` only; excluded from NPC Bandit weapon rolls).
+
+### Fishing Baits, Crates & `0★–3★` Disjoint Fish Roles *(Slice 11)*
+
+- **Graded Baits (`12`) & `River Seaweed`:**
+  - *Baits (`-sm`/base/`-lg` sub-grades):* Thrifty fast (`Dew-Worm 13%`, `Field Cricket 25%`, `Cavern Glowworm 38%`), balanced/treasure mid (`Earthworm 15%`, `Meadow Hopper 28% +2% Crate`, `Cave Glowgrub 42% +3% Crate`, `Brass Wire-Fly 55% +5% Crate`, `Gilded Dragonfly 60% +6% Crate`), and high-perk (`Nightcrawler 18% +Prime`, `Sun-Locust 32% +4% Crate`, `Aether Glowgrub 47% +Prime`, `Master Feather-Fly 66% +25% Prime/+8% Crate`).
+  - *`River Seaweed` (`loot-seaweed`):* `4%–17%` snag disguised as a fish while reeling; eats raw (`2s`, `+8 HP/s · +3 EP/s`), sells `1G`, or spins `3× → 2× Coarse Thread`.
+- **Rare Terraria Fishing Crates (`0★–3★`, `~4–5×` rarer, nudged by Treasure Baits, Debris & deep off-road Lakes; FIFO stackable, `Mark Sell`-protected):**
+  - `0★ Waterlogged Wooden` (`5–11G`, Worms/Hoppers, Ore/Arrows, `22%` `0★` gear/Rod) & `1★ Riveted Iron` (`12–22G`, Hoppers/Glowgrubs, Iron/Coal, `45%` `0★–1★` gear, `5%` Chaos Gem).
+  - `2★ Gilded Sunken` (`25–42G`, Glowgrubs/Dragonflies, Gold/Bronze, `2★` gear, `12%` Chaos Gem, `8%` Relic/Grace) & `3★ Ancient Reliquary` (`48–75G`, Dragonflies, Bronze/Quartz/Gold Shots, `3★` gear/Cape/Wings, `28%` Chaos Gem, `18%` Relic/Grace).
+- **`0★–3★` Fish Star System & 5 Mutually Exclusive Roles (`14` species, ZERO cook/refine overlap):** Every fish rolls `0★–3★` (scaling stats, sell Gold, cook/refine yield, and reel difficulty) and belongs to **one** distinct role (with legacy `-sm`/bare/`-lg` saves migrated automatically via `normalizeLegacyItemId`):
+  - **4 Cookable Food Fishes (`RAW` tag, `cookable: true`, `food-fish-0..3`):** `River Trout` (`3–10G`), `Mirror Carp` (`3–10G`), `Northern Pike` (`4–14G`), `Golden River Eel` (`4–14G`). `2★` yields `+1` bonus fillet on a `3★` cook; `3★` always yields `2×` fillets.
+  - **2 Sell-Only Prize/Trophy Fishes (`PRIZE` tag, teal-gold `.prize-slot` BG, not cookable/refinable):** `Gilded Sun-Bream` (`22/30/46/72G`) & `Abyssal Coelacanth` (`52/74/110/165G`) — high-bounty Trader treasures (`>=30G` sparkles in Bag).
+  - **2 Instant Consumable Buff Fishes (`BUFF` tag, `.cons-buff` purple BG, tap in Bag anywhere, not cookable):** `Dune Scarab-Barbel` (`12–38G`, `+60..200 HP` & `8–15m` *Scarab Carapace* `+12% MaxHP/+8% Block`) & `Glacier Glass-Char` (`14–42G`, `+25..85 EP` & `8–15m` *Glacier Quicksilver* `+16 Move/+18% Atk Spd`).
+  - **2 Hand-Held Lucky Charm Fishes (`CHARM` tag, emerald `.charm-slot` BG, `W1`/`W2` 3D hand item, `3`-of-a-kind combinable `0★–3★`, flimsy slap, zero skills/Chaos enchant, excluded from Shop/Chests/Bandits):** `Sunscale Koi Charm` (`weapon-charm-koi-0..3`, `+2/+4/+7/+11 LCK`, `11–44G`) & `Crypt Angler Charm` (`weapon-charm-blindfish-0..3`, `+2/+4/+7/+11 ENR`, `14–54G`).
+  - **4 Refine-Only Material Fishes (`REFINE` tag, steel-cyan `.mat-fish-slot` BG, NEVER cookable, yields `1×/2×/3×/4×` per `0★–3★` fish):** `Ironsnout Gudgeon` (`9–28G` → Raw Iron Ore / Forge Iron Ingot), `Cinderbelly Lamprey` (`8–26G` → Coal without lit fire), `Aether-Spine Sturgeon` (`15–46G` → Aether Quartz / Sacred Essence), `Ancient Bronzeback Arapaima` (`22–68G` → Bronze).
 
 ## Camp Workbench Recipes (`game/experiment/crafting.ts`)
 
 | Output (Yield) | Ingredients (per `1×` batch; supports `1× / 2× / 4×`) | Tip Material → Fixed Star (`Marks × batch`) | Quality Rules |
 | :--- | :--- | :--- | :--- |
-| **Arrow Bundle** (`5` base arrows) | `1× Firewood` *(shaft)* + `1× Tip Material` + `4× Feathers` | `Wood Scraps → 0★` (`3`); `Stone → 1★` (`4`); `Metal Scraps → 2★` (`5`); `Bronze → 3★` (`6`) | `-1` arrow per `Miss`; doing well (`0 Miss`) adds **bonus arrows**; **all Perfect** crafts same-star **Masterwork** arrows (colored name + extra damage, star unchanged) |
+| **Arrow Bundle** (`6` base arrows) | `2× Arrow Shafts` + `1× Tip Material` + `3× Feathers` | `Wood Scraps → 0★` (`3`); `Stone Tips → 1★` (`4`); `Iron Ingot / 2× Metal Scraps → 2★` (`5`); `Bronze → 3★` (`6`) | `-1` arrow per `Miss`; `0 Miss` adds bonus arrows; **all Perfect** crafts same-star **Masterwork** arrows (`+2–3` extra bow dmg, standard sell price) |
 
 ### Material Refining, Workbench Expansion & `Back`/`Wings` *(Live in Slice 10)*
 
 See [CAMP_AND_CRAFTING.md](CAMP_AND_CRAFTING.md) for Forge Camps, `Coal`, and bite-sized refining/crafting UX:
 - **Volumetric 3D `Back` & `Wings` Slots (Simultaneous Wear):**
   - *Capes (`Back`):* Collar-pinned, tight-cropped volumetric `8×3` Verlet cloth (inner lining + side/bottom hems) across WoW lengths (`25/36/46/60px`, `3★` ground-dragging). `0★` simple capes are craftable; `2★–3★` Grand Capes come from Bosses & `3★`/Event chests (never ordinary Trader stock).
-  - *Wings (`Wings`):* Wide-spaced volumetric `5`-plane flapping Wings (`0★–1★` scaled up) sitting beneath `Back` gear (`+8/+15/+24/+34` Move Speed), scaling flap rate with velocity + 1:1 synced feathered flap SFX. `2★–3★` Wings levitate the Bot in frozen mid-flight run poses (`col 3` glide / `col 1` fast dash) with a `2`-color fog-carving glow (**Gold** Seraph / **Cyan-Violet** Abyss & Astral) and subtle wind-glide SFX.
+  - *Wings (`Wings`):* Sleek watertight `4×2` vertex-shared volumetric flapping Wings (`fwidth` Sharp-Bilinear Texel-AA + soft AA rim) beneath `Back` gear (`+8/+15/+24/+34` Move Speed). `2★–3★` Wings levitate in mid-flight poses and **fly unimpeded over water**; all `3★` Wings radiate theme-matched self-lit glow, outer bloom halo, ground light & motes (**Celestial Gold** Seraph, **Abyssal Crimson** Dragon, **Astral Sapphire + Star-Gold** Sovereign).
   - *Enchanted Gear Trails (`+1..+3`):* All enchanted Weapons, Wingtips, Cape hems, Quivers/Packs & Armor emit colored particle wakes (`+1` Cyan, `+2` Violet-Magenta, `+3` Abyssal Crimson/Violet/Gold) that grow denser & longer with each `+` tier.
   - *Wing Crafting & Drops:* Craftable `0★–3★` (`Chaos Gems`, `Grace Feathers` from Bag or `Grace` pool, `Sacred Essence`, `Aether Quartz`, `Gold Dust`, `Feathers`; smaller wings cheaper than `2★–3★`); also drop from **Bosses** (high chance; low-lvl bosses favor `0★–1★`, high-lvl favor `2★–3★`) and **theme-matched Rare Monsters** (Golden/Mutated/Leaders: `Abyss` dark/undead, `Astral` arcane/frost, `Seraph` radiant/champions).
   - *Quivers & Packs (`Back`):* Chunky 4-slice 3D Magical Quivers (`200/320/460/650` arrows outside Bag + `15–35%` Arrow Saver) and Traveler Packs (`+25..+85` Bag slots + `+1/+2` gather/mine yield).
 - **Crushable-Pill `Gold Shots` & 3-Tier Crafting Matrix (Confirmed):**
-  - *`Gold Shots` (`×15`, Perfect `×18`):* `Gold Dust` + `Sacred Essence` + `Brittle Pill Shells` *(baked `Slime Gel`)*.
-  - *`0★` Armor:* Cloth = `Cloth Bolt + Coarse Thread`; Leather = `Cured Leather + Spun Silk Cord`; Metal *(Forge + `Coal`)* = `Iron Ingot + Leather Straps`.
+  - *`Gold Shots` (`×10`, Perfect `×13`):* `Gold Dust` + `Sacred Essence` + `Brittle Pill Shells` *(baked `Slime Gel`)*.
+  - *`Iron Ingot` (`48G/18G`) & `0★` Armor:* Smelting `1× Iron Ingot` takes `3×` ore (`6× Raw Iron Ore`, `9× Metal Scraps`, or `2× Ironsnout` + `1× Coal`). `0★` Armor costs: Cloth (`1–2× Bolt + 2× Thread`), Leather (`2–4× Cured Leather + 1× Silk Cord`), Metal (`Forge`, `3–6× Iron Ingot + 3× Straps`).
+  - *Craftable `0★` Weapons, Wings & Trader Pricing:* All `8` starter `0★` combat weapons craft in `Weaps` (`Club/Shank/Hammer/Short Bow` at Workbench; `Mace/Axe/Shortsword/Spear` at Forge). Wings `0★–3★` scale `1/2/4/7` Chaos Gems + **`0/1/3/6` Grace**. Trader `MISC` bundles stackables and prices Chests strictly above liquidation value (never selling `3★` Prismatic Chests).
 - **Herbalism & Herb Alchemy (`[Deferred]`):** Put on the backburner.
 
 ## Offhands, Weapon Families & Elemental Arsenal *(Slices 12, 16 & 17)*

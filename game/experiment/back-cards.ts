@@ -1,4 +1,6 @@
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
+import { Engine } from "@babylonjs/core/Engines/engine";
+import { Material } from "@babylonjs/core/Materials/material";
 import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
@@ -17,11 +19,12 @@ import { sfx } from "./audio";
 import { type EnchantLevel, ITEMS } from "./data/items";
 import type { EnchantTrailSystem } from "./enchant-trails";
 import type { AtlasCanvasSource, HeroQuadSink } from "./hero-preview";
+import { dilateAtlasRgbOnly } from "./smooth-atlas";
 import type { Actor, RunState } from "./state";
 import { attachWorldFog, worldFogState } from "./weather";
 import { SHADOW_ONLY, cast, scene } from "./world";
 
-const ATLAS_SIZE = 512;
+const ATLAS_SIZE = 1024;
 const SQRT2 = Math.SQRT2;
 const SQRT1_2 = Math.SQRT1_2;
 
@@ -59,13 +62,36 @@ const BACK_3D_SOCKET: readonly (readonly BackSocketTuple[])[] = [
   [[46.2, 38.5, -2.2, 0], [45.8, 37.3, -2.2, 0.05], [45.7, 36.7, -2.2, 0.08], [46.2, 37.8, -2.2, 0.02], [46.6, 37.3, -2.2, -0.05], [46.7, 36.7, -2.2, -0.08], [46.2, 37.8, -2.2, -0.02]],
 ];
 
-/** Per-quad +1/+2/+3 enchant & Golden Mob shader plugin matching WeaponEnchantPlugin. */
+// Direct pixel-scanned 8-dir x 7-col (col 0 Idle + cols 1..6 Running) neck-back collar coordinates [px, py] on 96x96 human-combat.png
+// Tracks the forward/downward running lean so bare-back capes hug the upper spine identically during Run and Idle.
+const CAPE_COLLAR_SOCKET: readonly (readonly (readonly [number, number])[])[] = [
+  // 0: East
+  [[43.6, 29.5], [44.0, 33.5], [42.4, 31.5], [47.4, 33.5], [48.2, 33.5], [46.6, 31.5], [48.2, 33.5]],
+  // 1: South-East
+  [[44.9, 29.5], [48.9, 33.5], [48.9, 31.5], [48.9, 33.5], [45.3, 33.5], [43.5, 31.5], [47.1, 33.5]],
+  // 2: South
+  [[47.0, 29.5], [49.0, 34.5], [49.0, 32.5], [48.5, 34.5], [46.5, 34.5], [47.0, 32.5], [47.5, 34.5]],
+  // 3: South-West
+  [[49.8, 29.5], [46.1, 33.5], [46.1, 31.5], [46.1, 33.5], [49.7, 33.5], [51.5, 31.5], [47.9, 33.5]],
+  // 4: West
+  [[50.4, 29.5], [51.0, 33.5], [52.6, 31.5], [47.6, 33.5], [46.8, 33.5], [48.4, 31.5], [46.8, 33.5]],
+  // 5: North-West
+  [[50.5, 29.5], [50.2, 30.5], [50.9, 29.5], [48.9, 31.5], [47.5, 30.5], [48.2, 29.5], [48.2, 30.5]],
+  // 6: North
+  [[47.0, 29.5], [47.0, 29.5], [47.0, 27.5], [47.5, 29.5], [47.0, 29.5], [47.0, 27.5], [47.0, 29.5]],
+  // 7: North-East
+  [[43.5, 29.5], [44.8, 30.5], [44.1, 29.5], [46.1, 31.5], [47.5, 30.5], [46.8, 29.5], [46.8, 30.5]],
+];
+
+/** Per-quad +1/+2/+3 enchant & Golden Mob shader plugin matching WeaponEnchantPlugin (with optional soft AA rim pass). */
 class BackEnchantPlugin extends MaterialPluginBase {
-  constructor(mat: StandardMaterial) {
-    super(mat, "BackEnchant", 215, {});
+  private readonly isRimPass: boolean;
+  constructor(mat: StandardMaterial, isRimPass = false) {
+    super(mat, isRimPass ? "BackEnchantRim" : "BackEnchant", 215, {});
+    this.isRimPass = isRimPass;
     this._enable(true);
   }
-  override getClassName(): string { return "BackEnchantPlugin"; }
+  override getClassName(): string { return this.isRimPass ? "BackEnchantRimPlugin" : "BackEnchantPlugin"; }
   override getUniforms() { return { externalUniforms: ["uBackTime"] }; }
   private bindUniforms(subMesh: SubMesh): void {
     subMesh.effect?.setFloat("uBackTime", worldFogState.time);
@@ -78,14 +104,24 @@ class BackEnchantPlugin extends MaterialPluginBase {
   }
   override getCustomCode(shaderType: string, shaderLanguage = ShaderLanguage.GLSL) {
     if (shaderType !== "fragment" || shaderLanguage !== ShaderLanguage.GLSL) return null;
+    const rimAlphaCode = this.isRimPass
+      ? `bcRawRgb = baseColor.rgb; bcRawAlpha = baseColor.a; alpha = smoothstep(0.06, 0.50, bcRawAlpha) * (1.0 - step(0.50, bcRawAlpha));`
+      : `bcRawRgb = baseColor.rgb; bcRawAlpha = baseColor.a;`;
+    const coreDiscard = this.isRimPass ? `` : `if (bcRawAlpha < 0.50) discard;`;
     return {
+      "!baseColor=TEXRD\\(diffuseSampler,vDiffuseUV\\+uvOffset\\);": `
+vec2 bcTexel = (vDiffuseUV + uvOffset) * ${ATLAS_SIZE}.0;
+vec2 bcSeam = floor(bcTexel + 0.5);
+vec2 bcDenom = clamp(fwidth(bcTexel) * 1.15, vec2(1e-4), vec2(1.0));
+vec2 bcAaUv = (bcSeam + clamp((bcTexel - bcSeam) / bcDenom, -0.5, 0.5)) / ${ATLAS_SIZE}.0;
+baseColor = TEXRD(diffuseSampler, bcAaUv);`,
       CUSTOM_FRAGMENT_DEFINITIONS: `uniform float uBackTime;`,
       CUSTOM_FRAGMENT_MAIN_BEGIN: `vec3 bcRawRgb = vec3(0.0); float bcRawAlpha = 0.0;`,
-      CUSTOM_FRAGMENT_UPDATE_ALPHA: `bcRawRgb = baseColor.rgb; bcRawAlpha = baseColor.a;`,
+      CUSTOM_FRAGMENT_UPDATE_ALPHA: rimAlphaCode,
       CUSTOM_FRAGMENT_UPDATE_DIFFUSE: `
 #if defined(DIFFUSE) && defined(VERTEXCOLOR)
 if (vColor.r >= 3.0) {
-  if (bcRawAlpha < 0.45) discard;
+  ${coreDiscard}
   float bcLum = clamp(dot(bcRawRgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
   if (vColor.r < 7.0) {
     vec3 bcLight = vec3(max(0.0, vColor.r - 4.0), vColor.g, vColor.b);
@@ -106,7 +142,7 @@ if (vColor.r >= 3.0) {
     float bcBand = pow(0.5 + 0.5 * sin((vPositionW.x * 0.12 + vPositionW.y * 0.15) - uBackTime * 4.4), 5.0);
     float bcPulse = 0.5 + 0.5 * sin(uBackTime * 5.0);
     baseColor.rgb = mix(bcRawRgb, vec3(0.78, 0.36, 1.00), 0.26 + 0.08 * bcPulse) * bcLight + (vec3(0.78, 0.32, 1.00) * (0.16 + 0.12 * bcPulse) + vec3(1.00, 0.80, 1.00) * bcBand * (0.46 + 0.42 * bcLum)) * bcLit;
-  } else {
+  } else if (vColor.r < 19.0) {
     vec3 bcLight = vec3(max(0.0, vColor.r - 16.0), vColor.g, vColor.b);
     vec3 bcLit = max(bcLight, vec3(0.60, 0.50, 0.58));
     float bcBand = pow(0.5 + 0.5 * sin((vPositionW.x * 0.14 + vPositionW.y * 0.16) - uBackTime * 5.4), 4.5);
@@ -114,9 +150,78 @@ if (vColor.r >= 3.0) {
     float bcPulse = 0.5 + 0.5 * sin(uBackTime * 6.2);
     vec3 bcShift = mix(vec3(1.00, 0.18, 0.56), vec3(0.68, 0.20, 1.00), 0.5 + 0.5 * sin(uBackTime * 3.5 + vPositionW.y * 0.12));
     baseColor.rgb = mix(bcRawRgb, bcShift, 0.32 + 0.10 * bcPulse) * bcLight + (bcShift * (0.20 + 0.16 * bcPulse) + vec3(1.00, 0.50, 0.78) * bcBand * (0.50 + 0.40 * bcLum) + vec3(1.00, 0.90, 0.38) * bcGold * (0.58 + 0.38 * bcLum)) * bcLit;
+  } else if (vColor.r < 23.0) {
+    // Seraph 3★: Radiant Celestial Gold & Sunlight Ivory
+    vec3 bcLight = vec3(max(0.0, vColor.r - 20.0), vColor.g, vColor.b);
+    vec3 bcSelfLit = max(bcLight, vec3(0.84, 0.78, 0.68));
+    float bcPulse = 0.5 + 0.5 * sin(uBackTime * 3.2);
+    float bcWave = pow(0.5 + 0.5 * sin((vPositionW.x * 0.10 + vPositionW.y * 0.11) - uBackTime * 2.8), 5.0);
+    vec3 bcGlow = vec3(1.00, 0.84, 0.36) * (0.14 + 0.10 * bcPulse + bcWave * 0.34 * bcLum);
+    baseColor.rgb = bcRawRgb * bcSelfLit + bcGlow * (0.45 + 0.55 * bcLum);
+  } else if (vColor.r < 27.0) {
+    // Abyss 3★: Obsidian bones + blazing Hellfire Crimson-Ruby membrane veins
+    vec3 bcLight = vec3(max(0.0, vColor.r - 24.0), vColor.g, vColor.b);
+    vec3 bcBaseLit = max(bcLight, vec3(0.56, 0.44, 0.48));
+    float bcVein = clamp((bcRawRgb.r - max(bcRawRgb.g, bcRawRgb.b) * 0.78) * 2.8, 0.0, 1.0);
+    float bcPulse = 0.5 + 0.5 * sin(uBackTime * 3.6);
+    float bcWave = pow(0.5 + 0.5 * sin((vPositionW.x * 0.11 - vPositionW.y * 0.12) - uBackTime * 3.1), 4.0);
+    vec3 bcFire = vec3(1.00, 0.18, 0.28) * (0.14 + 0.62 * bcVein) * (0.78 + 0.28 * bcPulse + 0.45 * bcWave);
+    baseColor.rgb = bcRawRgb * mix(bcBaseLit, vec3(1.05, 0.85, 0.88), bcVein * 0.75) + bcFire;
+  } else {
+    // Astral 3★: Cosmic Starlight Sapphire-Indigo feathers + Star-Gold tips
+    vec3 bcLight = vec3(max(0.0, vColor.r - 28.0), vColor.g, vColor.b);
+    vec3 bcSelfLit = max(bcLight, vec3(0.70, 0.74, 0.92));
+    float bcGoldTip = clamp((bcRawRgb.r - bcRawRgb.b) * 2.4, 0.0, 1.0);
+    float bcPulse = 0.5 + 0.5 * sin(uBackTime * 3.4);
+    float bcStar = pow(0.5 + 0.5 * sin((vPositionW.x * 0.12 + vPositionW.y * 0.13) - uBackTime * 3.4), 5.0);
+    vec3 bcCosmic = vec3(0.38, 0.58, 1.00) * (0.16 + 0.12 * bcPulse + 0.30 * bcStar) * (1.0 - 0.55 * bcGoldTip);
+    vec3 bcGilt = vec3(1.00, 0.86, 0.38) * bcGoldTip * (0.24 + 0.18 * bcPulse + 0.42 * bcStar);
+    baseColor.rgb = bcRawRgb * bcSelfLit + bcCosmic + bcGilt;
   }
 }
 #endif`,
+    };
+  }
+}
+
+/** 8-tap radial silhouette bloom halo shader for 3★ Greatwings (additive, zero discard, tinted by vertex RGB). */
+class BackWingGlowPlugin extends MaterialPluginBase {
+  constructor(mat: StandardMaterial) {
+    super(mat, "BackWingGlow", 216, {});
+    this._enable(true);
+  }
+  override getClassName(): string { return "BackWingGlowPlugin"; }
+  override getUniforms() { return { externalUniforms: ["uBackGlowTime"] }; }
+  private bindUniforms(subMesh: SubMesh): void {
+    subMesh.effect?.setFloat("uBackGlowTime", worldFogState.time);
+  }
+  override bindForSubMesh(_u: UniformBuffer, _s: Scene, _e: AbstractEngine, subMesh: SubMesh): void {
+    this.bindUniforms(subMesh);
+  }
+  override hardBindForSubMesh(_u: UniformBuffer, _s: Scene, _e: AbstractEngine, subMesh: SubMesh): void {
+    this.bindUniforms(subMesh);
+  }
+  override getCustomCode(shaderType: string, shaderLanguage = ShaderLanguage.GLSL) {
+    if (shaderType !== "fragment" || shaderLanguage !== ShaderLanguage.GLSL) return null;
+    return {
+      "!baseColor=TEXRD\\(diffuseSampler,vDiffuseUV\\+uvOffset\\);": `
+vec2 wgUv = vDiffuseUV + uvOffset;
+float wgC = TEXRD(diffuseSampler, wgUv).a;
+float wgR1 = 1.8 / ${ATLAS_SIZE}.0;
+float wgR2 = 3.4 / ${ATLAS_SIZE}.0;
+float wgSum = wgC * 0.24;
+wgSum += TEXRD(diffuseSampler, wgUv + vec2(wgR1, 0.0)).a * 0.13;
+wgSum += TEXRD(diffuseSampler, wgUv + vec2(-wgR1, 0.0)).a * 0.13;
+wgSum += TEXRD(diffuseSampler, wgUv + vec2(0.0, wgR1)).a * 0.13;
+wgSum += TEXRD(diffuseSampler, wgUv + vec2(0.0, -wgR1)).a * 0.13;
+wgSum += TEXRD(diffuseSampler, wgUv + vec2(wgR2 * 0.72, wgR2 * 0.72)).a * 0.06;
+wgSum += TEXRD(diffuseSampler, wgUv + vec2(-wgR2 * 0.72, wgR2 * 0.72)).a * 0.06;
+wgSum += TEXRD(diffuseSampler, wgUv + vec2(wgR2 * 0.72, -wgR2 * 0.72)).a * 0.06;
+wgSum += TEXRD(diffuseSampler, wgUv + vec2(-wgR2 * 0.72, -wgR2 * 0.72)).a * 0.06;
+float wgPulse = 0.84 + 0.16 * sin(uBackGlowTime * 3.2);
+float wgHalo = clamp(wgSum * (1.0 - wgC * 0.52) * 1.15 * wgPulse, 0.0, 0.85);
+baseColor = vec4(1.0, 1.0, 1.0, wgHalo);`,
+      CUSTOM_FRAGMENT_DEFINITIONS: `uniform float uBackGlowTime;`,
     };
   }
 }
@@ -141,7 +246,9 @@ function createDynamicQuadBatch(
   shadowOnly: boolean,
   withColors: boolean,
   initialCap = 128,
-  getPreviewSink?: () => HeroQuadSink | null
+  getPreviewSink?: () => HeroQuadSink | null,
+  isPreviewOnly?: () => boolean,
+  rimMaterial?: StandardMaterial
 ): DynamicQuadBatch {
   const mesh = new Mesh(name, scene);
   mesh.material = material;
@@ -155,6 +262,18 @@ function createDynamicQuadBatch(
   }
   const big = new BoundingInfo(new V(-1e5, -1e5, -1e5), new V(1e5, 1e5, 1e5));
   mesh.setBoundingInfo(big);
+
+  let rimMesh: Mesh | null = null;
+  if (rimMaterial && !shadowOnly) {
+    rimMesh = new Mesh(`${name}AARim`, scene);
+    rimMesh.material = rimMaterial;
+    rimMesh.isPickable = false;
+    rimMesh.alwaysSelectAsActiveMesh = true;
+    rimMesh.useVertexColors = withColors;
+    rimMesh.hasVertexAlpha = false;
+    rimMesh.alphaIndex = 50;
+    rimMesh.setBoundingInfo(big);
+  }
 
   let cap = Math.max(16, initialCap);
   let pos = new Float32Array(cap * 12);
@@ -185,10 +304,17 @@ function createDynamicQuadBatch(
     mesh.setBoundingInfo(big);
     if (mesh.subMeshes[0]) mesh.subMeshes[0].setBoundingInfo(big);
     mesh.doNotSyncBoundingInfo = true;
+    if (rimMesh) {
+      vd.applyToMesh(rimMesh, true);
+      rimMesh.setBoundingInfo(big);
+      if (rimMesh.subMeshes[0]) rimMesh.subMeshes[0].setBoundingInfo(big);
+      rimMesh.doNotSyncBoundingInfo = true;
+    }
   };
   initStatic();
   uploadFull();
   mesh.setEnabled(false);
+  if (rimMesh) rimMesh.setEnabled(false);
 
   const grow = () => {
     const nextCap = cap * 2;
@@ -207,15 +333,28 @@ function createDynamicQuadBatch(
   };
 
   const uploadSub = (kind: string, data: Float32Array, floats: number) => {
+    const sub = data.subarray(0, floats);
     const vb = mesh.getVertexBuffer(kind);
-    if (vb) vb.updateDirectly(data.subarray(0, floats), 0);
+    if (vb) vb.updateDirectly(sub, 0);
     else mesh.updateVerticesData(kind, data, false, false);
+    if (rimMesh) {
+      const rvb = rimMesh.getVertexBuffer(kind);
+      if (rvb) rvb.updateDirectly(sub, 0);
+      else rimMesh.updateVerticesData(kind, data, false, false);
+    }
   };
 
   return {
     mesh,
     begin() { count = 0; },
     pushQuad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, u0, u1, v0, v1, r, g, b, a = 1) {
+      if (!shadowOnly && getPreviewSink) {
+        const sink = getPreviewSink();
+        if (sink) {
+          sink.pushQuad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, u0, u1, v0, v1, r, g, b);
+          if (isPreviewOnly?.()) return;
+        }
+      }
       if (count >= cap) grow();
       const q = count++;
       const p = q * 12;
@@ -234,25 +373,25 @@ function createDynamicQuadBatch(
           col[c + k] = r; col[c + k + 1] = g; col[c + k + 2] = b; col[c + k + 3] = a;
         }
       }
-      if (!shadowOnly && getPreviewSink) {
-        const sink = getPreviewSink();
-        if (sink) {
-          sink.pushQuad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, u0, u1, v0, v1, r, g, b);
-        }
-      }
     },
     commit() {
       if (count === 0) {
         if (mesh.isEnabled()) mesh.setEnabled(false);
+        if (rimMesh && rimMesh.isEnabled()) rimMesh.setEnabled(false);
         return;
       }
       if (!mesh.isEnabled()) mesh.setEnabled(true);
+      if (rimMesh && !rimMesh.isEnabled()) rimMesh.setEnabled(true);
       uploadSub(VertexBuffer.PositionKind, pos, count * 12);
       uploadSub(VertexBuffer.UVKind, uv, count * 8);
       if (col) uploadSub(VertexBuffer.ColorKind, col, count * 16);
       if (mesh.subMeshes.length > 0) {
         mesh.subMeshes[0].verticesCount = count * 4;
         mesh.subMeshes[0].indexCount = count * 6;
+      }
+      if (rimMesh && rimMesh.subMeshes.length > 0) {
+        rimMesh.subMeshes[0].verticesCount = count * 4;
+        rimMesh.subMeshes[0].indexCount = count * 6;
       }
     },
   };
@@ -277,6 +416,19 @@ const capeGz = new Float32Array(CAPE_VERTS);
 const capeIx = new Float32Array(CAPE_VERTS);
 const capeIy = new Float32Array(CAPE_VERTS);
 const capeIz = new Float32Array(CAPE_VERTS);
+
+// Zero-GC watertight 4x2 (5 span stations x 3 chord rows) shared-vertex wing surface buffers
+const WING_SPAN_SEGS = 4;
+const WING_SPAN_VERTS = WING_SPAN_SEGS + 1; // 5
+const WING_CHORD_ROWS = 2;
+const WING_CHORD_VERTS = WING_CHORD_ROWS + 1; // 3
+const WING_VERTS = WING_SPAN_VERTS * WING_CHORD_VERTS; // 15
+const wingGx = new Float32Array(WING_VERTS);
+const wingGy = new Float32Array(WING_VERTS);
+const wingGz = new Float32Array(WING_VERTS);
+const wingNx = new Float32Array(WING_SPAN_VERTS);
+const wingNy = new Float32Array(WING_SPAN_VERTS);
+const wingNz = new Float32Array(WING_SPAN_VERTS);
 
 interface CapeSimState {
   lastStamp: number;
@@ -321,6 +473,8 @@ export interface BackRenderInput {
   castSunShadow: boolean;
   state: RunState;
   previewSink?: HeroQuadSink;
+  previewGlowSink?: HeroQuadSink;
+  previewOnly?: boolean;
 }
 
 function loadImg(url: string): Promise<HTMLImageElement | null> {
@@ -332,12 +486,26 @@ function loadImg(url: string): Promise<HTMLImageElement | null> {
   });
 }
 
-function encodeTintR(r: number, enchant: EnchantLevel, isGolden: boolean): number {
+const WING_GLOW_RGB: Record<"seraph" | "abyss" | "astral", readonly [number, number, number]> = {
+  seraph: [1.0, 0.84, 0.34],
+  abyss: [1.0, 0.2, 0.3],
+  astral: [0.44, 0.62, 1.0],
+};
+
+function encodeTintR(
+  r: number,
+  enchant: EnchantLevel,
+  isGolden: boolean,
+  wingStar3Style?: "seraph" | "abyss" | "astral"
+): number {
   const base = Math.min(1.8, Math.max(0, r));
   if (enchant >= 3) return base + 16.0;
   if (enchant === 2) return base + 12.0;
   if (enchant === 1) return base + 8.0;
   if (isGolden) return base + 4.0;
+  if (wingStar3Style === "seraph") return base + 20.0;
+  if (wingStar3Style === "abyss") return base + 24.0;
+  if (wingStar3Style === "astral") return base + 28.0;
   return base;
 }
 
@@ -347,7 +515,7 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
     { width: ATLAS_SIZE, height: ATLAS_SIZE },
     scene,
     false,
-    Texture.NEAREST_SAMPLINGMODE
+    Texture.BILINEAR_SAMPLINGMODE
   );
   atlasTex.hasAlpha = true;
   atlasTex.anisotropicFilteringLevel = 1;
@@ -369,33 +537,35 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, ATLAS_SIZE, ATLAS_SIZE);
 
-    // Shelf-pack all 31 sprites sorted tallest-first with 2px padding to prevent UV bleed
+    // Shelf-pack all sprites at native 1x resolution with generous 12px transparent gutters (room for 4px wing halo pad + blur!)
+    const GUTTER = 12;
     const sorted = loaded
       .filter((e): e is { item: typeof backDefs[number]; img: HTMLImageElement } => Boolean(e.img))
       .sort((a, b) => (b.img.naturalHeight || 32) - (a.img.naturalHeight || 32));
 
-    let curX = 2;
-    let curY = 2;
+    let curX = GUTTER;
+    let curY = GUTTER;
     let rowH = 0;
 
     for (const { item, img } of sorted) {
       const w = img.naturalWidth || 32;
       const h = img.naturalHeight || 32;
-      if (curX + w + 2 > ATLAS_SIZE) {
-        curX = 2;
-        curY += rowH + 2;
+      if (curX + w + GUTTER > ATLAS_SIZE) {
+        curX = GUTTER;
+        curY += rowH + GUTTER;
         rowH = 0;
       }
-      if (curY + h + 2 > ATLAS_SIZE) continue;
+      if (curY + h + GUTTER > ATLAS_SIZE) continue;
       ctx.drawImage(img, curX, curY, w, h);
       let cropX0 = 0;
       let cropY0 = 0;
       let cropX1 = w;
       let cropY1 = h;
-      // Tightly trim transparent border padding on capes so row 0 pins the exact collar pixel and width fills 100% of shoulders.
+      // Tightly trim transparent padding & soften harsh black perimeter outlines on capes into warm selective cloth edges.
       if (item.backKind === "cape") {
         try {
-          const idata = ctx.getImageData(curX, curY, w, h).data;
+          const imgData = ctx.getImageData(curX, curY, w, h);
+          const idata = imgData.data;
           let mx0 = w, mx1 = -1, my0 = h, my1 = -1;
           for (let py = 0; py < h; py++) {
             for (let px = 0; px < w; px++) {
@@ -407,6 +577,63 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
               }
             }
           }
+          // Soften dark black outline pixels toward nearby interior cloth RGB so layered 3D faces never look heavily black-outlined.
+          const copy = new Uint8ClampedArray(idata);
+          let softened = false;
+          for (let py = 0; py < h; py++) {
+            for (let px = 0; px < w; px++) {
+              const idx = (py * w + px) * 4;
+              const a = copy[idx + 3];
+              if (a <= 20) continue;
+              const lum = 0.299 * copy[idx] + 0.587 * copy[idx + 1] + 0.114 * copy[idx + 2];
+              if (lum >= 62) continue;
+              let nearTrans = false;
+              let maxNeighborLum = lum;
+              for (let dy = -2; dy <= 2; dy++) {
+                const ny = py + dy;
+                if (ny < 0 || ny >= h) { nearTrans = true; continue; }
+                for (let dx = -2; dx <= 2; dx++) {
+                  const nx = px + dx;
+                  if (nx < 0 || nx >= w) { nearTrans = true; continue; }
+                  const nIdx = (ny * w + nx) * 4;
+                  const na = copy[nIdx + 3];
+                  if (na < 90 && Math.abs(dx) <= 1 && Math.abs(dy) <= 1) nearTrans = true;
+                  if (na >= 160) {
+                    const nl = 0.299 * copy[nIdx] + 0.587 * copy[nIdx + 1] + 0.114 * copy[nIdx + 2];
+                    if (nl > maxNeighborLum) maxNeighborLum = nl;
+                  }
+                }
+              }
+              if (!nearTrans && maxNeighborLum - lum <= 38) continue;
+              let sr = 0, sg = 0, sb = 0, sc = 0;
+              for (let dy = -2; dy <= 2; dy++) {
+                const ny = py + dy;
+                if (ny < 0 || ny >= h) continue;
+                for (let dx = -2; dx <= 2; dx++) {
+                  const nx = px + dx;
+                  if (nx < 0 || nx >= w) continue;
+                  const nIdx = (ny * w + nx) * 4;
+                  if (copy[nIdx + 3] < 170) continue;
+                  const nl = 0.299 * copy[nIdx] + 0.587 * copy[nIdx + 1] + 0.114 * copy[nIdx + 2];
+                  if (nl < 64) continue;
+                  sr += copy[nIdx];
+                  sg += copy[nIdx + 1];
+                  sb += copy[nIdx + 2];
+                  sc++;
+                }
+              }
+              if (sc > 0) {
+                const tr = (sr / sc) * 0.78;
+                const tg = (sg / sc) * 0.76;
+                const tb = (sb / sc) * 0.76;
+                idata[idx] = Math.round(copy[idx] * 0.22 + tr * 0.78);
+                idata[idx + 1] = Math.round(copy[idx + 1] * 0.22 + tg * 0.78);
+                idata[idx + 2] = Math.round(copy[idx + 2] * 0.22 + tb * 0.78);
+                softened = true;
+              }
+            }
+          }
+          if (softened) ctx.putImageData(imgData, curX, curY);
           if (mx1 >= mx0 && my1 >= my0) {
             cropX0 = mx0;
             cropX1 = mx1 + 1;
@@ -416,21 +643,86 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
         } catch {
           // Fallback to full sprite bounds if image data read is unavailable.
         }
+      } else if (item.slot === "wings") {
+        // Strictly 1px outer-perimeter black outline softening only — leaves 100% of interior feather shading untouched!
+        try {
+          const imgData = ctx.getImageData(curX, curY, w, h);
+          const idata = imgData.data;
+          const copy = new Uint8ClampedArray(idata);
+          let softened = false;
+          for (let py = 0; py < h; py++) {
+            for (let px = 0; px < w; px++) {
+              const idx = (py * w + px) * 4;
+              if (copy[idx + 3] <= 24) continue;
+              const lum = 0.299 * copy[idx] + 0.587 * copy[idx + 1] + 0.114 * copy[idx + 2];
+              if (lum >= 58) continue;
+              // Require direct 4-neighbor adjacency to transparency so interior feather lines stay razor-crisp
+              const upT = py === 0 || copy[((py - 1) * w + px) * 4 + 3] < 24;
+              const dnT = py === h - 1 || copy[((py + 1) * w + px) * 4 + 3] < 24;
+              const ltT = px === 0 || copy[(py * w + px - 1) * 4 + 3] < 24;
+              const rtT = px === w - 1 || copy[(py * w + px + 1) * 4 + 3] < 24;
+              if (!upT && !dnT && !ltT && !rtT) continue;
+              let sr = 0, sg = 0, sb = 0, sc = 0;
+              for (let dy = -2; dy <= 2; dy++) {
+                const ny = py + dy;
+                if (ny < 0 || ny >= h) continue;
+                for (let dx = -2; dx <= 2; dx++) {
+                  const nx = px + dx;
+                  if (nx < 0 || nx >= w) continue;
+                  const nIdx = (ny * w + nx) * 4;
+                  if (copy[nIdx + 3] < 160) continue;
+                  const nl = 0.299 * copy[nIdx] + 0.587 * copy[nIdx + 1] + 0.114 * copy[nIdx + 2];
+                  if (nl < 58) continue;
+                  sr += copy[nIdx];
+                  sg += copy[nIdx + 1];
+                  sb += copy[nIdx + 2];
+                  sc++;
+                }
+              }
+              if (sc > 0) {
+                const tr = (sr / sc) * 0.84;
+                const tg = (sg / sc) * 0.82;
+                const tb = (sb / sc) * 0.82;
+                idata[idx] = Math.round(copy[idx] * 0.35 + tr * 0.65);
+                idata[idx + 1] = Math.round(copy[idx + 1] * 0.35 + tg * 0.65);
+                idata[idx + 2] = Math.round(copy[idx + 2] * 0.35 + tb * 0.65);
+                softened = true;
+              }
+            }
+          }
+          if (softened) ctx.putImageData(imgData, curX, curY);
+        } catch {
+          // Fallback to untouched wing art if image data read is unavailable.
+        }
       }
-      const u0 = (curX + cropX0) / ATLAS_SIZE;
-      const u1 = (curX + cropX1) / ATLAS_SIZE;
-      const vTop = 1 - (curY + cropY0) / ATLAS_SIZE;
-      const vBot = 1 - (curY + cropY1) / ATLAS_SIZE;
-      entries.set(item.id, { id: item.id, u0, u1, vBot, vTop, w: cropX1 - cropX0, h: cropY1 - cropY0 });
-      curX += w + 2;
+      // Pad wing UVs outward by 4 transparent gutter pixels so edge-touching sprites and the 3★ 8-tap outer bloom halo
+      // fade cleanly to alpha=0 inside the quad without clipping or neighbor bleed.
+      const padPx = item.slot === "wings" ? 4 : 0;
+      const u0 = (curX + cropX0 - padPx) / ATLAS_SIZE;
+      const u1 = (curX + cropX1 + padPx) / ATLAS_SIZE;
+      const vTop = 1 - (curY + cropY0 - padPx) / ATLAS_SIZE;
+      const vBot = 1 - (curY + cropY1 + padPx) / ATLAS_SIZE;
+      entries.set(item.id, {
+        id: item.id,
+        u0,
+        u1,
+        vBot,
+        vTop,
+        w: cropX1 - cropX0 + padPx * 2,
+        h: cropY1 - cropY0 + padPx * 2,
+      });
+      curX += w + GUTTER;
       if (h > rowH) rowH = h;
     }
+    dilateAtlasRgbOnly(ctx, ATLAS_SIZE, 3);
     atlasTex.update(true);
     atlasRev++;
   }
 
   let atlasRev = 0;
   let activePreviewSink: HeroQuadSink | null = null;
+  let activePreviewGlowSink: HeroQuadSink | null = null;
+  let activePreviewOnly = false;
 
   function preload(): Promise<void> {
     if (!preloadPromise) preloadPromise = buildAtlas();
@@ -440,16 +732,60 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
   const backMat = new StandardMaterial("BackCardsMat", scene);
   backMat.diffuseTexture = atlasTex;
   backMat.diffuseTexture.hasAlpha = true;
-  backMat.alphaCutOff = 0.45;
+  backMat.alphaCutOff = 0.5;
   backMat.disableLighting = true;
   backMat.emissiveColor = Color3.White();
   backMat.specularColor = Color3.Black();
   backMat.backFaceCulling = false;
   backMat.twoSidedLighting = true;
-  new BackEnchantPlugin(backMat);
+  new BackEnchantPlugin(backMat, false);
   attachWorldFog(backMat);
 
-  const visBatch = createDynamicQuadBatch("BackCardsVisBatch", backMat, false, true, 256, () => activePreviewSink);
+  const backRimMat = new StandardMaterial("BackCardsRimMat", scene);
+  backRimMat.diffuseTexture = atlasTex;
+  backRimMat.useAlphaFromDiffuseTexture = true;
+  backRimMat.transparencyMode = Material.MATERIAL_ALPHABLEND;
+  backRimMat.disableDepthWrite = true;
+  backRimMat.disableLighting = true;
+  backRimMat.emissiveColor = Color3.White();
+  backRimMat.specularColor = Color3.Black();
+  backRimMat.backFaceCulling = false;
+  backRimMat.twoSidedLighting = true;
+  new BackEnchantPlugin(backRimMat, true);
+  attachWorldFog(backRimMat);
+
+  const wingGlowMat = new StandardMaterial("BackWingGlowMat", scene);
+  wingGlowMat.diffuseTexture = atlasTex;
+  wingGlowMat.useAlphaFromDiffuseTexture = true;
+  wingGlowMat.transparencyMode = Material.MATERIAL_ALPHABLEND;
+  wingGlowMat.alphaMode = Engine.ALPHA_ADD;
+  wingGlowMat.disableDepthWrite = true;
+  wingGlowMat.disableLighting = true;
+  wingGlowMat.emissiveColor = Color3.White();
+  wingGlowMat.specularColor = Color3.Black();
+  wingGlowMat.backFaceCulling = false;
+  new BackWingGlowPlugin(wingGlowMat);
+
+  const visBatch = createDynamicQuadBatch(
+    "BackCardsVisBatch",
+    backMat,
+    false,
+    true,
+    256,
+    () => activePreviewSink,
+    () => activePreviewOnly,
+    backRimMat
+  );
+  const wingGlowBatch = createDynamicQuadBatch(
+    "BackWingGlowBatch",
+    wingGlowMat,
+    false,
+    true,
+    64,
+    () => activePreviewGlowSink,
+    () => activePreviewOnly
+  );
+  wingGlowBatch.mesh.alphaIndex = 48;
   const shadBatch = createDynamicQuadBatch("BackCardsShadowBatch", backMat, true, false, 192);
 
   const capeSims = new Map<number, CapeSimState>();
@@ -459,6 +795,7 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
   function begin(_t: number): void {
     frameStamp++;
     visBatch.begin();
+    wingGlowBatch.begin();
     shadBatch.begin();
     if (frameStamp % 120 === 0) {
       for (const [uid, sim] of capeSims) {
@@ -512,7 +849,8 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
     const shoulderHalfW = (star === 0 ? 11.4 : star === 1 ? 12.4 : star === 2 ? 13.4 : 14.4) * vScale;
     const hemHalfW = shoulderHalfW * (star === 0 ? 1.18 : star === 1 ? 1.28 : star === 2 ? 1.38 : 1.52);
 
-    let sim = capeSims.get(actor.uid);
+    const simKey = inp.previewOnly ? actor.uid + 1_000_000 : actor.uid;
+    let sim = capeSims.get(simKey);
     if (!sim || Math.abs(t - sim.lastT) > 0.65 || Math.hypot(collarX - sim.px[0], collarZ - sim.pz[0]) > 140) {
       sim = {
         lastStamp: frameStamp,
@@ -538,7 +876,7 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
         sim.py[i] = Math.max(initFloorY, rawY);
         sim.pz[i] = collarZ + backZ * backDist;
       }
-      capeSims.set(actor.uid, sim);
+      capeSims.set(simKey, sim);
     }
 
     const dt = Math.min(0.05, Math.max(0.001, t - sim.lastT));
@@ -572,12 +910,13 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
 
     for (let i = 1; i <= CAPE_ROWS; i++) {
       const frac = i / CAPE_ROWS;
+      const billow = frac * frac;
       const sway = Math.sin(t * waveFreq - i * 0.72 + actor.uid * 1.37) * waveAmp * frac;
       const turnSwing = Math.max(-28, Math.min(28, -sim.angVel * 14 * frac)) * vScale;
 
-      sim.vx[i] = (sim.vx[i] + (backX * dragPush + rightX * (sway * 14 + turnSwing)) * dt) * damp;
-      sim.vy[i] = (sim.vy[i] + (-gravity + liftPush * frac) * dt) * damp;
-      sim.vz[i] = (sim.vz[i] + (backZ * dragPush + rightZ * (sway * 14 + turnSwing)) * dt) * damp;
+      sim.vx[i] = (sim.vx[i] + (backX * dragPush * (0.28 + 0.72 * billow) + rightX * (sway * 14 + turnSwing)) * dt) * damp;
+      sim.vy[i] = (sim.vy[i] + (-gravity + liftPush * billow) * dt) * damp;
+      sim.vz[i] = (sim.vz[i] + (backZ * dragPush * (0.28 + 0.72 * billow) + rightZ * (sway * 14 + turnSwing)) * dt) * damp;
 
       sim.px[i] += sim.vx[i] * dt;
       sim.py[i] += sim.vy[i] * dt;
@@ -600,12 +939,14 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
         sim.py[i] -= dy * corr;
         sim.pz[i] -= dz * corr;
 
-        // Keep every cape row behind the Bot's torso/legs capsule so sudden stops settle gracefully
+        // Keep upper shoulder rows flush against the spine while lower hem clears the torso/legs cleanly
         const relX = sim.px[i] - collarX;
         const relZ = sim.pz[i] - collarZ;
         const alongBack = relX * backX + relZ * backZ;
         const onFloor = sim.py[i] <= floorY + 0.1;
-        const minBack = ((i / CAPE_ROWS) * 4.2 + (onFloor ? (i / CAPE_ROWS) * 5.2 : 0)) * vScale;
+        const frac = i / CAPE_ROWS;
+        const billow = frac * frac;
+        const minBack = (0.25 + billow * 2.4 + (onFloor ? frac * 4.8 : 0)) * vScale;
         if (alongBack < minBack) {
           const push = minBack - alongBack;
           sim.px[i] += backX * push;
@@ -619,10 +960,27 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
       }
     }
 
+    const isSideView = safeRow === 0 || safeRow === 4;
+    const isDiagView = safeRow === 1 || safeRow === 3 || safeRow === 5 || safeRow === 7;
+    const sideCurveScale = isSideView ? 0.38 : 1.0;
+    const widthScale = isDiagView ? 1.16 : 1.0;
+
+    // Counteract 45° diagonal foreshortening by blending lateral drape axis 30% toward screen-horizontal on diagonal views.
+    let drapeRx = rightX;
+    let drapeRz = rightZ;
+    if (isDiagView) {
+      const horizX = rightX >= 0 ? 1 : -1;
+      drapeRx = rightX * 0.70 + horizX * 0.30;
+      drapeRz = rightZ * 0.70;
+      const dLen = Math.hypot(drapeRx, drapeRz) || 1;
+      drapeRx /= dLen;
+      drapeRz /= dLen;
+    }
+
     // Build 7 x 3 curved U-drape vertex grid into zero-GC module scratch buffers
     for (let r = 0; r <= CAPE_ROWS; r++) {
       const rf = r / CAPE_ROWS;
-      const halfW = shoulderHalfW + (hemHalfW - shoulderHalfW) * rf;
+      const halfW = (shoulderHalfW + (hemHalfW - shoulderHalfW) * rf) * widthScale;
       const cx = sim.px[r];
       const cy = sim.py[r];
       const cz = sim.pz[r];
@@ -632,21 +990,22 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
       for (let c = 0; c <= CAPE_COLS; c++) {
         const cf = c / CAPE_COLS; // 0..1
         const lat = (cf - 0.5) * 2; // -1..+1
-        // Gentle U-drape wrapping forward slightly at left/right edges so diagonals read 3D, not paper-flat
-        const edgeCurve = (1 - lat * lat) * (1.8 * (1 - rf * 0.45)) * vScale;
+        // Zero backward protrusion at r = 0 collar so neck stays flush; gentle U-drape along lower cloak body.
+        const edgeCurve = (1 - lat * lat) * (1.35 + star * 0.22) * Math.sin(rf * Math.PI * 0.85) * sideCurveScale * vScale;
         const edgeSideLift = lat * lat * cornerFlutter * (c === 0 ? 1 : -1);
         const k = r * (CAPE_COLS + 1) + c;
-        capeGx[k] = cx + rightX * (lat * halfW) + backX * (edgeCurve + edgeSideLift);
+        capeGx[k] = cx + drapeRx * (lat * halfW) + backX * (edgeCurve + edgeSideLift);
         capeGy[k] = Math.max(floorY, cy + (onGround ? 0 : Math.abs(lat) * cornerFlutter * 0.35));
-        capeGz[k] = cz + rightZ * (lat * halfW) + backZ * (edgeCurve + edgeSideLift);
+        capeGz[k] = cz + drapeRz * (lat * halfW) + backZ * (edgeCurve + edgeSideLift);
       }
     }
 
-    // Build volumetric inner lining grid offset inward toward torso so capes have real quilted thickness + closed side/bottom hems
-    const capeThick = (star === 0 ? 1.15 : star === 1 ? 1.5 : star === 2 ? 1.9 : 2.35) * vScale;
-    const inOffX = -backX * 0.88 * capeThick;
-    const inOffY = -0.22 * capeThick;
-    const inOffZ = -backZ * 0.88 * capeThick;
+    // Volumetric inner lining: slimmer in East/West side profiles (avoids slab look), fuller in 45° diagonal profiles.
+    const baseThick = (star === 0 ? 1.15 : star === 1 ? 1.5 : star === 2 ? 1.9 : 2.35) * vScale;
+    const capeThick = baseThick * (isSideView ? 0.46 : isDiagView ? 1.32 : 0.92);
+    const inOffX = -backX * (isDiagView ? 0.96 : 0.86) * capeThick;
+    const inOffY = -0.20 * capeThick;
+    const inOffZ = -backZ * (isDiagView ? 0.80 : 0.86) * capeThick;
     for (let k = 0; k < CAPE_VERTS; k++) {
       capeIx[k] = capeGx[k] + inOffX;
       capeIy[k] = Math.max(floorY, capeGy[k] + inOffY);
@@ -660,28 +1019,27 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
         : safeRow === 5 || safeRow === 6 || safeRow === 7
           ? "front"
           : "none";
-    const emitInnerLining = guardSide !== "behind";
+    const emitInnerLining = guardSide !== "behind" || isDiagView;
     const guardMargin = 1.1;
-
-    const uEdgeEps = (entry.u1 - entry.u0) * 0.06;
-    const vEdgeEps = (entry.vBot - entry.vTop) * 0.06;
     const rEncoded = rCol >= 3.0;
 
+    // 3-slice alpha-cutout volumetric stack (outer + mid-bevel + inner) so every layer clips 1:1 to the exact
+    // A-frame / scalloped cloth silhouette without floating rectangular bounding-box side/bottom hem ribbons.
     for (let r = 0; r < CAPE_ROWS; r++) {
       const v0 = entry.vTop + (entry.vBot - entry.vTop) * (r / CAPE_ROWS);
       const v1 = entry.vTop + (entry.vBot - entry.vTop) * ((r + 1) / CAPE_ROWS);
-      const shade = 0.92 + 0.08 * (1 - r / CAPE_ROWS);
+      const shade = 0.94 + 0.06 * (1 - r / CAPE_ROWS);
       const rq = rEncoded ? rCol : rCol * shade;
       const gq = gCol * shade;
       const bq = bCol * shade;
-      const shL = shade * 0.50;
+      const shM = shade * 0.88;
+      const rm = rEncoded ? rCol : rCol * shM;
+      const gm = gCol * shM;
+      const bm = bCol * shM;
+      const shL = shade * 0.78;
       const rl = rEncoded ? rCol : rCol * shL;
       const gl = gCol * shL;
       const blC = bCol * shL;
-      const shS = shade * 0.68;
-      const rs = rEncoded ? rCol : rCol * shS;
-      const gs = gCol * shS;
-      const bs = bCol * shS;
       for (let c = 0; c < CAPE_COLS; c++) {
         const u0 = entry.u0 + (entry.u1 - entry.u0) * (c / CAPE_COLS);
         const u1 = entry.u0 + (entry.u1 - entry.u0) * ((c + 1) / CAPE_COLS);
@@ -709,7 +1067,16 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
           rq, gq, bq,
           castSunShadow
         );
-        // 2) Dark quilted inner lining shell (emitted only when camera can see underside: front/side views)
+        // 2) Mid-thickness bevel slice (seamless alpha-true cloth edge volume)
+        visBatch.pushQuad(
+          (capeGx[bl] + capeIx[bl]) * 0.5, Math.max(floorY, (capeGy[bl] + capeIy[bl]) * 0.5 + dyVis), (capeGz[bl] + capeIz[bl]) * 0.5 + dzVis,
+          (capeGx[br] + capeIx[br]) * 0.5, Math.max(floorY, (capeGy[br] + capeIy[br]) * 0.5 + dyVis), (capeGz[br] + capeIz[br]) * 0.5 + dzVis,
+          (capeGx[tr] + capeIx[tr]) * 0.5, Math.max(floorY, (capeGy[tr] + capeIy[tr]) * 0.5 + dyVis), (capeGz[tr] + capeIz[tr]) * 0.5 + dzVis,
+          (capeGx[tl] + capeIx[tl]) * 0.5, Math.max(floorY, (capeGy[tl] + capeIy[tl]) * 0.5 + dyVis), (capeGz[tl] + capeIz[tl]) * 0.5 + dzVis,
+          u0, u1, v1, v0,
+          rm, gm, bm, 1
+        );
+        // 3) Soft quilted inner lining shell
         if (emitInnerLining) {
           visBatch.pushQuad(
             capeIx[bl], Math.max(floorY, capeIy[bl] + dyVis), capeIz[bl] + dzVis,
@@ -720,59 +1087,30 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
             rl, gl, blC, 1
           );
         }
-        // 3) Left & Right stitched side-hem sidewalls
-        if (c === 0) {
-          visBatch.pushQuad(
-            capeIx[bl], Math.max(floorY, capeIy[bl] + dyVis), capeIz[bl] + dzVis,
-            capeGx[bl], Math.max(floorY, capeGy[bl] + dyVis), capeGz[bl] + dzVis,
-            capeGx[tl], Math.max(floorY, capeGy[tl] + dyVis), capeGz[tl] + dzVis,
-            capeIx[tl], Math.max(floorY, capeIy[tl] + dyVis), capeIz[tl] + dzVis,
-            entry.u0, entry.u0 + uEdgeEps, v1, v0,
-            rs, gs, bs, 1
-          );
-        }
-        if (c === CAPE_COLS - 1) {
-          visBatch.pushQuad(
-            capeGx[br], Math.max(floorY, capeGy[br] + dyVis), capeGz[br] + dzVis,
-            capeIx[br], Math.max(floorY, capeIy[br] + dyVis), capeIz[br] + dzVis,
-            capeIx[tr], Math.max(floorY, capeIy[tr] + dyVis), capeIz[tr] + dzVis,
-            capeGx[tr], Math.max(floorY, capeGy[tr] + dyVis), capeGz[tr] + dzVis,
-            entry.u1 - uEdgeEps, entry.u1, v1, v0,
-            rs, gs, bs, 1
-          );
-        }
-        // 4) Bottom hem lip thickness
-        if (r === CAPE_ROWS - 1) {
-          const shH = shade * 0.62;
-          const rh = rEncoded ? rCol : rCol * shH;
-          visBatch.pushQuad(
-            capeIx[bl], Math.max(floorY, capeIy[bl] + dyVis), capeIz[bl] + dzVis,
-            capeIx[br], Math.max(floorY, capeIy[br] + dyVis), capeIz[br] + dzVis,
-            capeGx[br], Math.max(floorY, capeGy[br] + dyVis), capeGz[br] + dzVis,
-            capeGx[bl], Math.max(floorY, capeGy[bl] + dyVis), capeGz[bl] + dzVis,
-            u0, u1, entry.vBot, entry.vBot - vEdgeEps,
-            rh, gCol * shH, bCol * shH, 1
-          );
-          if (enchantTrails && bEnch >= 1 && (inp.isHero || Boolean(actor.isBoss) || Boolean(actor.isLeader))) {
-            const wakeMult = inp.isHero ? 0.95 : 0.5;
-            if (c === 0) {
-              enchantTrails.emitSource(
-                actor.uid * 16 + 5,
-                capeGx[bl], Math.max(floorY, capeGy[bl] + dyVis) + 1.5 * vScale, capeGz[bl] + dzVis,
-                bEnch,
-                2.8 * vScale,
-                wakeMult
-              );
-            }
-            if (c === CAPE_COLS - 1) {
-              enchantTrails.emitSource(
-                actor.uid * 16 + 6,
-                capeGx[br], Math.max(floorY, capeGy[br] + dyVis) + 1.5 * vScale, capeGz[br] + dzVis,
-                bEnch,
-                2.8 * vScale,
-                wakeMult
-              );
-            }
+        // Bottom hem enchant trail emitters (inset slightly onto visible scalloped cloak corners)
+        if (!inp.previewOnly && r === CAPE_ROWS - 1 && enchantTrails && bEnch >= 1 && (inp.isHero || Boolean(actor.isBoss) || Boolean(actor.isLeader))) {
+          const wakeMult = inp.isHero ? 0.95 : 0.5;
+          if (c === 0) {
+            enchantTrails.emitSource(
+              actor.uid * 16 + 5,
+              capeGx[bl] * 0.75 + capeGx[br] * 0.25,
+              Math.max(floorY, capeGy[bl] * 0.75 + capeGy[br] * 0.25 + dyVis) + 1.5 * vScale,
+              capeGz[bl] * 0.75 + capeGz[br] * 0.25 + dzVis,
+              bEnch,
+              2.8 * vScale,
+              wakeMult
+            );
+          }
+          if (c === CAPE_COLS - 1) {
+            enchantTrails.emitSource(
+              actor.uid * 16 + 6,
+              capeGx[br] * 0.75 + capeGx[bl] * 0.25,
+              Math.max(floorY, capeGy[br] * 0.75 + capeGy[bl] * 0.25 + dyVis) + 1.5 * vScale,
+              capeGz[br] * 0.75 + capeGz[bl] * 0.25 + dzVis,
+              bEnch,
+              2.8 * vScale,
+              wakeMult
+            );
           }
         }
       }
@@ -789,6 +1127,7 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
     inp: BackRenderInput,
     entry: BackAtlasEntry,
     star: 0 | 1 | 2 | 3,
+    wingStyle: "seraph" | "abyss" | "astral",
     wEnch: EnchantLevel,
     anchorX: number,
     anchorY: number,
@@ -810,7 +1149,8 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
     const backZ = -fwdZ;
 
     // Velocity-scaled continuous wing flap phase accumulator (zero phase jumps + 1:1 synced downstroke flap SFX)
-    let wSim = wingSims.get(actor.uid);
+    const simKey = inp.previewOnly ? actor.uid + 1_000_000 : actor.uid;
+    let wSim = wingSims.get(simKey);
     if (!wSim || Math.abs(t - wSim.lastT) > 0.65) {
       const initPhase = actor.uid;
       wSim = {
@@ -822,7 +1162,7 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
         phase: initPhase,
         prevFlapCycle: Math.floor((initPhase + 1.1) / (Math.PI * 2)),
       };
-      wingSims.set(actor.uid, wSim);
+      wingSims.set(simKey, wSim);
     }
     const rawDt = t - wSim.lastT;
     const dt = rawDt > 0 ? Math.min(0.05, rawDt) : 0;
@@ -861,7 +1201,7 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
     wSim.phase += dt * omega;
     const phase = wSim.phase;
     const flapCycle = Math.floor((phase + 1.1) / (Math.PI * 2));
-    if (inp.isHero && (isMoving || isActive) && !inp.state.paused && dt > 0 && flapCycle > wSim.prevFlapCycle) {
+    if (!inp.previewOnly && inp.isHero && (isMoving || isActive) && !inp.state.paused && dt > 0 && flapCycle > wSim.prevFlapCycle) {
       sfx.playWingFlap(Math.min(1, wSim.smoothSpeed / 165), star);
     }
     wSim.prevFlapCycle = flapCycle;
@@ -870,75 +1210,24 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
     const spanScale = (star === 0 ? 0.82 : star === 1 ? 0.94 : star === 2 ? 1.04 : 1.16) * vScale;
     const wingW = entry.w * spanScale;
     const wingH = entry.h * spanScale;
-    const shoulderGap = (6.6 + star * 0.45) * vScale;
-    const uSplit = 0.46;
-    const innerW = wingW * uSplit;
-    const outerW = wingW * (1 - uSplit);
-    const vSplit = 0.56; // Top 56% = main structural arch/pinion; lower 44% = 3 independent secondary feather-row strips
-    const wingHalfT = (0.78 + star * 0.24) * vScale;
+    // Compensate for 4px transparent halo padding inside wing atlas entry so root feathers stay pinned to shoulder blades
+    const shoulderGap = (6.6 + star * 0.45) * vScale - 4 * spanScale;
+    const vSplit = 0.56;
+    const topH = wingH * vSplit;
+    const botH = wingH * (1 - vSplit);
+    const wingHalfT = (0.42 + star * 0.11) * vScale;
+    const segW = wingW / WING_SPAN_SEGS;
+    const uSpan = entry.u1 - entry.u0;
+    const vMid = entry.vTop + (entry.vBot - entry.vTop) * vSplit;
+    const rEncW = rCol >= 3.0;
+    const wOff = wingHalfT * 0.82;
 
-    const emitWingPlane = (
-      ox: number, oy: number, oz: number,
-      dirX: number, dirY: number, dirZ: number,
-      upX: number, upY: number, upZ: number,
-      len: number, topH: number, botH: number,
-      uA: number, uB: number, vBottom: number, vTop: number,
-      shade: number,
-      addTopRidge = false
-    ) => {
-      const x0 = ox - upX * botH;
-      const y0 = oy - upY * botH;
-      const z0 = oz - upZ * botH;
-      const x1 = ox + dirX * len - upX * botH;
-      const y1 = oy + dirY * len - upY * botH;
-      const z1 = oz + dirZ * len - upZ * botH;
-      const x2 = ox + dirX * len + upX * topH;
-      const y2 = oy + dirY * len + upY * topH;
-      const z2 = oz + dirZ * len + upZ * topH;
-      const x3 = ox + upX * topH;
-      const y3 = oy + upY * topH;
-      const z3 = oz + upZ * topH;
+    // Slight camera-friendly upward tilt so wings never go paper-thin in 45° ortho view
+    const upX = backX * 0.16;
+    const upY = 0.96 * SQRT2;
+    const upZ = backZ * 0.16;
 
-      // Unit wing-surface normal for 3-slice volumetric plumage thickness + top leading-edge ridge
-      let nx = dirY * upZ - dirZ * upY;
-      let ny = dirZ * upX - dirX * upZ;
-      let nz = dirX * upY - dirY * upX;
-      const nLen = Math.hypot(nx, ny, nz) || 1;
-      nx /= nLen;
-      ny /= nLen;
-      nz /= nLen;
-
-      // Zero-GC 2-slice volumetric plumage (shaded underside + lit upper plumage) + optional top leading-edge ridge
-      const rEncW = rCol >= 3.0;
-      const wOff = wingHalfT * 0.85;
-      for (let s = 0; s < 2; s++) {
-        const off = s === 0 ? -wOff : wOff;
-        const sh = s === 0 ? shade * 0.72 : shade;
-        const rq = rEncW ? rCol : rCol * sh;
-        visBatch.pushQuad(
-          x0 + nx * off, y0 + ny * off, z0 + nz * off,
-          x1 + nx * off, y1 + ny * off, z1 + nz * off,
-          x2 + nx * off, y2 + ny * off, z2 + nz * off,
-          x3 + nx * off, y3 + ny * off, z3 + nz * off,
-          uA, uB, vBottom, vTop, rq, gCol * sh, bCol * sh, 1
-        );
-      }
-      if (addTopRidge) {
-        const rSh = shade * 0.72;
-        const rr = rCol >= 3.0 ? rCol : rCol * rSh;
-        const vRidge = vTop + (vBottom - vTop) * 0.08;
-        visBatch.pushQuad(
-          x3 - nx * wingHalfT, y3 - ny * wingHalfT, z3 - nz * wingHalfT,
-          x2 - nx * wingHalfT, y2 - ny * wingHalfT, z2 - nz * wingHalfT,
-          x2 + nx * wingHalfT, y2 + ny * wingHalfT, z2 + nz * wingHalfT,
-          x3 + nx * wingHalfT, y3 + ny * wingHalfT, z3 + nz * wingHalfT,
-          uA, uB, vRidge, vTop, rr, gCol * rSh, bCol * rSh, 1
-        );
-      }
-      if (castSunShadow) {
-        shadBatch.pushQuad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, uA, uB, vBottom, vTop, 1, 1, 1, 1);
-      }
-    };
+    const spanT: readonly number[] = [0.0, 0.34, 0.72, 1.0];
 
     for (const side of [-1, 1] as const) {
       // Side profile depth separation so near-side wing renders over far-side wing cleanly
@@ -947,102 +1236,136 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
       const ry = anchorY + Math.sin(phase) * liftAmp * vScale - sideDepth * SQRT1_2;
       const rz = anchorZ + rightZ * (side * shoulderGap) + backZ * (1.2 * vScale) + sideDepth * SQRT1_2;
 
-      const baseSweep = 0.42 + Math.sin(phase) * flapAmp; // sweeps backward from lateral axis
-      const cosA = Math.cos(baseSweep);
-      const sinA = Math.sin(baseSweep);
-      const inDirX = rightX * (side * cosA) + backX * sinA;
-      const inDirZ = rightZ * (side * cosA) + backZ * sinA;
-      const inDirY = (0.14 + Math.sin(phase - 0.25) * 0.16);
-
-      // Slight camera-friendly upward tilt so wings never go paper-thin in 45° ortho view
-      const upX = backX * 0.16;
-      const upY = 0.96 * SQRT2;
-      const upZ = backZ * 0.16;
-
-      const topH = wingH * 0.56;
-      const midBotH = wingH * (vSplit - 0.56); // ~0
-      const uMid = entry.u0 + (entry.u1 - entry.u0) * uSplit;
-      const vMid = entry.vTop + (entry.vBot - entry.vTop) * vSplit;
-
-      // Plane 1: Inner Covert Arch (+ top leading-edge ridge)
-      emitWingPlane(
-        rx, ry, rz,
-        inDirX, inDirY, inDirZ,
-        upX, upY, upZ,
-        innerW, topH, -midBotH,
-        entry.u0, uMid, vMid, entry.vTop,
-        1.0,
-        true
-      );
-
-      // Joint at outer edge of Inner Covert Arch
-      const jx = rx + inDirX * innerW;
-      const jy = ry + inDirY * innerW;
-      const jz = rz + inDirZ * innerW;
-
-      // Plane 2: Phase-lagged Outer Primary Pinion (+ top leading-edge ridge)
+      const baseSweep = 0.42 + Math.sin(phase) * flapAmp;
       const outerSweep = baseSweep + Math.sin(phase - 0.58) * (flapAmp * 0.72);
-      const cosO = Math.cos(outerSweep);
-      const sinO = Math.sin(outerSweep);
-      const outDirX = rightX * (side * cosO) + backX * sinO;
-      const outDirZ = rightZ * (side * cosO) + backZ * sinO;
-      const outDirY = (0.06 + Math.sin(phase - 0.72) * 0.22);
+      const inDirY = 0.14 + Math.sin(phase - 0.25) * 0.16;
+      const outDirY = 0.06 + Math.sin(phase - 0.72) * 0.22;
 
-      emitWingPlane(
-        jx, jy, jz,
-        outDirX, outDirY, outDirZ,
-        upX, upY, upZ,
-        outerW, topH, -midBotH,
-        uMid, entry.u1, vMid, entry.vTop,
-        0.98,
-        true
-      );
+      // Chain 5 watertight shared-vertex spanwise stations from shoulder root to primary wingtip
+      let px = rx;
+      let py = ry;
+      let pz = rz;
+      for (let c = 0; c < WING_SPAN_VERTS; c++) {
+        const segIdx = c < WING_SPAN_SEGS ? c : WING_SPAN_SEGS - 1;
+        const tSeg = spanT[segIdx];
+        const sw = baseSweep + (outerSweep - baseSweep) * tSeg;
+        const cs = Math.cos(sw);
+        const sn = Math.sin(sw);
+        const dX = rightX * (side * cs) + backX * sn;
+        const dZ = rightZ * (side * cs) + backZ * sn;
+        const dY = inDirY + (outDirY - inDirY) * tSeg;
 
-      if (enchantTrails && wEnch >= 1 && (inp.isHero || Boolean(actor.isBoss) || Boolean(actor.isLeader))) {
-        const tipX = jx + outDirX * outerW + upX * topH * 0.35;
-        const tipY = jy + outDirY * outerW + upY * topH * 0.35;
-        const tipZ = jz + outDirZ * outerW + upZ * topH * 0.35;
-        const wingWakeMult = (inp.isHero ? 1.05 : 0.55) * (isMoving ? 1.2 : 0.85);
-        enchantTrails.emitSource(
-          actor.uid * 16 + (side < 0 ? 3 : 4),
-          tipX, tipY, tipZ,
-          wEnch,
-          3.2 * vScale,
-          wingWakeMult
-        );
+        // Station unit normal (cross product of local span tangent & wing up vector)
+        let nx = dY * upZ - dZ * upY;
+        let ny = dZ * upX - dX * upZ;
+        let nz = dX * upY - dY * upX;
+        const nLen = Math.hypot(nx, ny, nz) || 1;
+        wingNx[c] = nx / nLen;
+        wingNy[c] = ny / nLen;
+        wingNz[c] = nz / nLen;
+
+        // Row 0: Top arch, Row 1: Mid rib, Row 2: Traveling trailing-feather wave
+        const rowWave = Math.sin(phase - 0.45 - c * 0.28);
+        const flexMag = (0.10 + c * 0.045) * botH * rowWave;
+
+        const i0 = c;
+        wingGx[i0] = px + upX * topH;
+        wingGy[i0] = py + upY * topH;
+        wingGz[i0] = pz + upZ * topH;
+
+        const i1 = WING_SPAN_VERTS + c;
+        wingGx[i1] = px;
+        wingGy[i1] = py;
+        wingGz[i1] = pz;
+
+        const i2 = 2 * WING_SPAN_VERTS + c;
+        wingGx[i2] = px - upX * botH + backX * flexMag;
+        wingGy[i2] = py - upY * botH + Math.abs(flexMag) * 0.22;
+        wingGz[i2] = pz - upZ * botH + backZ * flexMag;
+
+        if (c < WING_SPAN_SEGS) {
+          px += dX * segW;
+          py += dY * segW;
+          pz += dZ * segW;
+        }
       }
 
-      // Planes 3, 4, 5: 3 Independently Animated Secondary Feather-Row Strips cascading below main wing arch
-      const stripBotH = wingH * (1 - vSplit);
-      for (let f = 0; f < 3; f++) {
-        const f0 = f / 3;
-        const f1 = (f + 1) / 3;
-        const uF0 = entry.u0 + (entry.u1 - entry.u0) * f0;
-        const uF1 = entry.u0 + (entry.u1 - entry.u0) * f1;
-        const rowWave = Math.sin(phase - 0.45 - f * 0.34);
-        const fSweep = (f === 0 ? baseSweep : outerSweep) + rowWave * (0.14 + flapAmp * 0.32);
-        const cf = Math.cos(fSweep);
-        const sf = Math.sin(fSweep);
-        const fdX = rightX * (side * cf) + backX * sf;
-        const fdZ = rightZ * (side * cf) + backZ * sf;
-        const fdY = (f === 0 ? inDirY : outDirY) - 0.08 + rowWave * 0.14;
+      if (!inp.previewOnly && enchantTrails && (inp.isHero || Boolean(actor.isBoss) || Boolean(actor.isLeader))) {
+        const tipMid = WING_SPAN_VERTS + WING_SPAN_SEGS;
+        const tipX = wingGx[tipMid] + upX * topH * 0.35;
+        const tipY = wingGy[tipMid] + upY * topH * 0.35;
+        const tipZ = wingGz[tipMid] + upZ * topH * 0.35;
+        if (wEnch >= 1) {
+          const wingWakeMult = (inp.isHero ? 1.05 : 0.55) * (isMoving ? 1.2 : 0.85);
+          enchantTrails.emitSource(
+            actor.uid * 16 + (side < 0 ? 3 : 4),
+            tipX, tipY, tipZ,
+            wEnch,
+            3.2 * vScale,
+            wingWakeMult
+          );
+        }
+        if (star >= 3) {
+          const themeMult = (inp.isHero ? 0.95 : 0.45) * (isMoving ? 1.15 : 0.78);
+          enchantTrails.emitWingThemeMotes(
+            actor.uid * 16 + (side < 0 ? 11 : 12),
+            tipX, tipY, tipZ,
+            wingStyle,
+            3.6 * vScale,
+            themeMult
+          );
+        }
+      }
 
-        // Anchor each feather row cleanly along the underside of the wing arch with slight depth parallax
-        const along = f0 * wingW;
-        const sx = along <= innerW
-          ? rx + inDirX * along
-          : jx + outDirX * (along - innerW);
-        const sy = (along <= innerW ? ry + inDirY * along : jy + outDirY * (along - innerW)) - 0.4 * vScale;
-        const sz = (along <= innerW ? rz + inDirZ * along : jz + outDirZ * (along - innerW)) + (0.35 + f * 0.2) * backZ * vScale;
+      const glowRgb = star >= 3 ? WING_GLOW_RGB[wingStyle] : null;
 
-        emitWingPlane(
-          sx, sy, sz,
-          fdX, fdY, fdZ,
-          upX + backX * (0.12 * rowWave), upY, upZ + backZ * (0.12 * rowWave),
-          wingW / 3 + 0.6 * vScale, 0.5 * vScale, stripBotH,
-          uF0, uF1, entry.vBot, vMid,
-          0.93 - f * 0.03
-        );
+      // Emit watertight 4x2 connected wing cells across 2 slim depth slices (zero holes, zero floating cut-lines!)
+      for (let r = 0; r < WING_CHORD_ROWS; r++) {
+        const vT = r === 0 ? entry.vTop : vMid;
+        const vB = r === 0 ? vMid : entry.vBot;
+        const rowShade = r === 0 ? 1.0 : 0.97;
+        for (let c = 0; c < WING_SPAN_SEGS; c++) {
+          const uA = entry.u0 + uSpan * (c / WING_SPAN_SEGS);
+          const uB = entry.u0 + uSpan * ((c + 1) / WING_SPAN_SEGS);
+          const idxTL = r * WING_SPAN_VERTS + c;
+          const idxTR = idxTL + 1;
+          const idxBL = (r + 1) * WING_SPAN_VERTS + c;
+          const idxBR = idxBL + 1;
+
+          const x0 = wingGx[idxBL], y0 = wingGy[idxBL], z0 = wingGz[idxBL];
+          const x1 = wingGx[idxBR], y1 = wingGy[idxBR], z1 = wingGz[idxBR];
+          const x2 = wingGx[idxTR], y2 = wingGy[idxTR], z2 = wingGz[idxTR];
+          const x3 = wingGx[idxTL], y3 = wingGy[idxTL], z3 = wingGz[idxTL];
+
+          const n0x = wingNx[c], n0y = wingNy[c], n0z = wingNz[c];
+          const n1x = wingNx[c + 1], n1y = wingNy[c + 1], n1z = wingNz[c + 1];
+
+          for (let s = 0; s < 2; s++) {
+            const off = s === 0 ? -wOff : wOff;
+            const sh = s === 0 ? rowShade * 0.93 : rowShade;
+            const rq = rEncW ? rCol : rCol * sh;
+            visBatch.pushQuad(
+              x0 + n0x * off, y0 + n0y * off, z0 + n0z * off,
+              x1 + n1x * off, y1 + n1y * off, z1 + n1z * off,
+              x2 + n1x * off, y2 + n1y * off, z2 + n1z * off,
+              x3 + n0x * off, y3 + n0y * off, z3 + n0z * off,
+              uA, uB, vB, vT, rq, gCol * sh, bCol * sh, 1
+            );
+          }
+          if (glowRgb) {
+            wingGlowBatch.pushQuad(
+              x0, y0, z0,
+              x1, y1, z1,
+              x2, y2, z2,
+              x3, y3, z3,
+              uA, uB, vB, vT,
+              glowRgb[0], glowRgb[1], glowRgb[2], 1
+            );
+          }
+          if (castSunShadow) {
+            shadBatch.pushQuad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, uA, uB, vB, vT, 1, 1, 1, 1);
+          }
+        }
       }
     }
   }
@@ -1136,7 +1459,7 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
     if (castSunShadow) {
       shadBatch.pushQuad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, entry.u0, entry.u1, entry.vBot, entry.vTop, 1, 1, 1, 1);
     }
-    if (enchantTrails && bEnch >= 1 && (inp.isHero || Boolean(actor.isBoss) || Boolean(actor.isLeader))) {
+    if (!inp.previewOnly && enchantTrails && bEnch >= 1 && (inp.isHero || Boolean(actor.isBoss) || Boolean(actor.isLeader))) {
       enchantTrails.emitSource(
         actor.uid * 16 + 5,
         cx, cy, cz,
@@ -1154,6 +1477,8 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
     if (!backId && !wingsId) return;
 
     activePreviewSink = inp.previewSink ?? null;
+    activePreviewGlowSink = inp.previewGlowSink ?? null;
+    activePreviewOnly = Boolean(inp.previewOnly && inp.previewSink);
     try {
       const sockCol = col >= 0 && col <= 6 ? col : 0;
       const sock = BACK_3D_SOCKET[safeRow]?.[sockCol] ?? BACK_3D_SOCKET[2][0];
@@ -1173,6 +1498,7 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
         const wEntry = entries.get(wingsId);
         if (wDef && wEntry) {
           const wEnch: EnchantLevel = ench?.wings ?? 0;
+          const wStyle: "seraph" | "abyss" | "astral" = wDef.wingStyle ?? "seraph";
           const wDepth = sock[2] * (sock[2] > 0 ? 0.92 : 0.85);
           const wingPy = sock[1] - 2.5;
           const ax = x + (sock[0] - 48) * vScale;
@@ -1182,29 +1508,38 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
             inp,
             wEntry,
             wDef.star,
+            wStyle,
             wEnch,
             ax, ay, az,
             fwdX, fwdZ, rightX, rightZ,
-            encodeTintR(r, wEnch, isGolden), g, b
+            encodeTintR(r, wEnch, isGolden, wDef.star >= 3 ? wStyle : undefined), g, b
           );
         }
       }
 
-      // 2) Back slot (Neck/Collar-Pinned Flowy 8x3 3D Cape OR Tilted 3D Quiver / Traveler Pack)
+      // 2) Back slot (Neck/Collar-Pinned Flowy 6x3 3D Cape OR Tilted 3D Quiver / Traveler Pack)
       if (backId) {
         const bDef = ITEMS[backId];
         const bEntry = entries.get(backId);
         if (bDef && bEntry) {
           const bEnch: EnchantLevel = ench?.back ?? 0;
-          // Offset further along camera-depth back side than Wings so Back gear cleanly overlaps inner wing roots
-          const bDepth = sock[2] + (sock[2] >= 0 ? 1.15 : -1.15);
-          const ax = x + (sock[0] - 48) * vScale;
-          const anchorPy = bDef.backKind === "cape" ? sock[1] - 8.8 : sock[1] - 2.0;
-          const ay = y + (79 - anchorPy) * SQRT2 * vScale + extraLift - bDepth * SQRT1_2;
-          const az = zTie + bDepth * SQRT1_2;
           const rEnc = encodeTintR(r, bEnch, isGolden);
 
           if (bDef.backKind === "cape") {
+            const collar = CAPE_COLLAR_SOCKET[safeRow]?.[sockCol] ?? CAPE_COLLAR_SOCKET[2][0];
+            // Flush depth when wearing cape alone; clear inner wing roots only when Wings are also equipped.
+            const bDepth = wingsId
+              ? sock[2] + (sock[2] >= 0 ? 1.05 : -1.05)
+              : safeRow === 6
+                ? -1.25
+                : safeRow === 5 || safeRow === 7
+                  ? -0.95
+                  : safeRow === 0 || safeRow === 4
+                    ? 0.25
+                    : 1.15;
+            const ax = x + (collar[0] - 48) * vScale;
+            const ay = y + (79 - collar[1]) * SQRT2 * vScale + extraLift - bDepth * SQRT1_2;
+            const az = zTie + bDepth * SQRT1_2;
             pushCape(
               inp,
               bEntry,
@@ -1216,6 +1551,11 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
               theta, rEnc, g, b
             );
           } else {
+            const bDepth = sock[2] + (sock[2] >= 0 ? 1.15 : -1.15);
+            const ax = x + (sock[0] - 48) * vScale;
+            const anchorPy = sock[1] - 2.0;
+            const ay = y + (79 - anchorPy) * SQRT2 * vScale + extraLift - bDepth * SQRT1_2;
+            const az = zTie + bDepth * SQRT1_2;
             pushRigidBackProp(
               inp,
               bEntry,
@@ -1230,11 +1570,14 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
       }
     } finally {
       activePreviewSink = null;
+      activePreviewGlowSink = null;
+      activePreviewOnly = false;
     }
   }
 
   function commit(): void {
     visBatch.commit();
+    wingGlowBatch.commit();
     shadBatch.commit();
   }
 

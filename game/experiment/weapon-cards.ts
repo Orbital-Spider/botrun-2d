@@ -1,5 +1,6 @@
 import { Engine } from "@babylonjs/core/Engines/engine";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
+import { Material } from "@babylonjs/core/Materials/material";
 import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
@@ -22,11 +23,12 @@ import {
 } from "./data/items";
 import type { EnchantTrailSystem } from "./enchant-trails";
 import type { AtlasCanvasSource, HeroQuadSink } from "./hero-preview";
+import { dilateAtlasRgbOnly } from "./smooth-atlas";
 import { type Actor, type RunState, getBestAvailableArrowId, goldShotCount } from "./state";
 import { attachWorldFog, worldFogState } from "./weather";
 import { SHADOW_ONLY, cast, scene } from "./world";
 
-const ATLAS_SIZE = 512;
+const ATLAS_SIZE = 1024;
 const SQRT2 = Math.SQRT2;
 const SQRT1_2 = Math.SQRT1_2;
 
@@ -148,9 +150,18 @@ function loadRawImage(url: string): Promise<HTMLImageElement | null> {
  */
 class WeaponEnchantPlugin extends MaterialPluginBase {
   static readonly Name = "WeaponEnchantTier";
+  private readonly isRimPass: boolean;
 
-  constructor(material: StandardMaterial) {
-    super(material, WeaponEnchantPlugin.Name, 171, undefined, true, false);
+  constructor(material: StandardMaterial, isRimPass = false) {
+    super(
+      material,
+      isRimPass ? "WeaponEnchantTierRim" : WeaponEnchantPlugin.Name,
+      171,
+      undefined,
+      true,
+      false
+    );
+    this.isRimPass = isRimPass;
     this.registerForExtraEvents = true;
     this.doNotSerialize = true;
     this._enable(true);
@@ -161,7 +172,7 @@ class WeaponEnchantPlugin extends MaterialPluginBase {
   }
 
   override getClassName(): string {
-    return "WeaponEnchantPlugin";
+    return this.isRimPass ? "WeaponEnchantRimPlugin" : "WeaponEnchantPlugin";
   }
 
   override getUniforms() {
@@ -194,7 +205,24 @@ class WeaponEnchantPlugin extends MaterialPluginBase {
 
   override getCustomCode(shaderType: string, shaderLanguage = ShaderLanguage.GLSL) {
     if (shaderType !== "fragment" || shaderLanguage !== ShaderLanguage.GLSL) return null;
+    const rimAlphaCode = this.isRimPass
+      ? `
+wcRawRgb = baseColor.rgb;
+wcRawAlpha = baseColor.a;
+alpha = smoothstep(0.06, 0.50, wcRawAlpha) * (1.0 - step(0.50, wcRawAlpha));
+`
+      : `
+wcRawRgb = baseColor.rgb;
+wcRawAlpha = baseColor.a;
+`;
+    const coreDiscard = this.isRimPass ? "" : "if (wcRawAlpha < 0.50) discard;";
     return {
+      "!baseColor=TEXRD\\(diffuseSampler,vDiffuseUV\\+uvOffset\\);": `
+vec2 wcTexel = (vDiffuseUV + uvOffset) * ${ATLAS_SIZE}.0;
+vec2 wcSeam = floor(wcTexel + 0.5);
+vec2 wcDenom = clamp(fwidth(wcTexel) * 1.15, vec2(1e-4), vec2(1.0));
+vec2 wcAaUv = (wcSeam + clamp((wcTexel - wcSeam) / wcDenom, -0.5, 0.5)) / ${ATLAS_SIZE}.0;
+baseColor = TEXRD(diffuseSampler, wcAaUv);`,
       CUSTOM_FRAGMENT_DEFINITIONS: `
 uniform float uWepTime;
 `,
@@ -202,14 +230,11 @@ uniform float uWepTime;
 vec3 wcRawRgb = vec3(0.0);
 float wcRawAlpha = 0.0;
 `,
-      CUSTOM_FRAGMENT_UPDATE_ALPHA: `
-wcRawRgb = baseColor.rgb;
-wcRawAlpha = baseColor.a;
-`,
+      CUSTOM_FRAGMENT_UPDATE_ALPHA: rimAlphaCode,
       CUSTOM_FRAGMENT_UPDATE_DIFFUSE: `
 #if defined(DIFFUSE) && defined(VERTEXCOLOR)
 if (vColor.r >= 3.0) {
-  if (wcRawAlpha < 0.45) discard;
+  ${coreDiscard}
   float wcLum = clamp(dot(wcRawRgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
   if (vColor.r < 7.0) {
     // Golden Treasure Mob weapon
@@ -285,7 +310,8 @@ function createDynamicQuadBatch(
   shadowOnly: boolean,
   withColors: boolean,
   withAlpha: boolean,
-  initialCap: number
+  initialCap: number,
+  rimMat?: StandardMaterial
 ): DynamicQuadBatch {
   let cap = Math.max(8, initialCap);
   let positions = new Float32Array(cap * 12);
@@ -322,6 +348,7 @@ function createDynamicQuadBatch(
   fillStatic(0, cap);
 
   const mesh = new Mesh(name, scene);
+  const rimMesh: Mesh | null = rimMat && !shadowOnly ? new Mesh(`${name}AARim`, scene) : null;
   const bounds = new BoundingInfo(new V(0, 0, 0), new V(1, 1, 1));
   const applyBuffer = () => {
     const vd = new VertexData();
@@ -333,6 +360,11 @@ function createDynamicQuadBatch(
     vd.applyToMesh(mesh, true);
     mesh.setBoundingInfo(bounds);
     if (mesh.subMeshes[0]) mesh.subMeshes[0].setBoundingInfo(bounds);
+    if (rimMesh) {
+      vd.applyToMesh(rimMesh, true);
+      rimMesh.setBoundingInfo(bounds);
+      if (rimMesh.subMeshes[0]) rimMesh.subMeshes[0].setBoundingInfo(bounds);
+    }
   };
   applyBuffer();
   mesh.material = mat;
@@ -349,6 +381,20 @@ function createDynamicQuadBatch(
   mesh.subMeshes[0].indexCount = 0;
   mesh.subMeshes[0].verticesCount = 0;
   mesh.setEnabled(false);
+
+  if (rimMesh && rimMat) {
+    rimMesh.material = rimMat;
+    rimMesh.isPickable = false;
+    rimMesh.receiveShadows = false;
+    rimMesh.alphaIndex = 50;
+    if (withColors) {
+      rimMesh.useVertexColors = true;
+      rimMesh.hasVertexAlpha = false;
+    }
+    rimMesh.subMeshes[0].indexCount = 0;
+    rimMesh.subMeshes[0].verticesCount = 0;
+    rimMesh.setEnabled(false);
+  }
 
   let count = 0;
   let lastCount = 0;
@@ -376,6 +422,11 @@ function createDynamicQuadBatch(
     const vb = mesh.getVertexBuffer(kind);
     if (vb) vb.updateDirectly(sub, 0, false);
     else mesh.updateVerticesData(kind, sub, false, false);
+    if (rimMesh) {
+      const rvb = rimMesh.getVertexBuffer(kind);
+      if (rvb) rvb.updateDirectly(sub, 0, false);
+      else rimMesh.updateVerticesData(kind, sub, false, false);
+    }
   };
 
   return {
@@ -433,12 +484,18 @@ function createDynamicQuadBatch(
           mesh.subMeshes[0].indexCount = 0;
           mesh.subMeshes[0].verticesCount = 0;
           mesh.setEnabled(false);
+          if (rimMesh) {
+            rimMesh.subMeshes[0].indexCount = 0;
+            rimMesh.subMeshes[0].verticesCount = 0;
+            rimMesh.setEnabled(false);
+          }
           lastCount = 0;
         }
         return;
       }
       lastCount = count;
       if (!mesh.isEnabled()) mesh.setEnabled(true);
+      if (rimMesh && !rimMesh.isEnabled()) rimMesh.setEnabled(true);
       if (grew) {
         applyBuffer();
       } else {
@@ -448,6 +505,10 @@ function createDynamicQuadBatch(
       }
       mesh.subMeshes[0].verticesCount = count * 4;
       mesh.subMeshes[0].indexCount = count * 6;
+      if (rimMesh) {
+        rimMesh.subMeshes[0].verticesCount = count * 4;
+        rimMesh.subMeshes[0].indexCount = count * 6;
+      }
       bounds.reConstruct(
         boundMinTmp.set(minX - 2, minY - 2, minZ - 2),
         boundMaxTmp.set(maxX + 2, maxY + 2, maxZ + 2),
@@ -498,6 +559,7 @@ export interface PushActorWeaponsInput {
   castSunShadow: boolean;
   state: RunState;
   previewSink?: HeroQuadSink;
+  previewOnly?: boolean;
 }
 
 export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
@@ -506,7 +568,7 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
     { width: ATLAS_SIZE, height: ATLAS_SIZE },
     scene,
     false,
-    Texture.NEAREST_SAMPLINGMODE
+    Texture.BILINEAR_SAMPLINGMODE
   );
   atlasTex.hasAlpha = true;
   atlasTex.anisotropicFilteringLevel = 1;
@@ -517,6 +579,7 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
   let preloadPromise: Promise<void> | null = null;
   let atlasRev = 0;
   let activePreviewSink: HeroQuadSink | null = null;
+  let activePreviewOnly = false;
 
   async function buildAtlas(): Promise<void> {
     const ctx = atlasTex.getContext() as unknown as CanvasRenderingContext2D;
@@ -550,18 +613,18 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
       Promise.all(arrowIds.map(async id => ({ id, img: await loadRawImage(`./equipment/icons/${id}.png`) }))),
     ]);
 
-    // 1) Pack 0★–2★ Bow 9-frame sheets (48×48, 3 rows: y = 1, 51, 101) and 3★ Bow (64×64, split across y = 153 & 219).
+    // 1) Pack 0★–2★ Bow 9-frame sheets (48×48, 8px gutters: y = 8, 64, 120) and 3★ Bow (64×64, y = 176 & 248).
     let bow48Row = 0;
     for (const { item, img, isSheet } of bowImgs) {
       if (!img) continue;
       const bm = BOW_METRICS[Math.min(BOW_METRICS.length - 1, item.star)] ?? BOW_METRICS[0];
       if (isSheet && item.star < 3) {
         const framePx = 48;
-        const py = 1 + bow48Row * 50;
+        const py = 8 + bow48Row * 56;
         bow48Row++;
         const frames: UvRect[] = [];
         for (let f = 0; f < 9; f++) {
-          const px = 1 + f * 50;
+          const px = 8 + f * 56;
           ctx.drawImage(img, f * framePx, 0, framePx, framePx, px, py, framePx, framePx);
           frames.push(makeUvRect(px, py, framePx, framePx));
         }
@@ -580,10 +643,8 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
         const framePx = 64;
         const frames: UvRect[] = [];
         for (let f = 0; f < 9; f++) {
-          const rowOff = f < 7 ? 0 : 1;
-          const colOff = f < 7 ? f : f - 7;
-          const px = 1 + colOff * 66;
-          const py = 153 + rowOff * 66;
+          const px = 8 + f * 72;
+          const py = 176;
           ctx.drawImage(img, f * framePx, 0, framePx, framePx, px, py, framePx, framePx);
           frames.push(makeUvRect(px, py, framePx, framePx));
         }
@@ -600,8 +661,8 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
         });
       } else {
         // Fallback single 32×32 icon if bow sheet ever failed to load
-        const px = 1 + bow48Row * 50;
-        const py = 1 + bow48Row * 50;
+        const px = 8 + bow48Row * 56;
+        const py = 8 + bow48Row * 56;
         ctx.drawImage(img, 0, 0, img.naturalWidth || 32, img.naturalHeight || 32, px, py, 32, 32);
         const uv = makeUvRect(px, py, 32, 32);
         entries.set(item.id, {
@@ -616,12 +677,12 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
       }
     }
 
-    // 2) Pack 4× 2H Tridents (64×64) at y = 219, x = 133 + idx * 66.
+    // 2) Pack 4× 2H Tridents (64×64, 8px gutters) at y = 256, x = 8 + idx * 72.
     let triIdx = 0;
     for (const { item, img, isWorld } of tridentImgs) {
       if (!img) continue;
-      const px = 133 + triIdx * 66;
-      const py = 219;
+      const px = 8 + triIdx * 72;
+      const py = 256;
       triIdx++;
       if (isWorld) {
         ctx.drawImage(img, 0, 0, 64, 64, px, py, 64, 64);
@@ -648,14 +709,14 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
       }
     }
 
-    // 3) Pack all 1H melee weapons (32×32) and 4 arrows (32×32) into the 15-col grid starting at y = 287.
+    // 3) Pack all 1H melee weapons (32×32) and 4 arrows (32×32) with 8px gutters starting at y = 336.
     let smallIdx = 0;
     const placeSmall = (img: HTMLImageElement): UvRect => {
-      const col = smallIdx % 15;
-      const row = Math.floor(smallIdx / 15);
+      const col = smallIdx % 24;
+      const row = Math.floor(smallIdx / 24);
       smallIdx++;
-      const px = 1 + col * 34;
-      const py = 287 + row * 34;
+      const px = 8 + col * 40;
+      const py = 336 + row * 40;
       ctx.drawImage(img, 0, 0, img.naturalWidth || 32, img.naturalHeight || 32, px, py, 32, 32);
       return makeUvRect(px, py, 32, 32);
     };
@@ -664,14 +725,16 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
       if (!img) continue;
       const uv = placeSmall(img);
       const isDagger = item.id.startsWith("weapon-shank");
+      const isRod = item.id.startsWith("weapon-rod-");
+      const isCharmFish = Boolean(item.isLuckyCharmFish);
       const isUtilityTool = item.id === "weapon-hatchet" || item.id === "weapon-pickaxe";
       entries.set(item.id, {
         kind: "melee1h",
-        worldSize: isDagger ? 23 : isUtilityTool ? 25 : 27.5,
+        worldSize: isRod ? 33 : isCharmFish ? 22 : isDagger ? 23 : isUtilityTool ? 25 : 27.5,
         framePx: 32,
-        gx: 6.8 / 32,
-        gy: 25.2 / 32,
-        tipLen: isDagger ? 19 : 23,
+        gx: isRod ? 5.5 / 32 : isCharmFish ? 14 / 32 : 6.8 / 32,
+        gy: isRod ? 26.5 / 32 : isCharmFish ? 18 / 32 : 25.2 / 32,
+        tipLen: isRod ? 28 : isCharmFish ? 16 : isDagger ? 19 : 23,
         frames: [uv],
       });
     }
@@ -690,6 +753,7 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
       });
     }
 
+    dilateAtlasRgbOnly(ctx, ATLAS_SIZE, 3);
     atlasTex.update(true);
     atlasRev++;
   }
@@ -699,20 +763,33 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
     return preloadPromise;
   }
 
-  // Weapon card material + Enchant/Golden plugin + WorldFog
+  // Weapon card material + Enchant/Golden plugin + WorldFog + depth-safe soft AA silhouette rim pass
   const wepMat = new StandardMaterial("WeaponCardsMat", scene);
   wepMat.diffuseTexture = atlasTex;
   wepMat.diffuseTexture.hasAlpha = true;
-  wepMat.alphaCutOff = 0.45;
+  wepMat.alphaCutOff = 0.5;
   wepMat.disableLighting = true;
   wepMat.emissiveColor = Color3.White();
   wepMat.specularColor = Color3.Black();
   wepMat.backFaceCulling = false;
   wepMat.twoSidedLighting = true;
-  new WeaponEnchantPlugin(wepMat);
+  new WeaponEnchantPlugin(wepMat, false);
   attachWorldFog(wepMat);
 
-  const visBatch = createDynamicQuadBatch("WeaponCardsVisBatch", wepMat, false, true, false, 64);
+  const wepRimMat = new StandardMaterial("WeaponCardsRimMat", scene);
+  wepRimMat.diffuseTexture = atlasTex;
+  wepRimMat.useAlphaFromDiffuseTexture = true;
+  wepRimMat.transparencyMode = Material.MATERIAL_ALPHABLEND;
+  wepRimMat.disableDepthWrite = true;
+  wepRimMat.disableLighting = true;
+  wepRimMat.emissiveColor = Color3.White();
+  wepRimMat.specularColor = Color3.Black();
+  wepRimMat.backFaceCulling = false;
+  wepRimMat.twoSidedLighting = true;
+  new WeaponEnchantPlugin(wepRimMat, true);
+  attachWorldFog(wepRimMat);
+
+  const visBatch = createDynamicQuadBatch("WeaponCardsVisBatch", wepMat, false, true, false, 64, wepRimMat);
   const shadBatch = createDynamicQuadBatch("WeaponCardsShadowBatch", wepMat, true, false, false, 48);
 
   // Additive 1-draw-call classic white crescent blade-tip swoosh ribbon batch
@@ -811,6 +888,7 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
     enchant: EnchantLevel,
     isGolden: boolean
   ) {
+    if (activePreviewOnly) return;
     let slot: WeaponTrailSlot | null = null;
     for (let i = 0; i < MAX_TRAILS; i++) {
       if (trailPool[i].active && trailPool[i].ownerKey === ownerKey) {
@@ -1052,14 +1130,16 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
         const oy = ny * off + dyVis;
         const oz = nz * off + dzVis;
         const encSliceR = encodeVertexColorR(r * sh, enchant, isGolden);
-        visBatch.pushQuad(
-          x0 + ox, y0 + oy, z0 + oz,
-          x1 + ox, y1 + oy, z1 + oz,
-          x2 + ox, y2 + oy, z2 + oz,
-          x3 + ox, y3 + oy, z3 + oz,
-          uv.u0, uv.u1, uv.vBot, uv.vTop,
-          encSliceR, g * sh, b * sh
-        );
+        if (!activePreviewOnly) {
+          visBatch.pushQuad(
+            x0 + ox, y0 + oy, z0 + oz,
+            x1 + ox, y1 + oy, z1 + oz,
+            x2 + ox, y2 + oy, z2 + oz,
+            x3 + ox, y3 + oy, z3 + oz,
+            uv.u0, uv.u1, uv.vBot, uv.vTop,
+            encSliceR, g * sh, b * sh
+          );
+        }
         if (activePreviewSink) {
           activePreviewSink.pushQuad(
             x0 + ox, y0 + oy, z0 + oz,
@@ -1073,14 +1153,16 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
       }
     } else {
       const encR = encodeVertexColorR(r, enchant, isGolden);
-      visBatch.pushQuad(
-        x0, y0 + dyVis, z0 + dzVis,
-        x1, y1 + dyVis, z1 + dzVis,
-        x2, y2 + dyVis, z2 + dzVis,
-        x3, y3 + dyVis, z3 + dzVis,
-        uv.u0, uv.u1, uv.vBot, uv.vTop,
-        encR, g, b
-      );
+      if (!activePreviewOnly) {
+        visBatch.pushQuad(
+          x0, y0 + dyVis, z0 + dzVis,
+          x1, y1 + dyVis, z1 + dzVis,
+          x2, y2 + dyVis, z2 + dzVis,
+          x3, y3 + dyVis, z3 + dzVis,
+          uv.u0, uv.u1, uv.vBot, uv.vTop,
+          encR, g, b
+        );
+      }
       if (activePreviewSink) {
         activePreviewSink.pushQuad(
           x0, y0 + dyVis, z0 + dzVis,
@@ -1092,7 +1174,7 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
         );
       }
     }
-    if (castSunShadow) {
+    if (!activePreviewOnly && castSunShadow) {
       shadBatch.pushQuad(
         x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3,
         uv.u0, uv.u1, uv.vBot, uv.vTop,
@@ -1141,27 +1223,94 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
 
   function pushActorWeapons(inp: PushActorWeaponsInput): void {
     activePreviewSink = inp.previewSink ?? null;
+    activePreviewOnly = Boolean(inp.previewOnly && inp.previewSink);
     try {
       pushActorWeaponsInner(inp);
     } finally {
       activePreviewSink = null;
+      activePreviewOnly = false;
     }
   }
 
   function pushActorWeaponsInner(inp: PushActorWeaponsInput): void {
     const { actor: a, isHero, safeRow, col, t, x, y, zTie, vScale, extraLift, r, g, b, castSunShadow, state } = inp;
-    const w1Id = a.equipped.weapon1;
+
+    // 0) SLICE 11 LIVE 3D FISHING ROD POSE (renders best owned 0★–3★ Rod even when fishing directly from Bag!)
+    if (isHero && state.fishingCast && !activePreviewSink) {
+      const fc = state.fishingCast;
+      const entry = entries.get(fc.rodId);
+      if (entry) {
+        const rowSockets = HAND_3D_W1[safeRow] ?? HAND_3D_W1[2];
+        const [sockPx, sockPy, sockD] = rowSockets[0];
+        const gripX = x + (sockPx - 48) * vScale;
+        const gripY = y + extraLift + (80 - sockPy) * vScale * SQRT2 - sockD * vScale;
+        const gripZ = a.z + sockD * vScale;
+        const aimDx = fc.targetX - gripX;
+        const aimDz = fc.targetZ - gripZ;
+        const yaw = Math.hypot(aimDx, aimDz) > 1 ? Math.atan2(aimDz, aimDx) : (ROW_THETA[safeRow] ?? -Math.PI * 0.5);
+        const dtPhase = Math.max(0, t - fc.phaseAt);
+        let pitch = 0.28;
+        if (fc.phase === "cast") {
+          const p = Math.min(1, dtPhase / 0.3);
+          pitch = p < 0.35 ? 1.05 - (p / 0.35) * 0.15 : 0.90 - ((p - 0.35) / 0.65) * 0.72;
+        } else if (fc.phase === "wait") {
+          pitch = 0.26 + Math.sin(t * 2.1) * 0.04;
+        } else if (fc.phase === "bite") {
+          pitch = 0.14 + Math.sin(t * 28) * 0.14;
+        } else if (fc.phase === "reel") {
+          pitch = 0.48 - fc.tension * 0.26 + Math.sin(t * 18) * (0.04 + fc.tension * 0.07);
+        } else {
+          // "land" haul lift
+          pitch = 0.92;
+        }
+        const tip = pushTrue3DWeaponQuad(
+          entry,
+          entry.frames[0],
+          gripX,
+          gripY,
+          gripZ,
+          yaw,
+          pitch,
+          vScale * 1.06,
+          r,
+          g,
+          b,
+          fc.rodEnchant,
+          false,
+          castSunShadow,
+          Math.PI * 0.22,
+          undefined,
+          zTie,
+          sockD < 0 ? "front" : "behind",
+          0.9
+        );
+        fc.rodTipX = tip.tipX;
+        fc.rodTipY = tip.tipY;
+        fc.rodTipZ = tip.tipZ;
+        return;
+      }
+    }
+
+    const gatherSwing =
+      isHero && !activePreviewSink && state.gatherToolSwing && t < state.gatherToolSwing.startedAt + state.gatherToolSwing.duration
+        ? state.gatherToolSwing
+        : null;
+    const w1Id = gatherSwing ? gatherSwing.itemId : a.equipped.weapon1;
     const w1Is2H = Boolean(w1Id && ITEMS[w1Id]?.twoHanded);
-    const w2Id = w1Is2H ? undefined : a.equipped.weapon2;
+    const w2Id = gatherSwing || w1Is2H ? undefined : a.equipped.weapon2;
     if (!w1Id && !w2Id) return;
 
     const isGolden = Boolean(a.isTreasureMob);
-    const ench1: EnchantLevel = a.equippedEnchants?.weapon1 ?? 0;
+    const ench1: EnchantLevel = gatherSwing ? 0 : (a.equippedEnchants?.weapon1 ?? 0);
     const ench2: EnchantLevel = a.equippedEnchants?.weapon2 ?? 0;
     const isMoving = a.action === "move";
     const isAttacking = a.action === "attack1" || a.action === "attack2";
-    const activeSwing = a.lastSwing && t - a.lastSwing.startedAt <= a.lastSwing.duration ? a.lastSwing : null;
-    const allowEnchantWake = isHero || Boolean(a.isBoss) || Boolean(a.isLeader);
+    const activeSwing = gatherSwing
+      ? { hand: "w1" as const, kind: gatherSwing.kind, startedAt: gatherSwing.startedAt, duration: gatherSwing.duration }
+      : a.lastSwing && t - a.lastSwing.startedAt <= a.lastSwing.duration
+        ? a.lastSwing
+        : null;
+    const allowEnchantWake = !activePreviewOnly && (isHero || Boolean(a.isBoss) || Boolean(a.isLeader));
     const wakeActorMult = isHero ? 1.0 : 0.55;
 
     // 1) TRUE-3D 2H BOW PATH (Right-hand 45° cant carry + raised ~40° canted 3D draw + coplanar nocked arrow + 0-arrow bash)

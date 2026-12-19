@@ -106,13 +106,18 @@ main.inv-open #buff-info-pop,main.inv-open #hud-info-pop{display:none}
 }
 /* Bag open: #top-left (z-index: 6) stays behind #inv-overlay (z-index: 20) */
 main.inv-open #top-left *{pointer-events:none}
-#mute-top,#pause-btn,#menu-btn{
+#mute-top,#pause-btn,#menu-btn,#autorun-btn{
   width:46px;height:42px;padding:3px 5px;
   background:transparent;border:2px solid #d4b66a;border-radius:4px;
   display:flex;flex-direction:column;align-items:center;justify-content:space-between;
   box-shadow:none;opacity:.5;
 }
-#mute-top span,#pause-btn span,#menu-btn span{font:800 8.5px/1 system-ui;letter-spacing:.5px;color:#f6e2a7;text-shadow:1px 1px 0 #000}
+#mute-top span,#pause-btn span,#menu-btn span,#autorun-btn span{font:800 8.5px/1 system-ui;letter-spacing:.5px;color:#f6e2a7;text-shadow:1px 1px 0 #000}
+#autorun-btn .ar-glyph{display:flex;align-items:center;justify-content:center;height:21px;width:100%}
+#autorun-btn .ar-glyph svg{width:18px;height:18px;fill:#d4b66a;filter:drop-shadow(0 1px 0 #000)}
+#autorun-btn.chill{background:rgba(16,32,24,0.68);border-color:#7ad9a8;opacity:.9}
+#autorun-btn.chill span{color:#d8ffe9}
+#autorun-btn.chill .ar-glyph svg{fill:#8bf0b8}
 #mute-top .m-glyph{display:flex;align-items:center;justify-content:center;height:21px;width:100%}
 #mute-top .m-glyph svg{width:19px;height:19px;fill:#d4b66a;filter:drop-shadow(0 1px 0 #000)}
 #mute-top.muted{background:transparent;border-color:#e87066}
@@ -1448,6 +1453,7 @@ main.in-main-menu.inv-open #mm-play-btn,main.in-main-menu.inv-open .mm-sub-row{o
   <button id="menu-btn" type="button" aria-label="Menu"><span>MENU</span><i></i><i></i><i></i></button>
   <button id="mute-top" type="button" aria-label="Toggle Sound" title="Mute / Unmute Sound"><span data-mute-lbl>SOUND</span><span class="m-glyph"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg></span></button>
   <button id="pause-btn" type="button" aria-label="Pause" title="Pause / Resume"><span data-pause-lbl>PAUSE</span><span class="p-glyph"><b></b><b></b></span></button>
+  <button id="autorun-btn" type="button" aria-label="Toggle Auto-Run" title="Pause / Resume Auto-Run (Chill in the wilds)"><span data-autorun-lbl>AUTO</span><span class="ar-glyph"><svg viewBox="0 0 24 24"><path d="M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7"/></svg></span></button>
 </div>
 <button id="pause-banner" type="button" hidden>PAUSED · TAP TO RESUME</button>
 <div id="dev-view-hud" hidden>

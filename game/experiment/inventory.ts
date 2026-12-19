@@ -41,6 +41,7 @@ import {
   isArrow,
   isCampKindling,
   isChest,
+  isFishingCrate,
   isLoot,
   isMaterialPack,
   isProtectedFromAutoSell,
@@ -105,7 +106,7 @@ const STYLES = `
 }
 .inv-preview{
   position:absolute;left:50%;top:calc(50% - 20px);transform:translate(-50%,-50%);
-  width:368px;height:296px;image-rendering:pixelated;pointer-events:none;
+  width:448px;height:352px;pointer-events:none;
   background:transparent;border:none;border-radius:0;box-shadow:none;
 }
 .inv-side-col{
@@ -182,6 +183,35 @@ const STYLES = `
 .inv-cons-tag.relic{color:#ffe678;border:1px solid #f7c948aa;background:rgba(42,28,4,0.85)}
 .inv-cons-tag.grace{color:#ff9b8f;border:1px solid #e64d45aa;background:rgba(44,10,10,0.85)}
 .inv-cons-tag.mw{color:#ffe478;border:1px solid #f7c94899;background:rgba(44,30,6,0.88)}
+.inv-cons-tag.prize{color:#ffe990;border:1px solid #f0be4caa;background:rgba(20,44,40,0.9)}
+.inv-cons-tag.charm{color:#9ff8c8;border:1px solid #52c88baa;background:rgba(12,42,28,0.9)}
+.inv-cons-tag.refine{color:#b6e4ff;border:1px solid #6faad4aa;background:rgba(14,32,46,0.9)}
+.inv-val-tag{
+  position:absolute;top:1px;left:1px;padding:1px 3px;border-radius:3px;
+  font:800 7.2px/1 system-ui;letter-spacing:.15px;color:#ffd970;
+  background:rgba(0,0,0,0.74);text-shadow:1px 1px 0 #000;pointer-events:none;z-index:2;
+}
+.inv-slot.marked-sell .inv-val-tag{display:none}
+.inv-slot.prize-slot{
+  background:radial-gradient(circle at 50% 44%,rgba(34,114,96,0.82) 0%,rgba(22,64,54,0.78) 68%,rgba(14,30,26,0.82) 100%);
+  border-color:#e8be52;box-shadow:inset 0 0 11px rgba(248,208,88,0.34);
+}
+.inv-slot.charm-slot{
+  background:radial-gradient(circle at 50% 44%,rgba(26,112,72,0.80) 0%,rgba(14,52,36,0.78) 70%,rgba(8,24,18,0.82) 100%);
+  border-color:#62d49a;box-shadow:inset 0 0 10px rgba(98,224,154,0.28);
+}
+.inv-slot.mat-fish-slot{
+  background:radial-gradient(circle at 50% 44%,rgba(44,86,118,0.80) 0%,rgba(20,42,60,0.78) 70%,rgba(10,20,30,0.82) 100%);
+  border-color:#74a8cc;box-shadow:inset 0 0 10px rgba(126,192,238,0.24);
+}
+.inv-slot.val-t0{border-color:#666055}
+.inv-slot.val-t1{border-color:#7ea6a0;box-shadow:inset 0 0 7px rgba(138,196,184,0.16)}
+.inv-slot.val-t2{border-color:#68b4e8;box-shadow:inset 0 0 9px rgba(102,188,245,0.24)}
+.inv-slot.val-t3{border-color:#f0c44e;box-shadow:inset 0 0 11px rgba(248,202,78,0.32),0 0 5px rgba(240,196,78,0.22)}
+.inv-slot.val-t0 .inv-val-tag{color:#c4baa6}
+.inv-slot.val-t1 .inv-val-tag{color:#cde8e0}
+.inv-slot.val-t2 .inv-val-tag{color:#9ce0ff}
+.inv-slot.val-t3 .inv-val-tag{color:#ffe178}
 .inv-card-name.mw-name{color:#ffd95e;text-shadow:0 0 8px rgba(255,210,72,0.42)}
 .inv-slot.relic-slot{
   border-color:#ffd44d;border-radius:8px;
@@ -277,7 +307,13 @@ const STYLES = `
   background:radial-gradient(circle at 50% 48%,rgba(255,216,104,0.48) 0%,rgba(208,142,36,0.24) 52%,rgba(26,18,6,0.82) 100%);
   box-shadow:inset 0 0 11px rgba(255,204,88,0.36),0 0 6px rgba(242,184,68,0.22);
 }
+.inv-slot.lantern-off{
+  border-color:#786c58;
+  background:radial-gradient(circle at 50% 48%,rgba(86,78,64,0.34) 0%,rgba(34,30,24,0.62) 60%,rgba(14,12,10,0.86) 100%);
+  box-shadow:inset 0 0 6px rgba(140,126,104,0.16);
+}
 .inv-cons-tag.lantern{color:#ffe89c;border:1px solid #e2b24b99;background:rgba(44,30,8,0.86)}
+.inv-cons-tag.lantern-off{color:#b8b09c;border:1px solid #6b615099;background:rgba(24,22,18,0.88)}
 .inv-cons-tag.gshot{color:#ffe57a;border:1px solid #e0b342aa;background:rgba(46,32,6,0.88)}
 .inv-slot.chaos-slot,.shop-card-art.chaos-slot,.inv-card-icon.chaos-slot{
   border-color:#d84b7a;
@@ -1021,7 +1057,6 @@ export function createInventoryUI(options: {
   let note = "Tap: equip/use · Hold: info · Drag out: drop";
   let shopNote = "Tap an item to buy it.";
   let gold = 0;
-  let spinFrame = 0;
   let coinTick = 0;
   let activeTab: ShopViewTab = "weapon";
   let activeBagTab: BagTab = "all";
@@ -1050,31 +1085,16 @@ export function createInventoryUI(options: {
     }
   }
 
-  function advanceChestSpins() {
-    if (root.hidden) return;
-    spinFrame = (spinFrame + 1) % 8;
-    for (let i = 0; i < slotPool.length; i++) {
-      const cell = slotPool[i];
-      if (cell.hidden || !cell.chestId) continue;
-      const chest = CHESTS[cell.chestId];
-      if (chest && chest.frames.length > 1) {
-        const nextSrc = chest.frames[spinFrame % chest.frames.length];
-        if (cell.curSrc !== nextSrc) {
-          cell.curSrc = nextSrc;
-          cell.icoImg.src = nextSrc;
-        }
-      }
-    }
-    if (shopOpen) {
-      coinTick = (coinTick + 1) % 24;
-      const coinSrc = COIN_FRAMES[Math.min(8, coinTick)];
-      const coins = shopDrawer.querySelectorAll<HTMLImageElement>("img[data-coin]");
-      for (const img of coins) {
-        if (img.src !== coinSrc) img.src = coinSrc;
-      }
+  function advanceShopCoinGlint() {
+    if (root.hidden || !shopOpen) return;
+    coinTick = (coinTick + 1) % 24;
+    const coinSrc = COIN_FRAMES[Math.min(8, coinTick)];
+    const coins = shopDrawer.querySelectorAll<HTMLImageElement>("img[data-coin]");
+    for (const img of coins) {
+      if (img.src !== coinSrc) img.src = coinSrc;
     }
   }
-  window.setInterval(advanceChestSpins, 160);
+  window.setInterval(advanceShopCoinGlint, 160);
 
   function applyGoldDelta(delta: number) {
     gold = Math.max(0, gold + delta);
@@ -1086,10 +1106,9 @@ export function createInventoryUI(options: {
     if (isChest(itemId)) {
       const chest = CHESTS[itemId];
       const img = document.createElement("img");
-      img.src = chest.frames[spinFrame % chest.frames.length];
+      img.src = chest.frames[0];
       img.alt = chest.name;
       img.draggable = false;
-      if (chest.frames.length > 1) img.dataset.chest = itemId;
       return img;
     }
     if (isLoot(itemId)) {
@@ -1180,7 +1199,7 @@ export function createInventoryUI(options: {
   function isSlotEnchantable(slot: EquipSlot): boolean {
     if (slot === "weapon2" && equipped.weapon1 && ITEMS[equipped.weapon1]?.twoHanded) return false;
     const id = equipped[slot];
-    return Boolean(id && ITEMS[id] && !ITEMS[id].noStar);
+    return Boolean(id && ITEMS[id] && !ITEMS[id].noStar && !ITEMS[id].isLuckyCharmFish);
   }
 
   function renderEnchantModal() {
@@ -1460,14 +1479,26 @@ export function createInventoryUI(options: {
     const subParts: string[] = [];
     if (starNum !== undefined) subParts.push(`${starNum}★`);
     if (item) {
-      if (item.isWoodcuttingTool) {
-        subParts.push("Woodcutting Tool", "1H Weapon");
+      if (item.isFishingRod) {
+        subParts.push("Fishing Rod", "Works from Bag");
+      } else if (item.isLuckyCharmFish) {
+        subParts.push("Lucky Charm Fish", "Hold in W1/W2");
+      } else if (item.isWoodcuttingTool) {
+        subParts.push("Woodcutting Tool", "Works from Bag");
+      } else if (item.isMiningTool) {
+        subParts.push("Mining Tool", "Works from Bag");
       } else {
         subParts.push(item.grade);
         subParts.push(item.category === "weapon" ? (item.twoHanded ? "2H Weapon" : "1H Weapon") : item.slot);
       }
     } else if (chest) {
-      subParts.push(chest.kind === "pack" ? "Loot Bag" : "Corpse / Loot Chest");
+      subParts.push(
+        chest.kind === "pack"
+          ? "Loot Bag"
+          : chest.kind === "crate"
+            ? "Sunken Treasure Crate"
+            : "Corpse / Loot Chest"
+      );
     } else if (loot) {
       subParts.push(
         loot.unlockAbility
@@ -1476,15 +1507,25 @@ export function createInventoryUI(options: {
             ? "Combat Consumable"
             : loot.grantGrace
               ? "Sacred Grace · Stackable"
-            : loot.isFuel
-              ? "Campfire Fuel"
-              : loot.isKindling
-                ? "Kindling"
-                : loot.isFood
-                  ? loot.cookable
-                    ? "Raw Food"
-                    : "Cooked Food"
-                  : "Loot"
+              : loot.isBait
+                ? "Fishing Bait"
+                : loot.isFish
+                  ? loot.isPrizeFish
+                    ? "Prize Trophy Fish · Sell Only"
+                    : loot.instantFishBuffSec
+                      ? "Consumable Buff Fish"
+                      : loot.isCraftMat
+                        ? "Refine-Only Material Fish"
+                        : "Cookable Food Fish"
+                  : loot.isFuel
+                    ? "Campfire Fuel"
+                    : loot.isKindling
+                      ? "Kindling"
+                      : loot.isFood
+                        ? loot.cookable
+                          ? "Raw Food"
+                          : "Cooked Food"
+                        : "Loot"
       );
     }
 
@@ -1535,7 +1576,12 @@ export function createInventoryUI(options: {
       } else if (item.slot === "wings") {
         if (item.moveSpeedBonus) chips.push({ text: `+${item.moveSpeedBonus} Move SPD`, cls: "spd" });
         if (item.star >= 2) {
-          const glowCol = item.wingStyle === "seraph" ? "Gold" : "Arcane";
+          const glowCol =
+            item.wingStyle === "seraph"
+              ? (item.star >= 3 ? "Celestial Gold" : "Bronze-Gold")
+              : item.wingStyle === "abyss"
+                ? (item.star >= 3 ? "Abyssal Crimson" : "Shadow-Violet")
+                : (item.star >= 3 ? "Astral Starlight" : "Phoenix Ember");
           chips.push({ text: `Hover Flight · ${glowCol} Glow`, cls: "lck" });
         } else {
           chips.push({ text: "3D Wings · Wearable w/ Back", cls: "lck" });
@@ -1579,6 +1625,34 @@ export function createInventoryUI(options: {
         chips.push({ text: "2× Attack DMG", cls: "lck" });
         chips.push({ text: "1 Shot / Hit", cls: "pwr" });
       }
+      if (loot.isBait) {
+        if (loot.baitPower) chips.push({ text: `${loot.baitPower}% Bait Power`, cls: "lck" });
+        if (loot.baitConsumeChance !== undefined) {
+          chips.push({ text: `${Math.round(loot.baitConsumeChance * 100)}% Use/Catch`, cls: "enr" });
+        }
+        if (loot.baitBiteSpeedMult && loot.baitBiteSpeedMult < 1) {
+          chips.push({ text: `+${Math.round((1 - loot.baitBiteSpeedMult) * 100)}% Bite Speed`, cls: "spd" });
+        }
+        if (loot.baitPrimeBonus) {
+          chips.push({ text: `+${Math.round(loot.baitPrimeBonus * 100)}% Trophy Fish`, cls: "lck" });
+        }
+        if (loot.baitCrateBonus) {
+          chips.push({ text: `+${Math.round(loot.baitCrateBonus * 100)}% Crate Odds`, cls: "pwr" });
+        }
+      }
+      if (loot.isFish) {
+        const st = loot.star ?? 0;
+        if (loot.isPrizeFish) {
+          chips.push({ text: "Sell-Only Prize Trophy", cls: "lck" });
+        } else if (loot.instantFishBuffSec && loot.fishBuffId) {
+          const mins = Math.round(loot.instantFishBuffSec / 60);
+          chips.push({ text: `Tap in Bag · ${mins}m Buff`, cls: "lck" });
+        } else if (loot.isCraftMat) {
+          chips.push({ text: `Refine Only (${st + 1}× Yield)`, cls: "ep" });
+        } else {
+          chips.push({ text: st >= 3 ? "Cookable (2× Yield)" : st === 2 ? "Cookable (+1 on 3★)" : "Cookable at Camp", cls: "ep" });
+        }
+      }
       if (loot.arrowBonusDmg !== undefined) {
         chips.push({ text: `+${loot.arrowBonusDmg} Bow DMG`, cls: loot.isMasterwork ? "lck" : "pwr" });
       }
@@ -1608,17 +1682,25 @@ export function createInventoryUI(options: {
 
     const ab = item?.category === "weapon" ? getWeaponAbility(itemId) : null;
     const descText = item
-      ? item.isWoodcuttingTool
-        ? "Stump-found woodcutting tool. Enables chopping trees for Firewood & Scraps. Can be wielded as a light backup weapon."
-        : item.noStar
-          ? "Unstarred utility gear."
-          : item.nextId
-            ? `Combine 3 matching ${item.star}★ copies to forge a stronger ${item.star + 1}★ piece.`
-            : "Max star tier (3★) for this grade."
+      ? item.isFishingRod
+        ? `Works directly from Bag — no need to equip. Grants +Luck only; flimsy pole in combat (no weapon skill).${item.nextId ? ` Combine 3 matching ${item.star}★ rods to forge a ${item.star + 1}★ rod.` : ""}`
+        : item.isLuckyCharmFish
+          ? `Hand-held Lucky Charm fish: equip in W1 or W2 for its single-stat boost (flimsy slap in combat, no weapon skill).${item.nextId ? ` Combine 3 matching ${item.star}★ charms into a stronger ${item.star + 1}★ charm.` : " Max 3★ charm."}`
+          : item.isWoodcuttingTool
+          ? "Works directly from Bag to chop trees for Firewood & Scraps. Flimsy in combat with no weapon skill or stat bonuses."
+          : item.isMiningTool
+            ? "Works directly from Bag to mine Ore Veins. Flimsy in combat with no weapon skill or stat bonuses."
+            : item.noStar
+              ? "Unstarred utility gear."
+              : item.nextId
+                ? `Combine 3 matching ${item.star}★ copies to forge a stronger ${item.star + 1}★ piece.`
+                : "Max star tier (3★) for this grade."
       : chest
         ? chest.kind === "pack"
           ? `Tap in Bag to unpack this creature's loot. Protected from Auto-Sell.`
-          : `Tap in Bag to open for rolled gear, material scraps, and gold. Protected from Auto-Sell.`
+          : chest.kind === "crate"
+            ? `Tap in Bag to crack open this sunken crate for rods, ores, gold, and rare loot. Protected from Auto-Sell.`
+            : `Tap in Bag to open for rolled gear, material scraps, and gold. Protected from Auto-Sell.`
         : loot.description;
 
     const sellVal = getSellPrice(itemId, enchant);
@@ -2429,7 +2511,7 @@ export function createInventoryUI(options: {
     const item = ITEMS[id];
     if (tab === "armor") return item?.category === "armor";
     if (tab === "weapons") return item?.category === "weapon" || isArrow(id);
-    return !item;
+    return !item || Boolean(item.isLuckyCharmFish);
   }
 
   let activeDragUid: number | null = null;
@@ -2451,6 +2533,7 @@ export function createInventoryUI(options: {
     starEl: HTMLSpanElement;
     qtyEl: HTMLSpanElement;
     tagEl: HTMLSpanElement;
+    valEl: HTMLSpanElement;
     enchEl: HTMLSpanElement;
     sellEl: HTMLSpanElement;
     chestId: string;
@@ -2475,6 +2558,10 @@ export function createInventoryUI(options: {
     tagEl.className = "inv-cons-tag";
     tagEl.hidden = true;
 
+    const valEl = document.createElement("span");
+    valEl.className = "inv-val-tag";
+    valEl.hidden = true;
+
     const starEl = document.createElement("span");
     starEl.className = "inv-star";
     starEl.hidden = true;
@@ -2492,7 +2579,7 @@ export function createInventoryUI(options: {
     sellEl.innerHTML = `<img class="inv-coin" data-coin src="${COIN_FRAMES[0]}" alt="">SELL`;
     sellEl.hidden = true;
 
-    btn.append(sellEl, tagEl, icoImg, starEl, qtyEl, enchEl);
+    btn.append(sellEl, valEl, tagEl, icoImg, starEl, qtyEl, enchEl);
     gridWindowEl.appendChild(btn);
 
     const cell: SlotCellView = {
@@ -2502,6 +2589,7 @@ export function createInventoryUI(options: {
       starEl,
       qtyEl,
       tagEl,
+      valEl,
       enchEl,
       sellEl,
       chestId: "",
@@ -2595,7 +2683,7 @@ export function createInventoryUI(options: {
         return;
       }
       const canConsume = Boolean(
-        loot.unlockAbility || loot.grantGrace || loot.isFood || loot.isDrink || loot.healHp || loot.restoreEp || loot.speedBoostSec || loot.powerBoostSec
+        loot.unlockAbility || loot.grantGrace || loot.isLantern || loot.isFood || loot.isDrink || loot.healHp || loot.restoreEp || loot.speedBoostSec || loot.powerBoostSec || loot.instantFishBuffSec
       );
       if (!canConsume) {
         note = canTrade
@@ -3135,6 +3223,7 @@ export function createInventoryUI(options: {
     cell.starEl.hidden = true;
     cell.qtyEl.hidden = true;
     cell.tagEl.hidden = true;
+    cell.valEl.hidden = true;
     cell.enchEl.hidden = true;
     cell.sellEl.hidden = true;
     if (cell.protoCanvas) cell.protoCanvas.hidden = true;
@@ -3170,11 +3259,19 @@ export function createInventoryUI(options: {
       delete btn.dataset.bagItem;
       const chest = CHESTS[id];
       const isPack = isMaterialPack(id);
+      const isCrate = isFishingCrate(id);
       cls += isPack ? " pack-slot" : " chest-slot";
       if (isPack) {
         if (chest.star >= 1) cls += ` pack-q${chest.star}`;
         cell.tagEl.className = "inv-cons-tag pack";
         cell.tagEl.textContent = "LOOT";
+        cell.tagEl.hidden = false;
+      } else if (isCrate) {
+        if (chest.star === 1) cls += " chest-iron";
+        else if (chest.star === 2) cls += " chest-red";
+        else if (chest.star >= 3) cls += " chest-prism";
+        cell.tagEl.className = "inv-cons-tag pack";
+        cell.tagEl.textContent = "CRATE";
         cell.tagEl.hidden = false;
       } else if (id.includes("iron")) {
         cls += " chest-iron";
@@ -3183,8 +3280,7 @@ export function createInventoryUI(options: {
       } else if (id.includes("prismatic")) {
         cls += " chest-prism";
       }
-      if (chest.frames.length > 1) cell.chestId = id;
-      iconSrc = chest.frames[spinFrame % chest.frames.length];
+      iconSrc = chest.frames[0];
       cell.starEl.style.color = STAR_COLOR[chest.star];
       cell.starEl.textContent = `${chest.star}★`;
       cell.starEl.hidden = false;
@@ -3198,7 +3294,15 @@ export function createInventoryUI(options: {
       const isRelic = Boolean(loot.unlockAbility);
       const isGrace = Boolean(loot.grantGrace);
       const canConsume = Boolean(
-        isRelic || isGrace || loot.isFood || loot.isDrink || loot.healHp || loot.restoreEp || loot.speedBoostSec || loot.powerBoostSec
+        isRelic ||
+          isGrace ||
+          loot.instantFishBuffSec ||
+          loot.isFood ||
+          loot.isDrink ||
+          loot.healHp ||
+          loot.restoreEp ||
+          loot.speedBoostSec ||
+          loot.powerBoostSec
       );
       if (isRelic) {
         cls += " relic-slot";
@@ -3210,13 +3314,23 @@ export function createInventoryUI(options: {
         cell.tagEl.className = "inv-cons-tag grace";
         cell.tagEl.textContent = "GRACE";
         cell.tagEl.hidden = false;
+      } else if (loot.isPrizeFish) {
+        cls += " prize-slot";
+        cell.tagEl.className = "inv-cons-tag prize";
+        cell.tagEl.textContent = "PRIZE";
+        cell.tagEl.hidden = false;
+      } else if (loot.isFish && loot.isCraftMat) {
+        cls += " mat-fish-slot";
+        cell.tagEl.className = "inv-cons-tag refine";
+        cell.tagEl.textContent = "REFINE";
+        cell.tagEl.hidden = false;
       } else if (canConsume) {
         cls += " cons-slot";
         if (loot.cookable) {
           cls += " cons-raw";
           cell.tagEl.className = "inv-cons-tag raw";
           cell.tagEl.textContent = "RAW";
-        } else if (loot.powerBoostSec || loot.speedBoostSec) {
+        } else if (loot.instantFishBuffSec || loot.powerBoostSec || loot.speedBoostSec) {
           cls += " cons-buff";
           cell.tagEl.className = "inv-cons-tag buff";
           cell.tagEl.textContent = "BUFF";
@@ -3236,9 +3350,10 @@ export function createInventoryUI(options: {
         cell.tagEl.textContent = "MW";
         cell.tagEl.hidden = false;
       } else if (loot.isLantern) {
-        cls += " lantern-slot";
-        cell.tagEl.className = "inv-cons-tag lantern";
-        cell.tagEl.textContent = "LIGHT";
+        const isLit = Boolean(getLanternState?.().lit);
+        cls += isLit ? " lantern-slot" : " lantern-slot lantern-off";
+        cell.tagEl.className = isLit ? "inv-cons-tag lantern" : "inv-cons-tag lantern-off";
+        cell.tagEl.textContent = isLit ? "ON" : "OFF";
         cell.tagEl.hidden = false;
       } else if (loot.isEnchantMat) {
         cls += " chaos-slot";
@@ -3254,6 +3369,17 @@ export function createInventoryUI(options: {
         cell.tagEl.textContent = loot.isFuel ? "WOOD" : "FIRE";
         cell.tagEl.hidden = false;
       }
+      // At-a-glance gold value & 4-tier visual value/rarity borders for all Fishes and Crafting/Refining Materials
+      const showValTier = Boolean(
+        loot.isFish || loot.isCraftMat || loot.isFuel || loot.isKindling || loot.isLanternFuel
+      );
+      if (showValTier && !isRelic && !isGrace && !loot.isEnchantMat && !loot.isLantern) {
+        const sp = loot.sellPrice;
+        const vt = sp >= 15 ? 3 : sp >= 6 ? 2 : sp >= 3 ? 1 : 0;
+        cls += ` val-t${vt}`;
+        cell.valEl.textContent = `${sp}G`;
+        cell.valEl.hidden = false;
+      }
       iconSrc = loot.icon;
       if (loot.star !== undefined) {
         cell.starEl.style.color = STAR_COLOR[loot.star];
@@ -3267,9 +3393,19 @@ export function createInventoryUI(options: {
     } else if (ITEMS[id]) {
       const item = ITEMS[id];
       const enchant = getSlotEnchant(entry.meta);
-      cls += ` eq-q${item.star}`;
+      cls += item.isLuckyCharmFish ? " charm-slot" : ` eq-q${item.star}`;
       btn.dataset.bagItem = id;
       if (cachedMatchBagUidSet.has(entry.uid)) cls += " match";
+      if (item.isLuckyCharmFish) {
+        const sp = item.sellPrice;
+        const vt = sp >= 15 ? 3 : sp >= 6 ? 2 : sp >= 3 ? 1 : 0;
+        cls += ` val-t${vt}`;
+        cell.tagEl.className = "inv-cons-tag charm";
+        cell.tagEl.textContent = "CHARM";
+        cell.tagEl.hidden = false;
+        cell.valEl.textContent = `${sp}G`;
+        cell.valEl.hidden = false;
+      }
       if (enchant > 0) {
         cls += ` enchant-${enchant}`;
         cell.enchEl.className = `inv-ench-badge e${enchant}`;
@@ -3452,17 +3588,25 @@ export function createInventoryUI(options: {
         kind = "combine";
       } else if (isChest(id)) {
         if (!isMaterialPack(id)) {
-          kind = id.includes("prismatic") ? "prism" : id.includes("iron") ? "iron" : "chest";
+          kind =
+            id.includes("prismatic") || id === "crate-abyssal"
+              ? "prism"
+              : id.includes("iron")
+                ? "iron"
+                : "chest";
         }
       } else if (isLoot(id)) {
         const lt = LOOT[id];
         if (lt.unlockAbility) kind = "relic";
         else if (lt.isEnchantMat) kind = "chaos";
+        else if (lt.isFish && lt.sellPrice >= 30) kind = "chest";
       } else if (ITEMS[id]) {
+        const item = ITEMS[id];
         const ench = getSlotEnchant(entry.meta);
         if (ench >= 3) kind = "ench3";
         else if (ench === 2) kind = "ench2";
         else if (ench === 1) kind = "ench1";
+        else if (item.isLuckyCharmFish && item.sellPrice >= 30) kind = "chest";
       }
       if (!kind) continue;
       const row = Math.floor(i / 5);

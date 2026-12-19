@@ -1,13 +1,25 @@
 import type { Bag } from "../bag";
 
-export type ContainerKind = "chest" | "pack";
+export type ContainerKind = "chest" | "pack" | "crate";
 
 export interface ChestDef {
   id: string;
   name: string;
   kind: ContainerKind;
   star: 0 | 1 | 2 | 3;
-  tier: "wooden" | "iron" | "red" | "prismatic" | "pack-0" | "pack-1" | "pack-2" | "pack-3";
+  tier:
+    | "wooden"
+    | "iron"
+    | "red"
+    | "prismatic"
+    | "pack-0"
+    | "pack-1"
+    | "pack-2"
+    | "pack-3"
+    | "crate-wooden"
+    | "crate-iron"
+    | "crate-golden"
+    | "crate-abyssal";
   price: number;
   sellPrice: number;
   frames: string[];
@@ -29,8 +41,8 @@ export const CHESTS: Record<string, ChestDef> = {
     kind: "chest",
     star: 0,
     tier: "wooden",
-    price: 8,
-    sellPrice: 3,
+    price: 14,
+    sellPrice: 5,
     frames: chestFrames(WOODEN_CHEST_UUID),
   },
   "chest-iron": {
@@ -39,8 +51,8 @@ export const CHESTS: Record<string, ChestDef> = {
     kind: "chest",
     star: 1,
     tier: "iron",
-    price: 13,
-    sellPrice: 5,
+    price: 30,
+    sellPrice: 11,
     frames: chestFrames(WOODEN_CHEST_UUID),
   },
   "chest-red": {
@@ -49,8 +61,8 @@ export const CHESTS: Record<string, ChestDef> = {
     kind: "chest",
     star: 2,
     tier: "red",
-    price: 18,
-    sellPrice: 7,
+    price: 72,
+    sellPrice: 26,
     frames: chestFrames("42b0b671-4d02-437a-b2a2-768efad1376e"),
   },
   "chest-prismatic": {
@@ -59,8 +71,8 @@ export const CHESTS: Record<string, ChestDef> = {
     kind: "chest",
     star: 3,
     tier: "prismatic",
-    price: 36,
-    sellPrice: 14,
+    price: 195,
+    sellPrice: 70,
     frames: chestFrames("df87103e-c960-469d-8979-6d941a690476"),
   },
   "pack-0": {
@@ -69,8 +81,8 @@ export const CHESTS: Record<string, ChestDef> = {
     kind: "pack",
     star: 0,
     tier: "pack-0",
-    price: 6,
-    sellPrice: 2,
+    price: 10,
+    sellPrice: 4,
     frames: ["./hud/bag-pouch.png"],
   },
   "pack-1": {
@@ -79,8 +91,8 @@ export const CHESTS: Record<string, ChestDef> = {
     kind: "pack",
     star: 1,
     tier: "pack-1",
-    price: 12,
-    sellPrice: 5,
+    price: 20,
+    sellPrice: 8,
     frames: ["./hud/bag-pouch.png"],
   },
   "pack-2": {
@@ -89,8 +101,8 @@ export const CHESTS: Record<string, ChestDef> = {
     kind: "pack",
     star: 2,
     tier: "pack-2",
-    price: 22,
-    sellPrice: 9,
+    price: 36,
+    sellPrice: 14,
     frames: ["./hud/bag-pouch.png"],
   },
   "pack-3": {
@@ -99,9 +111,49 @@ export const CHESTS: Record<string, ChestDef> = {
     kind: "pack",
     star: 3,
     tier: "pack-3",
+    price: 62,
+    sellPrice: 24,
+    frames: ["./hud/bag-pouch.png"],
+  },
+  "crate-wooden": {
+    id: "crate-wooden",
+    name: "Waterlogged Wooden Crate",
+    kind: "crate",
+    star: 0,
+    tier: "crate-wooden",
+    price: 18,
+    sellPrice: 7,
+    frames: ["./equipment/icons/crate-wooden.png"],
+  },
+  "crate-iron": {
+    id: "crate-iron",
+    name: "Riveted Iron Crate",
+    kind: "crate",
+    star: 1,
+    tier: "crate-iron",
     price: 38,
     sellPrice: 15,
-    frames: ["./hud/bag-pouch.png"],
+    frames: ["./equipment/icons/crate-iron.png"],
+  },
+  "crate-golden": {
+    id: "crate-golden",
+    name: "Gilded Sunken Crate",
+    kind: "crate",
+    star: 2,
+    tier: "crate-golden",
+    price: 76,
+    sellPrice: 30,
+    frames: ["./equipment/icons/crate-golden.png"],
+  },
+  "crate-abyssal": {
+    id: "crate-abyssal",
+    name: "Ancient Reliquary Crate",
+    kind: "crate",
+    star: 3,
+    tier: "crate-abyssal",
+    price: 148,
+    sellPrice: 58,
+    frames: ["./equipment/icons/crate-abyssal.png"],
   },
 };
 
@@ -111,6 +163,10 @@ export function isChest(id: string): boolean {
 
 export function isMaterialPack(id: string): boolean {
   return CHESTS[id]?.kind === "pack";
+}
+
+export function isFishingCrate(id: string): boolean {
+  return CHESTS[id]?.kind === "crate";
 }
 
 let containerSpritesPromise: Promise<void> | null = null;
@@ -285,6 +341,27 @@ export interface LootDef {
   eatDurationSec?: number;
   /** True on 3★ Master Meals: grants the 10-minute Well Fed buff (+10% MaxHP, +1.8 HP/s, +1.2 EP/s). */
   grantsWellFed?: boolean;
+  /** Optional 10-minute Fishing Feast buff granted when eating this cooked fish dish. */
+  fishBuffId?: "fish_fortune" | "fish_carapace" | "fish_quicksilver" | "fish_nighteye" | "fish_leviathan";
+  /** For Biome/Apex raw fishes: cooks into this dedicated 10m Buff Feast item (burned yields food-fish-0). */
+  cookSpecialOutId?: string;
+  /** Marks Terraria-style fishing bait items & their Bait Power % (13..66), consume probability, and variant perks. */
+  isBait?: boolean;
+  baitPower?: number;
+  baitConsumeChance?: number;
+  /** Wait-time multiplier (`< 1` = faster bites). */
+  baitBiteSpeedMult?: number;
+  /** Extra weight toward Grade 3 Trophy/Prime fishes. */
+  baitPrimeBonus?: number;
+  /** Extra chance for Stardew Bonus Treasure Chests & direct Crate hooks. */
+  baitCrateBonus?: number;
+  /** Marks caught raw fish species + 0★–3★ star tier & disjoint functional role. */
+  isFish?: boolean;
+  fishRole?: "cook" | "prize" | "buff" | "refine";
+  isPrizeFish?: boolean;
+  instantFishBuffSec?: number;
+  fishGrade?: 1 | 2 | 3;
+  fishBaseId?: string;
   speedBoostSec?: number;
   powerBoostSec?: number;
   isFuel?: boolean;
@@ -348,6 +425,7 @@ function buildArrowLoot(): Record<string, LootDef> {
       icon: `./equipment/icons/ammo-arrow-${star}.png`,
       price: [2, 3, 5, 8][star],
       sellPrice: [1, 1, 2, 3][star],
+      ...(star <= 1 ? { shopBuyQty: 8 } : {}),
       star,
       arrowStar: star,
       arrowBonusDmg: bonus,
@@ -360,7 +438,7 @@ function buildArrowLoot(): Record<string, LootDef> {
       name: `Masterwork ${ARROW_NAMES[star]}`,
       icon: `./equipment/icons/ammo-arrow-${star}.png`,
       price: [4, 6, 9, 14][star],
-      sellPrice: [2, 2, 3, 5][star],
+      sellPrice: [1, 1, 2, 3][star],
       star,
       arrowStar: star,
       arrowBonusDmg: mwBonus,
@@ -413,6 +491,284 @@ function buildCookedTiers(
   return map;
 }
 
+export const FISH_SPECIES_GRADES: Record<string, readonly [string, string, string, string]> = {
+  "loot-fish-trout": ["loot-fish-trout-0", "loot-fish-trout-1", "loot-fish-trout-2", "loot-fish-trout-3"],
+  "loot-fish-carp": ["loot-fish-carp-0", "loot-fish-carp-1", "loot-fish-carp-2", "loot-fish-carp-3"],
+  "loot-fish-pike": ["loot-fish-pike-0", "loot-fish-pike-1", "loot-fish-pike-2", "loot-fish-pike-3"],
+  "loot-fish-eel": ["loot-fish-eel-0", "loot-fish-eel-1", "loot-fish-eel-2", "loot-fish-eel-3"],
+  "loot-fish-koi": ["weapon-charm-koi-0", "weapon-charm-koi-1", "weapon-charm-koi-2", "weapon-charm-koi-3"],
+  "loot-fish-barbel": ["loot-fish-barbel-0", "loot-fish-barbel-1", "loot-fish-barbel-2", "loot-fish-barbel-3"],
+  "loot-fish-char": ["loot-fish-char-0", "loot-fish-char-1", "loot-fish-char-2", "loot-fish-char-3"],
+  "loot-fish-blindfish": [
+    "weapon-charm-blindfish-0",
+    "weapon-charm-blindfish-1",
+    "weapon-charm-blindfish-2",
+    "weapon-charm-blindfish-3",
+  ],
+  "loot-fish-ironsnout": ["loot-fish-ironsnout-0", "loot-fish-ironsnout-1", "loot-fish-ironsnout-2", "loot-fish-ironsnout-3"],
+  "loot-fish-cinder-eel": [
+    "loot-fish-cinder-eel-0",
+    "loot-fish-cinder-eel-1",
+    "loot-fish-cinder-eel-2",
+    "loot-fish-cinder-eel-3",
+  ],
+  "loot-fish-goldscale": ["loot-fish-goldscale-0", "loot-fish-goldscale-1", "loot-fish-goldscale-2", "loot-fish-goldscale-3"],
+  "loot-fish-quartzfin": ["loot-fish-quartzfin-0", "loot-fish-quartzfin-1", "loot-fish-quartzfin-2", "loot-fish-quartzfin-3"],
+  "loot-fish-bronzeback": [
+    "loot-fish-bronzeback-0",
+    "loot-fish-bronzeback-1",
+    "loot-fish-bronzeback-2",
+    "loot-fish-bronzeback-3",
+  ],
+  "loot-fish-leviathan": ["loot-fish-leviathan-0", "loot-fish-leviathan-1", "loot-fish-leviathan-2", "loot-fish-leviathan-3"],
+};
+
+const LEGACY_FISH_SPECIES = Object.keys(FISH_SPECIES_GRADES);
+
+/** Maps legacy pre-star fish IDs (`-sm`, bare, `-lg`) to the current `0★–3★` IDs (or Lucky Charm weapon IDs). */
+export function normalizeLegacyItemId(id: string): string {
+  if (!id.startsWith("loot-fish-")) return id;
+  for (let i = 0; i < LEGACY_FISH_SPECIES.length; i++) {
+    const base = LEGACY_FISH_SPECIES[i];
+    const grades = FISH_SPECIES_GRADES[base];
+    if (id === `${base}-sm`) return grades[0];
+    if (id === base) return grades[1];
+    if (id === `${base}-lg`) return grades[2];
+  }
+  return id;
+}
+
+interface FishSpeciesSpec {
+  id: string;
+  name: string;
+  role: "cook" | "prize" | "buff" | "refine";
+  sell: readonly [number, number, number, number];
+  center?: number;
+  speed?: number;
+  hp?: readonly [number, number, number, number];
+  ep?: readonly [number, number, number, number];
+  buffId?: "fish_carapace" | "fish_quicksilver";
+  buffSec?: readonly [number, number, number, number];
+  instantHp?: readonly [number, number, number, number];
+  instantEp?: readonly [number, number, number, number];
+  hasSmallIcon?: boolean;
+  note: string;
+}
+
+const FISH_SPECIES_SPECS: readonly FishSpeciesSpec[] = [
+  // Role A — 4 Cookable Food Fishes (cookable: true, isFood: true)
+  {
+    id: "loot-fish-trout",
+    name: "River Trout",
+    role: "cook",
+    sell: [3, 4, 6, 10],
+    center: 0.36,
+    speed: 1.02,
+    hp: [15, 19, 25, 32],
+    ep: [3, 4, 6, 8],
+    note: "Cook at Camp for 0★–3★ Fillets",
+  },
+  {
+    id: "loot-fish-carp",
+    name: "Mirror Carp",
+    role: "cook",
+    sell: [3, 4, 6, 10],
+    center: 0.52,
+    speed: 0.96,
+    hp: [20, 25, 32, 42],
+    ep: [2, 2, 3, 5],
+    note: "Cook at Camp for 0★–3★ Fillets",
+  },
+  {
+    id: "loot-fish-pike",
+    name: "Northern Pike",
+    role: "cook",
+    sell: [4, 6, 9, 14],
+    center: 0.64,
+    speed: 1.12,
+    hp: [22, 28, 36, 48],
+    ep: [2, 3, 5, 7],
+    note: "Cook at Camp for 0★–3★ Fillets",
+  },
+  {
+    id: "loot-fish-eel",
+    name: "Golden River Eel",
+    role: "cook",
+    sell: [4, 6, 9, 14],
+    center: 0.31,
+    speed: 1.08,
+    hp: [12, 15, 20, 26],
+    ep: [7, 9, 12, 16],
+    note: "EP-rich eel · Cook at Camp for Fillets",
+  },
+  // Role B — 2 Sell-Only Prize/Trophy Fishes (isPrizeFish: true, not cookable/refinable)
+  {
+    id: "loot-fish-goldscale",
+    name: "Gilded Sun-Bream",
+    role: "prize",
+    sell: [22, 30, 46, 72],
+    note: "Prize Trophy Fish · Sell-only treasure for the Goblin Trader",
+  },
+  {
+    id: "loot-fish-leviathan",
+    name: "Abyssal Coelacanth",
+    role: "prize",
+    sell: [52, 74, 110, 165],
+    note: "Mythic Abyssal Trophy · Sell-only prize treasure for the Goblin Trader",
+  },
+  // Role C — 2 Direct Consumable Buff Fishes (instant tap-in-Bag, not cookable)
+  {
+    id: "loot-fish-barbel",
+    name: "Dune Scarab-Barbel",
+    role: "buff",
+    sell: [12, 17, 25, 38],
+    buffId: "fish_carapace",
+    buffSec: [480, 600, 720, 900],
+    instantHp: [60, 95, 140, 200],
+    note: "Tap in Bag for instant HP & Scarab Carapace (+12% MaxHP, +8% Block)",
+  },
+  {
+    id: "loot-fish-char",
+    name: "Glacier Glass-Char",
+    role: "buff",
+    sell: [14, 19, 28, 42],
+    buffId: "fish_quicksilver",
+    buffSec: [480, 600, 720, 900],
+    instantEp: [25, 40, 60, 85],
+    note: "Tap in Bag for instant EP & Glacier Quicksilver (+16 Move, +18% Atk Spd)",
+  },
+  // Role D — 4 Refine-Only Material Fishes (isCraftMat: true, NEVER cookable)
+  {
+    id: "loot-fish-ironsnout",
+    name: "Ironsnout Gudgeon",
+    role: "refine",
+    sell: [9, 13, 19, 28],
+    note: "Refine-only at Camp → Raw Iron Ore / Forge Iron Ingot",
+  },
+  {
+    id: "loot-fish-cinder-eel",
+    name: "Cinderbelly Lamprey",
+    role: "refine",
+    sell: [8, 12, 18, 26],
+    hasSmallIcon: false,
+    note: "Refine-only at Camp → Coal (works without lit fire)",
+  },
+  {
+    id: "loot-fish-quartzfin",
+    name: "Aether-Spine Sturgeon",
+    role: "refine",
+    sell: [15, 22, 32, 46],
+    note: "Refine-only at Camp → Aether Quartz / Sacred Essence",
+  },
+  {
+    id: "loot-fish-bronzeback",
+    name: "Ancient Bronzeback Arapaima",
+    role: "refine",
+    sell: [22, 32, 46, 68],
+    note: "Refine-only Apex Fish → Bronze",
+  },
+];
+
+const COOK_FISH_TIERS_BY_STAR: readonly (readonly [string, string, string, string])[] = [
+  ["food-fish-0", "food-fish-0", "food-fish-1", "food-fish-2"],
+  ["food-fish-0", "food-fish-1", "food-fish-2", "food-fish-3"],
+  ["food-fish-1", "food-fish-2", "food-fish-3", "food-fish-3"],
+  ["food-fish-2", "food-fish-2", "food-fish-3", "food-fish-3"],
+];
+
+function buildAllGradedFishes(): Record<string, LootDef> {
+  const map: Record<string, LootDef> = {};
+  for (const sp of FISH_SPECIES_SPECS) {
+    for (const star of [0, 1, 2, 3] as const) {
+      const id = `${sp.id}-${star}`;
+      const iconSuffix = star === 0 ? (sp.hasSmallIcon === false ? "" : "-sm") : star === 1 ? "" : "-lg";
+      const icon = `./equipment/icons/${sp.id}${iconSuffix}.png`;
+      const sellPrice = sp.sell[star];
+      const price = sellPrice * 2 + 2;
+
+      if (sp.role === "cook") {
+        const hpRate = sp.hp![star];
+        const epRate = sp.ep![star];
+        const bonusNote = star === 3 ? " (2× Cook Yield)" : star === 2 ? " (+1 on 3★ Cook)" : "";
+        map[id] = {
+          id,
+          name: sp.name,
+          icon,
+          price,
+          sellPrice,
+          star,
+          isFish: true,
+          fishRole: "cook",
+          fishBaseId: sp.id,
+          isFood: true,
+          cookable: true,
+          cookTargetCenter: sp.center ?? 0.48,
+          cookSpeedMult: sp.speed ?? 1.0,
+          eatDurationSec: 3,
+          foodRegenHpPerSec: hpRate,
+          foodRegenEpPerSec: epRate > 0 ? epRate : undefined,
+          healHp: hpRate * 3,
+          restoreEp: epRate > 0 ? epRate * 3 : undefined,
+          cookedTiers: COOK_FISH_TIERS_BY_STAR[star],
+          description: `${star}★ Cookable Fish${bonusNote} · ${sp.note} · Sell ${sellPrice}G`,
+        };
+      } else if (sp.role === "prize") {
+        map[id] = {
+          id,
+          name: sp.name,
+          icon,
+          price,
+          sellPrice,
+          star,
+          isFish: true,
+          fishRole: "prize",
+          isPrizeFish: true,
+          fishBaseId: sp.id,
+          description: `${star}★ ${sp.note} · Sell ${sellPrice}G`,
+        };
+      } else if (sp.role === "buff") {
+        const sec = sp.buffSec![star];
+        const mins = Math.round(sec / 60);
+        const healHp = sp.instantHp?.[star];
+        const restoreEp = sp.instantEp?.[star];
+        const instantTag = healHp ? `+${healHp} HP` : restoreEp ? `+${restoreEp} EP` : "";
+        map[id] = {
+          id,
+          name: sp.name,
+          icon,
+          price,
+          sellPrice,
+          star,
+          isFish: true,
+          fishRole: "buff",
+          fishBaseId: sp.id,
+          fishBuffId: sp.buffId,
+          instantFishBuffSec: sec,
+          healHp,
+          restoreEp,
+          description: `${star}★ Buff Fish (${mins}m · ${instantTag}) · ${sp.note} · Sell ${sellPrice}G`,
+        };
+      } else {
+        const units = star + 1;
+        map[id] = {
+          id,
+          name: sp.name,
+          icon,
+          price,
+          sellPrice,
+          star,
+          isFish: true,
+          fishRole: "refine",
+          fishBaseId: sp.id,
+          isCraftMat: true,
+          description: `${star}★ Refine Material (${units}× Yield) · ${sp.note} · Sell ${sellPrice}G`,
+        };
+      }
+    }
+  }
+  return map;
+}
+
 export const LOOT: Record<string, LootDef> = {
   "artifact-golden-potion": {
     id: "artifact-golden-potion",
@@ -456,6 +812,7 @@ export const LOOT: Record<string, LootDef> = {
     icon: "./equipment/icons/loot-firewood.png",
     price: 5,
     sellPrice: 2,
+    shopBuyQty: 2,
     isFuel: true,
     description: "Campfire wood (use 1–3 with Kindling to light or stoke a campfire)",
   },
@@ -463,8 +820,9 @@ export const LOOT: Record<string, LootDef> = {
     id: "loot-dry-grass",
     name: "Dry Grass",
     icon: "./equipment/icons/loot-dry-grass.png",
-    price: 3,
+    price: 2,
     sellPrice: 1,
+    shopBuyQty: 5,
     isKindling: true,
     description: "Dry kindling bundle (pair with Firewood to light a cold campfire)",
   },
@@ -651,10 +1009,10 @@ export const LOOT: Record<string, LootDef> = {
     id: "loot-iron-ingot",
     name: "Iron Ingot",
     icon: "./equipment/icons/loot-iron-ingot.png",
-    price: 22,
-    sellPrice: 9,
+    price: 48,
+    sellPrice: 18,
     isCraftMat: true,
-    description: "Smelted forged iron bar · Refined at a Forge with Coal for 0★ Metal armor (Sell 9G)",
+    description: "Smelted forged iron bar · Refined at a Forge with 6× Iron Ore + Coal for 0★ Metal gear (Sell 18G)",
   },
   "loot-gold-dust": {
     id: "loot-gold-dust",
@@ -669,10 +1027,10 @@ export const LOOT: Record<string, LootDef> = {
     id: "loot-sacred-essence",
     name: "Sacred Essence",
     icon: "./equipment/icons/loot-sacred-essence.png",
-    price: 16,
-    sellPrice: 7,
+    price: 14,
+    sellPrice: 5,
     isCraftMat: true,
-    description: "Blessed arcane crystalline dust · Fuels Gold Shots & Magical Quiver crafting (Sell 7G)",
+    description: "Blessed arcane crystalline dust · Fuels Gold Shots & Magical Quiver crafting (Sell 5G)",
   },
   "loot-brittle-shells": {
     id: "loot-brittle-shells",
@@ -705,18 +1063,18 @@ export const LOOT: Record<string, LootDef> = {
     cookTargetCenter: 0.6,
     cookSpeedMult: 0.98,
     eatDurationSec: 3,
-    foodRegenHpPerSec: 8,
+    foodRegenHpPerSec: 19,
     foodRegenEpPerSec: 2,
-    healHp: 24,
+    healHp: 57,
     restoreEp: 6,
     cookedTiers: ["loot-wolf-cooked-0", "loot-wolf-cooked-1", "loot-wolf-cooked-2", "loot-wolf-cooked-3"],
-    description: formatFoodDesc(8, 2, undefined, "Cook at Camp for 0★–3★ Steak"),
+    description: formatFoodDesc(19, 2, undefined, "Cook at Camp for 0★–3★ Steak"),
   },
   ...buildCookedTiers(
     "loot-wolf-cooked",
     ["Lukewarm Wolf Strip", "Charred Wolf Steak", "Savory Wolf Steak", "Golden Wolf Feast"],
     ["./equipment/icons/food-roast-1.png", "./equipment/icons/food-roast-1.png", "./equipment/icons/food-roast-2.png", "./equipment/icons/food-roast-3.png"],
-    [12, 17, 26, 37],
+    [28, 40, 62, 88],
     [4, 6, 9, 13],
     [13, 15, 22, 34],
     [5, 6, 10, 16]
@@ -750,16 +1108,16 @@ export const LOOT: Record<string, LootDef> = {
     cookTargetCenter: 0.74,
     cookSpeedMult: 0.92,
     eatDurationSec: 3,
-    foodRegenHpPerSec: 12,
-    healHp: 36,
+    foodRegenHpPerSec: 28,
+    healHp: 84,
     cookedTiers: ["loot-pork-cooked-0", "loot-pork-cooked-1", "loot-pork-cooked-2", "loot-pork-cooked-3"],
-    description: formatFoodDesc(12, 0, undefined, "Cook at Camp for 0★–3★ Roast"),
+    description: formatFoodDesc(28, 0, undefined, "Cook at Camp for 0★–3★ Roast"),
   },
   ...buildCookedTiers(
     "loot-pork-cooked",
     ["Lukewarm Pork Chop", "Charred Pork Chop", "Savory Pork Chop", "Golden Feast Chop"],
     ["./equipment/icons/food-roast-1.png", "./equipment/icons/food-roast-1.png", "./equipment/icons/food-roast-2.png", "./equipment/icons/food-roast-3.png"],
-    [16, 22, 34, 48],
+    [38, 52, 80, 114],
     [0, 0, 2, 4],
     [14, 16, 25, 38],
     [6, 7, 11, 18]
@@ -786,10 +1144,11 @@ export const LOOT: Record<string, LootDef> = {
     id: "loot-feather",
     name: "Feather",
     icon: "./equipment/icons/loot-feather.png",
-    price: 3,
+    price: 2,
     sellPrice: 1,
+    shopBuyQty: 6,
     isCraftMat: true,
-    description: "Plain bird feather · Arrow fletching (4 per bundle) · Sell 1G",
+    description: "Plain bird feather · Arrow fletching (3 per bundle) · Sell 1G",
   },
   ...buildArrowLoot(),
   "loot-raw-chicken": {
@@ -803,18 +1162,18 @@ export const LOOT: Record<string, LootDef> = {
     cookTargetCenter: 0.41,
     cookSpeedMult: 1.04,
     eatDurationSec: 3,
-    foodRegenHpPerSec: 7,
+    foodRegenHpPerSec: 16,
     foodRegenEpPerSec: 3,
-    healHp: 21,
+    healHp: 48,
     restoreEp: 9,
     cookedTiers: ["loot-chicken-cooked-0", "loot-chicken-cooked-1", "loot-chicken-cooked-2", "loot-chicken-cooked-3"],
-    description: formatFoodDesc(7, 3, undefined, "Cook at Camp for 0★–3★ Roast Chicken"),
+    description: formatFoodDesc(16, 3, undefined, "Cook at Camp for 0★–3★ Roast Chicken"),
   },
   ...buildCookedTiers(
     "loot-chicken-cooked",
     ["Lukewarm Chicken", "Charred Chicken", "Savory Roast Chicken", "Golden Roast Chicken"],
     ["./equipment/icons/food-roast-1.png", "./equipment/icons/food-roast-1.png", "./equipment/icons/food-roast-2.png", "./equipment/icons/food-roast-3.png"],
-    [10, 14, 22, 31],
+    [24, 34, 52, 74],
     [5, 8, 12, 17],
     [12, 14, 21, 32],
     [5, 6, 9, 15]
@@ -830,18 +1189,18 @@ export const LOOT: Record<string, LootDef> = {
     cookTargetCenter: 0.27,
     cookSpeedMult: 1.12,
     eatDurationSec: 3,
-    foodRegenHpPerSec: 3,
+    foodRegenHpPerSec: 7,
     foodRegenEpPerSec: 4,
-    healHp: 9,
+    healHp: 21,
     restoreEp: 12,
     cookedTiers: ["loot-scrambled-0", "loot-scrambled-1", "loot-scrambled-2", "loot-scrambled-3"],
-    description: formatFoodDesc(3, 4, undefined, "Cook at Camp for 0★–3★ Scrambled Eggs"),
+    description: formatFoodDesc(7, 4, undefined, "Cook at Camp for 0★–3★ Scrambled Eggs"),
   },
   ...buildCookedTiers(
     "loot-scrambled",
     ["Runny Scrambled Eggs", "Scrambled Eggs", "Fluffy Scrambled Eggs", "Golden Scrambled Eggs"],
     ["./equipment/icons/food-scrambled.png", "./equipment/icons/food-scrambled.png", "./equipment/icons/food-scrambled.png", "./equipment/icons/food-scrambled.png"],
-    [5, 7, 11, 16],
+    [12, 17, 26, 38],
     [8, 12, 18, 26],
     [7, 8, 12, 18],
     [3, 3, 5, 8]
@@ -879,9 +1238,9 @@ export const LOOT: Record<string, LootDef> = {
     isLantern: true,
     tutorialTitle: "IMPROVISED LANTERN",
     tutorialBody:
-      "Automatically lights itself mid-evening using 1 Kindling (Wood Scraps or Cloth) and passively burns Lard to illuminate the dark around your Bot.",
+      "Tap in Inventory to turn ON or OFF (spends 1 Kindling to light) and passively burns Lard to illuminate the dark around your Bot.",
     tutorialHint: "Pauses Lard burn while resting by a lit campfire · Upgrade Radius & Fuel Efficiency at the Goblin Trader.",
-    description: "Auto-lights mid-evening (1 Kindling) · Burns Lard for a warm night light sphere · Upgrade at Trader",
+    description: "Tap in Bag to toggle ON/OFF (1 Kindling to light) · Burns Lard for warm light · Upgrade at Trader",
   },
   "loot-lard": {
     id: "loot-lard",
@@ -896,12 +1255,310 @@ export const LOOT: Record<string, LootDef> = {
     id: "loot-chaos-gem",
     name: "Chaos Gem",
     icon: "./equipment/icons/loot-chaos-gem.png",
-    price: 75,
-    sellPrice: 24,
+    price: 95,
+    sellPrice: 32,
     isEnchantMat: true,
     description: "Tap to imbue any Weapon or Armor (+1..+3) · Failure resets enchants to +0 (never destroys gear)",
   },
+  "loot-seaweed": {
+    id: "loot-seaweed",
+    name: "River Seaweed",
+    icon: "./meadow/woodland/8de10f03-356d-4d26-a7a8-ca1c9f9159cb.png",
+    price: 3,
+    sellPrice: 1,
+    isFood: true,
+    isCraftMat: true,
+    eatDurationSec: 2,
+    foodRegenHpPerSec: 8,
+    foodRegenEpPerSec: 3,
+    healHp: 16,
+    restoreEp: 6,
+    description: "Tangled pond-weed · Eat 2s (+8 HP/s · +3 EP/s) or Spin into Coarse Thread at Camp · Sell 1G",
+  },
+
+  // --- Slice 11: Terraria-Style Optional Baits (4 Tiers × 3 Graded Variants = 12) ---
+  "loot-bait-worm-sm": {
+    id: "loot-bait-worm-sm",
+    name: "Dew-Worm",
+    icon: "./equipment/icons/loot-bait-worm-sm.png",
+    price: 2,
+    sellPrice: 1,
+    isBait: true,
+    baitPower: 13,
+    baitConsumeChance: 0.33,
+    baitBiteSpeedMult: 0.85,
+    description: "13% Bait Power · +15% faster bites · Thrifty 33% use chance",
+  },
+  "loot-bait-worm": {
+    id: "loot-bait-worm",
+    name: "Earthworm",
+    icon: "./equipment/icons/loot-bait-worm.png",
+    price: 2,
+    sellPrice: 1,
+    shopBuyQty: 5,
+    isBait: true,
+    baitPower: 15,
+    baitConsumeChance: 0.38,
+    description: "15% Bait Power · Balanced starter bait (38% use chance/catch)",
+  },
+  "loot-bait-worm-lg": {
+    id: "loot-bait-worm-lg",
+    name: "Loam Nightcrawler",
+    icon: "./equipment/icons/loot-bait-worm-lg.png",
+    price: 4,
+    sellPrice: 2,
+    isBait: true,
+    baitPower: 18,
+    baitConsumeChance: 0.42,
+    baitPrimeBonus: 0.14,
+    description: "18% Bait Power · +14% Prime/Trophy fish odds (42% use chance)",
+  },
+  "loot-bait-hopper-sm": {
+    id: "loot-bait-hopper-sm",
+    name: "Field Cricket",
+    icon: "./equipment/icons/loot-bait-hopper-sm.png",
+    price: 4,
+    sellPrice: 2,
+    isBait: true,
+    baitPower: 25,
+    baitConsumeChance: 0.24,
+    baitBiteSpeedMult: 0.88,
+    description: "25% Bait Power · +12% faster bites · Thrifty 24% use chance",
+  },
+  "loot-bait-hopper": {
+    id: "loot-bait-hopper",
+    name: "Meadow Hopper",
+    icon: "./equipment/icons/loot-bait-hopper.png",
+    price: 5,
+    sellPrice: 2,
+    isBait: true,
+    baitPower: 28,
+    baitConsumeChance: 0.28,
+    baitCrateBonus: 0.02,
+    description: "28% Bait Power · +2% Treasure Crate odds · Boosts Biome & Material fish (28% use)",
+  },
+  "loot-bait-hopper-lg": {
+    id: "loot-bait-hopper-lg",
+    name: "Winged Sun-Locust",
+    icon: "./equipment/icons/loot-bait-hopper-lg.png",
+    price: 8,
+    sellPrice: 3,
+    isBait: true,
+    baitPower: 32,
+    baitConsumeChance: 0.31,
+    baitCrateBonus: 0.04,
+    description: "32% Bait Power · +4% Treasure Crate & Bonus Chest odds (31% use chance)",
+  },
+  "loot-bait-glowgrub-sm": {
+    id: "loot-bait-glowgrub-sm",
+    name: "Cavern Glowworm",
+    icon: "./equipment/icons/loot-bait-glowgrub-sm.png",
+    price: 10,
+    sellPrice: 4,
+    isBait: true,
+    baitPower: 38,
+    baitConsumeChance: 0.17,
+    baitBiteSpeedMult: 0.84,
+    description: "38% Bait Power · +16% faster bites · Durable 17% use chance",
+  },
+  "loot-bait-glowgrub": {
+    id: "loot-bait-glowgrub",
+    name: "Cave Glowgrub",
+    icon: "./equipment/icons/loot-bait-glowgrub.png",
+    price: 12,
+    sellPrice: 5,
+    isBait: true,
+    baitPower: 42,
+    baitConsumeChance: 0.20,
+    baitCrateBonus: 0.03,
+    description: "42% Bait Power · +3% Treasure Crate odds · Lures Material Fishes (20% use chance)",
+  },
+  "loot-bait-glowgrub-lg": {
+    id: "loot-bait-glowgrub-lg",
+    name: "Aether Glowgrub",
+    icon: "./equipment/icons/loot-bait-glowgrub-lg.png",
+    price: 16,
+    sellPrice: 7,
+    isBait: true,
+    baitPower: 47,
+    baitConsumeChance: 0.23,
+    baitPrimeBonus: 0.20,
+    description: "47% Bait Power · +20% Prime/Trophy & Material Fish weight (23% use chance)",
+  },
+  "loot-bait-dragonfly-sm": {
+    id: "loot-bait-dragonfly-sm",
+    name: "Brass Wire-Fly",
+    icon: "./equipment/icons/loot-bait-dragonfly-sm.png",
+    price: 20,
+    sellPrice: 9,
+    isBait: true,
+    baitPower: 55,
+    baitConsumeChance: 0.10,
+    baitCrateBonus: 0.05,
+    description: "55% Bait Power · +5% Treasure Crate odds · Durable metallic lure (10% use chance)",
+  },
+  "loot-bait-dragonfly": {
+    id: "loot-bait-dragonfly",
+    name: "Gilded Dragonfly",
+    icon: "./equipment/icons/loot-bait-dragonfly.png",
+    price: 26,
+    sellPrice: 11,
+    isBait: true,
+    baitPower: 60,
+    baitConsumeChance: 0.12,
+    baitCrateBonus: 0.06,
+    description: "60% Bait Power · +6% Treasure Crate odds · Lures Apex Fishes & Reliquaries (12% use)",
+  },
+  "loot-bait-dragonfly-lg": {
+    id: "loot-bait-dragonfly-lg",
+    name: "Master Feather-Fly",
+    icon: "./equipment/icons/loot-bait-dragonfly-lg.png",
+    price: 36,
+    sellPrice: 15,
+    isBait: true,
+    baitPower: 66,
+    baitConsumeChance: 0.15,
+    baitPrimeBonus: 0.25,
+    baitCrateBonus: 0.08,
+    description: "66% Bait Power · All-Perfect Apex lure · +25% Prime & +8% Treasure Crate odds (15% use)",
+  },
+
+  // --- Slice 11: Classic, Biome, Material-Refining & Apex Fishes (14 Species × Graded Variants = 41) ---
+  ...buildAllGradedFishes(),
+
+  // --- Slice 11: Cooked Fish Fillets (0★–3★) & 10m Biome Buff Feasts ---
+  ...buildCookedTiers(
+    "food-fish",
+    ["Charred Fish", "Skewered River Fish", "Herb-Seared Fillet", "Golden Trencher Fish"],
+    [
+      "./equipment/icons/food-fish-1.png",
+      "./equipment/icons/food-fish-1.png",
+      "./equipment/icons/food-fish-2.png",
+      "./equipment/icons/food-fish-3.png",
+    ],
+    [30, 44, 68, 98],
+    [6, 10, 15, 22],
+    [10, 13, 20, 30],
+    [4, 6, 9, 13]
+  ),
+  "food-feast-koi": {
+    id: "food-feast-koi",
+    name: "Sunscale Fortune Feast",
+    icon: "./equipment/icons/food-fish-feast.png",
+    price: 42,
+    sellPrice: 18,
+    star: 3,
+    isFood: true,
+    eatDurationSec: 3,
+    foodRegenHpPerSec: 66,
+    foodRegenEpPerSec: 18,
+    healHp: 198,
+    restoreEp: 54,
+    fishBuffId: "fish_fortune",
+    grantsWellFed: true,
+    description: formatFoodDesc(66, 18, 3, "+5 LCK, +20% Gold/Bait (10m) & Well Fed"),
+  },
+  "food-feast-barbel": {
+    id: "food-feast-barbel",
+    name: "Scarab-Shell Stew",
+    icon: "./equipment/icons/food-fish-feast.png",
+    price: 48,
+    sellPrice: 21,
+    star: 3,
+    isFood: true,
+    eatDurationSec: 3,
+    foodRegenHpPerSec: 86,
+    foodRegenEpPerSec: 12,
+    healHp: 258,
+    restoreEp: 36,
+    fishBuffId: "fish_carapace",
+    grantsWellFed: true,
+    description: formatFoodDesc(86, 12, 3, "+12% MaxHP, +8% Block, +5.5 HP/s (10m) & Well Fed"),
+  },
+  "food-feast-char": {
+    id: "food-feast-char",
+    name: "Glacier Quicksilver Sear",
+    icon: "./equipment/icons/food-fish-feast.png",
+    price: 50,
+    sellPrice: 22,
+    star: 3,
+    isFood: true,
+    eatDurationSec: 3,
+    foodRegenHpPerSec: 62,
+    foodRegenEpPerSec: 22,
+    healHp: 186,
+    restoreEp: 66,
+    fishBuffId: "fish_quicksilver",
+    grantsWellFed: true,
+    description: formatFoodDesc(62, 22, 3, "+16 Move, +18% Atk/Cast Spd (10m) & Well Fed"),
+  },
+  "food-feast-blindfish": {
+    id: "food-feast-blindfish",
+    name: "Lantern-Angler Broth",
+    icon: "./equipment/icons/food-fish-feast.png",
+    price: 54,
+    sellPrice: 24,
+    star: 3,
+    isFood: true,
+    eatDurationSec: 3,
+    foodRegenHpPerSec: 58,
+    foodRegenEpPerSec: 26,
+    healHp: 174,
+    restoreEp: 78,
+    fishBuffId: "fish_nighteye",
+    grantsWellFed: true,
+    description: formatFoodDesc(58, 26, 3, "+6% Crit, +3 ENR, +2 EP/s (10m) & Well Fed"),
+  },
+  "food-feast-leviathan": {
+    id: "food-feast-leviathan",
+    name: "Leviathan's Grace Feast",
+    icon: "./equipment/icons/food-fish-feast.png",
+    price: 118,
+    sellPrice: 52,
+    star: 3,
+    isFood: true,
+    eatDurationSec: 3,
+    foodRegenHpPerSec: 110,
+    foodRegenEpPerSec: 30,
+    healHp: 330,
+    restoreEp: 90,
+    fishBuffId: "fish_leviathan",
+    grantsWellFed: true,
+    description: formatFoodDesc(110, 30, 3, "+4 All Core Stats (10m) & Well Fed"),
+  },
 };
+
+export const BAIT_IDS_BEST_FIRST = [
+  "loot-bait-dragonfly-lg",
+  "loot-bait-dragonfly",
+  "loot-bait-dragonfly-sm",
+  "loot-bait-glowgrub-lg",
+  "loot-bait-glowgrub",
+  "loot-bait-glowgrub-sm",
+  "loot-bait-hopper-lg",
+  "loot-bait-hopper",
+  "loot-bait-hopper-sm",
+  "loot-bait-worm-lg",
+  "loot-bait-worm",
+  "loot-bait-worm-sm",
+] as const;
+
+export function rollBaitVariant(
+  baseBaitId: "loot-bait-worm" | "loot-bait-hopper" | "loot-bait-glowgrub" | "loot-bait-dragonfly"
+): string {
+  const r = Math.random();
+  if (r < 0.30) return `${baseBaitId}-sm`;
+  if (r < 0.80) return baseBaitId;
+  return `${baseBaitId}-lg`;
+}
+
+export function isBaitItem(id: string): boolean {
+  return Boolean(LOOT[id]?.isBait);
+}
+
+export function isFishItem(id: string): boolean {
+  return Boolean(LOOT[id]?.isFish);
+}
 
 export function isLoot(id: string): boolean {
   return id in LOOT;

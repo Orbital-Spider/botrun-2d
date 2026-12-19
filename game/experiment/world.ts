@@ -30,7 +30,10 @@ import {
   paintChunkSlice,
   paintChunkSliceToRgbaFlipped,
   registerBiomeGroundTiles,
+  registerWaterGroundTiles,
   biomeToGroundFamily,
+  evalRiverCenterRow,
+  evalWaterAt,
   type GroundBiomeFamily,
   CHUNK_HEIGHT,
   EDITOR_CHUNK_WIDTH,
@@ -393,6 +396,242 @@ function evalActivePathRadius(row:number):number{
   return 30;
 }
 
+interface DockWalkRect{
+  readonly chunkId:number;
+  readonly x:number;
+  readonly row:number;
+  readonly halfW:number;
+  readonly halfH:number;
+}
+const activeDockRects:DockWalkRect[]=[];
+
+export function getBiomeAtWorldZ(wz:number):BiomeId{
+  const row=rowFromZ(wz);
+  for(let i=0;i<groundRingSlots.length;i++){
+    const p=groundRingSlots[i].plan;
+    if(p&&row<=p.southRow&&row>=p.northRow)return p.biome;
+  }
+  return groundRingSlots[0]?.plan?.biome??"grasslands";
+}
+
+function queryWaterAtRow(wx:number,row:number){
+  for(let i=0;i<groundRingSlots.length;i++){
+    const p=groundRingSlots[i].plan;
+    if(!p)continue;
+    if(row<=p.southRow+48&&row>=p.northRow-48){
+      if(p.ponds.length===0&&!p.river)return null;
+      return evalWaterAt(wx,row,p.ponds,p.river);
+    }
+  }
+  return null;
+}
+
+/** True when `(wx, wz)` lies inside deep pond or river water outside walkable bridges, fords & wooden fishing docks. */
+export function isWaterBlockedAt(wx:number,wz:number,pad=0):boolean{
+  if(isEditorMode)return false;
+  const row=rowFromZ(wz);
+  for(let i=0;i<activeDockRects.length;i++){
+    const d=activeDockRects[i];
+    if(Math.abs(wx-d.x)<=d.halfW&&Math.abs(row-d.row)<=d.halfH)return false;
+  }
+  const w=queryWaterAtRow(wx,row);
+  if(!w)return false;
+  if(w.crossingKind==="bridge"||w.crossingKind==="ford")return false;
+  return w.dWater<-1.5+pad;
+}
+
+function findWaterPlanAtRow(row:number):ChunkPlan|null{
+  for(let i=0;i<groundRingSlots.length;i++){
+    const p=groundRingSlots[i].plan;
+    if(!p)continue;
+    if(row<=p.southRow+48&&row>=p.northRow-48){
+      if(p.ponds.length===0&&!p.river)return null;
+      return p;
+    }
+  }
+  return null;
+}
+
+/**
+ * Smooth shoreline sliding collision for Hero & NPCs:
+ * keeps actors gliding cleanly along pond/river banks while crossing bridges, cobble fords & wooden docks unimpeded.
+ */
+export function resolveWaterWalkable(prevX:number,prevZ:number,nextX:number,nextZ:number):{x:number,z:number}{
+  if(isEditorMode||!isWaterBlockedAt(nextX,nextZ))return {x:nextX,z:nextZ};
+  // Try axis-separated slides first so diagonal movement follows shorelines smoothly
+  if(!isWaterBlockedAt(nextX,prevZ))return {x:nextX,z:prevZ};
+  if(!isWaterBlockedAt(prevX,nextZ))return {x:prevX,z:nextZ};
+  // If already inside deep water (e.g. unequipped 2★–3★ wings mid-flight), allow stepping toward shallower water / nearest bank.
+  const prevRow=rowFromZ(prevZ);
+  const nextRow=rowFromZ(nextZ);
+  const prevW=queryWaterAtRow(prevX,prevRow);
+  const w0=queryWaterAtRow(nextX,nextRow);
+  if(prevW&&w0&&prevW.dWater<-1.5&&w0.dWater>prevW.dWater+0.05){
+    return {x:nextX,z:nextZ};
+  }
+  // 2D SDF tangent slide: sample ±5px around next point to compute outward shoreline normal & glide along tangent.
+  const wxp=queryWaterAtRow(nextX+5,nextRow);
+  const wxm=queryWaterAtRow(nextX-5,nextRow);
+  const wyp=queryWaterAtRow(nextX,nextRow+5);
+  const wym=queryWaterAtRow(nextX,nextRow-5);
+  if(w0&&wxp&&wxm&&wyp&&wym){
+    const gx=wxp.dWater-wxm.dWater;
+    const gy=wyp.dWater-wym.dWater;
+    const gLen=Math.hypot(gx,gy);
+    if(gLen>0.01){
+      const nx=gx/gLen;
+      const ny=gy/gLen;
+      const mdx=nextX-prevX;
+      const mdy=nextRow-prevRow;
+      const moveLen=Math.hypot(mdx,mdy);
+      if(moveLen>0.05){
+        let tx=-ny;
+        let ty=nx;
+        const dot=mdx*tx+mdy*ty;
+        if(Math.abs(dot)<moveLen*0.08){
+          // Break dead-on head-first symmetry toward nearest river crossing or shorter pond arc
+          const plan=findWaterPlanAtRow(nextRow);
+          let biasSign=1;
+          if(plan?.river&&plan.river.crossings.length>0){
+            let bestCx=plan.river.crossings[0].x;
+            let bestDx=Math.abs(nextX-bestCx);
+            for(let c=1;c<plan.river.crossings.length;c++){
+              const dcx=Math.abs(nextX-plan.river.crossings[c].x);
+              if(dcx<bestDx){bestDx=dcx;bestCx=plan.river.crossings[c].x;}
+            }
+            const dirToCross=bestCx-nextX;
+            if(tx*dirToCross<0)biasSign=-1;
+          }else if(plan&&plan.ponds.length>0){
+            let nearP=plan.ponds[0];
+            let nearD=Math.hypot(nextX-nearP.x,nextRow-nearP.row);
+            for(let pi=1;pi<plan.ponds.length;pi++){
+              const pd=plan.ponds[pi];
+              const dd=Math.hypot(nextX-pd.x,nextRow-pd.row);
+              if(dd<nearD){nearD=dd;nearP=pd;}
+            }
+            const cross=(prevX-nearP.x)*mdy-(prevRow-nearP.row)*mdx;
+            if(cross<0)biasSign=-1;
+          }
+          tx*=biasSign;
+          ty*=biasSign;
+        }else if(dot<0){
+          tx=-tx;
+          ty=-ty;
+        }
+        const stepX=Math.max(24,Math.min(activeChunkWidth-24,prevX+tx*moveLen*0.92+nx*1.4));
+        const stepRow=prevRow+ty*moveLen*0.92+ny*1.4;
+        const stepZ=depth(stepRow);
+        if(!isWaterBlockedAt(stepX,stepZ))return {x:stepX,z:stepZ};
+      }
+      // Push gently along SDF gradient toward dry land if already inside water
+      const push=Math.min(6,Math.max(1.6,-w0.dWater+2.5));
+      const outX=Math.max(24,Math.min(activeChunkWidth-24,nextX+nx*push));
+      const outRow=nextRow+ny*push;
+      const outZ=depth(outRow);
+      if(!isWaterBlockedAt(outX,outZ))return {x:outX,z:outZ};
+      const outW=queryWaterAtRow(outX,outRow);
+      if(prevW&&prevW.dWater<-1.5&&outW&&outW.dWater>prevW.dWater+0.05){
+        return {x:outX,z:outZ};
+      }
+    }
+  }
+  return {x:prevX,z:prevZ};
+}
+
+/**
+ * Water-aware lookahead waypoint router: when a straight line from `(fromX, fromZ)` to `(toX, toZ)`
+ * crosses a pond or river, returns the next dry perimeter waypoint around the pond or through the nearest bridge/ford.
+ */
+export function steerWaypointAroundWater(
+  fromX:number,
+  fromZ:number,
+  toX:number,
+  toZ:number
+):{x:number,z:number}{
+  if(isEditorMode)return {x:toX,z:toZ};
+  const dTotal=Math.hypot(toX-fromX,(toZ-fromZ)*Math.SQRT1_2);
+  if(dTotal<18)return {x:toX,z:toZ};
+
+  let hitX=0;
+  let hitZ=0;
+  let hitFound=false;
+  const SAMPLES=7;
+  for(let i=1;i<=SAMPLES;i++){
+    const u=i/(SAMPLES+1);
+    const sx=fromX+(toX-fromX)*u;
+    const sz=fromZ+(toZ-fromZ)*u;
+    if(isWaterBlockedAt(sx,sz,1.5)){
+      hitX=sx;
+      hitZ=sz;
+      hitFound=true;
+      break;
+    }
+  }
+  if(!hitFound)return {x:toX,z:toZ};
+
+  const hitRow=rowFromZ(hitZ);
+  const fromRow=rowFromZ(fromZ);
+  const toRow=rowFromZ(toZ);
+  const plan=findWaterPlanAtRow(hitRow);
+  if(!plan)return {x:toX,z:toZ};
+
+  const wHit=evalWaterAt(hitX,hitRow,plan.ponds,plan.river);
+  // 1) River obstacle: steer toward the nearest bridge or cobble ford crossing.
+  if(wHit.isRiver&&plan.river&&plan.river.crossings.length>0){
+    let bestCr=plan.river.crossings[0];
+    let bestScore=Infinity;
+    for(let i=0;i<plan.river.crossings.length;i++){
+      const cr=plan.river.crossings[i];
+      const sc=Math.abs(fromX-cr.x)+Math.abs(toX-cr.x)*0.65;
+      if(sc<bestScore){bestScore=sc;bestCr=cr;}
+    }
+    const crossDistX=Math.abs(fromX-bestCr.x);
+    if(crossDistX>bestCr.halfWidth*0.7){
+      const sideSign=fromRow>=bestCr.row?1:-1;
+      const bankRow=bestCr.row+sideSign*(plan.river.halfWidth+22);
+      return {
+        x:Math.max(28,Math.min(activeChunkWidth-28,bestCr.x)),
+        z:depth(bankRow),
+      };
+    }
+    return {
+      x:Math.max(28,Math.min(activeChunkWidth-28,bestCr.x)),
+      z:depth(bestCr.row+(toRow<bestCr.row?-plan.river.halfWidth-18:plan.river.halfWidth+18)),
+    };
+  }
+
+  // 2) Pond obstacle: walk the shorter angular arc around the pond's dry perimeter ellipse.
+  if(plan.ponds.length>0){
+    let nearP=plan.ponds[0];
+    let nearDist=Infinity;
+    for(let i=0;i<plan.ponds.length;i++){
+      const pd=plan.ponds[i];
+      const d=Math.hypot((hitX-pd.x)/Math.max(1,pd.rx),(hitRow-pd.row)/Math.max(1,pd.ry));
+      if(d<nearDist){nearDist=d;nearP=pd;}
+    }
+    const rx=nearP.rx*1.16+22;
+    const ry=nearP.ry*1.16+20;
+    const aFrom=Math.atan2((fromRow-nearP.row)/ry,(fromX-nearP.x)/rx);
+    const aTo=Math.atan2((toRow-nearP.row)/ry,(toX-nearP.x)/rx);
+    let diff=aTo-aFrom;
+    while(diff>Math.PI)diff-=Math.PI*2;
+    while(diff<-Math.PI)diff+=Math.PI*2;
+    const dir=diff>=0?1:-1;
+    const stepAng=dir*Math.min(Math.abs(diff),0.68);
+    // Test chosen shorter arc; if blocked by map edge or tributary, try the opposite arc
+    for(let attempt=0;attempt<2;attempt++){
+      const ang=aFrom+(attempt===0?stepAng:-stepAng);
+      const wx=Math.max(26,Math.min(activeChunkWidth-26,nearP.x+Math.cos(ang)*rx));
+      const wRow=nearP.row+Math.sin(ang)*ry;
+      const wz=depth(wRow);
+      if(!isWaterBlockedAt(wx,wz,2)){
+        return {x:wx,z:wz};
+      }
+    }
+  }
+  return {x:toX,z:toZ};
+}
+
 export function setActiveCrossroadLaneForRoad(chunkIndex:number,lane:"left"|"main"|"right"){
   activeCrossroadChunkIdx=chunkIndex;
   activeCrossroadLane=lane;
@@ -432,6 +671,14 @@ export async function setupWorld(onProgress?:(pct:number,label:string)=>void){
     loadOptImg("meadow/woodland/tile-undead-soil.png"),
   ]);
   registerBiomeGroundTiles({desertGround,desertRoad,snowGround,snowRoad,undeadGround,baseSheet:sheet});
+  const waterFiles=(fam:string)=>["a","b","c"].map(v=>`meadow/woodland/tileset-water-${fam}-${v}.png`);
+  const [wtTemp,wtDes,wtSnow,wtUnd]=await Promise.all([
+    Promise.all(waterFiles("temperate").map(loadOptImg)),
+    Promise.all(waterFiles("desert").map(loadOptImg)),
+    Promise.all(waterFiles("snow").map(loadOptImg)),
+    Promise.all(waterFiles("undead").map(loadOptImg)),
+  ]);
+  registerWaterGroundTiles({temperate:wtTemp,desert:wtDes,snow:wtSnow,undead:wtUnd});
   if(isHavenEditorMode){
     const dt=new DynamicTexture(
       "HavenEditorGround",
@@ -694,7 +941,7 @@ export const FIRE_MAX_BURN_SEC=300;
 export const FIRE_WOOD_SEC=90;
 export const FIRE_LOW_EMBER_SEC=35;
 export type FireVisualState="roaring"|"embers"|"cold";
-export type FireSpot={key:string,x:number,row:number,sx:number,sy:number,burnRemaining:number,visualState:FireVisualState,chunkId?:number,rx?:number,ry?:number,campTier?:"small"|"medium"|"large",hasForge?:boolean,isOverrun?:boolean,isHidden?:boolean};
+export type FireSpot={key:string,x:number,row:number,sx:number,sy:number,burnRemaining:number,visualState:FireVisualState,chunkId?:number,rx?:number,ry?:number,zoneX?:number,zoneRow?:number,campTier?:"small"|"medium"|"large",hasForge?:boolean,isOverrun?:boolean,isHidden?:boolean};
 export const isCampfireKey=(key:string)=>key===FIRE_ROARING_KEY||key===FIRE_EMBERS_KEY||key===FIRE_COLD_KEY;
 export const litFire=(key:string)=>woodland.scenery.some(p=>p.id===key&&p.family.includes("campfire")&&!("abandoned" in p&&p.abandoned));
 function visualForBurn(burn:number):FireVisualState{
@@ -889,7 +1136,7 @@ export const editable={
 
 // Guardrail #3: Chunk-local harvest node addressing `(chunkId, localNodeIdx)` (zero global indices or raw world Z).
 export type OreVeinType="iron"|"bronze"|"gold";
-export type HarvestKind="grass"|"herb"|"firewood"|"rock"|"tree"|"hatchet"|"pickaxe"|"ore_vein"|"shrine";
+export type HarvestKind="grass"|"herb"|"firewood"|"rock"|"tree"|"hatchet"|"pickaxe"|"ore_vein"|"shrine"|"fishing_rod"|"fishing_spot";
 export interface HarvestNodeKey{
   readonly chunkId:number;
   readonly localNodeIdx:number;
@@ -899,6 +1146,10 @@ export interface HarvestNodeView{
   readonly kind:HarvestKind;
   readonly treeShape:"pine"|"birch"|"broad";
   readonly veinType?:OreVeinType;
+  readonly spotKind?:"normal"|"debris";
+  readonly isRiverSpot?:boolean;
+  readonly pondSize01?:number;
+  readonly offRoad01?:number;
   readonly x:number;
   readonly z:number;
   readonly size:number;
@@ -953,6 +1204,8 @@ function classifyHarvestKind(prop:{id:string,kind:string,family:string},sx=1,sy=
   if(prop.kind==="stone_cairn")return "shrine";
   if(prop.kind==="hatchet_stump")return "hatchet";
   if(prop.kind==="pickaxe_rock")return "pickaxe";
+  if(prop.kind==="rod_dock")return "fishing_rod";
+  if(prop.kind==="fishing_spot")return "fishing_spot";
   if(prop.kind==="ore_vein")return "ore_vein";
   if(prop.kind==="tree")return "tree";
   if(prop.kind==="firewood")return "firewood";
@@ -961,17 +1214,17 @@ function classifyHarvestKind(prop:{id:string,kind:string,family:string},sx=1,sy=
   return null;
 }
 const harvestApi={
-  findAt(_wx:number,_wz:number,_allowTrees=true,_allowOreVeins=true):HarvestNodeView|null{return null;},
-  listNearby(_camX:number,_camZ:number,_viewW:number,_viewH:number,_heroX:number,_heroZ:number,_maxCount?:number,_pinRef?:HarvestNodeKey|null,_allowTrees=true,_allowOreVeins=true):HarvestNodeView[]{return [];},
+  findAt(_wx:number,_wz:number,_allowTrees=true,_allowOreVeins=true,_allowFishingSpots=true):HarvestNodeView|null{return null;},
+  listNearby(_camX:number,_camZ:number,_viewW:number,_viewH:number,_heroX:number,_heroZ:number,_maxCount?:number,_pinRef?:HarvestNodeKey|null,_allowTrees=true,_allowOreVeins=true,_allowFishingSpots=true):HarvestNodeView[]{return [];},
   get(_ref:HarvestNodeKey):HarvestNodeView|null{return null;},
   deplete(_ref:HarvestNodeKey,_amount=1):HarvestNodeView|null{return null;},
   toppleTree(_ref:HarvestNodeKey,_fallDir:number):boolean{return false;},
   swapVeinToRubble(_ref:HarvestNodeKey):boolean{return false;},
   resetChunk(_chunkId?:number):void{},
-  recharge(_ref:HarvestNodeKey):HarvestNodeView|null{return null;},
+  recharge(_ref:HarvestNodeKey,_newCharges?:number):HarvestNodeView|null{return null;},
   spawnDevAltar(_wx:number,_wz:number):HarvestNodeView|null{return null;},
 };
-export const findHarvestNodeAt=(worldX:number,worldZ:number,allowTrees=true,allowOreVeins=true)=>harvestApi.findAt(worldX,worldZ,allowTrees,allowOreVeins);
+export const findHarvestNodeAt=(worldX:number,worldZ:number,allowTrees=true,allowOreVeins=true,allowFishingSpots=true)=>harvestApi.findAt(worldX,worldZ,allowTrees,allowOreVeins,allowFishingSpots);
 export const listNearbyGatherNodes=(
   camX:number,
   camZ:number,
@@ -982,14 +1235,15 @@ export const listNearbyGatherNodes=(
   maxCount=3,
   pinRef?:HarvestNodeKey|null,
   allowTrees=true,
-  allowOreVeins=true
-)=>harvestApi.listNearby(camX,camZ,viewHalfW,viewHalfH,heroX,heroZ,maxCount,pinRef,allowTrees,allowOreVeins);
+  allowOreVeins=true,
+  allowFishingSpots=true
+)=>harvestApi.listNearby(camX,camZ,viewHalfW,viewHalfH,heroX,heroZ,maxCount,pinRef,allowTrees,allowOreVeins,allowFishingSpots);
 export const getHarvestNode=(ref:HarvestNodeKey)=>harvestApi.get(ref);
 export const depleteHarvestNode=(ref:HarvestNodeKey,amount=1)=>harvestApi.deplete(ref,amount);
 export const toppleTreeNode=(ref:HarvestNodeKey,fallDir:number)=>harvestApi.toppleTree(ref,fallDir);
 export const swapVeinToRubble=(ref:HarvestNodeKey)=>harvestApi.swapVeinToRubble(ref);
 export const resetChunkHarvestNodes=(chunkId?:number)=>harvestApi.resetChunk(chunkId);
-export const rechargeHarvestNode=(ref:HarvestNodeKey)=>harvestApi.recharge(ref);
+export const rechargeHarvestNode=(ref:HarvestNodeKey,newCharges?:number)=>harvestApi.recharge(ref,newCharges);
 export const spawnDevAltarNear=(worldX:number,worldZ:number)=>harvestApi.spawnDevAltar(worldX,worldZ);
 const worldStreamApi={
   mountChunk(_slotIdx:number,_plan:ChunkPlan,_prevShade:number,_immediate:boolean,_prevBiome?:BiomeId):void{},
@@ -1086,6 +1340,12 @@ async function scenery(){
       p.kind==="camp_forge"||
       p.kind==="crates_barrel"||
       p.kind==="camp_stool"||
+      p.kind==="pond_reeds"||
+      p.kind==="pond_lilypads"||
+      p.kind==="pond_stones"||
+      p.kind==="pond_log"||
+      p.kind==="fishing_spot"||
+      p.kind==="rod_dock"||
       (p.kind==="log"&&!diagonalLogs.has(p.id))||
       /twig|branch/i.test(p.family)||
       (!b&&(p.kind==="rock"||/boulder/i.test(p.family)))||
@@ -1110,6 +1370,7 @@ async function scenery(){
     kind!=="fence" &&
     kind!=="barricade" &&
     kind!=="firewood" &&
+    kind!=="fishing_spot" &&
     !(prop.kind==="log"&&diagonalLogs.has(key));
 
   interface SpriteBatch{
@@ -1503,25 +1764,50 @@ async function scenery(){
       material.disableLighting=true;
       material.emissiveColor.set(1,1,1);
       fireMaterials.push(material);
+    }else if(kind==="fishing_spot"){
+      // Owner confirmed: fishing indicator sprites render flat on water at 50% opacity.
+      material.alphaCutOff=0;
+      material.useAlphaFromDiffuseTexture=true;
+      material.transparencyMode=Material.MATERIAL_ALPHABLEND;
+      material.alpha=0.5;
+      material.disableDepthWrite=true;
     }
     const pw=propWidth(prop),ph=propHeight(prop);
     const foot=(footprints as Record<string,number>)[key];
+    const isFlatWaterDeck=kind==="river_bridge"||kind==="river_ford"||kind==="pond_dock"||kind==="fishing_spot";
     frames=Array.from({length:rhythm?5:1},(_,frame)=>{
       const mesh=upright(key+" frame "+frame,pw,(foot??Math.round(ph*.92))-ph/2,material,ph);
-      if(kind==="campfire"||kind==="grass"||kind==="flowers")mesh.receiveShadows=false;
-      if((prop.kind==="log"&&diagonalLogs.has(key)) || kind==="tent"){
+      if(isFlatWaterDeck){
+        // Lay bridges, cobble fords, wooden docks & fishing spots flat on the water/ground plane.
         const vertices=mesh.getVerticesData(VertexBuffer.PositionKind)!;
         const normals=mesh.getVerticesData(VertexBuffer.NormalKind)!;
-        const flat=prop.kind==="log"?.90:kind==="tent"?.24:.12;
-        const normal=new V(0,flat,1-flat).normalize();
+        const deckY=kind==="fishing_spot"?0.03:kind==="river_ford"?0.04:0.09;
         for(let i=0;i<vertices.length;i+=3){
-          const h=vertices[i+1];
-          vertices[i+1]=h*(1-flat)+.15;
-          vertices[i+2]=h*flat/slope;
-          normals[i]=0;normals[i+1]=normal.y/slope;normals[i+2]=normal.z;
+          const vy=vertices[i+1];
+          vertices[i+1]=deckY;
+          vertices[i+2]=vy/slope;
+          normals[i]=0;normals[i+1]=1;normals[i+2]=0;
         }
         mesh.setVerticesData(VertexBuffer.PositionKind,vertices);
         mesh.setVerticesData(VertexBuffer.NormalKind,normals);
+        mesh.scaling.y=1;
+        mesh.receiveShadows=kind==="river_bridge"||kind==="pond_dock";
+      }else{
+        if(kind==="campfire"||kind==="grass"||kind==="flowers")mesh.receiveShadows=false;
+        if((prop.kind==="log"&&diagonalLogs.has(key)) || kind==="tent"){
+          const vertices=mesh.getVerticesData(VertexBuffer.PositionKind)!;
+          const normals=mesh.getVerticesData(VertexBuffer.NormalKind)!;
+          const flat=prop.kind==="log"?.90:kind==="tent"?.24:.12;
+          const normal=new V(0,flat,1-flat).normalize();
+          for(let i=0;i<vertices.length;i+=3){
+            const h=vertices[i+1];
+            vertices[i+1]=h*(1-flat)+.15;
+            vertices[i+2]=h*flat/slope;
+            normals[i]=0;normals[i+1]=normal.y/slope;normals[i+2]=normal.z;
+          }
+          mesh.setVerticesData(VertexBuffer.PositionKind,vertices);
+          mesh.setVerticesData(VertexBuffer.NormalKind,normals);
+        }
       }
       if(rhythm){
         const uv=mesh.getVerticesData(VertexBuffer.UVKind)!;
@@ -1556,7 +1842,7 @@ async function scenery(){
     const localNodeIdx=chunkLocalCounts.get(chunkId)??0;
     chunkLocalCounts.set(chunkId,localNodeIdx+1);
     const pw=propWidth(prop),ph=propHeight(prop);
-    const maxCharges=harvestKind==="firewood"?2:harvestKind?1:0;
+    const maxCharges=harvestKind==="fishing_spot"?3:harvestKind==="firewood"?2:harvestKind?1:0;
     const foot=footOf(key,ph);
     const rhythm=propHasNoAmbient(prop)?undefined:(leafy?rhythms.tree:rhythms[kind as keyof typeof rhythms]);
     const propTag=propBiomeTag(prop);
@@ -1589,6 +1875,11 @@ async function scenery(){
       kind!=="grass"&&
       kind!=="flowers"&&
       kind!=="pebbles"&&
+      kind!=="pond_lilypads"&&
+      kind!=="fishing_spot"&&
+      kind!=="river_bridge"&&
+      kind!=="river_ford"&&
+      kind!=="pond_dock"&&
       !SMALL_STONE_PROP_IDS.has(key)&&
       !/twig|branch/i.test(prop.family)&&
       !("abandoned" in prop&&prop.abandoned);
@@ -1598,7 +1889,7 @@ async function scenery(){
       key,origKey:key,x,row,sx,sy,baseSx:sx,baseSy:sy,index,z,contour,shadow:null as InstancedMesh|null,casts,y:height(x,z),frames,rhythm,start,phase:Math.floor(Math.random()*5),
       atlasEligible,biomeFamily,shadowSpec,
       instance:null as InstancedMesh|null,fireSpot,
-      isTree,treeShape,veinType,size:prop.size,width:pw,height:ph,foot,
+      isTree,treeShape,veinType,spotKind:"normal" as "normal"|"debris",isRiverSpot:false,pondSize01:0.35,offRoad01:0,size:prop.size,width:pw,height:ph,foot,
       chunkId,localNodeIdx,harvestKind,origHarvestKind:harvestKind,isGatherSpot:false,charges:maxCharges,maxCharges,
       isFalling:false,fallProgress:0,fallDir:1,
       occluded:false,occludedTime:0,fadeAlpha:1,fadeFrame:-1,lastFrame:0,fadeMesh:null as Mesh|null,
@@ -1610,10 +1901,48 @@ async function scenery(){
   const GATHER_BUCKET_Z=512;
   const gatherBuckets=new Map<number,Item[]>();
   const indexChunkItemsForHarvest=(subset:Item[])=>{
-    const byCat:Record<HarvestKind,Item[]>={shrine:[],hatchet:[],pickaxe:[],ore_vein:[],firewood:[],rock:[],tree:[],herb:[],grass:[]};
+    const byCat:Record<HarvestKind,Item[]>={shrine:[],hatchet:[],pickaxe:[],fishing_rod:[],fishing_spot:[],ore_vein:[],firewood:[],rock:[],tree:[],herb:[],grass:[]};
+    const subsetLogs:Item[]=[];
+    for(const it of subset){
+      if(it.key.includes("pond-log")||it.key.includes("driftwood"))subsetLogs.push(it);
+    }
     for(const it of subset){
       it.isGatherSpot=false;
       if(!it.harvestKind)continue;
+      if(it.harvestKind==="fishing_spot"){
+        it.spotKind=subsetLogs.some(l=>Math.hypot(l.x-it.x,l.row-it.row)<=24)?"debris":"normal";
+        let inRiver=false;
+        let pondSize01=0.35;
+        for(let s=0;s<groundRingSlots.length;s++){
+          const p=groundRingSlots[s].plan;
+          if(!p||p.chunkIndex!==it.chunkId)continue;
+          if(p.river&&Math.abs(it.row-evalRiverCenterRow(p.river,it.x))<=p.river.halfWidth+28){
+            inRiver=true;
+            pondSize01=0.5;
+          } else if(p.ponds&&p.ponds.length>0){
+            let bestPond=p.ponds[0];
+            let bestD=Infinity;
+            for(let pi=0;pi<p.ponds.length;pi++){
+              const pd=p.ponds[pi];
+              const d=Math.hypot((it.x-pd.x)/Math.max(1,pd.rx),(it.row-pd.row)/Math.max(1,pd.ry));
+              if(d<bestD){bestD=d;bestPond=pd;}
+            }
+            if(bestD<=1.65){
+              const rad=Math.hypot(bestPond.rx,bestPond.ry);
+              pondSize01=Math.max(0,Math.min(1,(rad-84)/(275-84)));
+            }
+          }
+          break;
+        }
+        const offRoad01=Math.max(0,Math.min(1,(Math.abs(it.x-road(it.row))-60)/360));
+        it.isRiverSpot=inRiver;
+        it.pondSize01=pondSize01;
+        it.offRoad01=offRoad01;
+        const h01=(((Math.imul(it.chunkId*8191+it.localNodeIdx+53,2654435761))>>>0)%1000)/1000;
+        const richBias=0.28+pondSize01*0.36+offRoad01*0.22;
+        it.maxCharges=h01<richBias?3:2;
+        it.charges=it.maxCharges;
+      }
       if(it.x<36||it.x>activeChunkWidth-36||it.row>3560||(isEditorMode&&it.row<MAP_MIN_ROW+220))continue;
       const rx=road(it.row);
       const nearRoad=Math.abs(it.x-rx)<=265;
@@ -1621,6 +1950,8 @@ async function scenery(){
       if(
         it.harvestKind!=="hatchet"&&
         it.harvestKind!=="pickaxe"&&
+        it.harvestKind!=="fishing_rod"&&
+        it.harvestKind!=="fishing_spot"&&
         it.harvestKind!=="ore_vein"&&
         it.harvestKind!=="shrine"&&
         !nearRoad&&
@@ -1657,6 +1988,8 @@ async function scenery(){
     pickSparse(byCat.shrine,24,48);
     pickSparse(byCat.hatchet,24,42);
     pickSparse(byCat.pickaxe,24,42);
+    pickSparse(byCat.fishing_rod,20,38);
+    pickSparse(byCat.fishing_spot,26,46);
     pickSparse(byCat.ore_vein,54,145);
     pickSparse(byCat.firewood,42,82);
     pickSparse(byCat.tree,74,215);
@@ -1789,6 +2122,7 @@ async function scenery(){
     if(!item.instance){
       const mesh=new InstancedMesh(item.key,source);
       mesh.position.set(item.x,item.y,item.z);grow(mesh,item);
+      if(item.harvestKind==="fishing_spot")mesh.alphaIndex=Math.round(-item.z*10);
       mesh.isPickable=false;mesh.freezeWorldMatrix();
       item.instance=mesh;
       activeItems.add(item);
@@ -1868,6 +2202,9 @@ async function scenery(){
         fires.splice(i,1);
       }
     }
+    for(let i=activeDockRects.length-1;i>=0;i--){
+      if(match(activeDockRects[i].chunkId))activeDockRects.splice(i,1);
+    }
   };
 
   // Time-budgeted 8-row direct Uint8Array texSubImage2D ground streamer (1..2 slices <= 1.1ms/frame + 64 props/frame).
@@ -1896,6 +2233,8 @@ async function scenery(){
       biome:plan.biome,
       prevBiome:slot.prevBiome,
       dirtMasks:plan.dirtMasks,
+      ponds:plan.ponds,
+      river:plan.river,
       evalRoadX:plan.evalRoadX,
       evalPathRadius:plan.evalPathRadius,
       evalForkXs:plan.evalForkXs,
@@ -1943,6 +2282,9 @@ async function scenery(){
     for(let i=slot.placeCursor;i<end;i++){
       const entry=plan.placements[i];
       if(!hasCatalogProp(entry[0]))continue;
+      if(resolveProp(entry[0])?.kind==="pond_dock"){
+        activeDockRects.push({chunkId:plan.chunkIndex,x:entry[1],row:entry[2],halfW:44,halfH:32});
+      }
       const item=makeItem(entry,nextItemSerial++,plan.chunkIndex,plan.biome);
       items.push(item);
       created.push(item);
@@ -1997,6 +2339,8 @@ async function scenery(){
         chunkId:plan.chunkIndex,
         rx:c.rx,
         ry:c.ry,
+        zoneX:c.zoneX,
+        zoneRow:c.zoneRow,
         campTier:c.campTier,
         hasForge:c.hasForge,
         isOverrun:c.isOverrun,
@@ -2027,6 +2371,8 @@ async function scenery(){
           biome:plan.biome,
           prevBiome:slot.prevBiome,
           dirtMasks:plan.dirtMasks,
+          ponds:plan.ponds,
+          river:plan.river,
           evalRoadX:plan.evalRoadX,
           evalPathRadius:plan.evalPathRadius,
           evalForkXs:plan.evalForkXs,
@@ -2156,6 +2502,7 @@ async function scenery(){
     chunkHarvestMap.clear();
     chunkLocalCounts.clear();
     fires.length=0;
+    activeDockRects.length=0;
     for(let s=0;s<groundRingSlots.length;s++){
       groundRingSlots[s].plan=null;
       groundRingSlots[s].painting=false;
@@ -2172,6 +2519,10 @@ async function scenery(){
     kind:it.harvestKind!,
     treeShape:it.treeShape,
     veinType:it.veinType,
+    spotKind:it.harvestKind==="fishing_spot"?it.spotKind:undefined,
+    isRiverSpot:it.harvestKind==="fishing_spot"?it.isRiverSpot:undefined,
+    pondSize01:it.harvestKind==="fishing_spot"?it.pondSize01:undefined,
+    offRoad01:it.harvestKind==="fishing_spot"?it.offRoad01:undefined,
     x:it.x,
     z:it.z,
     size:it.size,
@@ -2190,7 +2541,7 @@ async function scenery(){
     const it=lookupHarvestItem(ref);
     return it&&it.isGatherSpot&&it.charges>0&&!it.isFalling?toHarvestView(it):null;
   };
-  harvestApi.listNearby=(camX,camZ,viewHalfW,viewHalfH,heroX,heroZ,maxCount=3,pinRef=null,allowTrees=true,allowOreVeins=true)=>{
+  harvestApi.listNearby=(camX,camZ,viewHalfW,viewHalfH,heroX,heroZ,maxCount=3,pinRef=null,allowTrees=true,allowOreVeins=true,allowFishingSpots=true)=>{
     const scored:{it:Item,dHero:number,pinned:boolean}[]=[];
     const zRadius=Math.max(290/slope,(viewHalfH+48)/slope);
     const minB=Math.floor((Math.min(heroZ,camZ)-zRadius)/GATHER_BUCKET_Z);
@@ -2199,7 +2550,8 @@ async function scenery(){
     const pinnedItem=
       rawPinned&&
       !(!allowTrees&&rawPinned.harvestKind==="tree")&&
-      !(!allowOreVeins&&rawPinned.harvestKind==="ore_vein")
+      !(!allowOreVeins&&rawPinned.harvestKind==="ore_vein")&&
+      !(!allowFishingSpots&&rawPinned.harvestKind==="fishing_spot")
         ?rawPinned
         :null;
     let sawPinned=false;
@@ -2211,12 +2563,13 @@ async function scenery(){
         if(!it.isGatherSpot||it.charges<=0||it.isFalling)continue;
         if(!allowTrees&&it.harvestKind==="tree")continue;
         if(!allowOreVeins&&it.harvestKind==="ore_vein")continue;
+        if(!allowFishingSpots&&it.harvestKind==="fishing_spot")continue;
         const pinned=it===pinnedItem;
         if(pinned)sawPinned=true;
         const dHero=Math.hypot(it.x-heroX,(it.z-heroZ)*slope);
-        const maxHeroDist=it.harvestKind==="tree"?285:it.harvestKind==="ore_vein"?265:it.harvestKind==="shrine"?175:245;
+        const maxHeroDist=it.harvestKind==="tree"?285:it.harvestKind==="ore_vein"?265:it.harvestKind==="fishing_spot"?260:it.harvestKind==="shrine"?175:245;
         if(!pinned&&dHero>maxHeroDist)continue;
-        const liftPx=it.harvestKind==="tree"?34:it.harvestKind==="shrine"?32:it.harvestKind==="ore_vein"?28:22;
+        const liftPx=it.harvestKind==="tree"?34:it.harvestKind==="shrine"?32:it.harvestKind==="ore_vein"?28:it.harvestKind==="fishing_spot"?20:22;
         const dxCam=Math.abs(it.x-camX);
         const dyCam=(it.z-camZ)*slope+liftPx;
         if(!pinned&&(dxCam>viewHalfW-20||dyCam<-viewHalfH+106||dyCam>viewHalfH-34))continue;
@@ -2226,7 +2579,7 @@ async function scenery(){
     if(pinnedItem&&!sawPinned&&pinnedItem.isGatherSpot&&pinnedItem.charges>0&&!pinnedItem.isFalling){
       scored.push({it:pinnedItem,dHero:Math.hypot(pinnedItem.x-heroX,(pinnedItem.z-heroZ)*slope),pinned:true});
     }
-    const isPriority=(k:HarvestKind|null)=>k==="shrine"||k==="hatchet"||k==="pickaxe";
+    const isPriority=(k:HarvestKind|null)=>k==="shrine"||k==="hatchet"||k==="pickaxe"||k==="fishing_rod"||k==="fishing_spot";
     scored.sort((a,b)=>(a.pinned===b.pinned?0:a.pinned?-1:1)||(isPriority(a.it.harvestKind)===isPriority(b.it.harvestKind)?0:isPriority(a.it.harvestKind)?-1:1)||a.dHero-b.dHero);
     const limit=Math.max(1,maxCount);
     const picked=new Set<Item>();
@@ -2251,7 +2604,7 @@ async function scenery(){
     }
     return out;
   };
-  harvestApi.findAt=(wx,wz,allowTrees=true,allowOreVeins=true)=>{
+  harvestApi.findAt=(wx,wz,allowTrees=true,allowOreVeins=true,allowFishingSpots=true)=>{
     let best:Item|null=null;
     let bestDist=Infinity;
     const minB=Math.floor((wz-360)/GATHER_BUCKET_Z);
@@ -2264,6 +2617,7 @@ async function scenery(){
         if(!it.isGatherSpot||!it.harvestKind||it.charges<=0||it.isFalling)continue;
         if(!allowTrees&&it.harvestKind==="tree")continue;
         if(!allowOreVeins&&it.harvestKind==="ore_vein")continue;
+        if(!allowFishingSpots&&it.harvestKind==="fishing_spot")continue;
         const dx=Math.abs(wx-it.x);
         const dy=(wz-it.z)*slope;
         const h=it.foot*it.sy;
@@ -2290,7 +2644,7 @@ async function scenery(){
       it.sx=+(it.baseSx*(0.68+0.32*ratio)).toFixed(2);
       it.sy=+(it.baseSy*(0.46+0.54*ratio)).toFixed(2);
     }
-    if(it.harvestKind!=="shrine"){
+    if(it.harvestKind!=="shrine"&&it.charges<=0){
       release(it);
     }
     nextUpdate=0;
@@ -2354,9 +2708,12 @@ async function scenery(){
     }
     nextUpdate=0;
   };
-  harvestApi.recharge=ref=>{
+  harvestApi.recharge=(ref,newCharges)=>{
     const it=lookupHarvestItem(ref);
     if(!it||!it.harvestKind)return null;
+    if(newCharges!==undefined&&newCharges>=1){
+      it.maxCharges=Math.floor(newCharges);
+    }
     it.charges=Math.max(1,it.maxCharges);
     it.isFalling=false;
     it.fallProgress=0;
@@ -2507,9 +2864,178 @@ async function scenery(){
     }
     ensureOpaqueMesh(item,activeFrames,frame);
   };
+  // Slice 11: 1-draw-call animated pixel-art water shimmer glints & concentric fishing-spot ripples (matte StandardMaterial).
+  const waterFxTex=new DynamicTexture("WaterShimmerTex",{width:64,height:32},scene,false,Texture.NEAREST_SAMPLINGMODE);
+  waterFxTex.hasAlpha=true;
+  {
+    const g=waterFxTex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(0,0,64,32);
+    // Left 32×32 half: soft semi-realistic horizontal water shimmer glint bar
+    g.fillStyle="rgba(222,238,236,0.30)";
+    g.fillRect(4,14,24,3);
+    g.fillStyle="rgba(248,252,246,0.46)";
+    g.fillRect(9,15,14,1);
+    // Right 32×32 half: soft translucent concentric fishing-spot ripple ring
+    g.strokeStyle="rgba(228,242,238,0.26)";
+    g.lineWidth=2;
+    g.beginPath();
+    g.ellipse(48,16,13,9,0,0,Math.PI*2);
+    g.stroke();
+    g.strokeStyle="rgba(248,252,248,0.16)";
+    g.lineWidth=1;
+    g.beginPath();
+    g.ellipse(48,16,7,5,0,0,Math.PI*2);
+    g.stroke();
+    waterFxTex.update(true);
+  }
+  const waterFxMat=new StandardMaterial("WaterShimmerMat",scene);
+  waterFxMat.diffuseTexture=waterFxTex;
+  waterFxMat.diffuseTexture.hasAlpha=true;
+  waterFxMat.useAlphaFromDiffuseTexture=true;
+  waterFxMat.transparencyMode=Material.MATERIAL_ALPHABLEND;
+  waterFxMat.emissiveColor=Color3.White();
+  waterFxMat.specularColor=Color3.Black();
+  waterFxMat.disableLighting=true;
+  waterFxMat.disableDepthWrite=true;
+  waterFxMat.backFaceCulling=false;
+  attachWorldFog(waterFxMat);
+  const waterFxCap=192;
+  const waterFxPos=new Float32Array(waterFxCap*12);
+  const waterFxNrm=new Float32Array(waterFxCap*12);
+  const waterFxUvs=new Float32Array(waterFxCap*8);
+  const waterFxIdx=new Uint16Array(waterFxCap*6);
+  for(let q=0;q<waterFxCap;q++){
+    for(let v=0;v<4;v++){waterFxNrm[q*12+v*3]=0;waterFxNrm[q*12+v*3+1]=1;waterFxNrm[q*12+v*3+2]=0;}
+    const ii=q*6,vb=q*4;
+    waterFxIdx[ii]=vb;waterFxIdx[ii+1]=vb+1;waterFxIdx[ii+2]=vb+2;
+    waterFxIdx[ii+3]=vb;waterFxIdx[ii+4]=vb+2;waterFxIdx[ii+5]=vb+3;
+  }
+  const waterFxMesh=new Mesh("WaterShimmerBatch",scene);
+  {
+    const vd=new VertexData();
+    vd.positions=waterFxPos;vd.normals=waterFxNrm;vd.uvs=waterFxUvs;vd.indices=waterFxIdx;
+    vd.applyToMesh(waterFxMesh,true);
+  }
+  waterFxMesh.material=waterFxMat;
+  waterFxMesh.isPickable=false;
+  waterFxMesh.receiveShadows=false;
+  waterFxMesh.subMeshes[0].indexCount=0;
+  waterFxMesh.subMeshes[0].verticesCount=0;
+  waterFxMesh.setEnabled(false);
+  const waterFxBounds=new BoundingInfo(new V(0,0,0),new V(1,1,1));
+  const waterFxMin=new V(),waterFxMax=new V();
+  let lastWaterFxTime=-1;
+
+  const updateWaterShimmer=(time:number,cx:number,cz:number,viewX:number,viewZ:number)=>{
+    if(isEditorMode||time-lastWaterFxTime<0.075)return;
+    lastWaterFxTime=time;
+    let count=0;
+    let minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity;
+    const pushFlat=(x:number,z:number,hw:number,hd:number,u0:number,u1:number)=>{
+      if(count>=waterFxCap)return;
+      const pi=count*12,ui=count*8;
+      const y=0.06;
+      waterFxPos[pi]=x-hw;waterFxPos[pi+1]=y;waterFxPos[pi+2]=z-hd;
+      waterFxPos[pi+3]=x+hw;waterFxPos[pi+4]=y;waterFxPos[pi+5]=z-hd;
+      waterFxPos[pi+6]=x+hw;waterFxPos[pi+7]=y;waterFxPos[pi+8]=z+hd;
+      waterFxPos[pi+9]=x-hw;waterFxPos[pi+10]=y;waterFxPos[pi+11]=z+hd;
+      waterFxUvs[ui]=u0;waterFxUvs[ui+1]=0;
+      waterFxUvs[ui+2]=u1;waterFxUvs[ui+3]=0;
+      waterFxUvs[ui+4]=u1;waterFxUvs[ui+5]=1;
+      waterFxUvs[ui+6]=u0;waterFxUvs[ui+7]=1;
+      if(x-hw<minX)minX=x-hw;if(x+hw>maxX)maxX=x+hw;
+      if(z-hd<minZ)minZ=z-hd;if(z+hd>maxZ)maxZ=z+hd;
+      count++;
+    };
+    for(let s=0;s<groundRingSlots.length;s++){
+      const p=groundRingSlots[s].plan;
+      if(!p)continue;
+      if(p.river){
+        const r=p.river;
+        const rCenterZ=depth(r.baseRow);
+        if(Math.abs(rCenterZ-cz)*slope<viewZ+160){
+          const xStart=Math.max(40,Math.floor((cx-viewX-40)/56)*56);
+          const xEnd=Math.min(activeChunkWidth-40,cx+viewX+40);
+          for(let gx=xStart;gx<=xEnd;gx+=56){
+            const phase=(gx*0.037+time*1.35)%1;
+            const sx=gx+Math.sin(time*1.1+gx)*9;
+            const sRow=evalRiverCenterRow(r,sx)+Math.sin(gx*0.19+time*0.7)*r.halfWidth*0.52;
+            const sz=depth(sRow);
+            const hw=5+Math.sin(phase*Math.PI)*7;
+            pushFlat(sx,sz,hw,2.6,0,0.5);
+          }
+        }
+      }
+      for(let i=0;i<p.ponds.length;i++){
+        const pd=p.ponds[i];
+        const pz=depth(pd.row);
+        if(Math.abs(pd.x-cx)<=viewX+pd.rx+36&&Math.abs(pz-cz)*slope<=viewZ+pd.ry+36){
+          const glintCount=pd.sizeClass==="lake"?12:pd.sizeClass==="large"?9:6;
+          for(let k=0;k<glintCount;k++){
+            const ph=(time*0.55+k*0.17+pd.seed)%1;
+            const ang=k*(Math.PI*2/glintCount)+pd.seed;
+            const rad=0.20+0.52*((k*0.37)%1);
+            const gx=pd.x+Math.cos(ang)*pd.rx*rad+Math.sin(time+k)*4;
+            const gRow=pd.row+Math.sin(ang)*pd.ry*rad;
+            const hw=4+Math.sin(ph*Math.PI)*6.5;
+            pushFlat(gx,depth(gRow),hw,2.4,0,0.5);
+          }
+        }
+        if(pd.tributary){
+          const tb=pd.tributary;
+          for(let k=0;k<3;k++){
+            const u=0.24+k*0.26;
+            const inv=1-u;
+            const tx=inv*inv*tb.fromX+2*inv*u*tb.ctrlX+u*u*tb.toX;
+            const tRow=inv*inv*tb.fromRow+2*inv*u*tb.ctrlRow+u*u*tb.toRow;
+            const tz=depth(tRow);
+            if(Math.abs(tx-cx)>viewX+24||Math.abs(tz-cz)*slope>viewZ+24)continue;
+            const ph=(time*0.95+k*0.33+tb.seed)%1;
+            const hw=3.5+Math.sin(ph*Math.PI)*4.5;
+            pushFlat(tx,tz,hw,2.1,0,0.5);
+          }
+        }
+      }
+    }
+    // Pulsing concentric ripples on every visible active fishing spot (plus subtle debris glint)!
+    for(let i=0;i<gatherSpots.length;i++){
+      const g=gatherSpots[i];
+      if(g.harvestKind!=="fishing_spot"||g.charges<=0)continue;
+      if(Math.abs(g.x-cx)>viewX+40||Math.abs(g.z-cz)*slope>viewZ+40)continue;
+      const pulse=(time*0.85+(g.localNodeIdx*0.31))%1;
+      const rad=7+pulse*15;
+      pushFlat(g.x,g.z,rad,rad*0.75/slope,0.5,1);
+      if(g.spotKind==="debris"){
+        const glintPhase=(time*1.4+g.localNodeIdx*0.57)%1;
+        const gOffX=Math.sin(time*1.9+g.localNodeIdx)*7;
+        const gOffZ=Math.cos(time*1.5+g.localNodeIdx)*4;
+        pushFlat(g.x+gOffX,g.z+gOffZ,2.4+Math.sin(glintPhase*Math.PI)*3.6,1.8,0,0.5);
+      }
+    }
+    if(count===0){
+      if(waterFxMesh.isEnabled()){
+        waterFxMesh.subMeshes[0].indexCount=0;
+        waterFxMesh.subMeshes[0].verticesCount=0;
+        waterFxMesh.setEnabled(false);
+      }
+      return;
+    }
+    waterFxMesh.setEnabled(true);
+    const pVb=waterFxMesh.getVertexBuffer(VertexBuffer.PositionKind);
+    const uVb=waterFxMesh.getVertexBuffer(VertexBuffer.UVKind);
+    if(pVb)pVb.updateDirectly(waterFxPos.subarray(0,count*12),0);
+    if(uVb)uVb.updateDirectly(waterFxUvs.subarray(0,count*8),0);
+    waterFxMesh.subMeshes[0].verticesCount=count*4;
+    waterFxMesh.subMeshes[0].indexCount=count*6;
+    waterFxBounds.reConstruct(waterFxMin.set(minX-4,0,minZ-4),waterFxMax.set(maxX+4,1,maxZ+4),waterFxMesh.getWorldMatrix());
+    waterFxMesh.setBoundingInfo(waterFxBounds);
+    if(waterFxMesh.subMeshes[0])waterFxMesh.subMeshes[0].setBoundingInfo(waterFxBounds);
+  };
+
   return (time:number,cx:number,cz:number,heroX?:number,heroZ?:number)=>{
     const fadeDt=Math.min(0.05,Math.max(0,time-lastFadeTime));
     lastFadeTime=time;
+    updateWaterShimmer(time,cx,cz,camera.orthoRight!,camera.orthoTop!);
     if(fallingTrees.size>0&&fadeDt>0){
       for(const item of fallingTrees){
         item.fallProgress+=fadeDt/0.68;

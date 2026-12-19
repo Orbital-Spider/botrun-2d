@@ -11,6 +11,8 @@ import {
   getWeaponAbility,
   hasBasicAttackAoe,
   isBow,
+  isCombatWeapon,
+  isGatheringTool,
 } from "./equipment";
 import type { ProjectileSystem } from "./projectile";
 import type { SpawnerSystem } from "./spawner";
@@ -221,7 +223,6 @@ export function createCombatSystem(opts: {
         weaponId &&
           (weaponId.startsWith("weapon-shank") ||
             weaponId.startsWith("weapon-axe") ||
-            weaponId === "weapon-hatchet" ||
             weaponId.startsWith("weapon-sword") ||
             weaponId.startsWith("weapon-spear"))
       ) ||
@@ -609,11 +610,13 @@ export function createCombatSystem(opts: {
 
   function playWeaponHitSfx(weaponId?: string, vol?: number) {
     if (!weaponId) sfx.play("hit_unarmed", vol);
+    else if (ITEMS[weaponId]?.isFishingRod) sfx.play("hit_club", vol !== undefined ? vol * 0.48 : 0.42);
     else if (weaponId.startsWith("weapon-bow")) sfx.play("bow_shot", vol);
     else if (
       weaponId.startsWith("weapon-club") ||
       weaponId.startsWith("weapon-hammer") ||
-      weaponId.startsWith("weapon-mace")
+      weaponId.startsWith("weapon-mace") ||
+      weaponId === "weapon-pickaxe"
     ) {
       sfx.play("hit_club", vol);
     } else {
@@ -629,14 +632,21 @@ export function createCombatSystem(opts: {
       a.dir = face(b.x - a.x, b.z - a.z);
     }
     const heroBowBash = a === hero && !bow && isBow(a.equipped.weapon1);
-    const isDualArmed = Boolean(a.equipped.weapon1 && a.equipped.weapon2 && !ITEMS[a.equipped.weapon1]?.twoHanded);
-    const swingHand: "w1" | "w2" = isDualArmed
+    const hasCombatW1 = isCombatWeapon(a.equipped.weapon1);
+    const hasCombatW2 = isCombatWeapon(a.equipped.weapon2);
+    const isDualCombat = Boolean(hasCombatW1 && hasCombatW2 && !ITEMS[a.equipped.weapon1!]?.twoHanded);
+    const swingHand: "w1" | "w2" = isDualCombat
       ? (a.lastSwing?.hand === "w1" ? "w2" : "w1")
-      : a.equipped.weapon1
+      : hasCombatW1
         ? "w1"
-        : "w2";
+        : hasCombatW2
+          ? "w2"
+          : a.equipped.weapon1
+            ? "w1"
+            : "w2";
     const armedWeaponId = (swingHand === "w1" ? a.equipped.weapon1 : a.equipped.weapon2) || a.equipped.weapon1 || a.equipped.weapon2;
     const hasWeapon = Boolean(armedWeaponId);
+    const holdingOnlyTool = !hasCombatW1 && !hasCombatW2 && isGatheringTool(armedWeaponId);
     const attack: Action = "attack1";
     const st = resolveActorStats(a);
     const slowMult = t < a.slowUntil ? a.slowFactor : 1;
@@ -686,6 +696,12 @@ export function createCombatSystem(opts: {
       }
     }
     let totalDamage = st ? rollBasicAttackDamage(st) : damage + a.equipStats.power;
+    if (!bow && holdingOnlyTool && armedWeaponId) {
+      const pwr = a.equipStats.power ?? 0;
+      totalDamage = ITEMS[armedWeaponId]?.isFishingRod
+        ? 1 + Math.floor(Math.random() * 2) + Math.floor(pwr * 0.12)
+        : 2 + Math.floor(Math.random() * 3) + Math.floor(pwr * 0.22);
+    }
     if (bow) totalDamage += bow.bonus;
     if (bow?.pierced) totalDamage = Math.max(1, Math.round(totalDamage * 0.85));
     if (heroBowBash) totalDamage = Math.max(1, Math.round(totalDamage * 0.5));

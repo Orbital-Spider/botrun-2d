@@ -94,6 +94,11 @@ const BUFF_RENDER_ORDER: readonly BuffId[] = [
   "prayer_ward",
   "prayer_fortune",
   "prayer_zeal",
+  "fish_fortune",
+  "fish_carapace",
+  "fish_quicksilver",
+  "fish_nighteye",
+  "fish_leviathan",
   "haste",
   "pwr",
   "invuln",
@@ -118,6 +123,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   const hudLowerEl = document.querySelector<HTMLElement>("#hud-lower");
   const pauseBtn = document.querySelector<HTMLButtonElement>("#pause-btn")!;
   const pauseLbl = pauseBtn.querySelector<HTMLElement>("[data-pause-lbl]")!;
+  const autoRunBtn = document.querySelector<HTMLButtonElement>("#autorun-btn")!;
+  const autoRunLbl = autoRunBtn.querySelector<HTMLElement>("[data-autorun-lbl]")!;
   const pauseBanner = document.querySelector<HTMLButtonElement>("#pause-banner")!;
   const menuBtn = document.querySelector<HTMLButtonElement>("#menu-btn")!;
   const menuPop = document.querySelector<HTMLElement>("#menu-pop")!;
@@ -822,6 +829,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     const craftPopEl = document.getElementById("craft-pop");
     const chopPopEl = document.getElementById("chop-pop");
     const minePopEl = document.getElementById("mine-pop");
+    const fishTapEl = document.getElementById("fish-tap-btn");
+    const fishReelEl = document.getElementById("fish-reel-box");
     const prayPopEl = document.getElementById("pray-pop");
     const stashPopEl = document.getElementById("stash-pop");
 
@@ -835,6 +844,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       craftPopEl,
       chopPopEl,
       minePopEl,
+      fishTapEl,
+      fishReelEl,
       prayPopEl,
       stashPopEl,
     ].some(panel => Boolean(panel && !panel.hidden && panel.offsetHeight > 0));
@@ -962,6 +973,32 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
   }
 
+  function syncAutoRunBtn() {
+    const chill = state.autoRunPaused;
+    autoRunBtn.classList.toggle("chill", chill);
+    autoRunLbl.textContent = chill ? "CHILL" : "AUTO";
+  }
+
+  function setAutoRunPaused(next: boolean, silent = false) {
+    if (state.autoRunPaused === next) {
+      syncAutoRunBtn();
+      return;
+    }
+    state.autoRunPaused = next;
+    syncAutoRunBtn();
+    if (!silent) {
+      sfx.play("ui_click");
+      showToast(next ? "Chill Mode · Auto-Run Paused" : "Auto-Run Resumed", 1.5);
+    }
+  }
+
+  autoRunBtn.onclick = e => {
+    e.stopPropagation();
+    if (state.hero.hp <= 0 || isRunOver() || viewport.classList.contains("in-main-menu")) return;
+    setAutoRunPaused(!state.autoRunPaused, false);
+  };
+  syncAutoRunBtn();
+
   function setPaused(next: boolean) {
     state.paused = next;
     pauseLbl.textContent = next ? "PLAY" : "PAUSE";
@@ -999,7 +1036,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       const mins = Math.floor(totalSec / 60);
       const secs = totalSec % 60;
       const reserveTxt = lardHave > 0 ? `${lardHave} Lard (~${mins}m ${secs}s)` : "0 Lard in Bag";
-      unlockBodyEl.textContent = `Auto-lights at evening using 1 Kindling and burns 1 Lard every ${burnSec}s (${lardPerMin}/min) for a ${radiusPx}px night light sphere.`;
+      unlockBodyEl.textContent = `Tap in Inventory to turn ON or OFF (uses 1 Kindling to light) and burns 1 Lard every ${burnSec}s (${lardPerMin}/min) for a ${radiusPx}px warm light sphere.`;
       unlockHintEl.textContent = `Current fuel: ${reserveTxt} · Pauses Lard burn beside a lit campfire · Upgrade Radius & Fuel Efficiency at the Goblin Trader.`;
       unlockHintEl.hidden = false;
     } else {
@@ -1171,7 +1208,31 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
         bodyHtml: fireLit
           ? `Modest warmth boost (<b class="tm-hp">+45%</b> natural regen) & cooking unlocked. Eat <b>Food & Drink</b> for major recovery.`
           : `Resting safely (<b class="tm-hp">+25%</b> natural regen). Light the fire to cook or eat <b>Food & Drink</b> to heal.`,
-        footText: "Equip gear, Craft, or tap Continue ▶ to resume",
+        footText: "Equip gear, Craft, or walk out onto the road to resume",
+      };
+    }
+    if (key === "pond" && state.atPond) {
+      return {
+        accent: "#7fd4d8",
+        icon: "./equipment/icons/weapon-rod-0.png",
+        title: "Resting by Pond",
+        subtitle: "WATERSIDE PAUSE · AUTO-RUN HELD",
+        badgeText: "FISHING",
+        badgeCls: "on",
+        chips: [{ text: "Auto-Run Paused", cls: "spd" }],
+        bodyHtml: `Auto-running is paused along the shoreline so you can fish or explore the bank. Walk away from the pond to resume running.`,
+      };
+    }
+    if (key === "chill" && state.autoRunPaused) {
+      return {
+        accent: "#7ad9a8",
+        icon: "./hud/stat-c-move.png",
+        title: "Chill Mode",
+        subtitle: "MANUAL ROAM · AUTO-RUN PAUSED",
+        badgeText: "CHILL",
+        badgeCls: "on",
+        chips: [{ text: "World Live", cls: "hp" }],
+        bodyHtml: `Northbound auto-running is paused while combat, gathering, fishing & regen stay live. Tap anywhere to stroll, or tap <b>CHILL</b> to resume.`,
       };
     }
     if (key === "debuff_stun" && state.time < state.hero.stunUntil) {
@@ -1665,7 +1726,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     if (key === "gold") {
       return {
         accent: "#f2c84b",
-        icon: "./meadow/woodland/63689b88-f979-4d3b-8a6b-cead68ff858c.png",
+        icon: "./meadow/woodland/73ebaa4f-d3db-4452-b3fe-d9ce727fa243-0.png",
         title: "Gold Pouch",
         subtitle: "RUN CURRENCY",
         badgeText: `${state.gold}G`,
@@ -1932,6 +1993,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       });
     }
     if (state.atCamp) chips.push({ key: "camp", icon: "./hud/buff-regen.png", pct: 100 });
+    if (state.atPond) chips.push({ key: "pond", icon: "./equipment/icons/weapon-rod-0.png", pct: 100 });
+    if (state.autoRunPaused) chips.push({ key: "chill", icon: "./hud/stat-c-move.png", pct: 100 });
 
     const hero = state.hero;
     if (hero.hp > 0) {
@@ -2427,7 +2490,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     const hpPct = Math.round(Math.max(0, Math.min(100, (hero.hp / hero.maxHp) * 100)) * 2) / 2;
     if (hudChanged("hpPct", hpPct)) hpFill.style.width = `${hpPct}%`;
     if (hudChanged("hpTxt", `${hpCeil}/${hero.maxHp}`)) hpText.textContent = `${hpCeil} / ${hero.maxHp}`;
-    const hpDivs = Math.max(2, Math.min(10, 2 + Math.floor(((hero.maxHp - 100) / 900) * 8)));
+    const hpDivs = Math.max(2, Math.min(10, 2 + Math.floor(((hero.maxHp - 300) / 2700) * 8)));
     if (hudChanged("hpDivs", hpDivs)) applyMeterDividers(hpBarEl, hpDivs);
 
     const epFloor = Math.floor(state.ep);
@@ -2765,6 +2828,44 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       );
       return { consumed: false, message: state.goldShotsOn ? "Gold Shots ON (2× DMG)" : "Gold Shots OFF" };
     }
+    if (loot.isLantern) {
+      if (state.hero.hp <= 0) {
+        return { consumed: false, message: "Cannot toggle Lantern right now." };
+      }
+      if (state.lanternLit) {
+        state.lanternLit = false;
+        sfx.play("ui_click", 0.7);
+        updateRunHud();
+        showToast("Lantern OFF", 1.5, loot.icon);
+        return { consumed: false, message: "Lantern turned OFF (Lard saved)" };
+      }
+      if (!state.bag.has("loot-lard")) {
+        sfx.play("ui_click", 0.45);
+        showToast("Lantern needs Lard fuel", 1.8, "./equipment/icons/loot-lard.png");
+        return { consumed: false, message: "Lantern needs Lard fuel to light" };
+      }
+      const kindlingOrder = [
+        "loot-wood-scraps",
+        "loot-dry-grass",
+        "loot-scraps",
+        "loot-scraps-2",
+        "loot-scraps-3",
+      ] as const;
+      const kindlingId = kindlingOrder.find(id => state.bag.has(id));
+      if (!kindlingId) {
+        sfx.play("ui_click", 0.45);
+        showToast("Lantern needs 1 Kindling to light", 1.9, loot.icon);
+        return { consumed: false, message: "Needs 1 Kindling (Dry Grass / Scraps) to light" };
+      }
+      state.bag.removeById(kindlingId, 1);
+      state.lanternLit = true;
+      state.lanternWarnedNight = false;
+      sfx.playFireLight();
+      updateBagLabel();
+      updateRunHud();
+      showToast("Lantern ON · Tap in Bag to turn off", 1.8, loot.icon);
+      return { consumed: false, message: "Lantern ON (burning Lard · tap again to turn off)" };
+    }
     if (loot.grantGrace) {
       state.grace += loot.grantGrace;
       sfx.play("grace_revive", 0.65);
@@ -2776,6 +2877,39 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       }
       showToast(`${tm.grace(`+${loot.grantGrace} Grace`)} ${tm.sep} ${state.grace} Total`, 1.7, loot.icon);
       return { consumed: true, message: `+${loot.grantGrace} Grace (${state.grace})` };
+    }
+    if (loot.instantFishBuffSec && loot.fishBuffId) {
+      if (state.hero.hp <= 0 || state.paused) {
+        return { consumed: false, message: "Cannot use right now." };
+      }
+      applyBuff(state, loot.fishBuffId, loot.instantFishBuffSec);
+      recalcHeroCaps(state, true);
+      if (loot.healHp) {
+        state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + loot.healHp);
+      }
+      if (loot.restoreEp) {
+        state.ep = Math.min(state.maxEp, state.ep + loot.restoreEp);
+        state.hero.ep = state.ep;
+      }
+      sfx.playEatFinish();
+      vfx.spawnBurst(
+        state.hero.x,
+        state.hero.z,
+        new Color4(0.76, 0.56, 1.0, 1),
+        18,
+        14,
+        new Color4(1.0, 0.9, 0.45, 1)
+      );
+      const bTitle = BUFF_DEFS[loot.fishBuffId]?.title ?? loot.name;
+      const mins = Math.round(loot.instantFishBuffSec / 60);
+      const bonusTxt = loot.healHp ? `+${loot.healHp} HP` : loot.restoreEp ? `+${loot.restoreEp} EP` : "";
+      updateRunHud();
+      showToast(
+        `${tm.gold(bTitle)} ${tm.sep} ${tm.sp(`${mins}m`)}${bonusTxt ? ` ${tm.sep} ${bonusTxt}` : ""}`,
+        2.3,
+        loot.icon
+      );
+      return { consumed: true, message: `${bTitle} (${mins}m)${bonusTxt ? ` · ${bonusTxt}` : ""}` };
     }
     if ((loot.isFood || loot.isDrink) && !canEatOrDrinkAtCamp()) {
       sfx.play("ui_click", 0.55);
@@ -3088,6 +3222,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       else if (loot.id === "loot-bronze") qty = 40;
       else if (loot.isCraftMat || loot.isKindling) qty = 102;
       else if (loot.arrowStar !== undefined) qty = 20;
+      else if (loot.isBait) qty = 25;
+      else if (loot.isFish) qty = 3;
       else if (loot.isGoldShot) qty = 25;
       else if (loot.isLanternFuel) qty = 15;
       else if (loot.isLantern) qty = 1;
@@ -3096,9 +3232,9 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       else if (loot.unlockAbility) qty = 1;
       entries.push({ id: loot.id, qty });
     }
-    // Spawn every chest & loot bag container tier.
+    // Spawn every chest, fishing crate & loot bag container tier.
     for (const chestId of Object.keys(CHESTS)) {
-      entries.push(chestId);
+      entries.push({ id: chestId, qty: CHESTS[chestId].kind === "crate" ? 3 : 1 });
     }
 
     // Ensure bag capacity comfortably holds all gear + every item + headroom to open chests.
@@ -3251,6 +3387,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     hideToastImmediate,
     tickToast,
     setPaused,
+    setAutoRunPaused,
+    syncAutoRunBtn,
     setGold,
     updateBagLabel,
     updateRunHud,

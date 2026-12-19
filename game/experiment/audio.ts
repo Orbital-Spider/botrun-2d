@@ -25,6 +25,12 @@ export type SfxName =
   | "tree_fall"
   | "mine_pick"
   | "vein_shatter"
+  | "fish_cast"
+  | "fish_plop"
+  | "fish_bite"
+  | "fish_reel"
+  | "fish_splash"
+  | "fish_catch"
   | "weapon_swoosh"
   | "unarmed_swing"
   | "hit_club"
@@ -159,6 +165,36 @@ const SFX_FILES: Record<SfxName, SfxSpec> = {
     volume: 0.68,
     jitter: 0.06,
     bassBoost: 2.5,
+  },
+  fish_cast: {
+    urls: ["./audio/fish-cast-1.wav", "./audio/fish-cast-2.wav"],
+    volume: 0.56,
+    jitter: 0.07,
+  },
+  fish_plop: {
+    urls: ["./audio/fish-plop-1.wav", "./audio/fish-plop-2.wav", "./audio/fish-plop-3.wav"],
+    volume: 0.64,
+    jitter: 0.08,
+  },
+  fish_bite: {
+    urls: ["./audio/fish-bite-1.wav", "./audio/fish-bite-2.wav"],
+    volume: 0.78,
+    jitter: 0.04,
+  },
+  fish_reel: {
+    urls: ["./audio/fish-reel-1.wav", "./audio/fish-reel-2.wav"],
+    volume: 0.44,
+    jitter: 0.09,
+  },
+  fish_splash: {
+    urls: ["./audio/fish-splash-1.wav", "./audio/fish-splash-2.wav", "./audio/fish-splash-3.wav"],
+    volume: 0.58,
+    jitter: 0.09,
+  },
+  fish_catch: {
+    urls: ["./audio/fish-catch-1.wav", "./audio/fish-catch-2.wav"],
+    volume: 0.76,
+    jitter: 0.03,
   },
   weapon_swoosh: {
     urls: ["./audio/weapon-swoosh.wav", "./audio/weapon-swoosh-2.wav", "./audio/weapon-swoosh-3.wav"],
@@ -429,6 +465,14 @@ class AudioEngine {
   private sizzleSrc: AudioBufferSourceNode | null = null;
   private sizzleGain: GainNode | null = null;
 
+  // Stardew-style reactive fishing reel-in / reel-out loop & cached click/noise buffers
+  private fishReelSpoolSrc: AudioBufferSourceNode | null = null;
+  private fishReelSpoolFilter: BiquadFilterNode | null = null;
+  private fishReelSpoolGain: GainNode | null = null;
+  private fishClickBuf: AudioBuffer | null = null;
+  private fishLostNoiseBuf: AudioBuffer | null = null;
+  private fishReelClickTimer = 0;
+
   // Cached pre-synthesized stereo thunder buffers (built once per AudioContext to avoid mid-frame storm hitches)
   private thunderBuffers: AudioBuffer[] | null = null;
   private thunderCrackBuf: AudioBuffer | null = null;
@@ -526,6 +570,7 @@ class AudioEngine {
 
   private suspendForBackground() {
     this.backgrounded = true;
+    this.stopFishingReel();
     if (this.master && this.ctx) {
       try {
         this.master.gain.cancelScheduledValues(this.ctx.currentTime);
@@ -558,6 +603,7 @@ class AudioEngine {
   private teardown() {
     this.suspendForBackground();
     this.stopCookSizzle();
+    this.stopFishingReel();
     this.stopMusic(0);
     for (const src of this.ambSources) {
       try {
@@ -2375,6 +2421,249 @@ class AudioEngine {
     lp.connect(gain);
     gain.connect(this.master);
     src.start(now);
+  }
+
+  private ensureFishingReelNodes(): boolean {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return false;
+    if (!this.fishClickBuf) {
+      const sr = ctx.sampleRate;
+      const len = Math.max(1, Math.floor(sr * 0.036));
+      const buf = ctx.createBuffer(1, len, sr);
+      const d = buf.getChannelData(0);
+      // Crisp wooden-and-brass mechanical Stardew ratchet tooth click
+      let lp = 0;
+      for (let i = 0; i < len; i++) {
+        const t = i / sr;
+        const env = Math.exp(-t * 145);
+        const body = Math.sin(2 * Math.PI * (820 + Math.exp(-t * 240) * 620) * t);
+        const noise = (Math.random() * 2 - 1) * 0.55;
+        lp += (noise - lp) * 0.42;
+        d[i] = Math.max(-1, Math.min(1, (body * 0.68 + lp * 0.55) * env));
+      }
+      this.fishClickBuf = buf;
+    }
+    if (!this.fishReelSpoolGain) {
+      const sr = ctx.sampleRate;
+      const len = Math.floor(sr * 1.4);
+      const nBuf = ctx.createBuffer(1, len, sr);
+      const d = nBuf.getChannelData(0);
+      let b0 = 0, b1 = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.96 * b0 + w * 0.09;
+        b1 = 0.80 * b1 + w * 0.22;
+        d[i] = (b0 + b1) * 0.55;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = nBuf;
+      src.loop = true;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = 680;
+      bp.Q.value = 1.9;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.master);
+      src.start();
+      this.fishReelSpoolSrc = src;
+      this.fishReelSpoolFilter = bp;
+      this.fishReelSpoolGain = g;
+    }
+    return true;
+  }
+
+  /**
+   * Continuous Stardew-style fishing reel synthesizer:
+   * - `holding = true` (Reel-In): fast, crisp ascending wooden/brass ratchet winding clicks + taut line hum.
+   * - `holding = false` (Reel-Out): slower, lower-pitched free-spool unspooling ticks + soft line-slip whir.
+   */
+  updateFishingReel(opts: {
+    active: boolean;
+    holding: boolean;
+    overlapping: boolean;
+    catchGauge: number;
+    dt: number;
+  }) {
+    if (!opts.active || this.muted || this.backgrounded || document.hidden || this.paused) {
+      this.stopFishingReel();
+      return;
+    }
+    if (!this.ensureFishingReelNodes() || !this.ctx || !this.master || !this.fishClickBuf) return;
+    const ctx = this.ctx;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+    if (ctx.state !== "running") return;
+
+    const now = ctx.currentTime;
+    const g01 = Math.max(0, Math.min(1, opts.catchGauge));
+    if (this.fishReelSpoolFilter && this.fishReelSpoolGain) {
+      if (opts.holding) {
+        this.fishReelSpoolFilter.frequency.setTargetAtTime(920 + g01 * 320, now, 0.035);
+        this.fishReelSpoolFilter.Q.setTargetAtTime(2.4, now, 0.04);
+        this.fishReelSpoolGain.gain.setTargetAtTime(0.032, now, 0.025);
+      } else {
+        this.fishReelSpoolFilter.frequency.setTargetAtTime(420, now, 0.04);
+        this.fishReelSpoolFilter.Q.setTargetAtTime(1.4, now, 0.04);
+        this.fishReelSpoolGain.gain.setTargetAtTime(0.026, now, 0.03);
+      }
+    }
+
+    this.fishReelClickTimer -= Math.max(0, opts.dt);
+    if (this.fishReelClickTimer > 0) return;
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.fishClickBuf;
+    const gain = ctx.createGain();
+    if (opts.holding) {
+      this.fishReelClickTimer = 0.052;
+      src.playbackRate.value = 1.05 + g01 * 0.35 + (opts.overlapping ? 0.10 : 0) + (Math.random() - 0.5) * 0.04;
+      gain.gain.value = opts.overlapping ? 0.16 : 0.13;
+      src.connect(gain);
+      gain.connect(this.master);
+    } else {
+      this.fishReelClickTimer = 0.096;
+      src.playbackRate.value = 0.62 - (1 - g01) * 0.08 + (Math.random() - 0.5) * 0.03;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 680;
+      gain.gain.value = 0.095;
+      src.connect(lp);
+      lp.connect(gain);
+      gain.connect(this.master);
+    }
+    src.start(now);
+  }
+
+  stopFishingReel() {
+    this.fishReelClickTimer = 0;
+    if (this.fishReelSpoolGain && this.ctx) {
+      try {
+        this.fishReelSpoolGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  /** Simple, happy, congratulatory ascending wooden-marimba + chime fish caught jingle layered with water haul. */
+  playFishCaught(isRare = false) {
+    this.stopFishingReel();
+    if (this.muted || this.backgrounded || document.hidden) return;
+    this.play("fish_catch", 0.42);
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+
+    const now = ctx.currentTime;
+    const notes = isRare
+      ? [
+          { freq: 523.25, t: 0.0, dur: 0.24, vol: 0.17 },
+          { freq: 659.25, t: 0.068, dur: 0.24, vol: 0.18 },
+          { freq: 783.99, t: 0.136, dur: 0.26, vol: 0.19 },
+          { freq: 1046.5, t: 0.215, dur: 0.44, vol: 0.21 },
+          { freq: 1318.5, t: 0.265, dur: 0.46, vol: 0.14 },
+        ]
+      : [
+          { freq: 523.25, t: 0.0, dur: 0.22, vol: 0.17 },
+          { freq: 659.25, t: 0.068, dur: 0.22, vol: 0.18 },
+          { freq: 783.99, t: 0.136, dur: 0.25, vol: 0.19 },
+          { freq: 1046.5, t: 0.215, dur: 0.42, vol: 0.20 },
+        ];
+
+    for (const n of notes) {
+      const t0 = now + n.t;
+      const osc1 = ctx.createOscillator();
+      osc1.type = "sine";
+      osc1.frequency.setValueAtTime(n.freq, t0);
+
+      const osc2 = ctx.createOscillator();
+      osc2.type = "triangle";
+      osc2.frequency.setValueAtTime(n.freq * 2, t0);
+
+      const g1 = ctx.createGain();
+      g1.gain.setValueAtTime(0.0001, t0);
+      g1.gain.linearRampToValueAtTime(n.vol, t0 + 0.007);
+      g1.gain.exponentialRampToValueAtTime(0.0001, t0 + n.dur);
+
+      const g2 = ctx.createGain();
+      g2.gain.setValueAtTime(0.0001, t0);
+      g2.gain.linearRampToValueAtTime(n.vol * 0.26, t0 + 0.005);
+      g2.gain.exponentialRampToValueAtTime(0.0001, t0 + n.dur * 0.55);
+
+      osc1.connect(g1);
+      osc2.connect(g2);
+      g1.connect(this.master);
+      g2.connect(this.master);
+      osc1.start(t0);
+      osc2.start(t0);
+      osc1.stop(t0 + n.dur + 0.02);
+      osc2.stop(t0 + n.dur + 0.02);
+    }
+  }
+
+  /** Distinct aerated watery "pshhh" + slack-line drop when a hooked fish slips away or a bite is missed. */
+  playFishLost() {
+    this.stopFishingReel();
+    if (this.muted || this.backgrounded || document.hidden) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.master) return;
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+
+    const now = ctx.currentTime;
+    if (!this.fishLostNoiseBuf) {
+      const sr = ctx.sampleRate;
+      const len = Math.floor(sr * 0.52);
+      const buf = ctx.createBuffer(1, len, sr);
+      const d = buf.getChannelData(0);
+      let p0 = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        p0 = 0.72 * p0 + w * 0.45;
+        d[i] = Math.max(-1, Math.min(1, p0 + w * 0.35));
+      }
+      this.fishLostNoiseBuf = buf;
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.fishLostNoiseBuf;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.Q.value = 0.85;
+    bp.frequency.setValueAtTime(1850, now);
+    bp.frequency.exponentialRampToValueAtTime(380, now + 0.46);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(3200, now);
+    lp.frequency.exponentialRampToValueAtTime(700, now + 0.48);
+
+    const gNoise = ctx.createGain();
+    gNoise.gain.setValueAtTime(0.0001, now);
+    gNoise.gain.linearRampToValueAtTime(0.26, now + 0.015);
+    gNoise.gain.exponentialRampToValueAtTime(0.0001, now + 0.48);
+
+    src.connect(bp);
+    bp.connect(lp);
+    lp.connect(gNoise);
+    gNoise.connect(this.master);
+    src.start(now);
+
+    // Subtle descending slack-line droop at the start of the "pshhh"
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(108, now + 0.16);
+    const gOsc = ctx.createGain();
+    gOsc.gain.setValueAtTime(0.0001, now);
+    gOsc.gain.linearRampToValueAtTime(0.10, now + 0.008);
+    gOsc.gain.exponentialRampToValueAtTime(0.0001, now + 0.17);
+    osc.connect(gOsc);
+    gOsc.connect(this.master);
+    osc.start(now);
+    osc.stop(now + 0.19);
   }
 
   /** Call once per frame from the render loop to smoothly crossfade ambience, weather, footsteps/gliding, and occasional music. */

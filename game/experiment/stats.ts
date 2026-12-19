@@ -70,6 +70,12 @@ export interface HeroStatInput {
   prayerWardActive?: boolean;
   prayerFortuneActive?: boolean;
   prayerZealActive?: boolean;
+  /** Slice 11 10-minute Biome & Legendary Fish Feast buffs. */
+  fishFortuneActive?: boolean;
+  fishCarapaceActive?: boolean;
+  fishQuicksilverActive?: boolean;
+  fishNighteyeActive?: boolean;
+  fishLeviathanActive?: boolean;
   /** Optional baseline overrides used when computing shared 4-stat sheets for NPCs & wildlife. */
   speciesBase?: SpeciesStatBaseline;
 }
@@ -137,12 +143,12 @@ export interface ComputedStats {
 export const SP_PER_LEVEL = 3;
 
 export const WELL_FED_MAX_HP_MULT = 0.1;
-export const WELL_FED_HP_REGEN = 1.8;
+export const WELL_FED_HP_REGEN = 4.2;
 export const WELL_FED_EP_REGEN = 1.2;
 
 export const PRAYER_BUFF_DURATION_SEC = 600;
 export const PRAYER_WARD_MAX_HP_MULT = 0.15;
-export const PRAYER_WARD_HP_REGEN = 2.0;
+export const PRAYER_WARD_HP_REGEN = 4.8;
 export const PRAYER_WARD_BLOCK_BONUS = 0.1;
 export const PRAYER_FORTUNE_LUCK_BONUS = 6;
 export const PRAYER_FORTUNE_XP_GOLD_MULT = 0.25;
@@ -162,7 +168,8 @@ export function createEmptyAllocation(): CoreStatAllocation {
 }
 
 export function getNextLevelExp(level: number): number {
-  return 40 + Math.max(0, level - 1) * 30;
+  const l = Math.max(0, level - 1);
+  return Math.round(80 + l * 60 + l * l * 6);
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -192,12 +199,20 @@ export function computeActorStats(input: HeroStatInput, extraMods?: StatModifier
         equipStats.power +
         (input.powerBuff ?? 0) +
         (input.prayerZealActive ? PRAYER_ZEAL_POWER_BONUS : 0) +
+        (input.fishLeviathanActive ? 4 : 0) +
         (add.power ?? 0),
       mult.power ?? 0
     )
   );
   const speed = Math.round(
-    evalParent(BASE_CORE_STATS.speed, allocated.speed + equipStats.speed + (add.speed ?? 0), mult.speed ?? 0)
+    evalParent(
+      BASE_CORE_STATS.speed,
+      allocated.speed +
+        equipStats.speed +
+        (input.fishLeviathanActive ? 4 : 0) +
+        (add.speed ?? 0),
+      mult.speed ?? 0
+    )
   );
   const energy = Math.round(
     evalParent(
@@ -205,6 +220,8 @@ export function computeActorStats(input: HeroStatInput, extraMods?: StatModifier
       allocated.energy +
         equipStats.energy +
         (input.prayerZealActive ? PRAYER_ZEAL_ENERGY_BONUS : 0) +
+        (input.fishNighteyeActive ? 3 : 0) +
+        (input.fishLeviathanActive ? 4 : 0) +
         (add.energy ?? 0),
       mult.energy ?? 0
     )
@@ -215,6 +232,8 @@ export function computeActorStats(input: HeroStatInput, extraMods?: StatModifier
       allocated.luck +
         equipStats.luck +
         (input.prayerFortuneActive ? PRAYER_FORTUNE_LUCK_BONUS : 0) +
+        (input.fishFortuneActive ? 5 : 0) +
+        (input.fishLeviathanActive ? 4 : 0) +
         (add.luck ?? 0),
       mult.luck ?? 0
     )
@@ -243,7 +262,7 @@ export function computeActorStats(input: HeroStatInput, extraMods?: StatModifier
       0.08,
       power,
       0.014,
-      luck * 0.008 + (isDualWield ? 0.05 : 0) + (add.critChance ?? 0),
+      luck * 0.008 + (isDualWield ? 0.05 : 0) + (input.fishNighteyeActive ? 0.06 : 0) + (add.critChance ?? 0),
       mult.critChance ?? 0
     ),
     0,
@@ -276,7 +295,9 @@ export function computeActorStats(input: HeroStatInput, extraMods?: StatModifier
       0.02,
       speed,
       0.005,
-      (input.prayerWardActive ? PRAYER_WARD_BLOCK_BONUS : 0) + (add.blockChance ?? 0),
+      (input.prayerWardActive ? PRAYER_WARD_BLOCK_BONUS : 0) +
+        (input.fishCarapaceActive ? 0.08 : 0) +
+        (add.blockChance ?? 0),
       mult.blockChance ?? 0
     ),
     0,
@@ -290,7 +311,13 @@ export function computeActorStats(input: HeroStatInput, extraMods?: StatModifier
   const moveBase = speciesBase ? speciesBase.baseMoveSpeed : 88;
   const moveScale = speciesBase ? 2.1 : 3.2;
   const moveSpeed = clamp(
-    evalChild(moveBase, speed, moveScale, (input.hasteActive ? 22 : 0) + (add.moveSpeed ?? 0), mult.moveSpeed ?? 0),
+    evalChild(
+      moveBase,
+      speed,
+      moveScale,
+      (input.hasteActive ? 22 : 0) + (input.fishQuicksilverActive ? 16 : 0) + (add.moveSpeed ?? 0),
+      mult.moveSpeed ?? 0
+    ),
     26,
     195
   );
@@ -302,7 +329,10 @@ export function computeActorStats(input: HeroStatInput, extraMods?: StatModifier
       speed,
       atkSpdScale,
       add.attackSpeed ?? 0,
-      (input.hasteActive ? 0.32 : 0) + (input.prayerZealActive ? PRAYER_ZEAL_SPD_MULT : 0) + (mult.attackSpeed ?? 0)
+      (input.hasteActive ? 0.32 : 0) +
+        (input.prayerZealActive ? PRAYER_ZEAL_SPD_MULT : 0) +
+        (input.fishQuicksilverActive ? 0.18 : 0) +
+        (mult.attackSpeed ?? 0)
     ),
     0.45,
     3.4
@@ -313,21 +343,31 @@ export function computeActorStats(input: HeroStatInput, extraMods?: StatModifier
       Math.max(0, speed - 1),
       0.035,
       add.castSpeed ?? 0,
-      (input.hasteActive ? 0.25 : 0) + (input.prayerZealActive ? PRAYER_ZEAL_SPD_MULT : 0) + (mult.castSpeed ?? 0)
+      (input.hasteActive ? 0.25 : 0) +
+        (input.prayerZealActive ? PRAYER_ZEAL_SPD_MULT : 0) +
+        (input.fishQuicksilverActive ? 0.18 : 0) +
+        (mult.castSpeed ?? 0)
     ),
     0.5,
     2.6
   );
 
-  // Energy children (armor HP/EP bonuses add directly as child AddMods; Well Fed & Blessing of Iron add MaxHP & HPregen)
-  const wellFedHpMult = (input.wellFedActive ? WELL_FED_MAX_HP_MULT : 0) + (input.prayerWardActive ? PRAYER_WARD_MAX_HP_MULT : 0);
-  const wellFedHpRegen = (input.wellFedActive ? WELL_FED_HP_REGEN : 0) + (input.prayerWardActive ? PRAYER_WARD_HP_REGEN : 0);
-  const wellFedEpRegen = input.wellFedActive ? WELL_FED_EP_REGEN : 0;
-  const hpBase = speciesBase ? speciesBase.baseHp : 90;
-  const hpEnergyScale = speciesBase ? Math.max(4, Math.round(hpBase * 0.085)) : 10;
-  const hpLvlAdd = (level - 1) * (speciesBase?.hpPerLevel ?? 8);
+  // Energy children (armor HP/EP bonuses add directly as child AddMods; Well Fed, Blessing of Iron & Fish Feasts add MaxHP/Regen)
+  const wellFedHpMult =
+    (input.wellFedActive ? WELL_FED_MAX_HP_MULT : 0) +
+    (input.prayerWardActive ? PRAYER_WARD_MAX_HP_MULT : 0) +
+    (input.fishCarapaceActive ? 0.12 : 0);
+  const wellFedHpRegen =
+    (input.wellFedActive ? WELL_FED_HP_REGEN : 0) +
+    (input.prayerWardActive ? PRAYER_WARD_HP_REGEN : 0) +
+    (input.fishCarapaceActive ? 5.5 : 0);
+  const wellFedEpRegen =
+    (input.wellFedActive ? WELL_FED_EP_REGEN : 0) + (input.fishNighteyeActive ? 2.0 : 0);
+  const hpBase = speciesBase ? speciesBase.baseHp : 270;
+  const hpEnergyScale = speciesBase ? Math.max(10, Math.round(hpBase * 0.085)) : 26;
+  const hpLvlAdd = (level - 1) * (speciesBase?.hpPerLevel ?? 22);
   const maxHp = Math.max(
-    14,
+    40,
     Math.round(
       evalChild(
         hpBase,
@@ -353,7 +393,7 @@ export function computeActorStats(input: HeroStatInput, extraMods?: StatModifier
       )
     )
   );
-  const hpRegen = Math.max(0, evalChild(1.2, energy, 0.55, wellFedHpRegen + (add.hpRegen ?? 0), mult.hpRegen ?? 0));
+  const hpRegen = Math.max(0, evalChild(2.4, energy, 1.1, wellFedHpRegen + (add.hpRegen ?? 0), mult.hpRegen ?? 0));
   const epRegen = Math.max(0, evalChild(3.0, energy, 0.65, wellFedEpRegen + (add.epRegen ?? 0), mult.epRegen ?? 0));
   const efctDuration = clamp(
     evalChild(2.5, Math.max(0, energy - 1), 0.12, add.efctDuration ?? 0, mult.efctDuration ?? 0),

@@ -1,11 +1,12 @@
 import { sfx } from "./audio";
 import type { Bag } from "./bag";
-import { ITEMS, LOOT, getItemIcon, withEnchantMeta } from "./equipment";
+import { FISH_SPECIES_GRADES, ITEMS, LOOT, getItemIcon, withEnchantMeta } from "./equipment";
 import {
+  type ConsumeRefineResult,
   REFINE_RECIPES,
   type RefineRecipe,
   canAffordRefine,
-  consumeRefineInputs,
+  consumeRefineInputsWithGrade,
   createRefineMinigame,
   findRefineRecipeForOutput,
   maxAffordableRefineBatch,
@@ -14,7 +15,7 @@ import {
 
 type WorkbenchView = "home" | "pick" | "work";
 type WorkbenchMode = "craft" | "refine";
-type CraftCategory = "ammo" | "cloth" | "leather" | "metal" | "back" | "wings";
+type CraftCategory = "ammo" | "weapons" | "cloth" | "leather" | "metal" | "back" | "wings";
 
 interface CraftPart {
   key: string;
@@ -79,7 +80,7 @@ const GENERIC_PARTS: readonly CraftPart[] = [
 ];
 
 function makeArmorRecipe(
-  category: "cloth" | "leather" | "metal" | "back",
+  category: "weapons" | "cloth" | "leather" | "metal" | "back",
   itemId: string,
   shortName: string,
   fixed: readonly CraftIngredient[],
@@ -116,8 +117,8 @@ export const CRAFT_RECIPES: readonly CraftRecipeDef[] = [
     yield: 6,
     maxBatch: 5,
     fixed: [
-      { id: "loot-arrow-shafts", qty: 1 },
-      { id: "loot-feather", qty: 4 },
+      { id: "loot-arrow-shafts", qty: 2 },
+      { id: "loot-feather", qty: 3 },
     ],
     tierInputs: [
       { id: "loot-wood-scraps", qty: 1, star: 0 },
@@ -133,12 +134,12 @@ export const CRAFT_RECIPES: readonly CraftRecipeDef[] = [
     id: "gold-shots",
     category: "ammo",
     name: "Gold Shots",
-    shortName: "Gold Shots ×15",
+    shortName: "Gold Shots ×10",
     icon: "./hud/gold-shot.png",
     kind: "gold_shots",
     outputId: "loot-gold-shot",
-    yield: 15,
-    perfectYield: 18,
+    yield: 10,
+    perfectYield: 13,
     maxBatch: 3,
     fixed: [
       { id: "loot-gold-dust", qty: 1 },
@@ -160,55 +161,158 @@ export const CRAFT_RECIPES: readonly CraftRecipeDef[] = [
     perfectYield: 125,
     maxBatch: 1,
     fixed: [
-      { id: "loot-arrow-shafts", qty: 2 },
-      { id: "loot-feather", qty: 8 },
+      { id: "loot-arrow-shafts", qty: 3 },
+      { id: "loot-feather", qty: 6 },
     ],
     marks: 4,
     ring: 1.54,
     gap: [0.54, 1.0],
   },
+  {
+    id: "craft-rod-0",
+    category: "ammo",
+    name: "Improvised Willow Rod",
+    shortName: "Willow Rod 0★",
+    icon: "./equipment/icons/weapon-rod-0.png",
+    kind: "gear",
+    outputId: "weapon-rod-0",
+    yield: 1,
+    maxBatch: 1,
+    fixed: [
+      { id: "loot-arrow-shafts", qty: 1, altId: "loot-firewood", altQty: 1 },
+      { id: "loot-coarse-thread", qty: 1, altId: "loot-silk-cord", altQty: 1 },
+    ],
+    marks: 3,
+    ring: 1.58,
+    gap: [0.56, 1.04],
+  },
+  {
+    id: "craft-dragonfly-lure",
+    category: "ammo",
+    name: "Gilded Dragonfly Lure",
+    shortName: "Dragonfly ×1",
+    icon: "./equipment/icons/loot-bait-dragonfly.png",
+    kind: "gold_shots",
+    outputId: "loot-bait-dragonfly",
+    yield: 1,
+    perfectYield: 2,
+    maxBatch: 3,
+    fixed: [
+      { id: "loot-gold-dust", qty: 1 },
+      { id: "loot-sacred-essence", qty: 1 },
+      { id: "loot-feather", qty: 2 },
+      { id: "loot-silk-cord", qty: 1 },
+    ],
+    marks: 4,
+    ring: 1.52,
+    gap: [0.52, 0.98],
+  },
 
-  // --- Cloth 0★ ---
+  // --- 0★ Starter Combat Weapons (Workbench + Field Forge) ---
+  makeArmorRecipe("weapons", "weapon-club-0", "Wooden Club", [
+    { id: "loot-firewood", qty: 2 },
+    { id: "loot-coarse-thread", qty: 1 },
+  ]),
+  makeArmorRecipe("weapons", "weapon-shank-0", "Rusty Shank", [
+    { id: "loot-stone-tips", qty: 1 },
+    { id: "loot-arrow-shafts", qty: 1 },
+    { id: "loot-leather-straps", qty: 1 },
+  ]),
+  makeArmorRecipe("weapons", "weapon-hammer-0", "Stone Hammer", [
+    { id: "loot-stone", qty: 2 },
+    { id: "loot-firewood", qty: 1 },
+    { id: "loot-leather-straps", qty: 1 },
+  ]),
+  makeArmorRecipe("weapons", "weapon-bow-0", "Short Bow", [
+    { id: "loot-firewood", qty: 2 },
+    { id: "loot-silk-cord", qty: 2 },
+    { id: "loot-leather-straps", qty: 1 },
+  ]),
+  makeArmorRecipe(
+    "weapons",
+    "weapon-mace-0",
+    "Iron Mace",
+    [
+      { id: "loot-iron-ingot", qty: 1 },
+      { id: "loot-firewood", qty: 1 },
+      { id: "loot-leather-straps", qty: 1 },
+    ],
+    true
+  ),
+  makeArmorRecipe(
+    "weapons",
+    "weapon-axe-0",
+    "Hand Axe",
+    [
+      { id: "loot-iron-ingot", qty: 2 },
+      { id: "loot-firewood", qty: 1 },
+      { id: "loot-leather-straps", qty: 1 },
+    ],
+    true
+  ),
+  makeArmorRecipe(
+    "weapons",
+    "weapon-sword-0",
+    "Iron Shortsword",
+    [
+      { id: "loot-iron-ingot", qty: 2 },
+      { id: "loot-leather-straps", qty: 1 },
+    ],
+    true
+  ),
+  makeArmorRecipe(
+    "weapons",
+    "weapon-spear-0",
+    "Iron Spear",
+    [
+      { id: "loot-iron-ingot", qty: 2 },
+      { id: "loot-firewood", qty: 2 },
+      { id: "loot-leather-straps", qty: 1 },
+    ],
+    true
+  ),
+
+  // --- Cloth 0★ (2× Thread) ---
   makeArmorRecipe("cloth", "cloth-head-0", "Cloth Cap", [
     { id: "loot-cloth-bolt", qty: 1 },
-    { id: "loot-coarse-thread", qty: 1 },
+    { id: "loot-coarse-thread", qty: 2 },
   ]),
   makeArmorRecipe("cloth", "cloth-shoulders-0", "Cloth Pads", [
     { id: "loot-cloth-bolt", qty: 1 },
-    { id: "loot-coarse-thread", qty: 1 },
+    { id: "loot-coarse-thread", qty: 2 },
   ]),
   makeArmorRecipe("cloth", "cloth-chest-0", "Cloth Shirt", [
-    { id: "loot-cloth-bolt", qty: 3 },
+    { id: "loot-cloth-bolt", qty: 2 },
     { id: "loot-coarse-thread", qty: 2 },
   ]),
   makeArmorRecipe("cloth", "cloth-hands-0", "Hand Wraps", [
     { id: "loot-cloth-bolt", qty: 1 },
-    { id: "loot-coarse-thread", qty: 1 },
+    { id: "loot-coarse-thread", qty: 2 },
   ]),
   makeArmorRecipe("cloth", "cloth-pants-0", "Cloth Pants", [
-    { id: "loot-cloth-bolt", qty: 2 },
-    { id: "loot-coarse-thread", qty: 1 },
+    { id: "loot-cloth-bolt", qty: 1 },
+    { id: "loot-coarse-thread", qty: 2 },
   ]),
   makeArmorRecipe("cloth", "cloth-boots-0", "Cloth Shoes", [
     { id: "loot-cloth-bolt", qty: 1 },
-    { id: "loot-coarse-thread", qty: 1 },
+    { id: "loot-coarse-thread", qty: 2 },
   ]),
 
-  // --- Leather 0★ ---
+  // --- Leather 0★ (2× Leather) ---
   makeArmorRecipe("leather", "leather-head-0", "Leather Cap", [
-    { id: "loot-cured-leather", qty: 1 },
+    { id: "loot-cured-leather", qty: 2 },
     { id: "loot-silk-cord", qty: 1 },
   ]),
   makeArmorRecipe("leather", "leather-shoulders-0", "Hide Pads", [
-    { id: "loot-cured-leather", qty: 1 },
+    { id: "loot-cured-leather", qty: 2 },
     { id: "loot-silk-cord", qty: 1 },
   ]),
   makeArmorRecipe("leather", "leather-chest-0", "Hide Vest", [
-    { id: "loot-cured-leather", qty: 3 },
-    { id: "loot-silk-cord", qty: 2 },
+    { id: "loot-cured-leather", qty: 4 },
+    { id: "loot-silk-cord", qty: 1 },
   ]),
   makeArmorRecipe("leather", "leather-hands-0", "Wrist Straps", [
-    { id: "loot-cured-leather", qty: 1 },
+    { id: "loot-cured-leather", qty: 2 },
     { id: "loot-silk-cord", qty: 1 },
   ]),
   makeArmorRecipe("leather", "leather-pants-0", "Half-Chaps", [
@@ -216,18 +320,18 @@ export const CRAFT_RECIPES: readonly CraftRecipeDef[] = [
     { id: "loot-silk-cord", qty: 1 },
   ]),
   makeArmorRecipe("leather", "leather-boots-0", "Hide Sandals", [
-    { id: "loot-cured-leather", qty: 1 },
+    { id: "loot-cured-leather", qty: 2 },
     { id: "loot-silk-cord", qty: 1 },
   ]),
 
-  // --- Metal 0★ (Field Forge required) ---
+  // --- Metal 0★ (3× Mats · Field Forge required) ---
   makeArmorRecipe(
     "metal",
     "metal-head-0",
     "Iron Pot-Cap",
     [
-      { id: "loot-iron-ingot", qty: 1 },
-      { id: "loot-leather-straps", qty: 1 },
+      { id: "loot-iron-ingot", qty: 3 },
+      { id: "loot-leather-straps", qty: 3 },
     ],
     true
   ),
@@ -236,8 +340,8 @@ export const CRAFT_RECIPES: readonly CraftRecipeDef[] = [
     "metal-shoulders-0",
     "Iron Scraps",
     [
-      { id: "loot-iron-ingot", qty: 1 },
-      { id: "loot-leather-straps", qty: 1 },
+      { id: "loot-iron-ingot", qty: 3 },
+      { id: "loot-leather-straps", qty: 3 },
     ],
     true
   ),
@@ -246,8 +350,8 @@ export const CRAFT_RECIPES: readonly CraftRecipeDef[] = [
     "metal-chest-0",
     "Plate Harness",
     [
-      { id: "loot-iron-ingot", qty: 3 },
-      { id: "loot-leather-straps", qty: 2 },
+      { id: "loot-iron-ingot", qty: 6 },
+      { id: "loot-leather-straps", qty: 3 },
     ],
     true
   ),
@@ -256,8 +360,8 @@ export const CRAFT_RECIPES: readonly CraftRecipeDef[] = [
     "metal-hands-0",
     "Iron Splints",
     [
-      { id: "loot-iron-ingot", qty: 1 },
-      { id: "loot-leather-straps", qty: 1 },
+      { id: "loot-iron-ingot", qty: 3 },
+      { id: "loot-leather-straps", qty: 3 },
     ],
     true
   ),
@@ -266,8 +370,8 @@ export const CRAFT_RECIPES: readonly CraftRecipeDef[] = [
     "metal-pants-0",
     "Iron Leggings",
     [
-      { id: "loot-iron-ingot", qty: 2 },
-      { id: "loot-leather-straps", qty: 1 },
+      { id: "loot-iron-ingot", qty: 3 },
+      { id: "loot-leather-straps", qty: 3 },
     ],
     true
   ),
@@ -276,38 +380,37 @@ export const CRAFT_RECIPES: readonly CraftRecipeDef[] = [
     "metal-boots-0",
     "Iron Clogs",
     [
-      { id: "loot-iron-ingot", qty: 1 },
-      { id: "loot-leather-straps", qty: 1 },
-      { id: "loot-firewood", qty: 1 },
+      { id: "loot-iron-ingot", qty: 3 },
+      { id: "loot-leather-straps", qty: 3 },
     ],
     true
   ),
 
   // --- Back Gear 0★ ---
   makeArmorRecipe("back", "back-cape-0", "Half-Mantel", [
-    { id: "loot-cloth-bolt", qty: 2 },
+    { id: "loot-cloth-bolt", qty: 1 },
     { id: "loot-coarse-thread", qty: 1 },
     { id: "loot-leather-straps", qty: 1 },
   ]),
   makeArmorRecipe("back", "back-cloak-0", "Linen Cape", [
-    { id: "loot-cloth-bolt", qty: 2 },
+    { id: "loot-cloth-bolt", qty: 1 },
     { id: "loot-coarse-thread", qty: 1 },
     { id: "loot-leather-straps", qty: 1 },
   ]),
   makeArmorRecipe("back", "back-quiver-0", "Quiver (200)", [
-    { id: "loot-cured-leather", qty: 2 },
+    { id: "loot-cured-leather", qty: 1 },
     { id: "loot-silk-cord", qty: 1 },
     { id: "loot-sacred-essence", qty: 1 },
-    { id: "loot-arrow-shafts", qty: 4 },
-    { id: "loot-feather", qty: 16 },
+    { id: "loot-arrow-shafts", qty: 2 },
+    { id: "loot-feather", qty: 6 },
   ]),
   makeArmorRecipe("back", "back-pack-0", "Bindle-Sack", [
-    { id: "loot-cured-leather", qty: 2 },
+    { id: "loot-cured-leather", qty: 1 },
     { id: "loot-cloth-bolt", qty: 1 },
-    { id: "loot-leather-straps", qty: 2 },
+    { id: "loot-leather-straps", qty: 1 },
   ]),
 
-  // --- Arcane 3D Wings (0★–3★ escalating expensive recipes: Chaos Gems, Grace Feathers, Sacred Essence, Aether Quartz) ---
+  // --- Arcane 3D Wings (0★–3★ escalating recipes: Chaos Gems, Grace Feathers, Sacred Essence, Aether Quartz) ---
   {
     id: "craft-wings-seraph",
     category: "wings",
@@ -322,30 +425,30 @@ export const CRAFT_RECIPES: readonly CraftRecipeDef[] = [
     wingStarInputs: [
       [
         { id: "loot-chaos-gem", qty: 1 },
-        { id: "loot-sacred-essence", qty: 2 },
+        { id: "loot-sacred-essence", qty: 1 },
         { id: "loot-gold-dust", qty: 1 },
+        { id: "loot-feather", qty: 10 },
+      ],
+      [
+        { id: "loot-chaos-gem", qty: 2 },
+        { id: "loot-grace-feather", qty: 1 },
+        { id: "loot-sacred-essence", qty: 2 },
+        { id: "loot-gold-dust", qty: 2 },
         { id: "loot-feather", qty: 16 },
       ],
       [
-        { id: "loot-chaos-gem", qty: 3 },
-        { id: "loot-grace-feather", qty: 1 },
+        { id: "loot-chaos-gem", qty: 4 },
+        { id: "loot-grace-feather", qty: 3 },
         { id: "loot-sacred-essence", qty: 4 },
-        { id: "loot-gold-dust", qty: 2 },
-        { id: "loot-feather", qty: 28 },
+        { id: "loot-gold-dust", qty: 3 },
+        { id: "loot-feather", qty: 24 },
       ],
       [
         { id: "loot-chaos-gem", qty: 7 },
-        { id: "loot-grace-feather", qty: 2 },
-        { id: "loot-sacred-essence", qty: 7 },
-        { id: "loot-gold-dust", qty: 4 },
-        { id: "loot-feather", qty: 40 },
-      ],
-      [
-        { id: "loot-chaos-gem", qty: 14 },
-        { id: "loot-grace-feather", qty: 4 },
-        { id: "loot-sacred-essence", qty: 12 },
-        { id: "loot-gold-dust", qty: 8 },
-        { id: "loot-feather", qty: 60 },
+        { id: "loot-grace-feather", qty: 6 },
+        { id: "loot-sacred-essence", qty: 6 },
+        { id: "loot-gold-dust", qty: 5 },
+        { id: "loot-feather", qty: 36 },
       ],
     ],
     marks: 4,
@@ -366,30 +469,30 @@ export const CRAFT_RECIPES: readonly CraftRecipeDef[] = [
     wingStarInputs: [
       [
         { id: "loot-chaos-gem", qty: 1 },
-        { id: "loot-sacred-essence", qty: 2 },
+        { id: "loot-sacred-essence", qty: 1 },
         { id: "loot-cured-leather", qty: 1 },
+        { id: "loot-feather", qty: 10 },
+      ],
+      [
+        { id: "loot-chaos-gem", qty: 2 },
+        { id: "loot-grace-feather", qty: 1 },
+        { id: "loot-sacred-essence", qty: 2 },
+        { id: "loot-cured-leather", qty: 2 },
         { id: "loot-feather", qty: 16 },
       ],
       [
-        { id: "loot-chaos-gem", qty: 3 },
-        { id: "loot-grace-feather", qty: 1 },
+        { id: "loot-chaos-gem", qty: 4 },
+        { id: "loot-grace-feather", qty: 3 },
         { id: "loot-sacred-essence", qty: 4 },
-        { id: "loot-cured-leather", qty: 2 },
-        { id: "loot-feather", qty: 28 },
+        { id: "loot-gold-dust", qty: 3 },
+        { id: "loot-iron-ingot", qty: 2 },
       ],
       [
         { id: "loot-chaos-gem", qty: 7 },
-        { id: "loot-grace-feather", qty: 2 },
-        { id: "loot-sacred-essence", qty: 7 },
-        { id: "loot-gold-dust", qty: 4 },
-        { id: "loot-iron-ingot", qty: 3 },
-      ],
-      [
-        { id: "loot-chaos-gem", qty: 14 },
-        { id: "loot-grace-feather", qty: 4 },
-        { id: "loot-sacred-essence", qty: 12 },
-        { id: "loot-gold-dust", qty: 8 },
-        { id: "loot-bronze", qty: 5 },
+        { id: "loot-grace-feather", qty: 6 },
+        { id: "loot-sacred-essence", qty: 6 },
+        { id: "loot-gold-dust", qty: 5 },
+        { id: "loot-bronze", qty: 4 },
       ],
     ],
     marks: 4,
@@ -410,30 +513,30 @@ export const CRAFT_RECIPES: readonly CraftRecipeDef[] = [
     wingStarInputs: [
       [
         { id: "loot-chaos-gem", qty: 1 },
-        { id: "loot-sacred-essence", qty: 2 },
+        { id: "loot-sacred-essence", qty: 1 },
         { id: "loot-aether-quartz", qty: 1 },
+        { id: "loot-feather", qty: 10 },
+      ],
+      [
+        { id: "loot-chaos-gem", qty: 2 },
+        { id: "loot-grace-feather", qty: 1 },
+        { id: "loot-sacred-essence", qty: 2 },
+        { id: "loot-aether-quartz", qty: 2 },
         { id: "loot-feather", qty: 16 },
       ],
       [
-        { id: "loot-chaos-gem", qty: 3 },
-        { id: "loot-grace-feather", qty: 1 },
+        { id: "loot-chaos-gem", qty: 4 },
+        { id: "loot-grace-feather", qty: 3 },
         { id: "loot-sacred-essence", qty: 4 },
-        { id: "loot-aether-quartz", qty: 2 },
-        { id: "loot-feather", qty: 28 },
+        { id: "loot-gold-dust", qty: 3 },
+        { id: "loot-aether-quartz", qty: 3 },
       ],
       [
         { id: "loot-chaos-gem", qty: 7 },
-        { id: "loot-grace-feather", qty: 2 },
-        { id: "loot-sacred-essence", qty: 7 },
-        { id: "loot-gold-dust", qty: 4 },
-        { id: "loot-aether-quartz", qty: 4 },
-      ],
-      [
-        { id: "loot-chaos-gem", qty: 14 },
-        { id: "loot-grace-feather", qty: 4 },
-        { id: "loot-sacred-essence", qty: 12 },
-        { id: "loot-gold-dust", qty: 8 },
-        { id: "loot-aether-quartz", qty: 8 },
+        { id: "loot-grace-feather", qty: 6 },
+        { id: "loot-sacred-essence", qty: 6 },
+        { id: "loot-gold-dust", qty: 5 },
+        { id: "loot-aether-quartz", qty: 5 },
       ],
     ],
     marks: 4,
@@ -444,6 +547,7 @@ export const CRAFT_RECIPES: readonly CraftRecipeDef[] = [
 
 const CATEGORIES: readonly { id: CraftCategory; label: string; icon: string }[] = [
   { id: "ammo", label: "Ammo", icon: "./equipment/icons/ammo-arrow-2.png" },
+  { id: "weapons", label: "Weaps", icon: "./equipment/icons/weapon-sword-0.png" },
   { id: "cloth", label: "Cloth", icon: "./equipment/icons/cloth-chest-0.png" },
   { id: "leather", label: "Hide", icon: "./equipment/icons/leather-chest-0.png" },
   { id: "metal", label: "Metal", icon: "./equipment/icons/metal-chest-0.png" },
@@ -479,6 +583,7 @@ const CSS = `
   padding:8px;display:flex;flex-direction:column;gap:8px;color:#f5efe0;
   box-sizing:border-box;
 }
+#craft-pop.in-arena{bottom:calc(var(--hud-bottom) + 96px)}
 #craft-pop[hidden]{display:none}
 .cr-head{display:flex;align-items:center;gap:6px;min-height:36px}
 .cr-back{
@@ -521,7 +626,7 @@ const CSS = `
 /* View 2: Grid Recipe Picker (Zero Horizontal Scrollbars) */
 .cr-pick{display:flex;flex-direction:column;gap:8px}
 .cr-pick[hidden]{display:none}
-.cr-cats{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.cr-cats{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
 .cr-cats[hidden]{display:none}
 .cr-cat{
   position:relative;min-height:44px;padding:4px 6px;border-radius:6px;
@@ -546,16 +651,16 @@ const CSS = `
 .cr-card.locked{opacity:.52}
 .cr-card .cr-dot{top:5px;right:5px;width:7px;height:7px}
 
-.cr-grid-refine{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.cr-grid-refine{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
 .cr-tile{
-  position:relative;min-height:60px;padding:5px 4px;border-radius:6px;
+  position:relative;min-height:44px;padding:3px 3px;border-radius:6px;
   border:1.5px solid #524535;background:#1a1510;color:#e8dfc8;
-  cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
   text-align:center;
 }
 .cr-tile:active{background:#342716;border-color:#f2c95a}
-.cr-tile img{width:28px;height:28px;image-rendering:pixelated;object-fit:contain}
-.cr-tile b{font:800 10.5px/1.1 system-ui;color:#f5ebd2}
+.cr-tile img{width:24px;height:24px;image-rendering:pixelated;object-fit:contain}
+.cr-tile b{font:800 9.5px/1.08 system-ui;color:#f5ebd2}
 .cr-tile.ready{border-color:#8cb864;background:#1f2416}
 .cr-tile.locked{opacity:.52}
 .cr-tile .cr-dot{top:4px;right:4px;width:6px;height:6px}
@@ -813,9 +918,35 @@ export function createCraftingUI(opts: CraftingOptions) {
   let roundBatch = 1;
   let marks: Mark[] = [];
   let t = 0;
+  let goLockUntilMs = 0;
+
+  let refineConsumeInfo: ConsumeRefineResult | null = null;
+
+  const stopArenaRelease = (e: Event) => {
+    e.stopPropagation();
+  };
+  arenaEl.addEventListener("pointerup", stopArenaRelease);
+  arenaEl.addEventListener("click", stopArenaRelease);
+  benchEl.addEventListener("pointerup", stopArenaRelease);
+  benchEl.addEventListener("click", stopArenaRelease);
+  rCanvas.addEventListener("pointerup", stopArenaRelease);
+  rCanvas.addEventListener("click", stopArenaRelease);
 
   const refineMG = createRefineMinigame(rCanvas, res => {
-    const outQty = res.recipe.yield * res.batch + res.bonusQty;
+    goLockUntilMs = performance.now() + 480;
+    const info = refineConsumeInfo;
+    refineConsumeInfo = null;
+    let baseQty = res.recipe.yield * res.batch;
+    if (info && info.fishCount > 0) {
+      if (res.recipe.id === "ref-iron-ingot") {
+        // 2× Ironsnout per ingot; higher-star fish scale yield cleanly (0★=1, 1★=2, 2★=3, 3★=4 units each)
+        baseQty = Math.max(res.batch, Math.floor((info.fishGradeUnits + 1) / 2));
+      } else {
+        // Refine-only material fishes yield 1/2/3/4 units per fish (0★..3★)
+        baseQty = info.fishGradeUnits;
+      }
+    }
+    const outQty = baseQty + res.bonusQty;
     const { added, spilled } = bag.addOrSpill(res.recipe.outputId, outQty, opts.onOverflowDrop);
     const def = LOOT[res.recipe.outputId];
     const bonusTag = res.bonusQty > 0 ? ` <span style="color:#9ef28d">(+${res.bonusQty} Perfect!)</span>` : "";
@@ -901,7 +1032,14 @@ export function createCraftingUI(opts: CraftingOptions) {
   function refineStationBlockedReason(r: RefineRecipe): string | null {
     const st = opts.getStationState();
     if (r.requiresForge && !st.hasForge && !st.isDev) return "⚒️ Needs a Forge Camp";
-    if (r.requiresLitFire && !st.campLit && !st.isDev) return "🔥 Light Campfire first";
+    if (r.requiresLitFire && !st.campLit && !st.isDev) {
+      // Cinderbelly Lamprey already glows hot, allowing Coal extraction without a lit campfire.
+      if (r.id === "ref-coal") {
+        const cinderIds = FISH_SPECIES_GRADES["loot-fish-cinder-eel"] ?? [];
+        if (cinderIds.some(cid => bag.count(cid) >= 1)) return null;
+      }
+      return "🔥 Light Campfire first";
+    }
     return null;
   }
 
@@ -953,6 +1091,7 @@ export function createCraftingUI(opts: CraftingOptions) {
   function render() {
     const st = opts.getStationState();
     const busy = isBusy();
+    el.classList.toggle("in-arena", busy);
 
     // View 4: Distraction-Free 132px Mini-Game Arena
     if (busy) {
@@ -1296,7 +1435,12 @@ export function createCraftingUI(opts: CraftingOptions) {
     const maxB = maxAffordableRefineBatch(bag, refineRecipe, 5);
     const useB = Math.min(refineBatch, maxB);
     if (useB <= 0) return;
-    if (!consumeRefineInputs(bag, refineRecipe, useB)) return;
+    const consumed = consumeRefineInputsWithGrade(bag, refineRecipe, useB);
+    if (!consumed.ok) {
+      refineConsumeInfo = null;
+      return;
+    }
+    refineConsumeInfo = consumed;
     opts.onBagChanged();
     resultHtml = "";
     refineMG.start(refineRecipe, useB);
@@ -1455,6 +1599,7 @@ export function createCraftingUI(opts: CraftingOptions) {
 
   function finishCraftRound() {
     playingCraft = false;
+    goLockUntilMs = performance.now() + 480;
     setCount("");
     const totalMarks = marks.length;
     const misses = marks.filter(m => m.result === "miss").length;
@@ -1486,12 +1631,28 @@ export function createCraftingUI(opts: CraftingOptions) {
       resultHtml = `<img src="${craftRecipe.icon}" alt=""><span style="color:${allPerfect ? "#ffd95e" : "#b8f397"}">Quiver +${added} Arrows!</span>`;
       sfx.playCraftFinish(allPerfect);
     } else if (craftRecipe.kind === "gold_shots") {
-      const per = allPerfect ? (craftRecipe.perfectYield ?? 18) : Math.max(8, craftRecipe.yield - misses * 2);
-      const qty = per * roundBatch;
-      const { added, spilled } = bag.addOrSpill("loot-gold-shot", qty, opts.onOverflowDrop);
-      resultHtml = `<img src="${craftRecipe.icon}" alt=""><span style="color:#ffd95e">+${qty} Gold Shots${allPerfect ? " (Perfect!)" : ""}</span>${spilled > 0 ? ` <span style="color:#ffb894">(${added} bag)</span>` : ""}`;
-      if (spilled > 0) opts.toast(`Bag Full · +${spilled} Ground`, 1.7, craftRecipe.icon);
-      sfx.playCraftFinish(allPerfect);
+      if (craftRecipe.id === "craft-dragonfly-lure") {
+        const outId = allPerfect
+          ? "loot-bait-dragonfly-lg"
+          : perfects >= 1
+            ? "loot-bait-dragonfly"
+            : "loot-bait-dragonfly-sm";
+        const per = allPerfect ? (craftRecipe.perfectYield ?? 2) : Math.max(1, craftRecipe.yield - misses);
+        const qty = per * roundBatch;
+        const lureDef = LOOT[outId];
+        const { added, spilled } = bag.addOrSpill(outId, qty, opts.onOverflowDrop);
+        const ico = lureDef?.icon ?? craftRecipe.icon;
+        resultHtml = `<img src="${ico}" alt=""><span style="color:${allPerfect ? "#ffd95e" : "#eef6dc"}">+${qty} ${lureDef?.name ?? "Dragonfly Lure"}${allPerfect ? " (Master!)" : ""}</span>${spilled > 0 ? ` <span style="color:#ffb894">(${added} bag)</span>` : ""}`;
+        if (spilled > 0) opts.toast(`Bag Full · +${spilled} Ground`, 1.7, ico);
+        sfx.playCraftFinish(allPerfect);
+      } else {
+        const per = allPerfect ? (craftRecipe.perfectYield ?? 13) : Math.max(6, craftRecipe.yield - misses * 2);
+        const qty = per * roundBatch;
+        const { added, spilled } = bag.addOrSpill("loot-gold-shot", qty, opts.onOverflowDrop);
+        resultHtml = `<img src="${craftRecipe.icon}" alt=""><span style="color:#ffd95e">+${qty} Gold Shots${allPerfect ? " (Perfect!)" : ""}</span>${spilled > 0 ? ` <span style="color:#ffb894">(${added} bag)</span>` : ""}`;
+        if (spilled > 0) opts.toast(`Bag Full · +${spilled} Ground`, 1.7, craftRecipe.icon);
+        sfx.playCraftFinish(allPerfect);
+      }
     } else if (craftRecipe.kind === "wings" && craftRecipe.wingPrefix) {
       const outId = `${craftRecipe.wingPrefix}-${tierStar}`;
       const wDef = ITEMS[outId];
@@ -1584,6 +1745,7 @@ export function createCraftingUI(opts: CraftingOptions) {
     render();
   };
   goBtn.onclick = () => {
+    if (isBusy() || performance.now() < goLockUntilMs) return;
     if (mode === "refine") startRefineRound();
     else startCraftRound();
   };
@@ -1633,6 +1795,7 @@ export function createCraftingUI(opts: CraftingOptions) {
       refineMG.cancel();
     }
     el.hidden = true;
+    el.classList.remove("in-arena");
     setCount("");
     for (const node of Array.from(benchEl.querySelectorAll(".craft-mark,.craft-pop-txt,.craft-flash"))) node.remove();
     opts.onLayout();
