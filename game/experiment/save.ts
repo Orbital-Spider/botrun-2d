@@ -15,6 +15,7 @@ import {
   getSlotEnchant,
   isBow,
   isStackableItem,
+  normalizeLegacyItemId,
   withEnchantMeta,
 } from "./equipment";
 import {
@@ -96,6 +97,7 @@ export interface ActiveRunSaveV1 {
   unspentSP: number;
   allocatedStats: CoreStatAllocation;
   hp: number;
+  savedMaxHp?: number;
   ep: number;
   gold: number;
   grace: number;
@@ -246,6 +248,7 @@ export function serializeActiveRun(
       luck: Math.max(0, Math.floor(state.allocatedStats.luck || 0)),
     },
     hp: Math.max(1, Math.round(hero.hp)),
+    savedMaxHp: Math.max(1, Math.round(hero.maxHp)),
     ep: Math.max(0, +state.ep.toFixed(1)),
     gold: Math.max(0, Math.floor(state.gold)),
     grace: Math.max(0, Math.floor(state.grace)),
@@ -348,7 +351,8 @@ export function loadActiveRunSave(): ActiveRunSaveV1 | null {
     const equippedEnchants: Partial<Record<EquipSlot, 1 | 2 | 3>> = {};
     for (let i = 0; i < EQUIP_SLOTS.length; i++) {
       const slot = EQUIP_SLOTS[i];
-      const id = eqRaw[slot];
+      const rawId = eqRaw[slot];
+      const id = typeof rawId === "string" ? normalizeLegacyItemId(rawId) : undefined;
       if (typeof id === "string" && ITEMS[id]) {
         equipped[slot] = id;
         const e = Number(eqEnchRaw[slot]);
@@ -437,6 +441,9 @@ export function loadActiveRunSave(): ActiveRunSaveV1 | null {
       unspentSP: clampInt(parsed.unspentSP, 0, 99999, 0),
       allocatedStats,
       hp,
+      ...(typeof parsed.savedMaxHp === "number" && Number.isFinite(parsed.savedMaxHp) && parsed.savedMaxHp > 0
+        ? { savedMaxHp: clampNum(parsed.savedMaxHp, 1, 1e6, hp) }
+        : {}),
       ep: clampNum(parsed.ep, 0, 1e6, 50),
       gold: clampInt(parsed.gold, 0, 1e9, 25),
       grace: clampInt(parsed.grace, 0, 9999, 0),
@@ -569,7 +576,11 @@ export function applyLoadedRunToState(
 
   // Recalculate caps AFTER gear, allocated stats & buffs so Well Fed / Blessing Max HP is preserved!
   recalcHeroCaps(state, false);
-  hero.hp = Math.max(1, Math.min(hero.maxHp, Math.round(save.hp)));
+  const migratedHp =
+    save.savedMaxHp && save.savedMaxHp > 0
+      ? Math.round((save.hp / save.savedMaxHp) * hero.maxHp)
+      : Math.round(save.hp * 3);
+  hero.hp = Math.max(1, Math.min(hero.maxHp, migratedHp));
   state.ep = Math.max(0, Math.min(state.maxEp, save.ep));
   hero.ep = state.ep;
 
@@ -595,13 +606,15 @@ export function loadHeirloomStash(): HeirloomStashEntry[] {
     const out: HeirloomStashEntry[] = [];
     for (let i = 0; i < list.length && out.length < HEIRLOOM_STASH_CAPACITY; i++) {
       const e = list[i] as Record<string, unknown> | null;
-      if (!e || typeof e !== "object" || typeof e.id !== "string" || !canStashItem(e.id)) continue;
-      if (ITEMS[e.id]) {
+      if (!e || typeof e !== "object" || typeof e.id !== "string") continue;
+      const normId = normalizeLegacyItemId(e.id);
+      if (!canStashItem(normId)) continue;
+      if (ITEMS[normId]) {
         const ench = Number(e.enchant);
         const qQty = typeof e.quiverQty === "number" && Number.isFinite(e.quiverQty) ? Math.max(0, Math.floor(e.quiverQty)) : undefined;
         const qAid = typeof e.quiverArrowId === "string" && LOOT[e.quiverArrowId]?.arrowStar !== undefined ? e.quiverArrowId : undefined;
         out.push({
-          id: e.id,
+          id: normId,
           qty: 1,
           ...(ench === 1 || ench === 2 || ench === 3 ? { enchant: ench as 1 | 2 | 3 } : {}),
           ...(qQty !== undefined ? { quiverQty: qQty } : {}),
@@ -609,7 +622,7 @@ export function loadHeirloomStash(): HeirloomStashEntry[] {
         });
       } else {
         const qty = clampInt(e.qty, 1, 99999, 1);
-        out.push({ id: e.id, qty });
+        out.push({ id: normId, qty });
       }
     }
     return out;

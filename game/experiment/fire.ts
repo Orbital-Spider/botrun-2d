@@ -351,7 +351,7 @@ export function campfire(){
     time:number,
     weather?: { cloudCover: number; rainIntensity: number; lightningFlash: number },
     lantern?: { lit: boolean; x: number; z: number; radius: number },
-    wingGlow?: { active: boolean; x: number; z: number; radius: number; palette: "gold" | "arcane"; strength: number }
+    wingGlow?: { active: boolean; x: number; z: number; radius: number; rgb: readonly [number, number, number]; strength: number }
   ){
     lastTime = time;
     const prevFlash = weatherLightning;
@@ -426,16 +426,16 @@ export function campfire(){
       const lInt = lanternOn
         ? (1.52 + 0.08 * Math.sin(time * 9.5) + 0.05 * Math.sin(time * 16.3)) * nightVis
         : 0;
-      const wPulse = 0.92 + 0.08 * Math.sin(time * 3.1);
+      const wPulse = 0.90 + 0.10 * Math.sin(time * 3.1);
       const wInt = wingOn
-        ? wingGlow!.strength * lerp(0.46, 1.48, nightVis) * wPulse
+        ? wingGlow!.strength * lerp(0.64, 1.56, nightVis) * wPulse
         : 0;
-      const totalInt = Math.min(2.15, lInt + wInt);
+      const totalInt = Math.min(2.25, lInt + wInt);
       const wFrac = totalInt > 0.001 ? wInt / (lInt + wInt) : 0;
 
-      const wR = wingGlow?.palette === "gold" ? 1.0 : 0.46;
-      const wG = wingGlow?.palette === "gold" ? 0.80 : 0.74;
-      const wB = wingGlow?.palette === "gold" ? 0.36 : 1.0;
+      const wR = wingGlow ? wingGlow.rgb[0] : 1.0;
+      const wG = wingGlow ? wingGlow.rgb[1] : 0.84;
+      const wB = wingGlow ? wingGlow.rgb[2] : 0.34;
       const cR = lerp(1.0, wR, wFrac);
       const cG = lerp(0.74, wG, wFrac);
       const cB = lerp(0.36, wB, wFrac);
@@ -448,7 +448,7 @@ export function campfire(){
       lanternState.x = lx;
       lanternState.z = lz;
       lanternState.range = lr;
-      lanternState.glow = Math.min(1.15, (lanternOn ? nightVis : 0) + (wingOn ? lerp(0.34, 0.92, nightVis) * wingGlow!.strength : 0));
+      lanternState.glow = Math.min(1.2, (lanternOn ? nightVis : 0) + (wingOn ? lerp(0.46, 0.96, nightVis) * wingGlow!.strength : 0));
       lanternState.r = cR;
       lanternState.g = cG;
       lanternState.b = cB;

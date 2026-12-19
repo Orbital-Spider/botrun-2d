@@ -184,7 +184,12 @@ export function createCampSystem(opts: {
     let best = Infinity;
     let spot: FireSpot | undefined = fires[0];
     for (const f of fires) {
-      const d = Math.hypot(state.hero.x - f.x, (state.hero.z - depth(f.row)) * Math.SQRT1_2);
+      const dFire = Math.hypot(state.hero.x - f.x, (state.hero.z - depth(f.row)) * Math.SQRT1_2);
+      const dZone =
+        f.zoneX !== undefined || f.zoneRow !== undefined
+          ? Math.hypot(state.hero.x - (f.zoneX ?? f.x), (state.hero.z - depth(f.zoneRow ?? f.row)) * Math.SQRT1_2)
+          : dFire;
+      const d = Math.min(dFire, dZone);
       if (d < best) {
         best = d;
         spot = f;
@@ -206,8 +211,10 @@ export function createCampSystem(opts: {
   /** True when `(wx, wz)` falls inside the camp's visual dirt clearing + tent zone (elliptical art-space). */
   function isInsideCampZone(spot: FireSpot | null | undefined, wx: number, wz: number, pad = 0): boolean {
     if (!spot) return false;
-    const dx = wx - spot.x;
-    const dRow = (wz - depth(spot.row)) * Math.SQRT1_2;
+    const zx = spot.zoneX ?? spot.x;
+    const zRow = spot.zoneRow ?? spot.row;
+    const dx = wx - zx;
+    const dRow = (wz - depth(zRow)) * Math.SQRT1_2;
     const rx = (spot.rx ?? 92) + 38 + pad;
     const ry = (spot.ry ?? 74) + 38 + pad;
     return (dx * dx) / (rx * rx) + (dRow * dRow) / (ry * ry) <= 1;
@@ -217,7 +224,12 @@ export function createCampSystem(opts: {
     let best = Infinity;
     let picked: FireSpot | null = null;
     for (const f of fires) {
-      const d = Math.hypot(wx - f.x, (wz - depth(f.row)) * Math.SQRT1_2);
+      const dFire = Math.hypot(wx - f.x, (wz - depth(f.row)) * Math.SQRT1_2);
+      const dZone =
+        f.zoneX !== undefined || f.zoneRow !== undefined
+          ? Math.hypot(wx - (f.zoneX ?? f.x), (wz - depth(f.zoneRow ?? f.row)) * Math.SQRT1_2)
+          : dFire;
+      const d = Math.min(dFire, dZone);
       if ((isInsideCampZone(f, wx, wz, 14) || d <= maxDist) && d < best) {
         best = d;
         picked = f;
@@ -238,7 +250,7 @@ export function createCampSystem(opts: {
     const fz = depth(spot.row);
     for (let i = 0; i < state.enemies.length; i++) {
       const en = state.enemies[i];
-      if (en.hp <= 0 || en.friendly) continue;
+      if (en.hp <= 0 || en.friendly || en.isTestDummy) continue;
       const d = Math.hypot(en.x - spot.x, (en.z - fz) * Math.SQRT1_2);
       if (d <= 150) return true;
     }
@@ -439,6 +451,7 @@ export function createCampSystem(opts: {
 
     const z = activeCookZones;
     let outcomeId: string | null = null;
+    let outcomeQty = 1;
     let tierLabel = "";
     if (pos < z.burnL || pos > z.burnR) {
       sfx.playCookOutcome("burn");
@@ -446,27 +459,36 @@ export function createCampSystem(opts: {
       cookResultEl.innerHTML = `<span style="color:#ff8672">Burnt ${def.name}!</span>`;
       opts.showToast(`${tm.cost("Burnt")} ${tm.esc(def.name)}`, 1.5, def.icon);
     } else if (pos >= z.s3L && pos <= z.s3R) {
-      outcomeId = def.cookedTiers[3];
-      tierLabel = "3★ PERFECT!";
+      const fishStar = def.isFish ? (def.star ?? 0) : -1;
+      const bonusDouble = fishStar >= 2;
+      outcomeId = def.cookSpecialOutId ?? def.cookedTiers[3];
+      outcomeQty = bonusDouble ? 2 : 1;
+      tierLabel = bonusDouble ? `3★ PERFECT ×2!` : "3★ PERFECT!";
       sfx.playCookOutcome(3);
       vfx.spawnBurst(state.hero.x, state.hero.z, new Color4(1, 0.86, 0.3, 1), 24, 16, new Color4(1, 1, 0.9, 1));
     } else if (pos >= z.s2L && pos <= z.s2R) {
-      outcomeId = def.cookedTiers[2];
-      tierLabel = "2★ SAVORY!";
+      const fishStar = def.isFish ? (def.star ?? 0) : -1;
+      outcomeId = def.cookSpecialOutId ?? def.cookedTiers[2];
+      outcomeQty = fishStar >= 3 ? 2 : 1;
+      tierLabel = outcomeQty > 1 ? "2★ SAVORY ×2!" : "2★ SAVORY!";
       sfx.playCookOutcome(2);
       vfx.spawnBurst(state.hero.x, state.hero.z, new Color4(1, 0.68, 0.25, 1), 16, 12, new Color4(1, 0.9, 0.55, 1));
     } else if (pos >= z.s1L && pos <= z.s1R) {
+      const fishStar = def.isFish ? (def.star ?? 0) : -1;
       outcomeId = def.cookedTiers[1];
-      tierLabel = "1★ CHARRED";
+      outcomeQty = fishStar >= 3 ? 2 : 1;
+      tierLabel = outcomeQty > 1 ? "1★ CHARRED ×2" : "1★ CHARRED";
       sfx.playCookOutcome(1);
     } else {
+      const fishStar = def.isFish ? (def.star ?? 0) : -1;
       outcomeId = def.cookedTiers[0];
-      tierLabel = "0★ LUKEWARM";
+      outcomeQty = fishStar >= 3 ? 2 : 1;
+      tierLabel = outcomeQty > 1 ? "0★ LUKEWARM ×2" : "0★ LUKEWARM";
       sfx.playCookOutcome(0);
     }
 
     if (outcomeId) {
-      const { spilled } = state.bag.addOrSpill(outcomeId, 1, opts.spillOverflowToGround);
+      const { spilled } = state.bag.addOrSpill(outcomeId, outcomeQty, opts.spillOverflowToGround);
       const outDef = LOOT[outcomeId];
       const color = FOOD_STAR_COLORS[outDef.star ?? 0];
       const hpRate = outDef.foodRegenHpPerSec ?? 0;

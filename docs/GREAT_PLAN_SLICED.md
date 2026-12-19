@@ -57,7 +57,7 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 - [x] **Slice 8** — Dual-Atlas Multi-Biome Streamer (Desert, Snow, Undead), Standalone `8`-Dir Default `Skeleton`, `0★–3★` Leather/Metal Armor & Peck-the-Vein Ore Mining *(awaiting owner playtest; archived in [BUILD_LOG.md](BUILD_LOG.md))*
 - [x] **Slice 9** — Seamless In-World Main Menu (Zero-Load-Screen Run Transition) & Auto Save / Load (+ Permadeath Wipe & `2`-Slot Cross-Bot Heirloom Stash) *(archived in [BUILD_LOG.md](BUILD_LOG.md))*
 - [x] **Slice 10** — Material Refining, Biome Forge Camps, Semi-Realistic Camp Workbench (`Gold Shots`, `0★` Gear) & 3D `Back` (Capes/Quivers/Packs) + Multi-Plane `Wings` Slots *(awaiting owner playtest; archived in [BUILD_LOG.md](BUILD_LOG.md); Herbalism/Alchemy `[Deferred]`)*
-- [ ] **Slice 11** — Water Terrain (Rivers, Bridges/Fords & Ponds), Pond Assets, `0★–3★` Fishing Rods & Stardew Valley-Style Fishing (`fishing.ts`)
+- [x] **Slice 11** — Water Terrain (`4` Pro Wang Water Tilesets, Rivers, Bridges/Fords & Ponds), `50%`-opacity Biome Fishing Spots, `0★–3★` Rods, `12` Graded Baits, `41` Graded Fishes, Terraria Crates & Stardew Fishing (`fishing.ts`) *(`144` owner-approved V3 PNGs + `14` WAV SFX live, `0` pending redos; archived in [BUILD_LOG.md](BUILD_LOG.md))*
 - [ ] **Slice 12** — `W2` Offhand Shields & `1H` Elemental Staffs (`Fire`, `Ice`, `Lightning`, `Holy`) + Single-Atlas Expansion
 - [ ] **Slice 13** — Boss Encounters (`#boss-hud`, Auto-Run Lock, `Divine Rescue` Boss Rule) & Confirmed Forest Biomes (`Undead` + Grave Robbing & `Grave Shovel`, `Sakura`, SFW `Blood`)
 - [ ] **Slice 14** — "Halls of Torment"-Style Survival Arena (`150`-Mob Waves, Auto-Run Halt) & Run **`Traits/Talents`** Chooser (`#trait-picker`)
@@ -69,16 +69,6 @@ Read this file whenever the owner asks to **"do the great plan"**, **"start/cont
 ---
 
 ## Upcoming Slice Specifications
-
-### [ ] Slice 11 — Water Terrain (Rivers & Ponds), Pond Assets, `0★–3★` Fishing Rods & Stardew Valley Fishing
-*Why here:* Lands before Forest Biomes (`Slice 13`) so `ground.ts`/`prefabs.ts` natively generate rivers, bridges/fords, ponds, and biome fish across `Undead`, `Sakura`, and `Blood` Forests ([CAMP_AND_CRAFTING.md](CAMP_AND_CRAFTING.md), [WORLD_AND_PVE.md](WORLD_AND_PVE.md)).
-- **Files:** `game/experiment/{ground,world,director,fishing,camp,weapon-cards,audio}.ts`, `game/experiment/data/{prefabs,items,loot}.ts`
-- **Deliverables:**
-  1. **Rivers, Bridges/Fords & Pond Scenery (`ground.ts`, `prefabs.ts`):** 2D world-UV rivers/ponds with wet banks + subtle shimmer/ripples, bridges/cobble fords at road crossings, water-bank collision, and `3`-candidate V3 Pro pond props (reeds, lily pads, stones, wooden docks, fish-ripple rings).
-  2. **`0★–3★` Fishing Rods & Stardew Reel Bar (`fishing.ts`, `#fish-pop`):** `3`-of-a-kind combinable rods (`0★ Willow` → `3★ Masterwork Bronze`, enchantable & cast via `weapon-cards.ts`), chunk-local bobber pop-ups, cast → `!` bite → hold/release vertical Catch Bar vs biome fish AI (+ Sunken Treasure Chest bonus gauge), and Campfire fish cooking.
-- **Eval checklist:** Approve `3`-candidate pond props, bridges, and `0★–3★` rods; cross river bridges, catch varied fish AI + sunken treasure in `#fish-pop`, and cook caught fish at camp.
-
----
 
 ### [ ] Slice 12 — `W2` Offhand Shields & `1H` Elemental Staffs (`Fire`, `Ice`, `Lightning`, `Holy`)
 *Why here:* Builds on Slice 7 sockets + Slice 8 `Skeleton` enemies right before Bosses — giving Bots active Shield `Block`, `Holy` (`1.5×` vs Undead), and Virtual-Shopper Shield/Staff Bandit squads ([ITEMS_AND_CREATURES.md](ITEMS_AND_CREATURES.md)).

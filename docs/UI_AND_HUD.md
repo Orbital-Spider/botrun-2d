@@ -37,14 +37,20 @@ Read this file when working on the Seamless In-World Main Menu, `game/experiment
 - **Stacking & UIDs:** Non-equipment stacks by ID (`×N` badge; tap uses/opens `1`; drag-to-sell sells full stack); gear stays `1`-per-slot at native `32×32` with immutable slot `uid`s.
 - **Full-bag (`200/200`) overflow:** Excess chest rewards, crafted arrows, cooked food, and unequipped `W2` off-hands spill onto the ground at the Bot's feet (`1.5s` pickup-settle guard); uncollectable ground items are skipped by auto-loot (`"Bag is full"` walk-over toast) so `Play` auto-run never stalls.
 
-### Slot Borders & Consumable Gradients
+### Slot Borders, Value Tiers & Consumable Gradients
 - Regular gear uses neutral dark borders (`#5e5344`).
 - Glowing outlines are reserved for HUD Relics, Grace, unopened Chests/Loot Bags, enchanted gear, and green combinables.
+- **At-a-glance Gold Value & 4-Tier Visual Rarity (Fishes & Crafting/Refining Materials):** All Fishes and Crafting/Refining Materials display a top-left `${sellPrice}G` pill (`.inv-val-tag`, hidden when marked for sale) and 4-tier value borders/inner glow (`val-t0` `≤2G`, `val-t1` `3–5G`, `val-t2` `6–14G`, `val-t3` `≥15G`, plus `bagVfx` golden sparkle on `≥30G` trophy/charm jackpots).
+- **Distinct Fish Role & Lantern Slot Backgrounds:**
+  - **Teal-Gold (`PRIZE`, `.prize-slot`)** — Sell-Only Prize Trophy Fishes
+  - **Emerald-Jade (`CHARM`, `.charm-slot`)** — Hand-Held Lucky Charm Fishes (visible in both `Weapons` & `Misc` tabs)
+  - **Steel-Cyan (`REFINE`, `.mat-fish-slot`)** — Refine-Only Material Fishes
+  - **Lantern (`ON` / `OFF` tag)** — Lit warm glow vs dimmed `.lantern-off` state; tap in Bag to toggle manually
 - Consumables keep neutral `#5e5344` borders with **bright soft interior gradients by type**:
   - **Emerald Green** — Cooked HP Food
-  - **Warm Amber-Red** — Raw Uncooked Food
+  - **Warm Amber-Red** — Raw Uncooked Food & Cookable Fishes (`RAW`)
   - **Mana Sky-Blue** — EP Drinks (`Fresh Milk`)
-  - **Arcane Purple** — `10m` Consumable Buffs
+  - **Arcane Purple** — `10m` Consumable Buffs & Instant Buff Fishes (`BUFF`)
 
 ### Gestures, Combine & Inspect
 - **Scroll vs drag:** Vertical swipe scrolls the grid; horizontal drag grabs an item to **drag-to-drop** onto the right meadow (with a `10m` / `600s` pickup-ignore guard so intentional drops stay left alone) or drag to sell.
@@ -58,7 +64,11 @@ Read this file when working on the Seamless In-World Main Menu, `game/experiment
 - Shop & Sell Area sit **below the inventory** and unlock near the Goblin Trader (`Trade` opens Inventory):
   - Drag items down to the yellow **Sell Area**, or **tap / drag UP** on the Sell Area to roll up the `3×2` **Shop drawer** (tap again or drag DOWN to close) rolling `52/30/14/4%` `0★–3★` gear (+ `LCK`), `10G` `REFRESH`, plus **`UPGRADE`** (Flask & Lantern) upgrades.
   - Opening or dragging the Shop never hides the `Mark Sell` bar (dims in-place only) and never resizes the Bag grid, keeping the Shop & Inventory rock-steady with zero jitter.
-- **`Mark Sell` `[Experiment]`:** Isolated Bag toggle lets players tap or drag-tag items while running (protecting unopened Chests/Loot Bags, Grace, and un-unlocked HUD Relics) and **auto-sells** them upon entering `TRADER_INTERACT_DIST`.
+- **Static Inventory chests & `Mark Sell` `[Experiment]`:** Chests, Loot Bags, and Fishing Crates render static front-facing (`south`) sprites in Inventory/Shop without spinning. `Mark Sell` tags items while running (protecting unopened containers, Grace, and un-unlocked Relics) and **auto-sells** near the Trader.
+- **Inventory Hero Mirror (`hero-preview.ts`):** Locked strictly to direct **front view (`South`)** with wing-levitation framing compensation, rendered on a HiDPI MSAA WebGL2 canvas (`gl.NEAREST` pixel-crisp hero body + `gl.LINEAR` `2×` EPX & soft AA silhouette rim on Wings, Capes & Weapons).
+- **Narrower `2.5×` Ore Mining UI (`#mine-pop`):** Compact `236px`-wide vertical layout (`224×244` stage, top status pill) framing a `256px` enlarged ore rock, oversized glowing fracture seams, shockwave/spark tap VFX & `22px` outlined strike tags.
+- **Centered Stardew Fishing UI (`#fish-reel-box` & `#fish-tap-btn`):** No waiting UI box (pixel bobber & golden `"!"` bite appear in-world on the pond); on bite/reel, a `62×62` glowing round **`TAP!`** button mounts at the `#parry-qte-btn` slot with the centered **`346px` (`1.5×`-taller)** Catch Bar above it and a wide tap-anywhere hit zone.
+  - During reeling, the column shows only generic simple fish/crate silhouettes (hiding species & crate tier until landed), and the bonus chest icon disappears once locked.
 
 ---
 
@@ -73,11 +83,12 @@ Read this file when working on the Seamless In-World Main Menu, `game/experiment
 - `MENU`: `Main Menu` (save & return to live backdrop), `Mode: Play/Dev`, Dev tools (`Seed`, `Biome`, granular integer `Zoom [−/+]`, `Creatures [−/+]` with `All`/`Mobs` scope + pinnable top tuner, `Load All Test Gear`, `Horde Test`, `Bullet Wave (600)`), `Loot: Both/Swipe/Tap`, `SP Picker: Right/Left`, integer-scale `Res W×H`, `Full screen`, `Time`, `Fog`, `Weather`, `Audio`.
 - `SOUND / MUTED` toggle.
 - `PAUSE / PLAY` (`P`, ducks audio to `15%`).
+- `AUTO / CHILL` (`#autorun-btn`): pauses northbound road auto-run so players can chill, explore, fish, or gather in the wilds while combat, regen, and world time stay live (`"Chill"` buff chip).
 
 ### Lower HUD — 7-Button Action Row (Left → Right)
 1. **Gold Shots** *(stackable consumable; `×N` badge)* — Soulshot toggle for **`2×` damage** (melee, bow & skills) with ground aura + hit starburst VFX/SFX (no character body gold tint). Spends **`1` Gold Shot per hit** (bought `×5` for `20G` at Trader or looted in `1–4` stacks; auto-pausing tutorial on first acquisition; auto-off at `0`).
 2. **Food Slot** & **3. Drink Slot** — WoW-style square auto-slots loading best food (`3.0s` channeled eat → `3.0s` HP/EP `Food Regen` + `3★` `Well Fed`) and highest-EP drink (`★` + `×N`). **Hidden outside Camp** and usable **at Camp only**.
-4. **Golden Potion** *(artifact-unlocked)* — cyan-elixir emergency flask restoring flat HP & EP (`+75/+35` base up to `+310/+150`) for a **steep flat Gold use-cost** (`25G` base down to a **`14G` minimum floor**). Goblin Trader (`FLASK` tab) sells separate **Restore Amount** (`35/75/145/260G`) and **Sip Gold Cost** (`45/95/180G`) upgrades.
+4. **Golden Potion** *(artifact-unlocked)* — cyan-elixir emergency flask restoring flat HP & EP (`+185/+35` base up to `+775/+150`) for a **steep flat Gold use-cost** (`25G` base down to a **`14G` minimum floor**). Goblin Trader (`FLASK` tab) sells separate **Restore Amount** (`35/75/145/260G`) and **Sip Gold Cost** (`45/95/180G`) upgrades.
 5. **Weapon Special 1 (`W1`)** & **6. Weapon Special 2 (`W2`)** — larger center-right circles (`Piercing Shot` + `Shot` when using a bow), paired below with **two dedicated per-ability bars**:
    - **Top Bar:** `W1` cast/cooldown/EP bar + `W1` ability name.
    - **Bottom Bar:** `W2` cast/cooldown/EP bar + `W2` ability name (dimmed/blank when empty).
@@ -91,7 +102,7 @@ Read this file when working on the Seamless In-World Main Menu, `game/experiment
 - **Level badge (`#lvl-box`, bottom-left):**
   - Toggles a fixed-geometry **vertical 4-stat column** (docked **Right** or **Left** via `MENU → SP Picker`) if `UnspentSP > 0` (stays open when tapping elsewhere; zero shift while spending SP) or the full `#stats-sheet` if `0`.
   - When `UnspentSP > 0`, pulses a golden `+` for `15s`, then settles into a shimmering outline with rising particles.
-- **Center bars:** Bot name + Green HP & Blue EP bars with independent dynamic dividers (HP `2→10` up to `1,000 HP`; EP offset `-1`, `1→9` up to `500 EP` so ticks never align) + `10`-segment XP bar.
+- **Center bars:** Bot name + Green HP & Blue EP bars with independent dynamic dividers (HP `2→10` up to `3,000 HP`; EP offset `-1`, `1→9` up to `500 EP` so ticks never align) + `10`-segment XP bar.
 - **Bag button (bottom-right):** `I` / `Tab`, showing `used/200` (or `CLOSE ×` when Inventory is open).
 
 ### System Messages & Mobile Screen

@@ -1,4 +1,4 @@
-import { CREATURES, MOB_NAMES, type MobKind, baseSpecies } from "./creatures";
+import { CREATURES, MOB_NAMES, type MobKind, baseSpecies, isFarmAnimalKind } from "./creatures";
 import {
   CLOTH_SPECS,
   type EquipSlot,
@@ -606,7 +606,7 @@ export function buildSpeciesBaseline(kind: MobKind, strength01: number): Species
   const fam = baseSpecies(kind);
   return {
     baseHp,
-    hpPerLevel: fam === "bear" ? 14 : kind === "human" ? 9 : Math.max(2, Math.round(baseHp * 0.05)),
+    hpPerLevel: fam === "bear" ? 38 : kind === "human" ? 24 : Math.max(6, Math.round(baseHp * 0.05)),
     baseEp: kind === "human" ? 64 : 34,
     epPerLevel: kind === "human" ? 9 : 3,
     baseMoveSpeed,
@@ -658,6 +658,8 @@ export function rollEpbEncounterGroup(opts: {
   heroLuckMult?: number;
   branchMult?: number;
   forceSingle?: boolean;
+  minCountOverride?: number;
+  maxCountOverride?: number;
   allowTreasure?: boolean;
   shortRoadSparse?: boolean;
   forceTreasure?: boolean;
@@ -674,19 +676,33 @@ export function rollEpbEncounterGroup(opts: {
     ? ENCOUNTER_PROFILES[0]
     : pickEncounterProfile(kind, zoneProgress01, stretch, isShortSparse);
 
+  const isFarmBunch = !opts.forceSingle && isFarmAnimalKind(kind);
+  const fam = baseSpecies(kind);
   // Choose Count within species cap so road scaling adds pack members rather than inflating single beasts.
+  // Farm animals spawn as rarer escaped bunches (flocks/sounders/herds) rather than lone strays everywhere.
   const speciesCap = SPECIES_MAX_PACK[kind] ?? 4;
-  let maxAffordableCount = Math.min(profile.maxCount, speciesCap);
-  while (
-    maxAffordableCount > profile.minCount &&
-    epb / Math.pow(maxAffordableCount, 0.75) < baseCost * 0.85
-  ) {
-    maxAffordableCount--;
+  let count: number;
+  if (opts.forceSingle) {
+    count = 1;
+  } else if (opts.minCountOverride !== undefined || opts.maxCountOverride !== undefined) {
+    const lo = Math.max(1, opts.minCountOverride ?? 1);
+    const hi = Math.max(lo, opts.maxCountOverride ?? lo);
+    count = lo + Math.floor(Math.random() * (hi - lo + 1));
+  } else if (isFarmBunch) {
+    const [fMin, fMax] =
+      fam === "chicken" ? [4, 6] : fam === "pig" ? [3, 5] : [2, 4];
+    count = fMin + Math.floor(Math.random() * (fMax - fMin + 1));
+  } else {
+    let maxAffordableCount = Math.min(profile.maxCount, speciesCap);
+    while (
+      maxAffordableCount > profile.minCount &&
+      epb / Math.pow(maxAffordableCount, 0.75) < baseCost * 0.85
+    ) {
+      maxAffordableCount--;
+    }
+    const minCount = Math.min(profile.minCount, maxAffordableCount);
+    count = minCount + Math.floor(Math.random() * Math.max(1, maxAffordableCount - minCount + 1));
   }
-  const minCount = Math.min(profile.minCount, maxAffordableCount);
-  const count = opts.forceSingle
-    ? 1
-    : minCount + Math.floor(Math.random() * Math.max(1, maxAffordableCount - minCount + 1));
 
   const unitBudget = Math.max(baseCost + 1, epb / Math.pow(count, 0.75));
   const surplus = Math.max(0, unitBudget - baseCost);
@@ -822,15 +838,37 @@ export function rollEpbEncounterGroup(opts: {
       displayName = "Bandit Captain";
     }
 
-    // Pack XP scales gently per minion (`1 / count^0.22`) so swarms reward well without runaway instant multi-levels.
-    const rawXp = def.stats.xp[0] + (def.stats.xp[1] - def.stats.xp[0]) * strength01 + (unitLevel - 1) * 4;
+    // Pack XP scales (`1 / count^0.34`) so swarms & escaped farm bunches reward fairly; mutations and Bandit gear add proper XP.
+    const isEliteLeader = isLeader || isTreasureMob || (mutation !== null && mutation.star >= 3);
+    const mutXpMult = mutation ? 1 + mutation.star * 0.14 : 1;
+    const equippedCount = kind === "human" ? Object.values(equipped).filter(Boolean).length : 0;
+    const gearXpAdd = kind === "human" ? equippedCount * 2 : 0;
+    const farmXpMult = isFarmBunch ? 0.85 : 1;
+    const rawXp =
+      def.stats.xp[0] +
+      (def.stats.xp[1] - def.stats.xp[0]) * strength01 +
+      (unitLevel - 1) * 3.5 +
+      gearXpAdd;
     const xp = Math.max(
       2,
-      Math.round((rawXp / Math.pow(count, 0.22)) * (isLeader ? 1.35 : 1) * (isTreasureMob ? 1.6 : 1))
+      Math.round(
+        (rawXp / Math.pow(count, 0.34)) *
+          mutXpMult *
+          farmXpMult *
+          (isLeader ? 1.28 : 1) *
+          (isTreasureMob ? 1.5 : 1)
+      )
     );
 
     const spreadAngle = count <= 1 ? 0 : (i / count) * Math.PI * 2 + 0.4;
-    const spreadRad = count <= 1 ? 0 : isLeader ? 0 : 18 + Math.min(34, count * 3.5);
+    const spreadRad =
+      count <= 1
+        ? 0
+        : isLeader
+          ? 0
+          : isFarmBunch
+            ? 15 + Math.min(24, count * 2.8)
+            : 18 + Math.min(34, count * 3.5);
     const offsetXDelta = Math.round(Math.cos(spreadAngle) * spreadRad);
     const rowDelta = Math.round(Math.sin(spreadAngle) * spreadRad * 0.85);
 
@@ -842,12 +880,12 @@ export function rollEpbEncounterGroup(opts: {
       equipped,
       allocatedStats,
       actorStats,
-      baseHp: Math.max(10, actorStats.maxHp - sumEquipmentStats(equipped).hp),
+      baseHp: Math.max(30, actorStats.maxHp - sumEquipmentStats(equipped).hp),
       baseDmg: Math.round((actorStats.minBasicAtkDmg + actorStats.maxBasicAtkDmg) * 0.5),
       speed: Math.round(actorStats.moveSpeed),
       aggro: def.stats.aggro + (mutation?.kind === "spitter" || isBow(equipped.weapon1) ? 28 : 0),
       xp,
-      isLeader: isLeader || isTreasureMob || (mutation !== null && mutation.star >= 3),
+      isLeader: isEliteLeader,
       ...(opts.isBoss && i === 0 ? { isBoss: true } : {}),
       isTreasureMob,
       mutation,
@@ -975,7 +1013,12 @@ export function rollOverrunCampGarrison(opts: {
       extraMods,
     });
     const def = CREATURES.human;
-    const rawXp = def.stats.xp[0] + (def.stats.xp[1] - def.stats.xp[0]) * strength01 + (unitLevel - 1) * 4;
+    const equippedCount = Object.values(equipped).filter(Boolean).length;
+    const rawXp =
+      def.stats.xp[0] +
+      (def.stats.xp[1] - def.stats.xp[0]) * strength01 +
+      (unitLevel - 1) * 3.5 +
+      equippedCount * 2;
 
     units.push({
       name: isBoss ? "Bandit Chieftain" : post.role === "archer" ? "Bandit Archer" : "Camp Raider",
@@ -985,12 +1028,12 @@ export function rollOverrunCampGarrison(opts: {
       equipped,
       allocatedStats,
       actorStats,
-      baseHp: Math.max(12, actorStats.maxHp - sumEquipmentStats(equipped).hp),
+      baseHp: Math.max(36, actorStats.maxHp - sumEquipmentStats(equipped).hp),
       baseDmg: Math.round((actorStats.minBasicAtkDmg + actorStats.maxBasicAtkDmg) * 0.5),
       speed: Math.round(actorStats.moveSpeed),
       // Wider aggro around the camp so passing along the road by the overrun camp triggers the ambush cleanly!
       aggro: isBoss ? 142 : 136,
-      xp: Math.max(8, Math.round(rawXp * (isBoss ? 1.85 : 0.85))),
+      xp: Math.max(8, Math.round(rawXp * (isBoss ? 1.85 : 0.78))),
       isLeader: isBoss,
       isBoss,
       isTreasureMob: false,

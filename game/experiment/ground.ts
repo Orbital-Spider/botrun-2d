@@ -18,6 +18,170 @@ export interface GroundDirtMask {
 export interface GroundStubRoadSpan {
   readonly x: number;
   readonly radius: number;
+  /** Optional perpendicular width factor `1 / hypot(1, dx/dRow)` so diagonal footpaths keep uniform width. */
+  readonly invHypot?: number;
+}
+
+export interface GroundTributarySpec {
+  readonly fromX: number;
+  readonly fromRow: number;
+  readonly ctrlX: number;
+  readonly ctrlRow: number;
+  readonly toX: number;
+  readonly toRow: number;
+  readonly halfWidth: number;
+  readonly seed: number;
+}
+
+export interface GroundPondMask {
+  readonly x: number;
+  readonly row: number;
+  readonly rx: number;
+  readonly ry: number;
+  readonly seed: number;
+  readonly sizeClass?: "small" | "medium" | "large" | "lake";
+  readonly tributary?: GroundTributarySpec;
+}
+
+export interface GroundRiverCrossing {
+  readonly x: number;
+  readonly row: number;
+  readonly halfWidth: number;
+  readonly kind: "bridge" | "ford";
+}
+
+export interface GroundRiverSpec {
+  readonly baseRow: number;
+  readonly halfWidth: number;
+  readonly amp1: number;
+  readonly freq1: number;
+  readonly phase1: number;
+  readonly amp2: number;
+  readonly freq2: number;
+  readonly phase2: number;
+  readonly crossings: readonly GroundRiverCrossing[];
+}
+
+export function evalRiverCenterRow(river: GroundRiverSpec, x: number): number {
+  return (
+    river.baseRow +
+    river.amp1 * Math.sin(x * river.freq1 + river.phase1) +
+    river.amp2 * Math.sin(x * river.freq2 + river.phase2)
+  );
+}
+
+/** Signed distance to a curved river-to-pond tributary stream (`< 0` inside water, `> 0` dry land). */
+export function evalTributaryDist(t: GroundTributarySpec, x: number, worldRow: number): number {
+  const pad = t.halfWidth + 24;
+  const minX = Math.min(t.fromX, t.ctrlX, t.toX) - pad;
+  const maxX = Math.max(t.fromX, t.ctrlX, t.toX) + pad;
+  const minR = Math.min(t.fromRow, t.ctrlRow, t.toRow) - pad;
+  const maxR = Math.max(t.fromRow, t.ctrlRow, t.toRow) + pad;
+  if (x < minX || x > maxX || worldRow < minR || worldRow > maxR) return 9999;
+
+  const STEPS = 10;
+  let bestDistSq = 1e12;
+  let bestU = 0.5;
+  let px0 = t.fromX;
+  let py0 = t.fromRow;
+  for (let s = 1; s <= STEPS; s++) {
+    const u1 = s / STEPS;
+    const inv = 1 - u1;
+    const px1 = inv * inv * t.fromX + 2 * inv * u1 * t.ctrlX + u1 * u1 * t.toX;
+    const py1 = inv * inv * t.fromRow + 2 * inv * u1 * t.ctrlRow + u1 * u1 * t.toRow;
+    const segX = px1 - px0;
+    const segY = py1 - py0;
+    const lenSq = segX * segX + segY * segY || 1;
+    const k = Math.max(0, Math.min(1, ((x - px0) * segX + (worldRow - py0) * segY) / lenSq));
+    const cx = px0 + segX * k;
+    const cy = py0 + segY * k;
+    const dSq = (x - cx) * (x - cx) + (worldRow - cy) * (worldRow - cy);
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestU = (s - 1 + k) / STEPS;
+    }
+    px0 = px1;
+    py0 = py1;
+  }
+  const wobble = Math.sin(bestU * 14 + t.seed) * 1.8;
+  // Gentle organic flare at river junction (u -> 0) and pond inlet mouth (u -> 1)
+  const flare = 1 + 0.35 * Math.pow(1 - bestU, 3) + 0.45 * Math.pow(bestU, 3);
+  return Math.sqrt(bestDistSq) - (t.halfWidth * flare + wobble);
+}
+
+/** Smooth minimum for natural river-tributary-pond mouth blending. */
+function sminWater(a: number, b: number, k = 8): number {
+  const h = Math.max(0, k - Math.abs(a - b));
+  return Math.min(a, b) - (h * h) / (4 * k);
+}
+
+/**
+ * Signed distance to water (`< 0` inside pond/river, `> 0` dry land) plus crossing info (`bridge` / `ford`).
+ * Shared by `ground.ts` painting and `world.ts` shoreline sliding collision so visuals & physics match 1:1.
+ */
+export function evalWaterAt(
+  x: number,
+  worldRow: number,
+  ponds?: readonly GroundPondMask[],
+  river?: GroundRiverSpec | null
+): { dWater: number; crossingKind: "bridge" | "ford" | null; isRiver: boolean } {
+  let bestD = 9999;
+  let isRiver = false;
+  let crossingKind: "bridge" | "ford" | null = null;
+
+  if (river) {
+    const cRow = evalRiverCenterRow(river, x);
+    const waveW = Math.sin(x * 0.031 + river.phase2) * 3.5;
+    const halfW = river.halfWidth + waveW;
+    const dRiv = Math.abs(worldRow - cRow) - halfW;
+    if (dRiv < bestD) {
+      bestD = dRiv;
+      isRiver = true;
+    }
+    if (dRiv < 14) {
+      for (let i = 0; i < river.crossings.length; i++) {
+        const cr = river.crossings[i];
+        if (Math.abs(x - cr.x) <= cr.halfWidth) {
+          crossingKind = cr.kind;
+          break;
+        }
+      }
+    }
+  }
+
+  if (ponds && ponds.length > 0) {
+    for (let i = 0; i < ponds.length; i++) {
+      const p = ponds[i];
+      let dLocal = 9999;
+      const dx = x - p.x;
+      const dy = worldRow - p.row;
+      if (Math.abs(dx) <= p.rx * 1.24 + 28 && Math.abs(dy) <= p.ry * 1.24 + 28) {
+        const ang = Math.atan2(dy, dx);
+        const lobe =
+          1 +
+          0.11 * Math.sin(ang * 2 + p.seed) +
+          0.07 * Math.cos(ang * 3 - p.seed * 1.7) +
+          0.04 * Math.sin(ang * 5 + p.seed * 0.6);
+        const nx = dx / (p.rx * lobe);
+        const ny = dy / (p.ry * lobe);
+        const r = Math.hypot(nx, ny);
+        dLocal = (r - 1) * Math.min(p.rx, p.ry);
+      }
+      if (p.tributary) {
+        const dTrib = evalTributaryDist(p.tributary, x, worldRow);
+        if (dTrib < 9998) {
+          dLocal = dLocal < 9998 ? sminWater(dLocal, dTrib, 9) : dTrib;
+        }
+      }
+      if (dLocal < 9998) {
+        const merged = bestD < 9998 ? sminWater(bestD, dLocal, 8) : dLocal;
+        if (dLocal < bestD) isRiver = false;
+        bestD = merged;
+      }
+    }
+  }
+
+  return { dWater: bestD, crossingKind, isRiver };
 }
 
 export type GroundBiomeFamily = "temperate" | "desert" | "snow" | "undead";
@@ -36,6 +200,8 @@ export interface GroundChunkPaintSpec {
   readonly biome?: string;
   readonly prevBiome?: string;
   readonly dirtMasks?: readonly GroundDirtMask[];
+  readonly ponds?: readonly GroundPondMask[];
+  readonly river?: GroundRiverSpec | null;
   evalRoadX(row: number): number;
   evalPathRadius(row: number): number;
   evalForkXs?(row: number): readonly number[];
@@ -93,8 +259,121 @@ interface BiomeTilePack {
   readonly turfBright32: number;
 }
 
+interface WaterTilePack {
+  readonly water64: Uint32Array;
+  readonly bankR: number;
+  readonly bankG: number;
+  readonly bankB: number;
+}
+
 let cachedTileset: TilesetPixels | null = null;
 const biomeTilePacks = new Map<GroundBiomeFamily, BiomeTilePack>();
+const waterTilePacks = new Map<GroundBiomeFamily, WaterTilePack[]>();
+
+/**
+ * Extract the seamless pure-water `64×64` tile from a PixelLab Pro `256×256` (4×4) Wang Water Tileset
+ * (or standalone `64×64` water tile) by picking the cell with the coolest, calmest water signature.
+ */
+function extractWaterPackFromSheet(img: HTMLImageElement): WaterTilePack {
+  const w = img.naturalWidth || 64;
+  const h = img.naturalHeight || 64;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const g = c.getContext("2d", { willReadFrequently: true })!;
+  g.imageSmoothingEnabled = false;
+  g.drawImage(img, 0, 0);
+  const src32 = new Uint32Array(g.getImageData(0, 0, w, h).data.buffer);
+
+  if (w < 128 || h < 128) {
+    const water64 = extractTile64(img);
+    const [wr, wg, wb] = avgTileRgb(water64);
+    return { water64, bankR: wr * 0.9, bankG: wg * 0.86, bankB: wb * 0.72 };
+  }
+
+  // PixelLab tileset15_4x4 Pro Wang 256×256 sheets place `wang_0` (all-lower pure water) directly at (128, 64).
+  const water64 = new Uint32Array(64 * 64);
+  if (w === 256 && h === 256) {
+    for (let ty = 0; ty < 64; ty++) {
+      const rowOff = (64 + ty) * 256 + 128;
+      const dstOff = ty * 64;
+      for (let tx = 0; tx < 64; tx++) {
+        water64[dstOff + tx] = src32[rowOff + tx];
+      }
+    }
+    const [mr, mg, mb] = avgTileRgb(water64);
+    return {
+      water64,
+      bankR: Math.max(36, Math.min(130, mr * 1.12)),
+      bankG: Math.max(36, Math.min(124, mg * 0.94)),
+      bankB: Math.max(32, Math.min(110, mb * 0.78)),
+    };
+  }
+
+  const cols = Math.floor(w / 64);
+  const rows = Math.floor(h / 64);
+  let bestScore = -Infinity;
+  let bankR = 78;
+  let bankG = 70;
+  let bankB = 54;
+
+  for (let cy = 0; cy < rows; cy++) {
+    for (let cx = 0; cx < cols; cx++) {
+      let sr = 0, sg = 0, sb = 0, sLum = 0, sLumSq = 0;
+      for (let ty = 0; ty < 64; ty += 2) {
+        const rowOff = (cy * 64 + ty) * w + cx * 64;
+        for (let tx = 0; tx < 64; tx += 2) {
+          const px = src32[rowOff + tx];
+          const r = px & 0xff;
+          const gg = (px >>> 8) & 0xff;
+          const b = (px >>> 16) & 0xff;
+          sr += r; sg += gg; sb += b;
+          const lum = 0.299 * r + 0.587 * gg + 0.114 * b;
+          sLum += lum;
+          sLumSq += lum * lum;
+        }
+      }
+      const n = 32 * 32;
+      const mr = sr / n, mg = sg / n, mb = sb / n;
+      const meanL = sLum / n;
+      const stdL = Math.sqrt(Math.max(0, sLumSq / n - meanL * meanL));
+      const coolness = (mb + mg * 0.55) - mr * 1.15 - meanL * 0.45;
+      const score = coolness - stdL * 2.2;
+      if (score > bestScore) {
+        bestScore = score;
+        for (let ty = 0; ty < 64; ty++) {
+          const rowOff = (cy * 64 + ty) * w + cx * 64;
+          const dstOff = ty * 64;
+          for (let tx = 0; tx < 64; tx++) {
+            water64[dstOff + tx] = src32[rowOff + tx];
+          }
+        }
+        bankR = Math.max(36, Math.min(130, mr * 1.12));
+        bankG = Math.max(36, Math.min(124, mg * 0.94));
+        bankB = Math.max(32, Math.min(110, mb * 0.78));
+      }
+    }
+  }
+  return { water64, bankR, bankG, bankB };
+}
+
+/** Register optional PixelLab Pro Wang Water Tilesets per biome (supports multi-variant pond/river variety). */
+export function registerWaterGroundTiles(
+  sheets: Partial<Record<GroundBiomeFamily, readonly (HTMLImageElement | null | undefined)[]>>
+): void {
+  for (const fam of ["temperate", "desert", "snow", "undead"] as const) {
+    const list = sheets[fam];
+    if (!list || list.length === 0) continue;
+    const packs: WaterTilePack[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const im = list[i];
+      if (im && im.naturalWidth >= 64 && im.naturalHeight >= 64) {
+        packs.push(extractWaterPackFromSheet(im));
+      }
+    }
+    if (packs.length > 0) waterTilePacks.set(fam, packs);
+  }
+}
 
 function extractTile64(img: HTMLImageElement): Uint32Array {
   const c = document.createElement("canvas");
@@ -684,7 +963,7 @@ function populateRowLanes(spec: GroundChunkPaintSpec, worldRow: number): number 
       if (st.radius >= 5) {
         rowLaneX[count] = st.x;
         rowLaneRad[count] = st.radius;
-        rowLaneInvHypot[count] = 1;
+        rowLaneInvHypot[count] = st.invHypot ?? 1;
         count++;
       }
     }
@@ -1056,6 +1335,111 @@ function paintSubSlicePixels(
                 : pk.turfWarm32
               : pk.turfMid32;
             outBuf32[outRowOff + x] = glazePixel32(rawPx, keep256, addR, addG, addB);
+          }
+        }
+      }
+    }
+
+    // 4) Slice 11: 2D World-UV Rivers, Bridges/Fords & Ponds (zero cost on water-free rows).
+    const ponds = spec.ponds;
+    const river = spec.river;
+    const hasWater = Boolean((ponds && ponds.length > 0) || river);
+    if (hasWater) {
+      let rowMayHitRiver = false;
+      if (river) {
+        const rivMaxAmp = Math.abs(river.amp1) + Math.abs(river.amp2) + river.halfWidth + 22;
+        if (Math.abs(worldRow - river.baseRow) <= rivMaxAmp) rowMayHitRiver = true;
+      }
+      let rowMinPondX = w;
+      let rowMaxPondX = -1;
+      if (ponds) {
+        for (let pi = 0; pi < ponds.length; pi++) {
+          const p = ponds[pi];
+          if (Math.abs(worldRow - p.row) <= p.ry * 1.24 + 18) {
+            const lx = Math.max(0, Math.floor(p.x - p.rx * 1.24 - 18));
+            const rx = Math.min(w - 1, Math.ceil(p.x + p.rx * 1.24 + 18));
+            if (lx < rowMinPondX) rowMinPondX = lx;
+            if (rx > rowMaxPondX) rowMaxPondX = rx;
+          }
+          if (p.tributary) {
+            const tb = p.tributary;
+            const tPad = tb.halfWidth + 24;
+            const tMinR = Math.min(tb.fromRow, tb.ctrlRow, tb.toRow) - tPad;
+            const tMaxR = Math.max(tb.fromRow, tb.ctrlRow, tb.toRow) + tPad;
+            if (worldRow >= tMinR && worldRow <= tMaxR) {
+              const lx = Math.max(0, Math.floor(Math.min(tb.fromX, tb.ctrlX, tb.toX) - tPad));
+              const rx = Math.min(w - 1, Math.ceil(Math.max(tb.fromX, tb.ctrlX, tb.toX) + tPad));
+              if (lx < rowMinPondX) rowMinPondX = lx;
+              if (rx > rowMaxPondX) rowMaxPondX = rx;
+            }
+          }
+        }
+      }
+      const wx0 = rowMayHitRiver ? 0 : rowMinPondX;
+      const wx1 = rowMayHitRiver ? w - 1 : rowMaxPondX;
+      if (wx0 <= wx1) {
+        // Biome-tuned semi-realistic, slightly desaturated medieval water palettes (or PixelLab Wang water tile when registered)
+        const fam = curFamily;
+        const wPacks = waterTilePacks.get(fam);
+        const waterPack =
+          wPacks && wPacks.length > 0
+            ? wPacks[Math.abs(Math.floor((river ? river.phase1 : ponds?.[0]?.seed ?? 0) * 13)) % wPacks.length]
+            : null;
+        const shallowR = fam === "desert" ? 82 : fam === "snow" ? 80 : fam === "undead" ? 58 : 66;
+        const shallowG = fam === "desert" ? 116 : fam === "snow" ? 105 : fam === "undead" ? 74 : 96;
+        const shallowB = fam === "desert" ? 106 : fam === "snow" ? 120 : fam === "undead" ? 64 : 90;
+        const deepR = fam === "desert" ? 42 : fam === "snow" ? 39 : fam === "undead" ? 30 : 37;
+        const deepG = fam === "desert" ? 76 : fam === "snow" ? 58 : fam === "undead" ? 42 : 62;
+        const deepB = fam === "desert" ? 74 : fam === "snow" ? 74 : fam === "undead" ? 39 : 66;
+        const bankR = waterPack ? waterPack.bankR : fam === "desert" ? 114 : fam === "snow" ? 102 : fam === "undead" ? 50 : 78;
+        const bankG = waterPack ? waterPack.bankG : fam === "desert" ? 104 : fam === "snow" ? 108 : fam === "undead" ? 52 : 70;
+        const bankB = waterPack ? waterPack.bankB : fam === "desert" ? 76 : fam === "snow" ? 114 : fam === "undead" ? 48 : 54;
+
+        for (let x = wx0; x <= wx1; x++) {
+          const wInfo = evalWaterAt(x, worldRow, ponds, rowMayHitRiver ? river : null);
+          const dw = wInfo.dWater;
+          if (dw > 9.5) continue;
+
+          const jit = (vnoise(x * 0.14, worldRow * 0.14) - 0.5) * 2.6;
+          const dwj = dw + jit;
+          if (dwj > 8.5) continue;
+
+          // Bridge deck sits on top of water — paint water cleanly underneath and subtle timber shadow on banks
+          if (dwj > 0) {
+            // Wet shoreline bank (mud / damp pebbles / oasis silt / frost shingle)
+            const tBank = Math.max(0, Math.min(1, 1 - dwj / 8.5));
+            const basePx = outBuf32[outRowOff + x];
+            const br0 = basePx & 0xff;
+            const bg0 = (basePx >>> 8) & 0xff;
+            const bb0 = (basePx >>> 16) & 0xff;
+            const k = tBank * (wInfo.crossingKind === "bridge" ? 0.55 : 0.72);
+            const pebble = hash2(x >> 1, worldRow >> 1) > 0.84 && dwj < 4.5 ? 14 : 0;
+            const nr = br0 + (bankR - br0) * k + pebble;
+            const ng = bg0 + (bankG - bg0) * k + pebble * 0.95;
+            const nb = bb0 + (bankB - bb0) * k + pebble * 0.85;
+            outBuf32[outRowOff + x] = packRgba32(nr, ng, nb);
+          } else {
+            const depthT = Math.max(0, Math.min(1, -dwj / 22));
+            const iceRim = fam === "snow" && dwj > -2.8 ? 48 : 0;
+            const foam = dwj > -1.8 && hash2(x >> 1, worldRow >> 1) > 0.62 ? 22 : 0;
+            if (waterPack) {
+              const warpX = Math.round((vnoise(x * 0.045, worldRow * 0.045) - 0.5) * 10);
+              const warpY = Math.round((vnoise(x * 0.045 + 11.7, worldRow * 0.045 - 6.3) - 0.5) * 10);
+              const tPx = waterPack.water64[((((worldRow + warpY) % 64) + 64) & 63) * 64 + (((x + warpX) % 64 + 64) & 63)];
+              const shade = 1.12 - depthT * 0.24;
+              const wr = (tPx & 0xff) * shade + iceRim + foam;
+              const wg = ((tPx >>> 8) & 0xff) * shade + iceRim + foam;
+              const wb = ((tPx >>> 16) & 0xff) * shade + iceRim * 1.1 + foam;
+              outBuf32[outRowOff + x] = glazePixel32(packRgba32(wr, wg, wb), keep256, addR, addG, addB);
+            } else {
+              const wave =
+                Math.sin(x * 0.11 + worldRow * 0.23 + vnoise(x * 0.06, worldRow * 0.06) * 5.2) * 0.5 + 0.5;
+              const glint = wave > 0.86 && depthT > 0.18 ? 12 : wave < 0.14 ? -6 : 0;
+              const wr = shallowR + (deepR - shallowR) * depthT + glint + iceRim + foam;
+              const wg = shallowG + (deepG - shallowG) * depthT + glint + iceRim + foam;
+              const wb = shallowB + (deepB - shallowB) * depthT + glint + iceRim * 1.1 + foam;
+              outBuf32[outRowOff + x] = glazePixel32(packRgba32(wr, wg, wb), keep256, addR, addG, addB);
+            }
           }
         }
       }

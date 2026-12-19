@@ -7,6 +7,7 @@ import {
   isChest,
   isLoot,
   pickDiscoverableArtifact,
+  rollBaitVariant,
 } from "./loot";
 
 export * from "./loot";
@@ -131,6 +132,14 @@ export function getEnchantedItemStats(
     return { hp: baseHp, ep: baseEp, power: basePwr, speed: baseSpd, energy: baseEnr, luck: baseLck, flatDmgBonus: 0 };
   }
 
+  if (isGatheringTool(itemId)) {
+    if (item.isLuckyCharmFish) {
+      return { hp: baseHp, ep: baseEp, power: basePwr, speed: baseSpd, energy: baseEnr, luck: baseLck, flatDmgBonus: 0 };
+    }
+    const rodLuck = item.isFishingRod ? baseLck + (enchant === 1 ? 1 : enchant === 2 ? 2 : 4) : 0;
+    return { hp: 0, ep: 0, power: 0, speed: 0, energy: 0, luck: rodLuck, flatDmgBonus: 0 };
+  }
+
   if (item.category === "weapon") {
     const mult = enchant === 1 ? 1.20 : enchant === 2 ? 1.45 : 1.80;
     const minPwrAdd = enchant === 1 ? 2 : enchant === 2 ? 4 : 7;
@@ -150,7 +159,7 @@ export function getEnchantedItemStats(
 
   // Armor piece scaling (+1..+3)
   const mult = enchant === 1 ? 1.22 : enchant === 2 ? 1.50 : 1.88;
-  const minHpAdd = enchant === 1 ? 8 : enchant === 2 ? 18 : 32;
+  const minHpAdd = enchant === 1 ? 18 : enchant === 2 ? 40 : 72;
   const minEpAdd = enchant === 1 ? 4 : enchant === 2 ? 9 : 16;
   const minPrimaryAdd = enchant === 1 ? 1 : enchant === 2 ? 2 : 3;
   const minSecondaryAdd = enchant === 3 ? 1 : 0;
@@ -203,6 +212,10 @@ export interface ItemDef {
   isWoodcuttingTool?: boolean;
   /** Marks mining tools (Miner's Pickaxe) that unlock Ore Vein pop-ups and Peck-the-Vein mining. */
   isMiningTool?: boolean;
+  /** Marks 0★–3★ Fishing Rods that unlock bobber fishing spots and render via weapon-cards.ts while fishing. */
+  isFishingRod?: boolean;
+  /** Marks hand-held Lucky Charm fishes (single-stat charm in W1/W2, flimsy slap damage, no weapon skill). */
+  isLuckyCharmFish?: boolean;
   nextId?: string;
   stats: ItemStats;
   price: number;
@@ -298,37 +311,37 @@ export const CLOTH_SPECS: readonly ArmorSlotSpec[] = [
     key: "head",
     slot: "head",
     names: ["Cloth Cap", "Cloth Helmet", "Thick Cloth Helmet", "Thick Padded Cloth Helmet"],
-    stats: [{ hp: 6, ep: 4 }, { hp: 14, ep: 8 }, { hp: 26, ep: 14, power: 1, luck: 1 }, { hp: 46, ep: 24, power: 2, luck: 2 }],
+    stats: [{ hp: 14, ep: 4 }, { hp: 30, ep: 8 }, { hp: 58, ep: 14, power: 1, luck: 1 }, { hp: 100, ep: 24, power: 2, luck: 2 }],
   },
   {
     key: "shoulders",
     slot: "shoulders",
     names: ["Cloth Covers", "Cloth Guards", "Thick Cloth Guards", "Thick Padded Cloth Guards"],
-    stats: [{ hp: 6, power: 1 }, { hp: 14, ep: 4, power: 2 }, { hp: 26, ep: 8, power: 3 }, { hp: 44, ep: 14, power: 5 }],
+    stats: [{ hp: 14, power: 1 }, { hp: 30, ep: 4, power: 2 }, { hp: 58, ep: 8, power: 3 }, { hp: 96, ep: 14, power: 5 }],
   },
   {
     key: "chest",
     slot: "chest",
     names: ["Cloth Shirt", "Cloth Tunic", "Thick Cloth Tunic", "Thick Padded Cloth Tunic"],
-    stats: [{ hp: 12, ep: 4 }, { hp: 24, ep: 10 }, { hp: 44, ep: 18, power: 1, energy: 1 }, { hp: 76, ep: 30, power: 3, energy: 2 }],
+    stats: [{ hp: 26, ep: 4 }, { hp: 52, ep: 10 }, { hp: 96, ep: 18, power: 1, energy: 1 }, { hp: 168, ep: 30, power: 3, energy: 2 }],
   },
   {
     key: "hands",
     slot: "gloves",
     names: ["Cloth Wraps", "Cloth Gloves", "Thick Cloth Gloves", "Thick Padded Cloth Gloves"],
-    stats: [{ hp: 5, speed: 1 }, { hp: 10, ep: 4, speed: 2 }, { hp: 20, ep: 8, power: 1, speed: 3 }, { hp: 40, ep: 14, power: 2, speed: 5 }],
+    stats: [{ hp: 11, speed: 1 }, { hp: 22, ep: 4, speed: 2 }, { hp: 44, ep: 8, power: 1, speed: 3 }, { hp: 88, ep: 14, power: 2, speed: 5 }],
   },
   {
     key: "pants",
     slot: "pants",
     names: ["Cloth Shorts", "Cloth Pants", "Thick Cloth Pants", "Thick Padded Cloth Pants"],
-    stats: [{ hp: 8, ep: 2 }, { hp: 18, ep: 6, speed: 1 }, { hp: 34, ep: 12, speed: 2 }, { hp: 58, ep: 20, power: 1, speed: 3, luck: 1 }],
+    stats: [{ hp: 18, ep: 2 }, { hp: 40, ep: 6, speed: 1 }, { hp: 74, ep: 12, speed: 2 }, { hp: 128, ep: 20, power: 1, speed: 3, luck: 1 }],
   },
   {
     key: "boots",
     slot: "boots",
     names: ["Cloth Straps", "Cloth Shoes", "Thick Cloth Shoes", "Thick Padded Cloth Shoes"],
-    stats: [{ hp: 4, speed: 2 }, { hp: 10, ep: 4, speed: 3 }, { hp: 20, ep: 8, speed: 5 }, { hp: 36, ep: 14, speed: 7 }],
+    stats: [{ hp: 9, speed: 2 }, { hp: 22, ep: 4, speed: 3 }, { hp: 44, ep: 8, speed: 5 }, { hp: 80, ep: 14, speed: 7 }],
   },
 ];
 
@@ -338,10 +351,10 @@ export const LEATHER_SPECS: readonly ArmorSlotSpec[] = [
     slot: "head",
     names: ["Simple Leather Cap", "Stitched Leather Cap", "Boiled Leather Helm", "Studded Ranger Hood"],
     stats: [
-      { hp: 11, ep: 6, luck: 1 },
-      { hp: 24, ep: 12, speed: 1, luck: 1 },
-      { hp: 44, ep: 20, power: 1, speed: 1, luck: 2 },
-      { hp: 74, ep: 32, power: 2, speed: 2, luck: 3 },
+      { hp: 24, ep: 6, luck: 1 },
+      { hp: 52, ep: 12, speed: 1, luck: 1 },
+      { hp: 96, ep: 20, power: 1, speed: 1, luck: 2 },
+      { hp: 162, ep: 32, power: 2, speed: 2, luck: 3 },
     ],
   },
   {
@@ -349,10 +362,10 @@ export const LEATHER_SPECS: readonly ArmorSlotSpec[] = [
     slot: "shoulders",
     names: ["Scrap Hide Pads", "Leather Pauldrons", "Layered Hide Guards", "Studded Leather Spaulders"],
     stats: [
-      { hp: 11, power: 1, speed: 1 },
-      { hp: 24, ep: 6, power: 2, speed: 1 },
-      { hp: 44, ep: 12, power: 4, speed: 2 },
-      { hp: 72, ep: 20, power: 6, speed: 3 },
+      { hp: 24, power: 1, speed: 1 },
+      { hp: 52, ep: 6, power: 2, speed: 1 },
+      { hp: 96, ep: 12, power: 4, speed: 2 },
+      { hp: 158, ep: 20, power: 6, speed: 3 },
     ],
   },
   {
@@ -360,10 +373,10 @@ export const LEATHER_SPECS: readonly ArmorSlotSpec[] = [
     slot: "chest",
     names: ["Patchwork Hide Vest", "Leather Jerkin", "Boiled Cuirass Jerkin", "Studded Brigandine Coat"],
     stats: [
-      { hp: 20, ep: 6, speed: 1 },
-      { hp: 40, ep: 14, power: 1, speed: 1 },
-      { hp: 74, ep: 24, power: 2, speed: 2, energy: 1 },
-      { hp: 124, ep: 38, power: 4, speed: 3, energy: 2 },
+      { hp: 44, ep: 6, speed: 1 },
+      { hp: 88, ep: 14, power: 1, speed: 1 },
+      { hp: 162, ep: 24, power: 2, speed: 2, energy: 1 },
+      { hp: 272, ep: 38, power: 4, speed: 3, energy: 2 },
     ],
   },
   {
@@ -371,10 +384,10 @@ export const LEATHER_SPECS: readonly ArmorSlotSpec[] = [
     slot: "gloves",
     names: ["Hide Wrist Straps", "Leather Gloves", "Thick Hunting Gauntlets", "Studded Leather Vambraces"],
     stats: [
-      { hp: 9, speed: 1, luck: 1 },
-      { hp: 18, ep: 6, power: 1, speed: 2 },
-      { hp: 34, ep: 12, power: 2, speed: 4, luck: 1 },
-      { hp: 64, ep: 20, power: 3, speed: 6, luck: 2 },
+      { hp: 20, speed: 1, luck: 1 },
+      { hp: 40, ep: 6, power: 1, speed: 2 },
+      { hp: 74, ep: 12, power: 2, speed: 4, luck: 1 },
+      { hp: 140, ep: 20, power: 3, speed: 6, luck: 2 },
     ],
   },
   {
@@ -382,10 +395,10 @@ export const LEATHER_SPECS: readonly ArmorSlotSpec[] = [
     slot: "pants",
     names: ["Rawhide Half-Chaps", "Leather Breeches", "Reinforced Riding Pants", "Studded Cuisse Breeches"],
     stats: [
-      { hp: 14, ep: 4, speed: 1 },
-      { hp: 30, ep: 10, speed: 2 },
-      { hp: 56, ep: 18, power: 1, speed: 3, luck: 1 },
-      { hp: 94, ep: 28, power: 2, speed: 4, luck: 2 },
+      { hp: 30, ep: 4, speed: 1 },
+      { hp: 66, ep: 10, speed: 2 },
+      { hp: 124, ep: 18, power: 1, speed: 3, luck: 1 },
+      { hp: 206, ep: 28, power: 2, speed: 4, luck: 2 },
     ],
   },
   {
@@ -393,10 +406,10 @@ export const LEATHER_SPECS: readonly ArmorSlotSpec[] = [
     slot: "boots",
     names: ["Tied Hide Sandals", "Leather Boots", "Strapped Marcher Boots", "Studded Ranger Boots"],
     stats: [
-      { hp: 8, speed: 3 },
-      { hp: 18, ep: 6, speed: 4, luck: 1 },
-      { hp: 34, ep: 12, speed: 6, luck: 1 },
-      { hp: 58, ep: 20, speed: 9, luck: 2 },
+      { hp: 18, speed: 3 },
+      { hp: 40, ep: 6, speed: 4, luck: 1 },
+      { hp: 74, ep: 12, speed: 6, luck: 1 },
+      { hp: 128, ep: 20, speed: 9, luck: 2 },
     ],
   },
 ];
@@ -407,10 +420,10 @@ export const METAL_SPECS: readonly ArmorSlotSpec[] = [
     slot: "head",
     names: ["Dented Iron Pot-Cap", "Iron Nasal Helm", "Forged Barbute Helm", "Trimmed Knight Helm"],
     stats: [
-      { hp: 18, ep: 4, energy: 1 },
-      { hp: 38, ep: 10, power: 1, energy: 2 },
-      { hp: 70, ep: 18, power: 2, energy: 3 },
-      { hp: 116, ep: 28, power: 4, energy: 4, luck: 1 },
+      { hp: 40, ep: 4, energy: 1 },
+      { hp: 84, ep: 10, power: 1, energy: 2 },
+      { hp: 154, ep: 18, power: 2, energy: 3 },
+      { hp: 256, ep: 28, power: 4, energy: 4, luck: 1 },
     ],
   },
   {
@@ -418,10 +431,10 @@ export const METAL_SPECS: readonly ArmorSlotSpec[] = [
     slot: "shoulders",
     names: ["Strapped Iron Scraps", "Iron Shoulder Cups", "Heavy Steel Pauldrons", "Fluted Knight Pauldrons"],
     stats: [
-      { hp: 18, power: 2 },
-      { hp: 38, ep: 6, power: 3, energy: 1 },
-      { hp: 68, ep: 12, power: 5, energy: 2 },
-      { hp: 112, ep: 20, power: 8, energy: 3 },
+      { hp: 40, power: 2 },
+      { hp: 84, ep: 6, power: 3, energy: 1 },
+      { hp: 150, ep: 12, power: 5, energy: 2 },
+      { hp: 246, ep: 20, power: 8, energy: 3 },
     ],
   },
   {
@@ -429,10 +442,10 @@ export const METAL_SPECS: readonly ArmorSlotSpec[] = [
     slot: "chest",
     names: ["Scrap-Plate Harness", "Iron & Mail Hauberk", "Forged Steel Breastplate", "Masterwork Knight Plate"],
     stats: [
-      { hp: 32, ep: 6, energy: 1 },
-      { hp: 64, ep: 14, power: 2, energy: 2 },
-      { hp: 116, ep: 24, power: 4, energy: 4 },
-      { hp: 192, ep: 38, power: 6, energy: 6 },
+      { hp: 70, ep: 6, energy: 1 },
+      { hp: 140, ep: 14, power: 2, energy: 2 },
+      { hp: 256, ep: 24, power: 4, energy: 4 },
+      { hp: 422, ep: 38, power: 6, energy: 6 },
     ],
   },
   {
@@ -440,10 +453,10 @@ export const METAL_SPECS: readonly ArmorSlotSpec[] = [
     slot: "gloves",
     names: ["Iron Knuckle Splints", "Iron-Backed Mittens", "Steel Splint Gauntlets", "Articulated Knight Gauntlets"],
     stats: [
-      { hp: 14, power: 1 },
-      { hp: 30, ep: 6, power: 2, speed: 1 },
-      { hp: 54, ep: 12, power: 4, speed: 2, energy: 1 },
-      { hp: 96, ep: 20, power: 6, speed: 3, energy: 2 },
+      { hp: 30, power: 1 },
+      { hp: 66, ep: 6, power: 2, speed: 1 },
+      { hp: 118, ep: 12, power: 4, speed: 2, energy: 1 },
+      { hp: 210, ep: 20, power: 6, speed: 3, energy: 2 },
     ],
   },
   {
@@ -451,10 +464,10 @@ export const METAL_SPECS: readonly ArmorSlotSpec[] = [
     slot: "pants",
     names: ["Scrap-Iron Breeches", "Iron Mail Chausses", "Forged Steel Greaves", "Full Knight Leg-Plate"],
     stats: [
-      { hp: 22, ep: 4, energy: 1 },
-      { hp: 48, ep: 10, power: 1, energy: 2 },
-      { hp: 88, ep: 18, power: 2, speed: 1, energy: 3 },
-      { hp: 146, ep: 28, power: 4, speed: 2, energy: 5 },
+      { hp: 48, ep: 4, energy: 1 },
+      { hp: 106, ep: 10, power: 1, energy: 2 },
+      { hp: 194, ep: 18, power: 2, speed: 1, energy: 3 },
+      { hp: 320, ep: 28, power: 4, speed: 2, energy: 5 },
     ],
   },
   {
@@ -462,10 +475,10 @@ export const METAL_SPECS: readonly ArmorSlotSpec[] = [
     slot: "boots",
     names: ["Iron-Shod Clogs", "Iron-Capped Sabatons", "Heavy Steel Sabatons", "Knight Plate Sabatons"],
     stats: [
-      { hp: 14, speed: 1, energy: 1 },
-      { hp: 30, ep: 6, power: 1, speed: 2, energy: 1 },
-      { hp: 54, ep: 12, power: 2, speed: 4, energy: 2 },
-      { hp: 92, ep: 20, power: 3, speed: 6, energy: 3 },
+      { hp: 30, speed: 1, energy: 1 },
+      { hp: 66, ep: 6, power: 1, speed: 2, energy: 1 },
+      { hp: 118, ep: 12, power: 2, speed: 4, energy: 2 },
+      { hp: 202, ep: 20, power: 3, speed: 6, energy: 3 },
     ],
   },
 ];
@@ -530,9 +543,9 @@ const MELEE_LINE_SPECS: readonly MeleeLineSpec[] = [
     ],
     stats: [
       { power: 4 },
-      { power: 8, hp: 6 },
-      { power: 13, hp: 14 },
-      { power: 19, hp: 24, energy: 1 },
+      { power: 8, hp: 14 },
+      { power: 13, hp: 30 },
+      { power: 19, hp: 52, energy: 1 },
     ],
     prices: [9, 20, 38, 68],
     sells: [3, 8, 15, 28],
@@ -581,10 +594,10 @@ const MELEE_LINE_SPECS: readonly MeleeLineSpec[] = [
       "./equipment/icons/weapon-hammer-3.png",
     ],
     stats: [
-      { power: 6, hp: 8 },
-      { power: 10, hp: 14 },
-      { power: 15, hp: 22, energy: 1 },
-      { power: 22, hp: 34, energy: 2 },
+      { power: 6, hp: 18 },
+      { power: 10, hp: 30 },
+      { power: 15, hp: 48, energy: 1 },
+      { power: 22, hp: 74, energy: 2 },
     ],
     prices: [14, 26, 48, 84],
     sells: [6, 11, 20, 35],
@@ -635,8 +648,8 @@ const MELEE_LINE_SPECS: readonly MeleeLineSpec[] = [
     stats: [
       { power: 5, speed: 1 },
       { power: 9, speed: 2 },
-      { power: 14, speed: 3, hp: 8 },
-      { power: 21, speed: 4, hp: 16 },
+      { power: 14, speed: 3, hp: 18 },
+      { power: 21, speed: 4, hp: 36 },
     ],
     prices: [13, 25, 46, 80],
     sells: [5, 10, 19, 33],
@@ -764,9 +777,9 @@ const STARTER_TOOL_ITEMS: Record<string, ItemDef> = {
     star: 0,
     noStar: true,
     isWoodcuttingTool: true,
-    stats: { power: 2 },
-    price: 4,
-    sellPrice: 2,
+    stats: {},
+    price: 12,
+    sellPrice: 4,
     icon: "./equipment/icons/weapon-hatchet.png",
     palette: ["#a8aeb3", "#6f757b", "#593e25"],
   },
@@ -780,18 +793,130 @@ const STARTER_TOOL_ITEMS: Record<string, ItemDef> = {
     star: 0,
     noStar: true,
     isMiningTool: true,
-    stats: { power: 2 },
+    stats: {},
     price: 14,
     sellPrice: 5,
     icon: "./equipment/icons/weapon-pickaxe.png",
     palette: ["#c2cad4", "#8a623e", "#3d2b1a"],
   },
+  "weapon-rod-0": {
+    id: "weapon-rod-0",
+    name: "Improvised Willow Rod",
+    slot: "weapon1",
+    category: "weapon",
+    grade: "cloth",
+    material: "wood",
+    star: 0,
+    isFishingRod: true,
+    nextId: "weapon-rod-1",
+    stats: { luck: 1 },
+    price: 16,
+    sellPrice: 6,
+    icon: "./equipment/icons/weapon-rod-0.png",
+    palette: ["#b39469", "#8a6d49", "#5e4933"],
+  },
+  "weapon-rod-1": {
+    id: "weapon-rod-1",
+    name: "Ashwood Angler Rod",
+    slot: "weapon1",
+    category: "weapon",
+    grade: "leather",
+    material: "wood",
+    star: 1,
+    isFishingRod: true,
+    nextId: "weapon-rod-2",
+    stats: { luck: 2 },
+    price: 38,
+    sellPrice: 15,
+    icon: "./equipment/icons/weapon-rod-1.png",
+    palette: ["#c8a779", "#9e7d53", "#6a5238"],
+  },
+  "weapon-rod-2": {
+    id: "weapon-rod-2",
+    name: "Brass-Reel River Rod",
+    slot: "weapon1",
+    category: "weapon",
+    grade: "leather",
+    material: "wood",
+    star: 2,
+    isFishingRod: true,
+    nextId: "weapon-rod-3",
+    stats: { luck: 4 },
+    price: 78,
+    sellPrice: 31,
+    icon: "./equipment/icons/weapon-rod-2.png",
+    palette: ["#e6c678", "#a37e57", "#573d29"],
+  },
+  "weapon-rod-3": {
+    id: "weapon-rod-3",
+    name: "Masterwork Bronze Rod",
+    slot: "weapon1",
+    category: "weapon",
+    grade: "metal",
+    material: "wood",
+    star: 3,
+    isFishingRod: true,
+    stats: { luck: 7 },
+    price: 145,
+    sellPrice: 58,
+    icon: "./equipment/icons/weapon-rod-3.png",
+    palette: ["#edd088", "#c99749", "#463122"],
+  },
 };
+
+function buildLuckyCharmFishes(): Record<string, ItemDef> {
+  const map: Record<string, ItemDef> = {};
+  const specs = [
+    {
+      prefix: "weapon-charm-koi",
+      iconBase: "loot-fish-koi",
+      name: "Sunscale Koi Charm",
+      statKey: "luck" as const,
+      statVals: [2, 4, 7, 11] as const,
+      sell: [11, 16, 26, 44] as const,
+      palette: ["#f2a66d", "#d46a38", "#6e2e16"] as [string, string, string],
+    },
+    {
+      prefix: "weapon-charm-blindfish",
+      iconBase: "loot-fish-blindfish",
+      name: "Crypt Angler Charm",
+      statKey: "energy" as const,
+      statVals: [2, 4, 7, 11] as const,
+      sell: [14, 21, 33, 54] as const,
+      palette: ["#c9d89c", "#6b8562", "#2b382c"] as [string, string, string],
+    },
+  ];
+  for (const sp of specs) {
+    for (const star of [0, 1, 2, 3] as const) {
+      const id = `${sp.prefix}-${star}`;
+      const iconSuffix = star === 0 ? "-sm" : star === 1 ? "" : "-lg";
+      const sellPrice = sp.sell[star];
+      map[id] = {
+        id,
+        name: sp.name,
+        slot: "weapon1",
+        category: "weapon",
+        grade: "cloth",
+        material: "leather",
+        star,
+        isLuckyCharmFish: true,
+        nextId: star < 3 ? `${sp.prefix}-${star + 1}` : undefined,
+        stats: { [sp.statKey]: sp.statVals[star] },
+        price: sellPrice * 2 + 4,
+        sellPrice,
+        icon: `./equipment/icons/${sp.iconBase}${iconSuffix}.png`,
+        palette: sp.palette,
+      };
+    }
+  }
+  return map;
+}
 
 const WEAPON_ITEMS: Record<string, ItemDef> = {
   ...buildMeleeWeapons(),
   ...BOW_ITEMS,
   ...STARTER_TOOL_ITEMS,
+  ...buildLuckyCharmFishes(),
 };
 
 // Slice 10: 3D Back Gear (11 Capes across 3 chains, 4 Magical Quivers, 4 Traveler Packs) & 12 Mu-Style 3D Wings
@@ -802,7 +927,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "cloth", material: "cloth", star: 0, nextId: "back-cape-1",
     backKind: "cape", capeLengthPx: 25, backTexture: "./equipment/back/back-cape-0.png",
     icon: "./equipment/icons/back-cape-0.png",
-    stats: { hp: 8, ep: 4, luck: 1 }, price: 14, sellPrice: 5,
+    stats: { hp: 18, ep: 4, luck: 1 }, price: 14, sellPrice: 5,
     palette: ["#c9b490", "#967e5b", "#5c4a32"],
   },
   "back-cape-1": {
@@ -810,7 +935,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "cloth", material: "cloth", star: 1, nextId: "back-cape-2",
     backKind: "cape", capeLengthPx: 36, backTexture: "./equipment/back/back-cape-1.png",
     icon: "./equipment/icons/back-cape-1.png",
-    stats: { hp: 18, ep: 10, power: 1, luck: 1 }, price: 32, sellPrice: 12,
+    stats: { hp: 40, ep: 10, power: 1, luck: 1 }, price: 32, sellPrice: 12,
     palette: ["#b36b44", "#7e462a", "#472515"],
   },
   "back-cape-2": {
@@ -818,7 +943,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "leather", material: "cloth", star: 2, nextId: "back-cape-3",
     backKind: "cape", capeLengthPx: 46, backTexture: "./equipment/back/back-cape-2.png",
     icon: "./equipment/icons/back-cape-2.png",
-    stats: { hp: 36, ep: 18, power: 2, energy: 1, luck: 2 }, price: 68, sellPrice: 28,
+    stats: { hp: 80, ep: 18, power: 2, energy: 1, luck: 2 }, price: 68, sellPrice: 28,
     palette: ["#9e3333", "#691e20", "#3a1012"],
   },
   "back-cape-3": {
@@ -826,7 +951,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "metal", material: "cloth", star: 3,
     backKind: "cape", capeLengthPx: 60, backTexture: "./equipment/back/back-cape-3.png",
     icon: "./equipment/icons/back-cape-3.png",
-    stats: { hp: 64, ep: 30, power: 4, energy: 2, luck: 3 }, price: 138, sellPrice: 56,
+    stats: { hp: 140, ep: 30, power: 4, energy: 2, luck: 3 }, price: 138, sellPrice: 56,
     palette: ["#b83232", "#c99b44", "#401012"],
   },
 
@@ -836,7 +961,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "cloth", material: "cloth", star: 0, nextId: "back-cloak-1",
     backKind: "cape", capeLengthPx: 25, backTexture: "./equipment/back/back-cloak-0.png",
     icon: "./equipment/icons/back-cloak-0.png",
-    stats: { hp: 7, ep: 5, speed: 1 }, price: 14, sellPrice: 5,
+    stats: { hp: 16, ep: 5, speed: 1 }, price: 14, sellPrice: 5,
     palette: ["#d0c2a4", "#9c8d6f", "#5e5340"],
   },
   "back-cloak-1": {
@@ -844,7 +969,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "cloth", material: "cloth", star: 1, nextId: "back-cloak-2",
     backKind: "cape", capeLengthPx: 36, backTexture: "./equipment/back/back-cloak-1.png",
     icon: "./equipment/icons/back-cloak-1.png",
-    stats: { hp: 16, ep: 12, speed: 1, luck: 1 }, price: 32, sellPrice: 12,
+    stats: { hp: 36, ep: 12, speed: 1, luck: 1 }, price: 32, sellPrice: 12,
     palette: ["#6d7d52", "#4b5937", "#2b331f"],
   },
   "back-cloak-2": {
@@ -852,7 +977,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "leather", material: "cloth", star: 2, nextId: "back-cloak-3",
     backKind: "cape", capeLengthPx: 46, backTexture: "./equipment/back/back-cloak-2.png",
     icon: "./equipment/icons/back-cloak-2.png",
-    stats: { hp: 34, ep: 20, speed: 2, energy: 1, luck: 2 }, price: 68, sellPrice: 28,
+    stats: { hp: 74, ep: 20, speed: 2, energy: 1, luck: 2 }, price: 68, sellPrice: 28,
     palette: ["#5a5c60", "#b88a46", "#26282b"],
   },
   "back-cloak-3": {
@@ -860,7 +985,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "metal", material: "cloth", star: 3,
     backKind: "cape", capeLengthPx: 60, backTexture: "./equipment/back/back-cloak-3.png",
     icon: "./equipment/icons/back-cloak-3.png",
-    stats: { hp: 60, ep: 34, speed: 4, energy: 2, luck: 3 }, price: 138, sellPrice: 56,
+    stats: { hp: 132, ep: 34, speed: 4, energy: 2, luck: 3 }, price: 138, sellPrice: 56,
     palette: ["#385e4c", "#c29c4c", "#182b23"],
   },
 
@@ -870,7 +995,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "cloth", material: "cloth", star: 1, nextId: "back-mantle-2",
     backKind: "cape", capeLengthPx: 36, backTexture: "./equipment/back/back-mantle-1.png",
     icon: "./equipment/icons/back-mantle-1.png",
-    stats: { hp: 18, ep: 12, energy: 1, luck: 1 }, price: 34, sellPrice: 13,
+    stats: { hp: 40, ep: 12, energy: 1, luck: 1 }, price: 34, sellPrice: 13,
     palette: ["#646a72", "#424850", "#22262b"],
   },
   "back-mantle-2": {
@@ -878,7 +1003,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "leather", material: "cloth", star: 2, nextId: "back-mantle-3",
     backKind: "cape", capeLengthPx: 46, backTexture: "./equipment/back/back-mantle-2.png",
     icon: "./equipment/icons/back-mantle-2.png",
-    stats: { hp: 38, ep: 22, power: 1, energy: 2, luck: 2 }, price: 72, sellPrice: 30,
+    stats: { hp: 84, ep: 22, power: 1, energy: 2, luck: 2 }, price: 72, sellPrice: 30,
     palette: ["#394b6b", "#22304a", "#111826"],
   },
   "back-mantle-3": {
@@ -886,7 +1011,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "metal", material: "cloth", star: 3,
     backKind: "cape", capeLengthPx: 60, backTexture: "./equipment/back/back-mantle-3.png",
     icon: "./equipment/icons/back-mantle-3.png",
-    stats: { hp: 66, ep: 36, power: 3, energy: 3, luck: 3 }, price: 146, sellPrice: 60,
+    stats: { hp: 146, ep: 36, power: 3, energy: 3, luck: 3 }, price: 146, sellPrice: 60,
     palette: ["#323038", "#d6ad4e", "#141318"],
   },
 
@@ -896,7 +1021,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "leather", material: "leather", star: 0, nextId: "back-quiver-1",
     backKind: "quiver", quiverCapacity: 200, arrowSaveChance: 0.15,
     backTexture: "./equipment/back/back-quiver-0.png", icon: "./equipment/icons/back-quiver-0.png",
-    stats: { hp: 8, speed: 1, luck: 1 }, price: 24, sellPrice: 9,
+    stats: { hp: 18, speed: 1, luck: 1 }, price: 24, sellPrice: 9,
     palette: ["#b07c4b", "#7a512d", "#452c16"],
   },
   "back-quiver-1": {
@@ -904,7 +1029,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "leather", material: "leather", star: 1, nextId: "back-quiver-2",
     backKind: "quiver", quiverCapacity: 320, arrowSaveChance: 0.22,
     backTexture: "./equipment/back/back-quiver-1.png", icon: "./equipment/icons/back-quiver-1.png",
-    stats: { hp: 18, ep: 6, speed: 2, luck: 1 }, price: 48, sellPrice: 19,
+    stats: { hp: 40, ep: 6, speed: 2, luck: 1 }, price: 48, sellPrice: 19,
     palette: ["#9c683b", "#6e4422", "#3b2210"],
   },
   "back-quiver-2": {
@@ -912,7 +1037,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "leather", material: "leather", star: 2, nextId: "back-quiver-3",
     backKind: "quiver", quiverCapacity: 460, arrowSaveChance: 0.28,
     backTexture: "./equipment/back/back-quiver-2.png", icon: "./equipment/icons/back-quiver-2.png",
-    stats: { hp: 32, ep: 12, power: 1, speed: 3, luck: 2 }, price: 88, sellPrice: 36,
+    stats: { hp: 70, ep: 12, power: 1, speed: 3, luck: 2 }, price: 88, sellPrice: 36,
     palette: ["#754e30", "#6c747e", "#2b1b10"],
   },
   "back-quiver-3": {
@@ -920,7 +1045,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "metal", material: "leather", star: 3,
     backKind: "quiver", quiverCapacity: 650, arrowSaveChance: 0.35,
     backTexture: "./equipment/back/back-quiver-3.png", icon: "./equipment/icons/back-quiver-3.png",
-    stats: { hp: 54, ep: 22, power: 2, speed: 5, luck: 3 }, price: 158, sellPrice: 64,
+    stats: { hp: 118, ep: 22, power: 2, speed: 5, luck: 3 }, price: 158, sellPrice: 64,
     palette: ["#5a3b26", "#d4a648", "#24170f"],
   },
 
@@ -930,7 +1055,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "cloth", material: "cloth", star: 0, nextId: "back-pack-1",
     backKind: "pack", bagCapacityBonus: 25, gatherBonusQty: 1,
     backTexture: "./equipment/back/back-pack-0.png", icon: "./equipment/icons/back-pack-0.png",
-    stats: { hp: 10, ep: 4, energy: 1 }, price: 18, sellPrice: 7,
+    stats: { hp: 22, ep: 4, energy: 1 }, price: 24, sellPrice: 9,
     palette: ["#ccb896", "#948060", "#594b36"],
   },
   "back-pack-1": {
@@ -938,7 +1063,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "leather", material: "leather", star: 1, nextId: "back-pack-2",
     backKind: "pack", bagCapacityBonus: 40, gatherBonusQty: 1,
     backTexture: "./equipment/back/back-pack-1.png", icon: "./equipment/icons/back-pack-1.png",
-    stats: { hp: 22, ep: 10, energy: 2, luck: 1 }, price: 42, sellPrice: 16,
+    stats: { hp: 48, ep: 10, energy: 2, luck: 1 }, price: 52, sellPrice: 21,
     palette: ["#ab7546", "#784d2a", "#422814"],
   },
   "back-pack-2": {
@@ -946,7 +1071,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "leather", material: "leather", star: 2, nextId: "back-pack-3",
     backKind: "pack", bagCapacityBonus: 60, gatherBonusQty: 1,
     backTexture: "./equipment/back/back-pack-2.png", icon: "./equipment/icons/back-pack-2.png",
-    stats: { hp: 40, ep: 18, energy: 3, luck: 2 }, price: 82, sellPrice: 34,
+    stats: { hp: 88, ep: 18, energy: 3, luck: 2 }, price: 96, sellPrice: 39,
     palette: ["#8f6239", "#614023", "#332010"],
   },
   "back-pack-3": {
@@ -954,7 +1079,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "metal", material: "leather", star: 3,
     backKind: "pack", bagCapacityBonus: 85, gatherBonusQty: 2,
     backTexture: "./equipment/back/back-pack-3.png", icon: "./equipment/icons/back-pack-3.png",
-    stats: { hp: 66, ep: 28, power: 1, energy: 4, luck: 3 }, price: 148, sellPrice: 60,
+    stats: { hp: 146, ep: 28, power: 1, energy: 4, luck: 3 }, price: 168, sellPrice: 68,
     palette: ["#6b4528", "#9e8e78", "#2b1a0e"],
   },
 
@@ -964,7 +1089,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "cloth", material: "cloth", star: 0, nextId: "wings-seraph-1",
     wingStyle: "seraph", moveSpeedBonus: 8, backTexture: "./equipment/back/wings-seraph-0.png",
     icon: "./equipment/icons/wings-seraph-0.png",
-    stats: { hp: 10, ep: 8, energy: 1, speed: 4 }, price: 48, sellPrice: 18,
+    stats: { hp: 22, ep: 8, energy: 1, speed: 4 }, price: 48, sellPrice: 18,
     palette: ["#4a4d54", "#2a2c32", "#141518"],
   },
   "wings-seraph-1": {
@@ -972,7 +1097,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "leather", material: "cloth", star: 1, nextId: "wings-seraph-2",
     wingStyle: "seraph", moveSpeedBonus: 15, backTexture: "./equipment/back/wings-seraph-1.png",
     icon: "./equipment/icons/wings-seraph-1.png",
-    stats: { hp: 24, ep: 18, energy: 2, speed: 8, luck: 1 }, price: 98, sellPrice: 38,
+    stats: { hp: 52, ep: 18, energy: 2, speed: 8, luck: 1 }, price: 98, sellPrice: 38,
     palette: ["#f2ece0", "#cfc5b4", "#877c6b"],
   },
   "wings-seraph-2": {
@@ -980,7 +1105,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "metal", material: "metal", star: 2, nextId: "wings-seraph-3",
     wingStyle: "seraph", moveSpeedBonus: 24, backTexture: "./equipment/back/wings-seraph-2.png",
     icon: "./equipment/icons/wings-seraph-2.png",
-    stats: { hp: 46, ep: 32, power: 2, energy: 3, speed: 13 }, price: 185, sellPrice: 74,
+    stats: { hp: 102, ep: 32, power: 2, energy: 3, speed: 13 }, price: 185, sellPrice: 74,
     palette: ["#f0e4c8", "#c89b44", "#6e5120"],
   },
   "wings-seraph-3": {
@@ -988,7 +1113,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "metal", material: "metal", star: 3,
     wingStyle: "seraph", moveSpeedBonus: 34, backTexture: "./equipment/back/wings-seraph-3.png",
     icon: "./equipment/icons/wings-seraph-3.png",
-    stats: { hp: 78, ep: 52, power: 3, energy: 5, speed: 20, luck: 2 }, price: 320, sellPrice: 128,
+    stats: { hp: 172, ep: 52, power: 3, energy: 5, speed: 20, luck: 2 }, price: 320, sellPrice: 128,
     palette: ["#fff6dc", "#e6b84c", "#8c641c"],
   },
 
@@ -998,7 +1123,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "cloth", material: "cloth", star: 0, nextId: "wings-abyss-1",
     wingStyle: "abyss", moveSpeedBonus: 8, backTexture: "./equipment/back/wings-abyss-0.png",
     icon: "./equipment/icons/wings-abyss-0.png",
-    stats: { hp: 10, ep: 6, power: 1, speed: 4, luck: 1 }, price: 48, sellPrice: 18,
+    stats: { hp: 22, ep: 6, power: 1, speed: 4, luck: 1 }, price: 48, sellPrice: 18,
     palette: ["#ebb95e", "#b87c2a", "#633f12"],
   },
   "wings-abyss-1": {
@@ -1006,7 +1131,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "leather", material: "leather", star: 1, nextId: "wings-abyss-2",
     wingStyle: "abyss", moveSpeedBonus: 15, backTexture: "./equipment/back/wings-abyss-1.png",
     icon: "./equipment/icons/wings-abyss-1.png",
-    stats: { hp: 26, ep: 12, power: 2, speed: 8, luck: 1 }, price: 98, sellPrice: 38,
+    stats: { hp: 58, ep: 12, power: 2, speed: 8, luck: 1 }, price: 98, sellPrice: 38,
     palette: ["#8c3a32", "#54221e", "#261010"],
   },
   "wings-abyss-2": {
@@ -1014,7 +1139,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "metal", material: "leather", star: 2, nextId: "wings-abyss-3",
     wingStyle: "abyss", moveSpeedBonus: 24, backTexture: "./equipment/back/wings-abyss-2.png",
     icon: "./equipment/icons/wings-abyss-2.png",
-    stats: { hp: 50, ep: 22, power: 4, speed: 13, luck: 2 }, price: 185, sellPrice: 74,
+    stats: { hp: 110, ep: 22, power: 4, speed: 13, luck: 2 }, price: 185, sellPrice: 74,
     palette: ["#d8cfb8", "#584463", "#231a29"],
   },
   "wings-abyss-3": {
@@ -1022,7 +1147,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "metal", material: "metal", star: 3,
     wingStyle: "abyss", moveSpeedBonus: 34, backTexture: "./equipment/back/wings-abyss-3.png",
     icon: "./equipment/icons/wings-abyss-3.png",
-    stats: { hp: 84, ep: 36, power: 6, speed: 20, luck: 3 }, price: 320, sellPrice: 128,
+    stats: { hp: 184, ep: 36, power: 6, speed: 20, luck: 3 }, price: 320, sellPrice: 128,
     palette: ["#4a364c", "#c83848", "#17111a"],
   },
 
@@ -1032,7 +1157,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "cloth", material: "cloth", star: 0, nextId: "wings-astral-1",
     wingStyle: "astral", moveSpeedBonus: 9, backTexture: "./equipment/back/wings-astral-0.png",
     icon: "./equipment/icons/wings-astral-0.png",
-    stats: { hp: 8, ep: 6, speed: 5, luck: 1 }, price: 48, sellPrice: 18,
+    stats: { hp: 18, ep: 6, speed: 5, luck: 1 }, price: 48, sellPrice: 18,
     palette: ["#c29868", "#8a633b", "#4a321b"],
   },
   "wings-astral-1": {
@@ -1040,7 +1165,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "leather", material: "cloth", star: 1, nextId: "wings-astral-2",
     wingStyle: "astral", moveSpeedBonus: 16, backTexture: "./equipment/back/wings-astral-1.png",
     icon: "./equipment/icons/wings-astral-1.png",
-    stats: { hp: 20, ep: 14, speed: 9, luck: 2 }, price: 98, sellPrice: 38,
+    stats: { hp: 44, ep: 14, speed: 9, luck: 2 }, price: 98, sellPrice: 38,
     palette: ["#b8c2cc", "#768290", "#3b434d"],
   },
   "wings-astral-2": {
@@ -1048,7 +1173,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "metal", material: "cloth", star: 2, nextId: "wings-astral-3",
     wingStyle: "astral", moveSpeedBonus: 26, backTexture: "./equipment/back/wings-astral-2.png",
     icon: "./equipment/icons/wings-astral-2.png",
-    stats: { hp: 42, ep: 26, power: 2, speed: 15, luck: 3 }, price: 185, sellPrice: 74,
+    stats: { hp: 92, ep: 26, power: 2, speed: 15, luck: 3 }, price: 185, sellPrice: 74,
     palette: ["#e88538", "#b83622", "#541610"],
   },
   "wings-astral-3": {
@@ -1056,7 +1181,7 @@ const BACK_AND_WING_ITEMS: Record<string, ItemDef> = {
     grade: "metal", material: "metal", star: 3,
     wingStyle: "astral", moveSpeedBonus: 36, backTexture: "./equipment/back/wings-astral-3.png",
     icon: "./equipment/icons/wings-astral-3.png",
-    stats: { hp: 72, ep: 44, power: 2, speed: 22, energy: 2, luck: 4 }, price: 320, sellPrice: 128,
+    stats: { hp: 158, ep: 44, power: 2, speed: 22, energy: 2, luck: 4 }, price: 320, sellPrice: 128,
     palette: ["#5a68a6", "#e6ba54", "#1d2342"],
   },
 };
@@ -1090,6 +1215,46 @@ export function isPickaxeTool(itemId?: string): boolean {
   return itemId === "weapon-pickaxe" || Boolean(ITEMS[itemId]?.isMiningTool);
 }
 
+/** True when `itemId` is any 0★–3★ Fishing Rod unlocking Pond/River fishing spots. */
+export function isFishingRodTool(itemId?: string): boolean {
+  if (!itemId) return false;
+  return itemId.startsWith("weapon-rod-") || Boolean(ITEMS[itemId]?.isFishingRod);
+}
+
+/** Returns Fishing Rod star tier (`0..3`) or `null` for non-rods. */
+export function getFishingRodTier(itemId?: string): 0 | 1 | 2 | 3 | null {
+  if (!itemId || !isFishingRodTool(itemId)) return null;
+  const item = ITEMS[itemId];
+  return item ? item.star : null;
+}
+
+/** Best owned Fishing Rod across equipped `W1`/`W2` and `Bag.slots` (prioritizing star, then `+1..+3` enchant). */
+export function getBestOwnedFishingRod(
+  equipped: EquippedMap,
+  equippedEnchants: EquippedEnchantsMap | undefined,
+  bag: Bag
+): { id: string; star: 0 | 1 | 2 | 3; enchant: EnchantLevel } | null {
+  let best: { id: string; star: 0 | 1 | 2 | 3; enchant: EnchantLevel } | null = null;
+  const consider = (id: string | undefined, ench: EnchantLevel) => {
+    if (!id || !isFishingRodTool(id)) return;
+    const item = ITEMS[id];
+    if (!item) return;
+    if (!best || item.star > best.star || (item.star === best.star && ench > best.enchant)) {
+      best = { id, star: item.star, enchant: ench };
+    }
+  };
+  consider(equipped.weapon1, equippedEnchants?.weapon1 ?? 0);
+  consider(equipped.weapon2, equippedEnchants?.weapon2 ?? 0);
+  for (let i = 0; i < bag.slots.length; i++) {
+    const s = bag.slots[i];
+    if (s.qty <= 0) continue;
+    if (isFishingRodTool(s.id)) {
+      consider(s.id, getSlotEnchant(s.meta));
+    }
+  }
+  return best;
+}
+
 /**
  * Returns combat Hammer star tier (`0..3`) for bonus ore yield while mining with a Pickaxe
  * (`0★–1★` = +1 bonus ore, `2★–3★` = +2 bonus ore), or `null` for non-hammers.
@@ -1098,6 +1263,17 @@ export function getHammerMiningBonusTier(itemId?: string): 0 | 1 | 2 | 3 | null 
   if (!itemId || !itemId.startsWith("weapon-hammer-")) return null;
   const item = ITEMS[itemId];
   return item ? item.star : null;
+}
+
+/** True for crafting/gathering utility tools (`weapon-hatchet`, `weapon-pickaxe`, `weapon-rod-0..3`) and hand-held Lucky Charm fishes. */
+export function isGatheringTool(itemId?: string): boolean {
+  const item = itemId ? ITEMS[itemId] : undefined;
+  return Boolean(item && (item.isFishingRod || item.isWoodcuttingTool || item.isMiningTool || item.isLuckyCharmFish));
+}
+
+/** True for real combat weapons (excludes gathering tools such as hatchets, pickaxes, and fishing rods). */
+export function isCombatWeapon(itemId?: string): boolean {
+  return Boolean(itemId && ITEMS[itemId]?.category === "weapon" && !isGatheringTool(itemId));
 }
 
 export function isTwoHanded(weaponId?: string): boolean {
@@ -1125,13 +1301,12 @@ export function getBowTiming(weaponId?: string): { aim: number; draw: number; re
 }
 
 export function getWeaponAbility(weaponId?: string): WeaponAbility | null {
-  if (!weaponId || !ITEMS[weaponId]) return null;
+  if (!weaponId || !ITEMS[weaponId] || isGatheringTool(weaponId)) return null;
   const twoH = Boolean(ITEMS[weaponId].twoHanded);
   if (
     weaponId.startsWith("weapon-club") ||
     weaponId.startsWith("weapon-hammer") ||
-    weaponId.startsWith("weapon-mace") ||
-    weaponId === "weapon-pickaxe"
+    weaponId.startsWith("weapon-mace")
   ) {
     return {
       name: "Crushing Blow",
@@ -1190,10 +1365,14 @@ const CHEST_SORT_RANK: Record<string, number> = {
   "chest-red": 1,
   "chest-iron": 2,
   "chest-wooden": 3,
-  "pack-3": 4,
-  "pack-2": 5,
-  "pack-1": 6,
-  "pack-0": 7,
+  "crate-abyssal": 4,
+  "crate-golden": 5,
+  "crate-iron": 6,
+  "crate-wooden": 7,
+  "pack-3": 8,
+  "pack-2": 9,
+  "pack-1": 10,
+  "pack-0": 11,
 };
 
 function bagSortTuple(id: string): [number, number, number, string] {
@@ -1210,6 +1389,7 @@ function bagSortTuple(id: string): [number, number, number, string] {
     if (loot.isFood && loot.cookable) return [5, 2, -(loot.healHp ?? 0), loot.name];
     if (loot.isFuel) return [6, 0, 0, loot.name];
     if (loot.isKindling) return [6, 1, 0, loot.name];
+    if (loot.isBait) return [6, 2, -(loot.baitPower ?? 0), loot.name];
     if (loot.isCraftMat) return [7, -1, 0, loot.name];
     if (loot.powerBoostSec || loot.speedBoostSec || loot.healHp || loot.restoreEp) return [5, 3, -loot.sellPrice, loot.name];
     return [7, 0, -loot.sellPrice, loot.name];
@@ -1245,7 +1425,9 @@ const clothId = (star: 0 | 1 | 2 | 3) => armorId("cloth", star);
 const leatherId = (star: 0 | 1 | 2 | 3) => armorId("leather", star);
 const metalId = (star: 0 | 1 | 2 | 3) => armorId("metal", star);
 const WEAPON_IDS_BY_STAR: readonly (readonly string[])[] = ([0, 1, 2, 3] as const).map(star =>
-  Object.values(WEAPON_ITEMS).filter(w => !w.noStar && w.star === star).map(w => w.id)
+  Object.values(WEAPON_ITEMS)
+    .filter(w => !w.noStar && !w.isFishingRod && !w.isLuckyCharmFish && w.star === star)
+    .map(w => w.id)
 );
 const weaponId = (star: 0 | 1 | 2 | 3) => pick(WEAPON_IDS_BY_STAR[star]);
 
@@ -1280,6 +1462,55 @@ export function openChest(chestId: string, ctx?: DiscoveryCtx): { items: string[
   const r = Math.min(0.999, Math.random() + luckBias * (1 - Math.random()));
   let items: string[] = [];
   let gold = 0;
+  if (chest.tier === "crate-wooden") {
+    gold = 5 + Math.floor(Math.random() * 7);
+    const baitCount = 1 + Math.floor(Math.random() * 2);
+    for (let i = 0; i < baitCount; i++) items.push(rollBaitVariant(Math.random() < 0.72 ? "loot-bait-worm" : "loot-bait-hopper"));
+    items.push(pick(["loot-iron-ore", "loot-wood-scraps", "loot-stone", "loot-firewood"]));
+    if (Math.random() < 0.42) items.push(...Array<string>(4).fill("ammo-arrow-0"));
+    if (Math.random() < 0.22) items.push(Math.random() < 0.25 ? "weapon-rod-0" : (Math.random() < 0.45 ? leatherId(0) : clothId(0)));
+    if (Math.random() < 0.02 * luckMult) items.push("loot-chaos-gem");
+    return { items, gold };
+  }
+  if (chest.tier === "crate-iron") {
+    gold = 12 + Math.floor(Math.random() * 11);
+    const baitCount = 1 + Math.floor(Math.random() * 2);
+    for (let i = 0; i < baitCount; i++) items.push(rollBaitVariant(Math.random() < 0.65 ? "loot-bait-hopper" : "loot-bait-glowgrub"));
+    items.push(pick(["loot-iron-ore", "loot-iron-ingot", "loot-coal"]));
+    if (Math.random() < 0.45) items.push(Math.random() < 0.22 ? "weapon-rod-1" : (Math.random() < 0.5 ? leatherId(1) : Math.random() < 0.7 ? metalId(0) : weaponId(1)));
+    if (Math.random() < 0.30) items.push(...Array<string>(2 + Math.floor(Math.random() * 2)).fill("loot-gold-shot"));
+    if (Math.random() < 0.05 * luckMult) items.push("loot-chaos-gem");
+    return { items, gold };
+  }
+  if (chest.tier === "crate-golden") {
+    gold = 25 + Math.floor(Math.random() * 18);
+    const baitCount = 2;
+    for (let i = 0; i < baitCount; i++) items.push(rollBaitVariant(Math.random() < 0.62 ? "loot-bait-glowgrub" : "loot-bait-dragonfly"));
+    items.push(pick(["loot-gold-ore", "loot-bronze", "loot-gold-dust"]));
+    if (Math.random() < 0.55) items.push("loot-aether-quartz");
+    items.push(Math.random() < 0.20 ? "weapon-rod-2" : (Math.random() < 0.5 ? metalId(2) : Math.random() < 0.75 ? leatherId(2) : weaponId(2)));
+    if (Math.random() < 0.40) items.push(...Array<string>(3 + Math.floor(Math.random() * 3)).fill("loot-gold-shot"));
+    const art = pickDiscoverableArtifact(ctx);
+    if (art && Math.random() < 0.08 * luckMult) items.push(art);
+    if (Math.random() < 0.08 * luckMult) items.push("loot-grace-feather");
+    if (Math.random() < 0.12 * luckMult) items.push("loot-chaos-gem");
+    return { items, gold };
+  }
+  if (chest.tier === "crate-abyssal") {
+    gold = 48 + Math.floor(Math.random() * 28);
+    const baitCount = 2 + Math.floor(Math.random() * 2);
+    for (let i = 0; i < baitCount; i++) items.push(rollBaitVariant("loot-bait-dragonfly"));
+    items.push("loot-bronze", "loot-aether-quartz", ...Array<string>(6).fill("loot-gold-shot"));
+    items.push(Math.random() < 0.18 ? "weapon-rod-3" : (Math.random() < 0.55 ? metalId(3) : leatherId(3)));
+    if (Math.random() < 0.16 * luckMult) {
+      items.push(pick(["back-cape-2", "back-cloak-2", "back-mantle-2", "wings-seraph-1", "wings-astral-1", "wings-abyss-1"]));
+    }
+    const art = pickDiscoverableArtifact(ctx);
+    if (art && Math.random() < 0.18 * luckMult) items.push(art);
+    if (Math.random() < 0.16 * luckMult) items.push("loot-grace-feather");
+    if (Math.random() < 0.28 * luckMult) items.push("loot-chaos-gem");
+    return { items, gold };
+  }
   if (chest.tier === "wooden") {
     if (r < 0.1) { items = []; gold = 0; }
     else if (r < 0.65) { items = [Math.random() < 0.18 ? leatherId(0) : clothId(0)]; gold = 1; }
@@ -1397,7 +1628,8 @@ export function hasWoodenHaft(itemId: string): boolean {
     itemId.startsWith("weapon-spear-") ||
     itemId.startsWith("weapon-mace-") ||
     itemId === "weapon-hatchet" ||
-    itemId === "weapon-pickaxe"
+    itemId === "weapon-pickaxe" ||
+    itemId.startsWith("weapon-rod-")
   );
 }
 
@@ -1463,8 +1695,8 @@ export function rollShopStock(tab: ShopCategory, count = 6, ctx?: DiscoveryCtx):
   if (tab === "misc") {
     const pool = [
       "loot-firewood", "loot-firewood", "loot-dry-grass", "loot-lard", "loot-lard", "loot-gold-shot", "loot-gold-shot",
-      "loot-cow-milk", "loot-pork-cooked-2", "loot-wolf-cooked-2", "loot-slime-gel", "loot-feather",
-      "loot-raw-hide", "loot-coal", "loot-iron-ore", "loot-bronze", "ammo-arrow-0", "chest-wooden", "chest-wooden", "chest-iron", "chest-red", "chest-prismatic",
+      "loot-bait-worm", "loot-bait-worm", "loot-cow-milk", "loot-pork-cooked-2", "loot-wolf-cooked-2", "loot-slime-gel", "loot-feather",
+      "loot-raw-hide", "loot-coal", "loot-iron-ore", "loot-bronze", "ammo-arrow-0", "ammo-arrow-1", "chest-wooden", "chest-wooden",
     ];
     const items = Array.from({ length: count }, () => pick(pool));
     const luckMult = Math.max(1, ctx?.luckMult ?? 1);
@@ -1480,6 +1712,20 @@ export function rollShopStock(tab: ShopCategory, count = 6, ctx?: DiscoveryCtx):
       let idx = Math.floor(Math.random() * count);
       while (usedSlots.has(idx) && usedSlots.size < count) idx = (idx + 1) % count;
       items[idx] = "weapon-pickaxe";
+      usedSlots.add(idx);
+    }
+    // Offer Improvised Willow Rod & Worm Bait in MISC for anglers
+    if (count > 0 && !ctx?.bag.has("weapon-rod-0") && Math.random() < 0.26 && usedSlots.size < count) {
+      let idx = Math.floor(Math.random() * count);
+      while (usedSlots.has(idx) && usedSlots.size < count) idx = (idx + 1) % count;
+      items[idx] = "weapon-rod-0";
+      usedSlots.add(idx);
+    }
+    // Occasional 1★ Ironbound or 2★ Red & Gold Chest (never 3★ Prismatic) at fair non-arbitrage pricing
+    if (count > 0 && Math.random() < 0.14 * luckMult && usedSlots.size < count) {
+      let idx = Math.floor(Math.random() * count);
+      while (usedSlots.has(idx) && usedSlots.size < count) idx = (idx + 1) % count;
+      items[idx] = Math.random() < 0.75 ? "chest-iron" : "chest-red";
       usedSlots.add(idx);
     }
     const art = pickDiscoverableArtifact(ctx);
@@ -1519,7 +1765,7 @@ export function rollShopStock(tab: ShopCategory, count = 6, ctx?: DiscoveryCtx):
   const byStar: ItemDef[][] = [[], [], [], []];
   for (const item of Object.values(ITEMS)) {
     if (item.category !== tab) continue;
-    if (tab === "weapon" && item.noStar) continue;
+    if (tab === "weapon" && (item.noStar || item.isFishingRod || item.isLuckyCharmFish)) continue;
     // Wings & long/grand 2★–3★ Capes are earned from Bosses, Rare Monsters, Events, or arcane Crafting — never ordinary Trader stock.
     if (item.slot === "wings") continue;
     if (item.backKind === "cape" && item.star >= 2) continue;

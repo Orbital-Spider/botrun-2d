@@ -1,6 +1,6 @@
 import { sfx } from "./audio";
 import type { Bag } from "./bag";
-import { CLOTH_RAG_IDS, LOOT } from "./data/loot";
+import { CLOTH_RAG_IDS, FISH_SPECIES_GRADES, LOOT } from "./data/loot";
 
 export type RefineVerb = "whittle" | "knap" | "bellows";
 
@@ -39,9 +39,21 @@ const opt = (id: string, qty: number): RefineInputOption => ({
 const ragOpt = (qty: number): RefineInputOption => ({
   anyPool: CLOTH_RAG_IDS,
   label: "Cloth Rag",
-  icon: LOOT["loot-cloth-rag"]?.icon ?? "./equipment/icons/loot-cloth-rag.png",
+  icon: LOOT["loot-scraps"]?.icon ?? "./equipment/icons/loot-scraps.png",
   qty,
 });
+
+const fishPoolOpt = (baseFishId: string, qty: number): RefineInputOption => {
+  const pool = FISH_SPECIES_GRADES[baseFishId] ?? [baseFishId];
+  const repId = pool[1] ?? pool[0] ?? baseFishId;
+  return {
+    id: baseFishId,
+    anyPool: pool,
+    label: LOOT[repId]?.name ?? baseFishId,
+    icon: LOOT[repId]?.icon ?? "",
+    qty,
+  };
+};
 
 export const REFINE_RECIPES: readonly RefineRecipe[] = [
   {
@@ -49,7 +61,7 @@ export const REFINE_RECIPES: readonly RefineRecipe[] = [
     name: "Arrow Shafts",
     shortName: "Shafts",
     outputId: "loot-arrow-shafts",
-    yield: 6,
+    yield: 3,
     verb: "whittle",
     verbLabel: "Whittle",
     inputs: [{ options: [opt("loot-firewood", 1)] }],
@@ -59,7 +71,7 @@ export const REFINE_RECIPES: readonly RefineRecipe[] = [
     name: "Knapped Stone Tips",
     shortName: "Stone Tips",
     outputId: "loot-stone-tips",
-    yield: 6,
+    yield: 2,
     verb: "knap",
     verbLabel: "Knap",
     inputs: [{ options: [opt("loot-stone", 1)] }],
@@ -82,7 +94,7 @@ export const REFINE_RECIPES: readonly RefineRecipe[] = [
     yield: 2,
     verb: "whittle",
     verbLabel: "Spin",
-    inputs: [{ options: [opt("loot-dry-grass", 3), ragOpt(1)] }],
+    inputs: [{ options: [opt("loot-dry-grass", 4), opt("loot-seaweed", 3), ragOpt(1)] }],
   },
   {
     id: "ref-silk-cord",
@@ -126,7 +138,7 @@ export const REFINE_RECIPES: readonly RefineRecipe[] = [
     verb: "bellows",
     verbLabel: "Char",
     requiresLitFire: true,
-    inputs: [{ options: [opt("loot-firewood", 2)] }],
+    inputs: [{ options: [fishPoolOpt("loot-fish-cinder-eel", 1), opt("loot-firewood", 2)] }],
   },
   {
     id: "ref-iron-ingot",
@@ -138,7 +150,7 @@ export const REFINE_RECIPES: readonly RefineRecipe[] = [
     verbLabel: "Smelt",
     requiresForge: true,
     inputs: [
-      { options: [opt("loot-iron-ore", 2), opt("loot-metal-scraps", 3)] },
+      { options: [opt("loot-iron-ore", 6), fishPoolOpt("loot-fish-ironsnout", 2), opt("loot-metal-scraps", 9)] },
       { options: [opt("loot-coal", 1)] },
     ],
   },
@@ -160,7 +172,7 @@ export const REFINE_RECIPES: readonly RefineRecipe[] = [
     yield: 2,
     verb: "knap",
     verbLabel: "Crush",
-    inputs: [{ options: [opt("loot-aether-quartz", 1)] }],
+    inputs: [{ options: [opt("loot-aether-quartz", 1), fishPoolOpt("loot-fish-quartzfin", 1)] }],
   },
   {
     id: "ref-pill-shells",
@@ -171,6 +183,36 @@ export const REFINE_RECIPES: readonly RefineRecipe[] = [
     verb: "bellows",
     verbLabel: "Bake",
     inputs: [{ options: [opt("loot-slime-gel", 1)] }],
+  },
+  {
+    id: "ref-extract-iron",
+    name: "Iron Ore (Ironsnout)",
+    shortName: "Fish Iron",
+    outputId: "loot-iron-ore",
+    yield: 2,
+    verb: "knap",
+    verbLabel: "Descale",
+    inputs: [{ options: [fishPoolOpt("loot-fish-ironsnout", 1)] }],
+  },
+  {
+    id: "ref-extract-bronze",
+    name: "Bronze (Bronzeback)",
+    shortName: "Fish Bronze",
+    outputId: "loot-bronze",
+    yield: 2,
+    verb: "knap",
+    verbLabel: "Descale",
+    inputs: [{ options: [fishPoolOpt("loot-fish-bronzeback", 1)] }],
+  },
+  {
+    id: "ref-extract-quartz",
+    name: "Aether Quartz (Sturgeon)",
+    shortName: "Fish Quartz",
+    outputId: "loot-aether-quartz",
+    yield: 2,
+    verb: "knap",
+    verbLabel: "Extract",
+    inputs: [{ options: [fishPoolOpt("loot-fish-quartzfin", 1)] }],
   },
 ];
 
@@ -224,22 +266,47 @@ export function maxAffordableRefineBatch(bag: Bag, r: RefineRecipe, cap = 5): nu
   return Math.max(0, maxB);
 }
 
-export function consumeRefineInputs(bag: Bag, r: RefineRecipe, batch = 1): boolean {
-  if (!canAffordRefine(bag, r, batch)) return false;
+export interface ConsumeRefineResult {
+  ok: boolean;
+  /** Sum of consumed fish star-units (`(star + 1)` -> 1/2/3/4 per fish) across the batch. */
+  fishGradeUnits: number;
+  fishCount: number;
+}
+
+export function consumeRefineInputsWithGrade(bag: Bag, r: RefineRecipe, batch = 1): ConsumeRefineResult {
+  if (!canAffordRefine(bag, r, batch)) {
+    return { ok: false, fishGradeUnits: 0, fishCount: 0 };
+  }
+  let fishGradeUnits = 0;
+  let fishCount = 0;
   for (let i = 0; i < r.inputs.length; i++) {
     const res = resolveRefineOption(bag, r.inputs[i], batch);
     const o = res.opt;
     let rem = res.need;
     if (o.anyPool) {
       for (let k = 0; k < o.anyPool.length && rem > 0; k++) {
-        const take = Math.min(rem, bag.count(o.anyPool[k]));
-        if (take > 0) rem -= bag.removeById(o.anyPool[k], take);
+        const pid = o.anyPool[k];
+        const take = Math.min(rem, bag.count(pid));
+        if (take > 0) {
+          const removed = bag.removeById(pid, take);
+          rem -= removed;
+          const ld = LOOT[pid];
+          if (ld?.isFish) {
+            const units = (ld.star ?? 0) + 1;
+            fishGradeUnits += units * removed;
+            fishCount += removed;
+          }
+        }
       }
     } else if (o.id) {
       bag.removeById(o.id, rem);
     }
   }
-  return true;
+  return { ok: true, fishGradeUnits, fishCount };
+}
+
+export function consumeRefineInputs(bag: Bag, r: RefineRecipe, batch = 1): boolean {
+  return consumeRefineInputsWithGrade(bag, r, batch).ok;
 }
 
 export function findRefineRecipeForOutput(outputId: string): RefineRecipe | undefined {

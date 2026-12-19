@@ -1,19 +1,23 @@
 import {
   ARROW_IDS_BEST_FIRST,
+  BAIT_IDS_BEST_FIRST,
   CHESTS,
   DEFAULT_BAG_CAPACITY,
   ITEMS,
   LOOT,
   bagSortCompare,
   getAxeWoodcuttingTier,
+  getFishingRodTier,
   getHammerMiningBonusTier,
   getSlotEnchant,
   isArrow,
+  isBaitItem,
   isCampFuel,
   isChest,
   isLoot,
   isPickaxeTool,
   isStackableItem,
+  normalizeLegacyItemId,
 } from "./equipment";
 
 /**
@@ -55,6 +59,9 @@ export interface BagDerivedSnapshot {
   readonly bestAxeStar: number | null;
   readonly hasPickaxe: boolean;
   readonly bestHammerStar: 0 | 1 | 2 | 3 | null;
+  readonly bestRodStar: 0 | 1 | 2 | 3 | null;
+  readonly bestBaitId: string | null;
+  readonly totalBaitCount: number;
 }
 
 /**
@@ -110,7 +117,8 @@ export class Bag {
   }
 
   /** Whether at least 1 unit (or `qty` units when `requireAll` is true) of `id` can enter the bag. */
-  canAdd(id: string, qty = 1, meta?: Record<string, unknown>, requireAll = false): boolean {
+  canAdd(rawId: string, qty = 1, meta?: Record<string, unknown>, requireAll = false): boolean {
+    const id = normalizeLegacyItemId(rawId);
     if (qty <= 0 || !this.isValidId(id)) return false;
     if (!meta && isStackableItem(id)) {
       if (this.slots.some(s => s.id === id && !s.meta)) return true;
@@ -124,7 +132,8 @@ export class Bag {
    * Add up to `qty` units of `id` within capacity, auto-sorting on change.
    * Returns the number of units actually added (`0..qty`).
    */
-  add(id: string, qty = 1, meta?: Record<string, unknown>): number {
+  add(rawId: string, qty = 1, meta?: Record<string, unknown>): number {
+    const id = normalizeLegacyItemId(rawId);
     const n = Math.floor(qty);
     if (n <= 0 || !this.isValidId(id)) return 0;
 
@@ -238,11 +247,13 @@ export class Bag {
     return { added, spilled };
   }
 
-  has(id: string): boolean {
+  has(rawId: string): boolean {
+    const id = normalizeLegacyItemId(rawId);
     return this.slots.some(s => s.id === id && s.qty > 0);
   }
 
-  count(id: string): number {
+  count(rawId: string): number {
+    const id = normalizeLegacyItemId(rawId);
     let total = 0;
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i];
@@ -274,7 +285,8 @@ export class Bag {
   }
 
   /** Remove up to `qty` units matching `id` across slots. Returns units removed. */
-  removeById(id: string, qty = 1): number {
+  removeById(rawId: string, qty = 1): number {
+    const id = normalizeLegacyItemId(rawId);
     let rem = Math.max(0, Math.floor(qty));
     let removed = 0;
     for (let i = this.slots.length - 1; i >= 0 && rem > 0; i--) {
@@ -294,7 +306,8 @@ export class Bag {
   }
 
   /** Replace a 1-unit equipment slot in-place by `uid` (returns new slot `uid`, or `null` if not found). */
-  replaceByUid(uid: number, nextId: string, nextMeta?: Record<string, unknown>): number | null {
+  replaceByUid(uid: number, rawNextId: string, nextMeta?: Record<string, unknown>): number | null {
+    const nextId = normalizeLegacyItemId(rawNextId);
     if (!this.isValidId(nextId)) return null;
     const idx = this.slots.findIndex(s => s.uid === uid);
     if (idx === -1) return null;
@@ -346,11 +359,13 @@ export class Bag {
 
     for (let i = 0; i < slots.length; i++) {
       const entry = slots[i];
-      if (!entry || typeof entry.id !== "string" || !this.isValidId(entry.id)) continue;
+      if (!entry || typeof entry.id !== "string") continue;
+      const normId = normalizeLegacyItemId(entry.id);
+      if (!this.isValidId(normId)) continue;
       const rawQty = Number.isFinite(entry.qty) ? Math.floor(entry.qty) : 1;
       if (rawQty <= 0) continue;
 
-      if (ITEMS[entry.id]) {
+      if (ITEMS[normId]) {
         const rawEnch = entry.meta && typeof entry.meta === "object" ? Number((entry.meta as { enchant?: unknown }).enchant) : 0;
         const cleanMeta =
           rawEnch === 1 || rawEnch === 2 || rawEnch === 3 ? { enchant: rawEnch } : undefined;
@@ -358,22 +373,22 @@ export class Bag {
         const uid = this.nextUid++;
         this.slots.push({
           uid,
-          id: entry.id,
+          id: normId,
           qty: 1,
           ...(cleanMeta ? { meta: cleanMeta } : {}),
         });
         if (entry.markedSell) markedUids.push(uid);
-      } else if (isStackableItem(entry.id)) {
-        const existing = this.slots.find(s => s.id === entry.id && !s.meta);
+      } else if (isStackableItem(normId)) {
+        const existing = this.slots.find(s => s.id === normId && !s.meta);
         if (existing) {
           existing.qty += rawQty;
-          if (entry.markedSell && !isChest(entry.id) && !markedUids.includes(existing.uid)) {
+          if (entry.markedSell && !isChest(normId) && !markedUids.includes(existing.uid)) {
             markedUids.push(existing.uid);
           }
         } else if (this.slots.length < this.capacity) {
           const uid = this.nextUid++;
-          this.slots.push({ uid, id: entry.id, qty: rawQty });
-          if (entry.markedSell && !isChest(entry.id)) markedUids.push(uid);
+          this.slots.push({ uid, id: normId, qty: rawQty });
+          if (entry.markedSell && !isChest(normId)) markedUids.push(uid);
         }
       }
     }
@@ -449,6 +464,9 @@ export class Bag {
     let bestAxeStar: number | null = null;
     let hasPickaxe = false;
     let bestHammerStar: 0 | 1 | 2 | 3 | null = null;
+    let bestRodStar: 0 | 1 | 2 | 3 | null = null;
+    let totalBaitCount = 0;
+    const baitPresent = new Set<string>();
     let bestFood: { uid: number; id: string; qty: number } | null = null;
     let bestFoodHp = -1;
     let bestFoodStar = -1;
@@ -478,6 +496,14 @@ export class Bag {
       if (hamTier !== null) {
         if (bestHammerStar === null || hamTier > bestHammerStar) bestHammerStar = hamTier;
       }
+      const rodTier = getFishingRodTier(id);
+      if (rodTier !== null) {
+        if (bestRodStar === null || rodTier > bestRodStar) bestRodStar = rodTier;
+      }
+      if (isBaitItem(id)) {
+        totalBaitCount += s.qty;
+        baitPresent.add(id);
+      }
       const def = LOOT[id];
       if (!def) continue;
       if (def.cookable) hasRawFood = true;
@@ -505,6 +531,14 @@ export class Bag {
       }
     }
 
+    let bestBaitId: string | null = null;
+    for (const bid of BAIT_IDS_BEST_FIRST) {
+      if (baitPresent.has(bid)) {
+        bestBaitId = bid;
+        break;
+      }
+    }
+
     this.cached = {
       version: this._version,
       usedSlots: this.slots.length,
@@ -517,6 +551,9 @@ export class Bag {
       bestAxeStar,
       hasPickaxe,
       bestHammerStar,
+      bestRodStar,
+      bestBaitId,
+      totalBaitCount,
     };
     return this.cached;
   }

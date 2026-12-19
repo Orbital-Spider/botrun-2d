@@ -1,10 +1,12 @@
 import { Engine } from "@babylonjs/core/Engines/engine";
+import { Material } from "@babylonjs/core/Materials/material";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { sfx } from "./audio";
 import type { getWeaponAbility } from "./equipment";
@@ -172,6 +174,169 @@ export function createVfxSystem(state: RunState) {
   const steerRing = makeGroundRing("Steer ring", "#f7d45c", 14);
   const focusRing = makeGroundRing("Focus ring", "#ff5e4d", 18);
   const graceRedRing = makeGroundRing("GraceRedRing", "#ff2c2c", 18);
+
+  // Slice 11: Zero-GC resident 3D Fishing Bobber, Bold Golden Bite '!' Alert, Curved Line Ribbon & Catch Haul Arc
+  const bobberTex = new DynamicTexture("FishingBobberTex", { width: 24, height: 24 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
+  bobberTex.hasAlpha = true;
+  {
+    const g = bobberTex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(0, 0, 24, 24);
+    // Warm-umber selective rim + crisp semi-realistic cork-and-crimson float clearly readable on every biome water
+    g.fillStyle = "#2e1b11";
+    g.fillRect(11, 2, 2, 19);
+    g.fillRect(7, 6, 10, 12);
+    g.fillRect(8, 5, 8, 14);
+    g.fillRect(6, 8, 12, 8);
+    // Tiny brass swivel eye at reed tip
+    g.fillStyle = "#e2ba5a";
+    g.fillRect(11, 1, 2, 2);
+    g.fillStyle = "#fff1b8";
+    g.fillRect(11, 1, 1, 1);
+    // Slender reed antenna stem
+    g.fillStyle = "#9c7448";
+    g.fillRect(11, 3, 2, 3);
+    // Crimson-red upper dome with warm sunlit highlight
+    g.fillStyle = "#cf4332";
+    g.fillRect(7, 7, 10, 4);
+    g.fillRect(8, 6, 8, 5);
+    g.fillStyle = "#ff9882";
+    g.fillRect(8, 7, 3, 2);
+    g.fillStyle = "#ffd6c8";
+    g.fillRect(9, 7, 1, 1);
+    // Natural cork middle collar band
+    g.fillStyle = "#c9a26b";
+    g.fillRect(7, 11, 10, 2);
+    g.fillStyle = "#e5c592";
+    g.fillRect(8, 11, 4, 1);
+    // Cream lower belly with wet waterline shadow
+    g.fillStyle = "#efe5cc";
+    g.fillRect(7, 13, 10, 3);
+    g.fillRect(8, 16, 8, 2);
+    g.fillStyle = "#9e957e";
+    g.fillRect(8, 16, 8, 2);
+    g.fillRect(9, 18, 6, 1);
+    bobberTex.update(true);
+  }
+  const bobberMat = new StandardMaterial("FishingBobberMat", scene);
+  bobberMat.diffuseTexture = bobberTex;
+  bobberMat.diffuseTexture.hasAlpha = true;
+  bobberMat.useAlphaFromDiffuseTexture = true;
+  bobberMat.alphaCutOff = 0.35;
+  bobberMat.emissiveColor = Color3.White();
+  bobberMat.specularColor = Color3.Black();
+  bobberMat.disableLighting = true;
+  bobberMat.backFaceCulling = false;
+  const bobberMesh = MeshBuilder.CreatePlane("FishingBobber", { width: 15, height: 15 }, scene);
+  bobberMesh.scaling.y = Math.SQRT2;
+  bobberMesh.material = bobberMat;
+  bobberMesh.isPickable = false;
+  bobberMesh.receiveShadows = false;
+  bobberMesh.isVisible = false;
+
+  const biteTex = new DynamicTexture("FishingBiteBangTex", { width: 32, height: 44 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
+  biteTex.hasAlpha = true;
+  {
+    const g = biteTex.getContext() as unknown as CanvasRenderingContext2D;
+    g.clearRect(0, 0, 32, 44);
+    // Warm golden halo behind exclamation mark
+    const halo = g.createRadialGradient(16, 22, 3, 16, 22, 16);
+    halo.addColorStop(0, "rgba(255,224,92,0.55)");
+    halo.addColorStop(0.65, "rgba(255,190,46,0.24)");
+    halo.addColorStop(1, "rgba(255,180,30,0)");
+    g.fillStyle = halo;
+    g.fillRect(0, 0, 32, 44);
+    // Bold dark-bronze selective outline
+    g.fillStyle = "#3b1c04";
+    g.fillRect(10, 3, 12, 23);
+    g.fillRect(11, 2, 10, 25);
+    g.fillRect(11, 29, 10, 11);
+    g.fillRect(12, 28, 8, 13);
+    // Vibrant yellow-gold body
+    g.fillStyle = "#ffb81c";
+    g.fillRect(12, 5, 8, 19);
+    g.fillRect(13, 30, 6, 9);
+    g.fillStyle = "#ffe44d";
+    g.fillRect(12, 5, 7, 16);
+    g.fillRect(13, 30, 5, 7);
+    // Bright sunlit crown highlight
+    g.fillStyle = "#fff9c4";
+    g.fillRect(13, 6, 3, 12);
+    g.fillRect(14, 31, 2, 3);
+    biteTex.update(true);
+  }
+  const biteMat = new StandardMaterial("FishingBiteBangMat", scene);
+  biteMat.diffuseTexture = biteTex;
+  biteMat.diffuseTexture.hasAlpha = true;
+  biteMat.useAlphaFromDiffuseTexture = true;
+  biteMat.transparencyMode = Material.MATERIAL_ALPHABLEND;
+  biteMat.alphaCutOff = 0;
+  biteMat.emissiveColor = Color3.White();
+  biteMat.specularColor = Color3.Black();
+  biteMat.disableLighting = true;
+  biteMat.disableDepthWrite = true;
+  biteMat.backFaceCulling = false;
+  const biteBangMesh = MeshBuilder.CreatePlane("FishingBiteBang", { width: 22, height: 30 }, scene);
+  biteBangMesh.scaling.y = Math.SQRT2;
+  biteBangMesh.material = biteMat;
+  biteBangMesh.isPickable = false;
+  biteBangMesh.receiveShadows = false;
+  biteBangMesh.isVisible = false;
+
+  const LINE_SEGS = 10;
+  const linePos = new Float32Array((LINE_SEGS + 1) * 2 * 3);
+  const lineIdx = new Uint16Array(LINE_SEGS * 6);
+  for (let s = 0; s < LINE_SEGS; s++) {
+    const v = s * 2;
+    const ii = s * 6;
+    lineIdx[ii] = v;
+    lineIdx[ii + 1] = v + 1;
+    lineIdx[ii + 2] = v + 2;
+    lineIdx[ii + 3] = v + 1;
+    lineIdx[ii + 4] = v + 3;
+    lineIdx[ii + 5] = v + 2;
+  }
+  const fishLineMat = new StandardMaterial("FishingLineMat", scene);
+  fishLineMat.diffuseColor = new Color3(0.92, 0.90, 0.84);
+  fishLineMat.emissiveColor = new Color3(0.86, 0.84, 0.78);
+  fishLineMat.alpha = 0.85;
+  fishLineMat.specularColor = Color3.Black();
+  fishLineMat.disableLighting = true;
+  fishLineMat.backFaceCulling = false;
+  const fishLineMesh = new Mesh("FishingLineRibbon", scene);
+  {
+    const vd = new VertexData();
+    vd.positions = linePos;
+    vd.indices = lineIdx;
+    vd.applyToMesh(fishLineMesh, true);
+  }
+  fishLineMesh.material = fishLineMat;
+  fishLineMesh.isPickable = false;
+  fishLineMesh.receiveShadows = false;
+  fishLineMesh.isVisible = false;
+
+  const catchArcMat = new StandardMaterial("FishingCatchArcMat", scene);
+  catchArcMat.emissiveColor = Color3.White();
+  catchArcMat.specularColor = Color3.Black();
+  catchArcMat.disableLighting = true;
+  catchArcMat.backFaceCulling = false;
+  catchArcMat.alphaCutOff = 0.3;
+  const catchArcMesh = MeshBuilder.CreatePlane("FishingCatchArc", { width: 22, height: 22 }, scene);
+  catchArcMesh.scaling.y = Math.SQRT2;
+  catchArcMesh.material = catchArcMat;
+  catchArcMesh.isPickable = false;
+  catchArcMesh.receiveShadows = false;
+  catchArcMesh.isVisible = false;
+  let catchArcTex: Texture | null = null;
+  let catchArcAnim: {
+    born: number;
+    dur: number;
+    x0: number;
+    z0: number;
+    x1: number;
+    z1: number;
+  } | null = null;
+
+  const bobberRing = makeGroundRing("FishingBobberRing", "#d6eef0", 12);
 
   const glint = new DynamicTexture("Glint", { width: 3, height: 3 }, scene, false, Texture.NEAREST_SAMPLINGMODE);
   {
@@ -2329,6 +2494,129 @@ export function createVfxSystem(state: RunState) {
     } else {
       focusRing.isVisible = false;
     }
+
+    // Slice 11: Live 3D Fishing Bobber, Curved Line, Bite '!' & Catch Haul Leap
+    const fc = state.fishingCast;
+    if (fc && hero.hp > 0) {
+      const dtPhase = Math.max(0, time - fc.phaseAt);
+      let bx = fc.bobberX;
+      let bz = fc.bobberZ;
+      let by = 1.6;
+      const tipX = fc.rodTipX || hero.x;
+      const tipY = fc.rodTipY || 36;
+      const tipZ = fc.rodTipZ || hero.z;
+
+      if (fc.phase === "cast") {
+        const p = Math.min(1, dtPhase / 0.32);
+        bx = tipX + (fc.targetX - tipX) * p;
+        bz = tipZ + (fc.targetZ - tipZ) * p;
+        by = tipY * (1 - p) + 1.6 * p + Math.sin(p * Math.PI) * 28;
+      } else if (fc.phase === "wait") {
+        // Gentle Stardew pond bobbing + occasional subtle pre-bite nibble dips
+        const nibble = Math.pow(Math.max(0, Math.sin(dtPhase * 4.6)), 12);
+        by = 1.8 + Math.sin(time * 4.0) * 1.15 - nibble * 1.7;
+      } else if (fc.phase === "bite") {
+        by = -1.4 + Math.sin(time * 32) * 2.3;
+        bx += Math.sin(time * 24) * 2.4;
+      } else if (fc.phase === "reel") {
+        const pull = 0.14 + fc.tension * 0.22;
+        bx = fc.targetX + Math.sin(time * 14) * (4 + fc.tension * 5) + (hero.x - fc.targetX) * pull * 0.25;
+        bz = fc.targetZ + Math.cos(time * 11) * (3 + fc.tension * 4) + (hero.z - fc.targetZ) * pull * 0.25;
+        by = 0.8 + Math.sin(time * 22) * 1.5;
+      } else {
+        by = 10 + dtPhase * 42;
+      }
+
+      bobberMesh.isVisible = fc.phase !== "land";
+      bobberMesh.position.set(bx, Math.max(0.5, by + 4), bz);
+      bobberRing.isVisible = fc.phase === "wait" || fc.phase === "bite" || fc.phase === "reel";
+      if (bobberRing.isVisible) {
+        const rp = (time * (fc.phase === "reel" ? 2.4 : fc.phase === "bite" ? 3.2 : 0.95)) % 1;
+        const sc = 0.45 + rp * (fc.phase === "wait" ? 1.05 : 1.45);
+        bobberRing.position.set(bx, 0.25, bz);
+        bobberRing.scaling.set(sc, sc, sc);
+      }
+
+      biteBangMesh.isVisible = fc.phase === "bite";
+      if (biteBangMesh.isVisible) {
+        const pop =
+          dtPhase < 0.16
+            ? 0.65 + Math.sin((dtPhase / 0.16) * Math.PI * 0.75) * 0.72
+            : 1.0 + Math.sin(dtPhase * 20) * 0.06;
+        biteBangMesh.scaling.set(pop, pop * Math.SQRT2, 1);
+        biteBangMesh.position.set(bx, 26 + Math.abs(Math.sin(dtPhase * 16)) * 5, bz);
+      }
+
+      // Curved catenary fishing line ribbon from rod tip -> bobber
+      fishLineMesh.isVisible = fc.phase !== "land";
+      if (fishLineMesh.isVisible) {
+        const sag = fc.phase === "reel" ? 3 * (1 - fc.tension) : fc.phase === "bite" ? 2 : 11;
+        const halfW = 0.65;
+        for (let s = 0; s <= LINE_SEGS; s++) {
+          const u = s / LINE_SEGS;
+          const lx = tipX + (bx - tipX) * u;
+          const lz = tipZ + (bz - tipZ) * u;
+          const ly = tipY + (Math.max(1.5, by + 3) - tipY) * u - Math.sin(u * Math.PI) * sag;
+          const pi = s * 6;
+          linePos[pi] = lx - halfW;
+          linePos[pi + 1] = ly;
+          linePos[pi + 2] = lz;
+          linePos[pi + 3] = lx + halfW;
+          linePos[pi + 4] = ly;
+          linePos[pi + 5] = lz;
+        }
+        fishLineMesh.updateVerticesData("position", linePos, false, false);
+        fishLineMesh.refreshBoundingInfo();
+      }
+    } else {
+      bobberMesh.isVisible = false;
+      bobberRing.isVisible = false;
+      biteBangMesh.isVisible = false;
+      fishLineMesh.isVisible = false;
+    }
+
+    if (catchArcAnim) {
+      const p = (time - catchArcAnim.born) / catchArcAnim.dur;
+      if (p >= 1) {
+        catchArcAnim = null;
+        catchArcMesh.isVisible = false;
+      } else {
+        const ax = catchArcAnim.x0 + (catchArcAnim.x1 - catchArcAnim.x0) * p;
+        const az = catchArcAnim.z0 + (catchArcAnim.z1 - catchArcAnim.z0) * p;
+        const ay = 6 + Math.sin(p * Math.PI) * 58 + p * 18;
+        catchArcMesh.position.set(ax, ay, az);
+        catchArcMesh.rotation.z = (1 - p) * 0.45 * Math.sin(p * Math.PI * 3);
+        catchArcMesh.isVisible = true;
+      }
+    }
+  }
+
+  function spawnWaterSplash(x: number, z: number, intensity = 1): void {
+    const count = Math.max(6, Math.round(10 * intensity));
+    spawnBurst(
+      x,
+      z,
+      new Color4(0.84, 0.93, 0.94, 0.95),
+      count,
+      11 + intensity * 6,
+      new Color4(0.56, 0.78, 0.82, 0.85)
+    );
+    spawnAbilityRing(x, z, 8, 18 + intensity * 12, 0.38, "#cde6e8", 0, 0, 0.78, 0.5);
+  }
+
+  function triggerFishingCatchArc(x0: number, z0: number, x1: number, z1: number, iconUrl: string): void {
+    if (catchArcTex) {
+      catchArcTex.dispose();
+      catchArcTex = null;
+    }
+    catchArcTex = new Texture(iconUrl, scene, true, true, Texture.NEAREST_SAMPLINGMODE);
+    catchArcTex.hasAlpha = true;
+    catchArcMat.diffuseTexture = catchArcTex;
+    catchArcMat.useAlphaFromDiffuseTexture = true;
+    catchArcAnim = { born: state.time, dur: 0.56, x0, z0, x1, z1 };
+    catchArcMesh.position.set(x0, 8, z0);
+    catchArcMesh.isVisible = true;
+    spawnWaterSplash(x0, z0, 1.5);
   }
 
   function getBrightestFlash(): { x: number; z: number; radius: number; strength: number } | null {
@@ -2381,6 +2669,15 @@ export function createVfxSystem(state: RunState) {
       const em = splatterPool[i].emitter;
       if (em && typeof (em as { z?: number }).z === "number") (em as { z: number }).z += deltaZ;
     }
+    if (state.fishingCast) {
+      state.fishingCast.targetZ += deltaZ;
+      state.fishingCast.bobberZ += deltaZ;
+      state.fishingCast.rodTipZ += deltaZ;
+    }
+    if (catchArcAnim) {
+      catchArcAnim.z0 += deltaZ;
+      catchArcAnim.z1 += deltaZ;
+    }
   }
 
   return {
@@ -2410,6 +2707,8 @@ export function createVfxSystem(state: RunState) {
     triggerGraceReviveVfx,
     clearGraceReviveVfx,
     triggerSmiteScreenFlash,
+    spawnWaterSplash,
+    triggerFishingCatchArc,
     prewarmVfx,
     tickVfx,
     rebaseZ,

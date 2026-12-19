@@ -6,6 +6,7 @@ import {
   BOW_SHOT_ABILITY,
   DEFAULT_BAG_CAPACITY,
   type DiscoveryCtx,
+  type EnchantLevel,
   type EquippedEnchantsMap,
   type EquippedMap,
   type HudArtifactKey,
@@ -16,6 +17,7 @@ import {
   type WeaponAbility,
   getWeaponAbility,
   isBow,
+  isCombatWeapon,
   sumEquipmentStats,
 } from "./equipment";
 import {
@@ -37,6 +39,7 @@ import {
   computeHeroStats,
   createEmptyAllocation,
 } from "./stats";
+import type { GroundPondMask } from "./ground";
 import { type FireSpot, depth } from "./world";
 
 declare const __BOTRUN_DEV_SANDBOX__: boolean | undefined;
@@ -65,11 +68,11 @@ export {
 };
 
 export const FLASK_POTENCY_TIERS = [
-  { hp: 75, ep: 35, upgradeCost: 35 },
-  { hp: 115, ep: 55, upgradeCost: 75 },
-  { hp: 165, ep: 80, upgradeCost: 145 },
-  { hp: 230, ep: 110, upgradeCost: 260 },
-  { hp: 310, ep: 150, upgradeCost: null },
+  { hp: 185, ep: 35, upgradeCost: 35 },
+  { hp: 285, ep: 55, upgradeCost: 75 },
+  { hp: 410, ep: 80, upgradeCost: 145 },
+  { hp: 575, ep: 110, upgradeCost: 260 },
+  { hp: 775, ep: 150, upgradeCost: null },
 ] as const;
 
 export const GOLDEN_POTION_MIN_COST = 14;
@@ -251,12 +254,19 @@ export interface Actor {
   chunkId?: number;
   /** Weird Event Deck faction brawl side (`"bandit"` vs `"wildlife"` fight each other). */
   brawlFaction?: "bandit" | "wildlife";
-  /** Hidden coin-trail ambush predator waiting for the Bot to approach `(ambushTriggerX, ambushTriggerRow)`. */
+  /** Hidden coin-trail or trap ambush predator waiting for the Bot to approach `(ambushTriggerX, ambushTriggerRow)`. */
   isAmbushHidden?: boolean;
   ambushTriggerX?: number;
   ambushTriggerRow?: number;
+  /** When true, springing this ambush snaps a bandit snare that briefly slows the Hero. */
+  ambushSnare?: boolean;
   /** Bandit currently besieging the Goblin Trader camp (`sieged_trader` Weird Event). */
   isSiegeRaider?: boolean;
+  /** Runtime combat duel footwork state (`0` when idle). */
+  nextFootworkAt?: number;
+  footworkUntil?: number;
+  footworkAngOff?: number;
+  footworkRadOff?: number;
   /** Marked true once disposed by spawner. */
   disposed?: boolean;
 }
@@ -269,7 +279,12 @@ export type BuffId =
   | "well_fed"
   | "prayer_ward"
   | "prayer_fortune"
-  | "prayer_zeal";
+  | "prayer_zeal"
+  | "fish_fortune"
+  | "fish_carapace"
+  | "fish_quicksilver"
+  | "fish_nighteye"
+  | "fish_leviathan";
 
 export const PRAYER_BUFF_IDS: readonly BuffId[] = ["prayer_ward", "prayer_fortune", "prayer_zeal"];
 
@@ -314,14 +329,14 @@ export const BUFF_DEFS: Record<BuffId, BuffDef> = {
     id: "well_fed",
     title: "Well Fed",
     icon: "./equipment/icons/food-roast-3.png",
-    desc: "+10% Max HP, +1.8 HP/s & +1.2 EP/s from a 3★ Master Meal.",
+    desc: "+10% Max HP, +4.2 HP/s & +1.2 EP/s from a 3★ Master Meal.",
     gold: true,
   },
   prayer_ward: {
     id: "prayer_ward",
     title: "Blessing of Iron",
     icon: "./hud/buff-prayer-ward.png",
-    desc: "+15% Max HP, +2.0 HP/s Regen & +10% Block Chance for 10m.",
+    desc: "+15% Max HP, +4.8 HP/s Regen & +10% Block Chance for 10m.",
     gold: true,
   },
   prayer_fortune: {
@@ -338,7 +353,57 @@ export const BUFF_DEFS: Record<BuffId, BuffDef> = {
     desc: "+4 PWR, +4 ENR & +12% Attack/Cast Speed for 10m.",
     gold: true,
   },
+  fish_fortune: {
+    id: "fish_fortune",
+    title: "Sunscale Fortune",
+    icon: "./equipment/icons/food-fish-feast.png",
+    desc: "+5 LCK, +20% Gold Find & +20% Bait Power for 10m.",
+    gold: true,
+  },
+  fish_carapace: {
+    id: "fish_carapace",
+    title: "Scarab Carapace",
+    icon: "./equipment/icons/food-fish-feast.png",
+    desc: "+12% Max HP, +8% Block Chance & +5.5 HP/s for 10m.",
+  },
+  fish_quicksilver: {
+    id: "fish_quicksilver",
+    title: "Glacier Quicksilver",
+    icon: "./equipment/icons/food-fish-feast.png",
+    desc: "+16 Move Speed & +18% Attack/Cast Speed for 10m.",
+  },
+  fish_nighteye: {
+    id: "fish_nighteye",
+    title: "Lantern-Angler Sight",
+    icon: "./equipment/icons/food-fish-feast.png",
+    desc: "+6% Crit Chance, +3 ENR & +2.0 EP/s Regen for 10m.",
+  },
+  fish_leviathan: {
+    id: "fish_leviathan",
+    title: "Leviathan's Grace",
+    icon: "./equipment/icons/food-fish-feast.png",
+    desc: "+4 PWR, +4 SPD, +4 ENR & +4 LCK for 10m.",
+    gold: true,
+  },
 };
+
+export interface FishingCastState {
+  phase: "cast" | "wait" | "bite" | "reel" | "land";
+  rodId: string;
+  rodEnchant: EnchantLevel;
+  targetX: number;
+  targetZ: number;
+  bobberX: number;
+  bobberZ: number;
+  startedAt: number;
+  phaseAt: number;
+  tension: number;
+  /** Live 3D rod-tip coordinates written each frame by `weapon-cards.ts` for taut 3D line rendering. */
+  rodTipX: number;
+  rodTipY: number;
+  rodTipZ: number;
+  catchIcon?: string;
+}
 
 export interface EatingState {
   itemId: string;
@@ -391,6 +456,8 @@ export interface RunState {
   mode: "play" | "dev";
   lootPickupMode: LootPickupMode;
   paused: boolean;
+  /** Player-toggled Chill Mode: pauses automatic northbound road march without pausing the live world. */
+  autoRunPaused: boolean;
   unlockAutoPaused: boolean;
   time: number;
   stretch: number;
@@ -449,6 +516,9 @@ export interface RunState {
   overrunCampFire: FireSpot | null;
   overrunCampCleared: boolean;
   campTarget: { x: number; z: number } | null;
+  atPond: boolean;
+  activePond: GroundPondMask | null;
+  pondTarget: { x: number; z: number } | null;
   devTarget: { x: number; z: number } | null;
   steerTarget: { x: number; z: number } | null;
   steerUntil: number;
@@ -462,6 +532,10 @@ export interface RunState {
   bowKiteShot: number;
   bowKiteHold: boolean;
   flyingArrows: FlyingArrow[];
+  /** Slice 11 live 3D fishing rod, line & bobber render state (null when not actively fishing). */
+  fishingCast: FishingCastState | null;
+  /** Temporary 3D swing override when chopping/mining with an unequipped gathering tool straight from Bag. */
+  gatherToolSwing: { itemId: string; kind: "slash" | "slam"; startedAt: number; duration: number } | null;
   /** Arrows stored inside the currently equipped Magical Quiver (zero Bag slots consumed). */
   quiverArrows: number;
   /** Loot ID of arrows inside the equipped Quiver (e.g. `ammo-arrow-0..3` or `ammo-arrow-mw`). */
@@ -483,6 +557,7 @@ export function createRunState(hero: Actor, goblinTrader: Actor, traderMule: Act
     mode: DEV_SANDBOX_DEFAULT ? "dev" : "play",
     lootPickupMode: "both",
     paused: false,
+    autoRunPaused: false,
     unlockAutoPaused: false,
     time: 0,
     stretch: 1,
@@ -542,6 +617,9 @@ export function createRunState(hero: Actor, goblinTrader: Actor, traderMule: Act
     overrunCampFire: null,
     overrunCampCleared: false,
     campTarget: null,
+    atPond: false,
+    activePond: null,
+    pondTarget: null,
     devTarget: null,
     steerTarget: null,
     steerUntil: 0,
@@ -555,6 +633,8 @@ export function createRunState(hero: Actor, goblinTrader: Actor, traderMule: Act
     bowKiteShot: -1,
     bowKiteHold: false,
     flyingArrows: [],
+    fishingCast: null,
+    gatherToolSwing: null,
     quiverArrows: 0,
     quiverArrowId: "ammo-arrow-0",
     tradingWithGoblin: false,
@@ -769,7 +849,14 @@ export function refreshHeroStats(state: RunState): ComputedStats {
   const prayerWardActive = hasBuff(state, "prayer_ward");
   const prayerFortuneActive = hasBuff(state, "prayer_fortune");
   const prayerZealActive = hasBuff(state, "prayer_zeal");
-  const hasWep = Boolean(state.hero.equipped.weapon1 || state.hero.equipped.weapon2);
+  const fishFortuneActive = hasBuff(state, "fish_fortune");
+  const fishCarapaceActive = hasBuff(state, "fish_carapace");
+  const fishQuicksilverActive = hasBuff(state, "fish_quicksilver");
+  const fishNighteyeActive = hasBuff(state, "fish_nighteye");
+  const fishLeviathanActive = hasBuff(state, "fish_leviathan");
+  const hasCombatW1 = isCombatWeapon(state.hero.equipped.weapon1);
+  const hasCombatW2 = isCombatWeapon(state.hero.equipped.weapon2);
+  const hasWep = hasCombatW1 || hasCombatW2;
   const hasMelee = hasWep && !isBow(state.hero.equipped.weapon1);
   const flatDmg = state.hero.equipFlatDmgBonus ?? 0;
   const wingSpd = state.hero.equipped.wings ? (ITEMS[state.hero.equipped.wings]?.moveSpeedBonus ?? 0) : 0;
@@ -782,13 +869,18 @@ export function refreshHeroStats(state: RunState): ComputedStats {
       equipStats: state.hero.equipStats,
       hasWeapon: hasWep,
       hasMeleeWeapon: hasMelee,
-      isDualWield: Boolean(state.hero.equipped.weapon1 && state.hero.equipped.weapon2),
+      isDualWield: hasCombatW1 && hasCombatW2,
       powerBuff: powerBonus,
       hasteActive,
       wellFedActive,
       prayerWardActive,
       prayerFortuneActive,
       prayerZealActive,
+      fishFortuneActive,
+      fishCarapaceActive,
+      fishQuicksilverActive,
+      fishNighteyeActive,
+      fishLeviathanActive,
     },
     flatDmg > 0 || wingSpd > 0
       ? {
@@ -802,14 +894,14 @@ export function refreshHeroStats(state: RunState): ComputedStats {
   state.heroStats = stats;
   state.hero.level = state.level;
   state.hero.actorStats = stats;
-  state.lastBuffSig = `${powerBonus}:${hasteActive ? 1 : 0}:${wellFedActive ? 1 : 0}:${prayerWardActive ? 1 : 0}:${prayerFortuneActive ? 1 : 0}:${prayerZealActive ? 1 : 0}:${flatDmg}:${wingSpd}`;
+  state.lastBuffSig = `${powerBonus}:${hasteActive ? 1 : 0}:${wellFedActive ? 1 : 0}:${prayerWardActive ? 1 : 0}:${prayerFortuneActive ? 1 : 0}:${prayerZealActive ? 1 : 0}:${fishFortuneActive ? 1 : 0}:${fishCarapaceActive ? 1 : 0}:${fishQuicksilverActive ? 1 : 0}:${fishNighteyeActive ? 1 : 0}:${fishLeviathanActive ? 1 : 0}:${flatDmg}:${wingSpd}`;
   return stats;
 }
 
 export function getLiveHeroStats(state: RunState): ComputedStats {
   const flatDmg = state.hero.equipFlatDmgBonus ?? 0;
   const wingSpd = state.hero.equipped.wings ? (ITEMS[state.hero.equipped.wings]?.moveSpeedBonus ?? 0) : 0;
-  const sig = `${getActivePowerBonus(state)}:${hasBuff(state, "haste") ? 1 : 0}:${hasBuff(state, "well_fed") ? 1 : 0}:${hasBuff(state, "prayer_ward") ? 1 : 0}:${hasBuff(state, "prayer_fortune") ? 1 : 0}:${hasBuff(state, "prayer_zeal") ? 1 : 0}:${flatDmg}:${wingSpd}`;
+  const sig = `${getActivePowerBonus(state)}:${hasBuff(state, "haste") ? 1 : 0}:${hasBuff(state, "well_fed") ? 1 : 0}:${hasBuff(state, "prayer_ward") ? 1 : 0}:${hasBuff(state, "prayer_fortune") ? 1 : 0}:${hasBuff(state, "prayer_zeal") ? 1 : 0}:${hasBuff(state, "fish_fortune") ? 1 : 0}:${hasBuff(state, "fish_carapace") ? 1 : 0}:${hasBuff(state, "fish_quicksilver") ? 1 : 0}:${hasBuff(state, "fish_nighteye") ? 1 : 0}:${hasBuff(state, "fish_leviathan") ? 1 : 0}:${flatDmg}:${wingSpd}`;
   if (!state.heroStats || sig !== state.lastBuffSig) {
     return refreshHeroStats(state);
   }
@@ -877,6 +969,7 @@ export function resetActorRuntimeState(state: RunState, e: Actor): void {
 
 export function resetHeroCombatTransientState(state: RunState): void {
   state.flyingArrows.length = 0;
+  state.fishingCast = null;
   state.eating = null;
   state.parryQte = null;
   state.bowShot = null;

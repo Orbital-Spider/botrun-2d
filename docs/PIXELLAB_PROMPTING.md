@@ -9,9 +9,10 @@ PixelLab `create_object` stores no outline, shading, or detail flags on the serv
 1. **Dimensions prefix *(for objects/icons)*:** e.g., `32x32px`, `64x64px`, `256x256px`.
 2. **Concrete subject & physical materials:** What it physically is (`stitched leather boots`, `splintered oak club`, `dark wood and warm brass repeating hand-cannon`).
 3. **Warm main color:** Describe the dominant hue explicitly as **warm** (e.g., grass = `a dark-ish warm green`, stone = `warm grey`, iron = `warm dark steel`).
-4. **Mandatory Botrun style tail:**
-   - *Environment / outdoor scenery:* `Semi-realism. Summer time. Slightly desaturated colors. Warm lighting.` *( adjust season only for Snow/Desert biomes)*
-   - *Items, icons, weapons, gear, UI:* `Semi-realism. Slightly desaturated colors. Warm lighting.` *(omit `Summer time`)*
+4. **Mandatory Botrun style tail (anti-black-outline & soft contrast):**
+   - *Environment / outdoor scenery:* `selective outline or no outline, no black outline, soft natural contrast. Semi-realism. Summer time. Slightly desaturated colors. Warm lighting.` *(adjust season only for Snow/Desert biomes)*
+   - *Items, icons, weapons, gear, fishes, baits, crates, UI:* `selective outline or no outline, no black outline, soft natural contrast. Semi-realism. Slightly desaturated colors. Warm lighting.` *(omit `Summer time`)*
+   - Always avoid heavy black outlines, stark sticker borders, high contrast, or oversaturated/neon hues.
 5. **View / grounding modifiers where needed:** `no ground under tree`, `no outline, low detail` (fallen logs), `low top-down view`, `no face` (humanoids/NPCs).
 
 ---
@@ -45,9 +46,10 @@ Every upgradeable armor piece or weapon should read its star tier on both its `3
 ## 4. Per-Asset Tool & Canvas Checklist
 
 - **Mandatory Owner Selection Gate (ALL Sprites):** Never animate (`animate_*`, `dress_animation`) or ship a new sprite before owner pick:
-  - *New world/loot sprites (ores/veins, tools, weapons, biome tiles/props, creatures):* generate **`3` static candidates** first (`generative_ui` picker with `1×` + zoomed previews, pick buttons, and note input).
+  - *New world/loot sprites & water tilesets (ores/veins, tools, weapons, biome tiles/props, water Wang tilesets, creatures):* generate **`3` static candidates** first in a Botrun-standard `generative_ui` picker (**Multi-Pick + `Use All`**, **`Redo All` + per-variant Redo**, **Comment bar**, **Actual Intended Terrain Backdrop**, **Panoramas & Vignettes tab** + **Separated Sprites tab**, and **Copy Picks Summary**).
   - *Worn armor equipment (`character_equipment` `make_item`):* generate **`2` clearly distinct structural variants (`A` & `B`)** (different silhouettes/construction, never near-duplicate adjective rewrites) and display **`Front` (`south`), `Diagonal` (`south-east`), `Side` (`east`), and `Back` (`north`)** views for owner pick before `dress_animation` (`2` distinct icon views `A`/`B` for approved armor `32×32` icons).
-- **V3 Pro Models Only for Icons & Items (NEVER V1 `pixflux` / `create_map_object`):** Generate `32×32` icons and `160×32` horizontal item sprites with **`create_image_pro_flash`** (or **`create_image_pro`** for `>256px` surfaces like `320×88` workbenches), passing an approved Botrun icon as `style_image` (`color_palette: false`) and **short 15–25 word prompts** (V1 `pixflux` / `create_map_object` produce noisy pixels at `32×32`).
+- **V3 Pro Models Only for Icons & Items (NEVER V1 `pixflux` / `create_map_object`):** Generate `32×32` icons and `160×32` horizontal sprites with **`create_image_pro_flash`** (or **`create_image_pro`** for `>256px` surfaces like `320×88` workbenches; V1 produces noisy pixels at `32×32`).
+  - Anchor style with a warm, desaturated, selective-outline Botrun sprite (e.g. `prop-desert-supplies-a.png` for `>= 48px` props, or a lossless `32×32` crop for `32×32` icons) using `style_options: { color_palette: false, detail: true, outline: true, shading: true }` and **short 15–28 word prompts** forbidding black outlines and high saturation.
 - **Inventory & HUD Icons (`32×32`):** `create_image_pro_flash`, `32×32`, `no_background: true`, rendered `1:1` in UI slots (zero fractional scaling).
 - **Workbench Craft Sprites (`game/public/craft/`):** Darker improvised hardwood `workbench.png` (`320×86`) paired with lighter classic-wood-shaft, white-fletched horizontal arrows (`160×32` via `create_image_pro_flash` cropped to `160×20`, simple semi-real tips left-to-right: fletching → shaft → tip).
 - **Weapons & Shields *(Hand-Socket Sprites — NEVER `character_equipment`)*:** Standalone `32×32` (or `48×48` for oversized 2H blades/mauls/staffs) sprites stamped onto per-frame hand sockets in `ActorSheet.compose()`.

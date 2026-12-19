@@ -59,6 +59,7 @@ import {
   getItemIcon,
   hasWoodenHaft,
   initContainerSprites,
+  isFishingCrate,
   isMaterialPack,
   rollBossChaosGemCount,
   rollDestroyedScrapId,
@@ -100,8 +101,10 @@ import {
   getCreatureScaleInfo,
   height,
   isEditorMode,
+  isWaterBlockedAt,
   lightCampfire,
   pixelsPerUnit,
+  resolveWaterWalkable,
   rowFromZ,
   scene,
   setCampfireCold,
@@ -115,6 +118,24 @@ export const TRADER_INTERACT_DIST = 92;
 export const BUCKET_Z = 512;
 const TRADER_STAY_MIN = 5 * 60;
 const TRADER_STAY_MAX = 20 * 60;
+
+/**
+ * Circular/pill exclusion collision cage radius (in isometric screen-metric px) per actor species/scale.
+ * Prevents mobs from stacking on a single pixel and scales melee reach for large Beasts/Bears.
+ */
+export function actorCollisionRadius(a: Actor): number {
+  const sp = baseSpecies(a.kind);
+  let base = 11.5;
+  if (sp === "chicken" || sp === "spider" || sp === "slime" || sp === "shroom") {
+    base = 9.0;
+  } else if (sp === "bear" || sp === "cow") {
+    base = 18.5;
+  } else if (sp === "boar" || sp === "pig" || sp === "wolf") {
+    base = 14.5;
+  }
+  const vScale = a.visualScale ?? 1;
+  return base * (0.72 + 0.28 * vScale) * (a.isBoss ? 1.15 : 1);
+}
 
 const bucketOf = (z: number): number => Math.max(0, (z / BUCKET_Z) | 0);
 
@@ -1213,7 +1234,7 @@ export function createActorFactory(
             equipped,
             allocated: allocatedStats,
           }));
-    const maxHp = computed ? computed.maxHp : (options.baseHp ?? 100) + equipStats.hp;
+    const maxHp = computed ? computed.maxHp : (options.baseHp ?? 300) + equipStats.hp;
     const maxEp = computed ? computed.maxEp : 50 + equipStats.ep;
     const rawX = options.exactX !== undefined ? options.exactX : road(options.row) + (options.offsetX ?? 0);
     const x = Math.max(36, Math.min(worldMaxX - 36, rawX));
@@ -1231,7 +1252,7 @@ export function createActorFactory(
       provokedUntil: 0,
       offsetX: options.offsetX ?? 0,
       danger: options.danger ?? 0,
-      baseHp: options.baseHp ?? Math.max(10, maxHp - equipStats.hp),
+      baseHp: options.baseHp ?? Math.max(30, maxHp - equipStats.hp),
       baseDmg:
         options.baseDmg ??
         (computed ? Math.round((computed.minBasicAtkDmg + computed.maxBasicAtkDmg) * 0.5) : 10),
@@ -1314,6 +1335,10 @@ export function createActorFactory(
     }
   }
 
+  function canActorFlyOverWater(a: Actor): boolean {
+    return Boolean(a.kind === "human" && a.hp > 0 && a.equipped.wings && (ITEMS[a.equipped.wings]?.star ?? 0) >= 2);
+  }
+
   function move(a: Actor, x: number, z: number, speed: number, dt: number): boolean {
     const dx = x - a.x;
     const dz = z - a.z;
@@ -1322,8 +1347,11 @@ export function createActorFactory(
     const step = Math.min(1, (speed * dt) / d);
     const maxZ = isEditorMode ? maxWorldZ - 24 : Number.POSITIVE_INFINITY;
     a.dir = face(dx, dz);
-    a.x = Math.max(24, Math.min(worldMaxX - 24, a.x + dx * step));
-    a.z = Math.max(minWorldZ, Math.min(maxZ, a.z + dz * step));
+    const rawX = Math.max(24, Math.min(worldMaxX - 24, a.x + dx * step));
+    const rawZ = Math.max(minWorldZ, Math.min(maxZ, a.z + dz * step));
+    const safePos = canActorFlyOverWater(a) ? { x: rawX, z: rawZ } : resolveWaterWalkable(a.x, a.z, rawX, rawZ);
+    a.x = safePos.x;
+    a.z = safePos.z;
     if (a.zBucket !== undefined) syncEnemyBucket(a);
     return true;
   }
@@ -1678,27 +1706,6 @@ export function createActorFactory(
       pair.vis.pushUpright(x0, x1, y0, y1, zTie, u0, u1, vBot, vTop, r, g, b);
 
       const captureHeroNow = a === hero && heroPreview !== null && heroPreview.isActive();
-      if (captureHeroNow && heroPreview) {
-        capturedHeroPreview = true;
-        heroPreview.beginCapture({
-          anchorX: wepX,
-          anchorY: wepY,
-          anchorZ: zTie,
-          vScale,
-          safeRow,
-          col,
-          bodyX0: x0,
-          bodyX1: x1,
-          bodyY0: y0,
-          bodyY1: y1,
-          envR,
-          envG,
-          envB,
-          heroR: rawWepR,
-          heroG: rawWepG,
-          heroB: rawWepB,
-        });
-      }
 
       if (a.kind === "human" && a.hp > 0 && (a.equipped.weapon1 || a.equipped.weapon2)) {
         weaponCards.pushActorWeapons({
@@ -1717,7 +1724,6 @@ export function createActorFactory(
           b: rawWepB,
           castSunShadow: bufSunShadow[i] === 1,
           state,
-          previewSink: captureHeroNow && heroPreview ? heroPreview.weaponSink : undefined,
         });
       }
       if (a.kind === "human" && a.hp > 0 && (a.equipped.back || a.equipped.wings)) {
@@ -1737,8 +1743,87 @@ export function createActorFactory(
           b: rawWepB,
           castSunShadow: bufSunShadow[i] === 1,
           state,
-          previewSink: captureHeroNow && heroPreview ? heroPreview.backSink : undefined,
         });
+      }
+
+      if (captureHeroNow && heroPreview) {
+        capturedHeroPreview = true;
+        // Owner confirmed: lock Inventory character preview strictly to direct front view (South = 2) only.
+        const previewSafeRow = 2;
+        // Compensate for levitation hoverLift & grand 2★–3★ wing arch height so floating winged Bots stay centered in preview.
+        const wingStar = wingDefRender ? wingDefRender.star : -1;
+        const wingFrameShift =
+          wingStar >= 3
+            ? hoverLift * 0.82 + 11.5 * vScale
+            : wingStar === 2
+              ? hoverLift * 0.82 + 8.0 * vScale
+              : wingStar === 1
+                ? 3.0 * vScale
+                : wingStar === 0
+                  ? 1.5 * vScale
+                  : 0;
+        const previewAnchorY = wepY + wingFrameShift;
+        heroPreview.beginCapture({
+          anchorX: wepX,
+          anchorY: previewAnchorY,
+          anchorZ: zTie,
+          vScale,
+          safeRow: previewSafeRow,
+          col,
+          bodyX0: x0,
+          bodyX1: x1,
+          bodyY0: y0,
+          bodyY1: y1,
+          envR,
+          envG,
+          envB,
+          heroR: rawWepR,
+          heroG: rawWepG,
+          heroB: rawWepB,
+        });
+        if (a.hp > 0 && (a.equipped.weapon1 || a.equipped.weapon2)) {
+          weaponCards.pushActorWeapons({
+            actor: a,
+            isHero: true,
+            safeRow: previewSafeRow,
+            col,
+            t,
+            x: wepX,
+            y: wepY,
+            zTie,
+            vScale,
+            extraLift,
+            r: rawWepR,
+            g: rawWepG,
+            b: rawWepB,
+            castSunShadow: false,
+            state,
+            previewSink: heroPreview.weaponSink,
+            previewOnly: true,
+          });
+        }
+        if (a.hp > 0 && (a.equipped.back || a.equipped.wings)) {
+          backCards.pushActorBackGear({
+            actor: a,
+            isHero: true,
+            safeRow: previewSafeRow,
+            col,
+            t,
+            x: wepX,
+            y: wepY,
+            zTie,
+            vScale,
+            extraLift,
+            r: rawWepR,
+            g: rawWepG,
+            b: rawWepB,
+            castSunShadow: false,
+            state,
+            previewSink: heroPreview.backSink,
+            previewGlowSink: heroPreview.wingGlowSink,
+            previewOnly: true,
+          });
+        }
       }
       if (
         a.kind === "human" &&
@@ -2037,11 +2122,13 @@ export function createSpawnerSystem(
 
   function springChunkAmbush(chunkId: number | undefined) {
     sfx.play("npc_telegraph", 0.78);
+    let snappedSnare = false;
     for (let i = 0; i < state.enemies.length; i++) {
       const other = state.enemies[i];
       if (!other.isAmbushHidden || other.hp <= 0) continue;
       if (chunkId !== undefined && other.chunkId !== chunkId) continue;
       other.isAmbushHidden = false;
+      if (other.ambushSnare) snappedSnare = true;
       other.provokedUntil = state.time + 16;
       other.start = state.time;
       other.next = state.time + 0.25;
@@ -2052,6 +2139,34 @@ export function createSpawnerSystem(
         14,
         15,
         new Color4(1, 0.94, 0.72, 1)
+      );
+    }
+    if (snappedSnare && state.hero.hp > 0 && !hasBuff(state, "invuln")) {
+      const ccBreak = Math.min(0.85, Math.max(0, getLiveHeroStats(state).ccBreak));
+      const snareDur = 1.75 * (1 - ccBreak);
+      if (snareDur > 0.12) {
+        state.hero.slowUntil = Math.max(state.hero.slowUntil, state.time + snareDur);
+        state.hero.slowFactor = Math.min(state.hero.slowFactor, 0.45);
+      }
+      sfx.play("parry_clang", 0.78);
+      vfx.spawnAbilityRing(
+        state.hero.x,
+        state.hero.z,
+        10,
+        36,
+        0.42,
+        "#d87a42",
+        0,
+        0,
+        0.92,
+        1.15
+      );
+      vfx.spawnFloatingText(
+        state.hero.x,
+        height(state.hero.x, state.hero.z) + 42,
+        state.hero.z,
+        "SNARED!",
+        "hurt"
       );
     }
   }
@@ -3189,6 +3304,7 @@ export function createSpawnerSystem(
         if (d.kind !== "chest") continue;
         if (d.guardUntil > 0 && now < d.guardUntil) continue;
         if (isMaterialPack(d.chestId) !== isPack) continue;
+        if (isFishingCrate(d.chestId)) continue;
         const dist = Math.hypot(x - d.x, (z - d.z) * Math.SQRT1_2);
         if (dist <= bestD) {
           bestD = dist;
@@ -3210,9 +3326,10 @@ export function createSpawnerSystem(
     requireClosePickup = false
   ): { drop: ChestDrop; merged: boolean } {
     const isPack = isMaterialPack(chestId);
+    const isCrate = isFishingCrate(chestId);
     const newStar = (CHESTS[chestId]?.star ?? 0) as 0 | 1 | 2 | 3;
 
-    if (guardUntil <= 0 && chunkId === undefined && !requireClosePickup) {
+    if (!isCrate && guardUntil <= 0 && chunkId === undefined && !requireClosePickup) {
       const existing = findNearbyMergeableContainer(x, z, isPack);
       if (existing) {
         if (parcel) {
@@ -4294,6 +4411,8 @@ export function createSpawnerSystem(
         heroLuckMult,
         branchMult: enc.epbMult ?? 1,
         forceSingle: enc.forceSingle,
+        minCountOverride: enc.minCountOverride,
+        maxCountOverride: enc.maxCountOverride,
         allowTreasure,
         shortRoadSparse: enc.forceShortSparse ?? (plan.chunkIndex <= 2),
         forceTreasure: enc.forceTreasure,
@@ -4312,6 +4431,7 @@ export function createSpawnerSystem(
         actor.isAmbushHidden = enc.isAmbushHidden;
         actor.ambushTriggerX = enc.ambushTriggerX;
         actor.ambushTriggerRow = enc.ambushTriggerRow;
+        actor.ambushSnare = enc.ambushSnare;
         actor.isSiegeRaider = enc.isSiegeRaider;
         actor.start = state.time;
         actor.next = state.time;
@@ -4468,6 +4588,159 @@ export function createSpawnerSystem(
     }
   }
 
+  const colActors: Actor[] = [];
+  const colRad: number[] = [];
+  const colInvMass: number[] = [];
+  const colDx: number[] = [];
+  const colDz: number[] = [];
+
+  /**
+   * Zero-GC StarCraft-style exclusion principle: keeps live mobs and the Bot from stacking on top of each other.
+   * Uses a preallocated buffer over active Z-buckets (`O(N)` neighborhood) with higher effective mass on
+   * attacking/stationary frontline units so arriving reinforcements naturally flow around and surround the target.
+   */
+  function resolveActorCollisions(dt: number): void {
+    if (dt <= 0) return;
+    colActors.length = 0;
+    const hero = state.hero;
+    const heroCanFly = Boolean(
+      hero.hp > 0 && hero.equipped.wings && (ITEMS[hero.equipped.wings]?.star ?? 0) >= 2
+    );
+    if (hero.hp > 0) {
+      colActors.push(hero);
+    }
+    const orthoTop = camera.orthoTop ?? 340;
+    const scanRadZ = (orthoTop + 260) * Math.SQRT2;
+    const stamp = ++visitStamp;
+    if (enemyBuckets.length > 0) {
+      const b0 = bucketOf(hero.z - scanRadZ);
+      const b1 = Math.min(enemyBuckets.length - 1, bucketOf(hero.z + scanRadZ));
+      for (let b = b0; b <= b1; b++) {
+        const bucket = enemyBuckets[b];
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const en = bucket[i];
+          if (!en || en.hp <= 0 || en.isAmbushHidden || visitedActors.get(en) === stamp) continue;
+          visitedActors.set(en, stamp);
+          colActors.push(en);
+        }
+      }
+    }
+    const n = colActors.length;
+    if (n <= 1) return;
+
+    for (let i = 0; i < n; i++) {
+      const a = colActors[i];
+      colRad[i] = actorCollisionRadius(a);
+      let invM = 1.0;
+      if (a === hero) {
+        invM = heroCanFly ? 0.14 : state.steerTarget || state.atCamp || state.atPond ? 0.26 : 0.48;
+      } else if (a.isTestDummy) {
+        invM = 0.0;
+      } else if (a.isBoss) {
+        invM = 0.28;
+      } else if (a.isLeader) {
+        invM = 0.48;
+      }
+      // Stationary or mid-swing frontline fighters resist being shoved so incoming mobs wrap around them.
+      if (a !== hero && invM > 0 && (a.action === "attack1" || a.action === "attack2" || a.action === "idle")) {
+        invM = Math.min(invM, 0.48);
+      }
+      colInvMass[i] = invM;
+      colDx[i] = 0;
+      colDz[i] = 0;
+    }
+
+    const stiffness = Math.min(1, 0.58 + dt * 6.5);
+    for (let i = 0; i < n; i++) {
+      const a = colActors[i];
+      const ra = colRad[i];
+      const ia = colInvMass[i];
+      const ax = a.x;
+      const az = a.z;
+      for (let j = i + 1; j < n; j++) {
+        const b = colActors[j];
+        const ib = colInvMass[j];
+        const invSum = ia + ib;
+        if (invSum <= 0) continue;
+        // Skip hero-vs-enemy collision while hero is soaring overhead on 2★–3★ wings
+        if (heroCanFly && (a === hero || b === hero)) continue;
+        const minDist = ra + colRad[j];
+        const dx = b.x - ax;
+        if (Math.abs(dx) >= minDist) continue;
+        const dzIso = (b.z - az) * Math.SQRT1_2;
+        if (Math.abs(dzIso) >= minDist) continue;
+        const dSq = dx * dx + dzIso * dzIso;
+        if (dSq >= minDist * minDist) continue;
+        let nx: number;
+        let nzIso: number;
+        let dist: number;
+        if (dSq > 0.0004) {
+          dist = Math.sqrt(dSq);
+          nx = dx / dist;
+          nzIso = dzIso / dist;
+        } else {
+          const ang = ((a.uid * 1.6180339 + b.uid * 2.3999632) % (Math.PI * 2));
+          nx = Math.cos(ang);
+          nzIso = Math.sin(ang);
+          dist = 0;
+        }
+        const overlap = (minDist - dist) * stiffness;
+        let pushA: number;
+        let pushB: number;
+        if (a === hero) {
+          // Player Bot never pushes mobs around; hero yields and smoothly skirts past.
+          pushA = overlap;
+          pushB = 0;
+          if (Math.abs(nx) < 0.4) {
+            const side = Math.abs(dx) > 0.5 ? (dx > 0 ? -1 : 1) : b.uid & 1 ? 1 : -1;
+            const slide = overlap * 0.32 * side;
+            colDx[i] += -nzIso * slide;
+            colDz[i] += nx * Math.SQRT2 * slide;
+          }
+        } else if (b === hero) {
+          pushA = 0;
+          pushB = overlap;
+          if (Math.abs(nx) < 0.4) {
+            const side = Math.abs(dx) > 0.5 ? (dx > 0 ? 1 : -1) : a.uid & 1 ? 1 : -1;
+            const slide = overlap * 0.32 * side;
+            colDx[j] += -nzIso * slide;
+            colDz[j] += nx * Math.SQRT2 * slide;
+          }
+        } else {
+          pushA = overlap * (ia / invSum);
+          pushB = overlap * (ib / invSum);
+        }
+        colDx[i] -= nx * pushA;
+        colDz[i] -= nzIso * Math.SQRT2 * pushA;
+        colDx[j] += nx * pushB;
+        colDz[j] += nzIso * Math.SQRT2 * pushB;
+      }
+    }
+
+    const minZBound = isEditorMode ? 24 : depth(state.southClampRow + 60);
+    for (let i = 0; i < n; i++) {
+      const pdx = colDx[i];
+      const pdz = colDz[i];
+      if (Math.abs(pdx) < 0.02 && Math.abs(pdz) < 0.02) continue;
+      const a = colActors[i];
+      const prevX = a.x;
+      const prevZ = a.z;
+      const clampX = Math.max(24, Math.min(worldMaxX - 24, prevX + Math.max(-18, Math.min(18, pdx))));
+      const clampZ = Math.max(minZBound, Math.min(maxWorldZ, prevZ + Math.max(-24, Math.min(24, pdz))));
+      const canFly = a === hero && heroCanFly;
+      if (canFly) {
+        a.x = clampX;
+        a.z = clampZ;
+      } else {
+        const res = resolveWaterWalkable(prevX, prevZ, clampX, clampZ);
+        a.x = res.x;
+        a.z = res.z;
+      }
+      if (a !== hero) syncEnemyBucket(a);
+    }
+  }
+
   return {
     getHpBarMat: actorFactory.getHpBarMat,
     setHeroPreview: actorFactory.setHeroPreview,
@@ -4483,6 +4756,7 @@ export function createSpawnerSystem(
     draw,
     forEachEnemyNearZ,
     tickActiveEnemies,
+    resolveActorCollisions,
     spawnGoblinTrader,
     tickGoblinTrader,
     spawnTestDummy,

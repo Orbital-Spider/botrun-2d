@@ -1,8 +1,14 @@
 import woodland from "../../woodland.json";
-import { PLAY_CHUNK_WIDTH, PLAY_ROAD_CENTER_X } from "../ground";
+import {
+  type GroundPondMask,
+  type GroundRiverSpec,
+  PLAY_CHUNK_WIDTH,
+  PLAY_ROAD_CENTER_X,
+  evalRiverCenterRow,
+} from "../ground";
 import additions from "../library.json";
 import type { SeededRng } from "../rng";
-import type { MobKind } from "./creatures";
+import { type MobKind, baseSpecies, isFarmAnimalKind } from "./creatures";
 import starterHavenJson from "./starter-haven.json";
 
 export type BiomeId = "grasslands" | "meadow" | "woodland" | "forest" | "desert" | "snow" | "undead";
@@ -22,7 +28,9 @@ export type WeirdEventId =
   | "abandoned_warm_camp"
   | "coin_trail_ambush"
   | "sieged_trader"
-  | "eccentric_duelist";
+  | "eccentric_duelist"
+  | "bandit_fake_camp"
+  | "bandit_roadblock_trap";
 
 export const ALL_WEIRD_EVENTS: readonly WeirdEventId[] = [
   "bandit_vs_bear",
@@ -30,6 +38,8 @@ export const ALL_WEIRD_EVENTS: readonly WeirdEventId[] = [
   "coin_trail_ambush",
   "sieged_trader",
   "eccentric_duelist",
+  "bandit_fake_camp",
+  "bandit_roadblock_trap",
 ] as const;
 
 export const WEIRD_EVENT_TITLES: Record<WeirdEventId, string> = {
@@ -38,6 +48,8 @@ export const WEIRD_EVENT_TITLES: Record<WeirdEventId, string> = {
   coin_trail_ambush: "Glittering Coin Trail",
   sieged_trader: "Besieged Caravan",
   eccentric_duelist: "Roadside Duel Ring",
+  bandit_fake_camp: "Decoy Traveler Camp",
+  bandit_roadblock_trap: "Spiked Highway Toll-Trap",
 };
 
 export type BranchKind = "main" | "safe" | "elite" | "mystery";
@@ -74,6 +86,8 @@ export interface PrefabCampSpec {
   burnSec: number;
   rx?: number;
   ry?: number;
+  zoneX?: number;
+  zoneRow?: number;
   campTier?: CampTier;
   hasForge?: boolean;
   isOverrun?: boolean;
@@ -88,12 +102,15 @@ export interface PrefabEncounterSpec {
   row: number;
   epbMult?: number;
   forceSingle?: boolean;
+  minCountOverride?: number;
+  maxCountOverride?: number;
   forceShortSparse?: boolean;
   isOverrunGarrison?: boolean;
   brawlFaction?: "bandit" | "wildlife";
   isAmbushHidden?: boolean;
   ambushTriggerX?: number;
   ambushTriggerRow?: number;
+  ambushSnare?: boolean;
   isSiegeRaider?: boolean;
   customTitle?: string;
   forceTreasure?: boolean;
@@ -139,6 +156,8 @@ export interface StampAccumulator {
   camps: PrefabCampSpec[];
   encounters: PrefabEncounterSpec[];
   groundDrops: PrefabGroundDropSpec[];
+  ponds: GroundPondMask[];
+  river: GroundRiverSpec | null;
   footprintGrid?: Map<number, PlacedFootprint[]>;
 }
 
@@ -787,8 +806,10 @@ export function stampStarterHaven(
   const data = STARTER_HAVEN_DEFAULT;
   const shiftX = Math.round(roadXAtCenter - data.anchorX);
   const shiftRow = Math.round(centerRow - data.anchorRow);
-  const campRx = Math.max(48, data.campRx ?? 78);
-  const campRy = Math.max(42, data.campRy ?? 64);
+  const campRx = Math.max(220, data.campRx ?? 236);
+  const campRy = Math.max(132, data.campRy ?? 140);
+  const zoneX = clampX(roadXAtCenter + 38, 120);
+  const zoneRow = centerRow;
 
   acc.clearings.push({
     x: roadXAtCenter,
@@ -843,6 +864,8 @@ export function stampStarterHaven(
         burnSec,
         rx: campRx,
         ry: campRy,
+        zoneX,
+        zoneRow,
         campTier: "large",
         hasForge: true,
       };
@@ -859,6 +882,8 @@ export function stampStarterHaven(
       burnSec: 240,
       rx: campRx,
       ry: campRy,
+      zoneX,
+      zoneRow,
       campTier: "large",
       hasForge: true,
     };
@@ -1668,6 +1693,130 @@ export function stampWeirdEvent(
     };
   }
 
+  if (eventId === "bandit_fake_camp") {
+    // Decoy Traveler Camp: smoldering ember pit + tent + unguarded meal & iron chest; stepping close springs 3 snaring ambusher bandits!
+    const campX = clampX(roadXAtCenter + side * 158, 152);
+    acc.dirtMasks.push({ x: campX, row: centerRow, rx: 82, ry: 64 });
+    acc.clearings.push({ x: campX, row: centerRow, rx: 160, ry: 132 });
+
+    // Visual embers prop only (intentionally NOT a safe rest campfire)
+    pushProp(acc, PREFAB_FIRE_EMBERS_KEY, campX, centerRow, undefined, undefined, true);
+    if (TENT_IDS.length > 0) {
+      pushProp(acc, rng.pick(TENT_IDS), campX + side * 78, centerRow - 48, undefined, undefined, true);
+    } else if (LEANTO_IDS.length > 0) {
+      pushProp(acc, rng.pick(LEANTO_IDS), campX + side * 78, centerRow - 48, undefined, undefined, true);
+    }
+    if (CAMP_STOOL_IDS.length > 0) {
+      pushProp(acc, rng.pick(CAMP_STOOL_IDS), campX - side * 44, centerRow - 10, undefined, undefined, true);
+    }
+    if (CRATES_BARREL_IDS.length > 0) {
+      pushProp(acc, rng.pick(CRATES_BARREL_IDS), campX + side * 44, centerRow + 44, undefined, undefined, true);
+    }
+    if (BUSH_IDS.length > 0) {
+      pushProp(acc, rng.pick(BUSH_IDS), campX + side * 66, centerRow + 22, undefined, undefined, true);
+      pushProp(acc, rng.pick(BUSH_IDS), campX - side * 56, centerRow - 52, undefined, undefined, true);
+    }
+    if (FIREWOOD_IDS.length > 0) {
+      pushProp(acc, rng.pick(FIREWOOD_IDS), campX - side * 42, centerRow + 46, undefined, undefined, true);
+    }
+
+    const baitX = clampX(campX - side * 16, 68);
+    const baitRow = centerRow + 18;
+    acc.groundDrops.push(
+      { kind: "chest", x: baitX, row: baitRow, chestId: "chest-iron", requireClosePickup: true },
+      { kind: "item", x: clampX(campX + side * 22, 68), row: centerRow + 14, itemId: "loot-pork-cooked-2" }
+    );
+
+    const decoyArc: readonly [number, number, string][] = [
+      [side * 56, -34, "Decoy Cutthroat"],
+      [-side * 50, -40, "Decoy Trapper"],
+      [side * 46, 38, "Decoy Marksman"],
+    ];
+    for (let i = 0; i < decoyArc.length; i++) {
+      acc.encounters.push({
+        id: `c${chunkIndex}-fake-camp-${i}`,
+        kind: "human",
+        x: clampX(campX + decoyArc[i][0], 60),
+        row: centerRow + decoyArc[i][1],
+        epbMult: epbMult * 1.08,
+        forceSingle: true,
+        isAmbushHidden: true,
+        ambushTriggerX: baitX,
+        ambushTriggerRow: baitRow,
+        ambushSnare: i === 1,
+        customTitle: decoyArc[i][2],
+      });
+    }
+
+    return {
+      id: eventId,
+      title: WEIRD_EVENT_TITLES[eventId],
+      centerRow,
+      centerX: campX,
+      ambushChestX: baitX,
+      ambushChestRow: baitRow,
+    };
+  }
+
+  if (eventId === "bandit_roadblock_trap") {
+    // Spiked Highway Toll-Trap: broken wagon + flanking barricades & warning stakes funneling straight into a hidden snare ambush!
+    const trapX = clampX(roadXAtCenter, 150);
+    acc.dirtMasks.push({ x: trapX, row: centerRow, rx: 94, ry: 78 });
+    acc.clearings.push({ x: trapX, row: centerRow, rx: 168, ry: 146 });
+
+    if (BROKEN_CART_IDS.length > 0) {
+      pushProp(acc, rng.pick(BROKEN_CART_IDS), trapX + side * 72, centerRow - 12, undefined, undefined, true);
+    }
+    if (BARRICADE_IDS.length > 0) {
+      pushProp(acc, rng.pick(BARRICADE_IDS), trapX - side * 66, centerRow - 38, undefined, undefined, true);
+      pushProp(acc, rng.pick(BARRICADE_IDS), trapX + side * 68, centerRow + 44, undefined, undefined, true);
+    }
+    if (WARNING_STAKE_IDS.length > 0) {
+      pushProp(acc, rng.pick(WARNING_STAKE_IDS), trapX - side * 56, centerRow + 62, undefined, undefined, true);
+      pushProp(acc, rng.pick(WARNING_STAKE_IDS), trapX + side * 56, centerRow - 66, undefined, undefined, true);
+    }
+    if (CRATES_BARREL_IDS.length > 0) {
+      pushProp(acc, rng.pick(CRATES_BARREL_IDS), trapX - side * 78, centerRow + 12, undefined, undefined, true);
+    }
+
+    // Scattered bait coins & overturned caravan chest right in the choke
+    acc.groundDrops.push(
+      { kind: "gold", x: clampX(trapX - 10, 64), row: centerRow + 34, goldValue: rng.int(5, 9) },
+      { kind: "gold", x: clampX(trapX + 12, 64), row: centerRow + 12, goldValue: rng.int(5, 9) },
+      { kind: "chest", x: clampX(trapX + side * 20, 64), row: centerRow - 8, chestId: "chest-iron", requireClosePickup: true }
+    );
+
+    const tollPosts: readonly [number, number, string, boolean][] = [
+      [-side * 58, -24, "Toll Trapper", true],
+      [side * 60, -28, "Highwayman", false],
+      [-side * 52, 34, "Toll Archer", false],
+    ];
+    for (let i = 0; i < tollPosts.length; i++) {
+      acc.encounters.push({
+        id: `c${chunkIndex}-roadblock-trap-${i}`,
+        kind: "human",
+        x: clampX(trapX + tollPosts[i][0], 60),
+        row: centerRow + tollPosts[i][1],
+        epbMult: epbMult * 1.12,
+        forceSingle: true,
+        isAmbushHidden: true,
+        ambushTriggerX: trapX,
+        ambushTriggerRow: centerRow + 10,
+        ambushSnare: tollPosts[i][3],
+        customTitle: tollPosts[i][2],
+      });
+    }
+
+    return {
+      id: eventId,
+      title: WEIRD_EVENT_TITLES[eventId],
+      centerRow,
+      centerX: trapX,
+      ambushChestX: trapX,
+      ambushChestRow: centerRow - 8,
+    };
+  }
+
   // `eccentric_duelist`: Spacious stone-and-flower ring duel arena hosting a named champion or Golden Monster.
   const duelX = clampX(roadXAtCenter + side * 102, 140);
   acc.dirtMasks.push({ x: duelX, row: centerRow, rx: 66, ry: 56 });
@@ -1725,6 +1874,357 @@ export function stampWeirdEvent(
     centerRow,
     centerX: duelX,
   };
+}
+
+/**
+ * 6) `abandoned_farmstead`: Crumbling fenced remains of an old farmstead tucked beside the road
+ * (broken 4-sided wattle/wooden paddock with breached gaps strewn with twigs/stones, lean-to barn,
+ * cold hearth, tipped cart, scarecrow, crates, straw tufts, farm drops) where escaped farm animals
+ * still linger in clustered bunches.
+ */
+export function stampAbandonedFarmstead(
+  acc: StampAccumulator,
+  rng: SeededRng,
+  chunkIndex: number,
+  roadXAtCenter: number,
+  centerRow: number,
+  side: -1 | 1,
+  epbMult = 1,
+  biome: BiomeId = "grasslands"
+): boolean {
+  const farmX = clampX(roadXAtCenter + side * rng.int(188, 255), 178);
+  if (Math.abs(farmX - roadXAtCenter) < 150) return false;
+  if (isInsideClearing(acc.clearings, farmX, centerRow, 155)) return false;
+
+  const rx = 128;
+  const ry = 104;
+  acc.dirtMasks.push({ x: farmX, row: centerRow, rx, ry });
+  acc.clearings.push({ x: farmX, row: centerRow, rx: rx + 62, ry: ry + 56 });
+
+  const fencePool = WATTLE_FENCE_IDS.length > 0 ? WATTLE_FENCE_IDS : SMALL_FENCE_IDS;
+  const altFence = SMALL_FENCE_IDS.length > 0 ? SMALL_FENCE_IDS : fencePool;
+  const pickFence = () => (fencePool.length > 0 ? rng.pick(rng.chance(0.72) ? fencePool : altFence) : null);
+
+  // Crumbling 4-sided paddock perimeter: leave intentional breached gaps + scatter collapsed twigs/stones in gaps
+  const perimeter: readonly [number, number, boolean][] = [
+    [-78, -94, true],
+    [16, -96, true],
+    [88, -88, false],
+    [-82, 92, true],
+    [10, 96, false],
+    [82, 88, true],
+    [side * 120, -40, true],
+    [side * 124, 34, true],
+    [-side * 114, -46, false],
+    [-side * 116, 42, true],
+  ];
+  for (let i = 0; i < perimeter.length; i++) {
+    const [dx, dr, keepDefault] = perimeter[i];
+    const standing = keepDefault ? rng.chance(0.82) : rng.chance(0.28);
+    const px = farmX + dx + rng.range(-8, 8);
+    const pr = centerRow + dr + rng.range(-7, 7);
+    if (standing) {
+      const fId = pickFence();
+      if (fId) pushProp(acc, fId, px, pr, undefined, undefined, true);
+    } else {
+      // Breached fence gap debris (fallen twigs/branch + loose stones)
+      if (TWIG_AND_BRANCH_IDS.length > 0) {
+        pushProp(acc, rng.pick(TWIG_AND_BRANCH_IDS), px, pr);
+      }
+      if (SMALL_STONE_PROP_LIST.length > 0 && rng.chance(0.65)) {
+        pushProp(acc, rng.pick(SMALL_STONE_PROP_LIST), px + rng.range(-14, 14), pr + rng.range(-10, 10));
+      }
+    }
+  }
+
+  // Collapsed homestead structures: lean-to barn/shed, cold hearth, tipped wagon, scarecrow, crates
+  if (LEANTO_IDS.length > 0) {
+    pushProp(acc, rng.pick(LEANTO_IDS), farmX + side * 76, centerRow - 54, undefined, undefined, true);
+  }
+  pushProp(acc, PREFAB_FIRE_COLD_KEY, farmX + side * 56, centerRow + 22, undefined, undefined, true);
+  if (BROKEN_CART_IDS.length > 0) {
+    pushProp(acc, rng.pick(BROKEN_CART_IDS), farmX - side * 58, centerRow - 58, undefined, undefined, true);
+  }
+  if (SCARECROW_IDS.length > 0) {
+    pushProp(acc, rng.pick(SCARECROW_IDS), farmX - side * 66, centerRow + 44, undefined, undefined, true);
+  }
+  if (CRATES_BARREL_IDS.length > 0) {
+    pushProp(acc, rng.pick(CRATES_BARREL_IDS), farmX + side * 82, centerRow + 52, undefined, undefined, true);
+  }
+  if (DRYING_RACK_IDS.length > 0 && rng.chance(0.65)) {
+    pushProp(acc, rng.pick(DRYING_RACK_IDS), farmX + side * 26, centerRow - 66, undefined, undefined, true);
+  }
+  if (FIREWOOD_IDS.length > 0 && rng.chance(0.75)) {
+    pushProp(acc, rng.pick(FIREWOOD_IDS), farmX + side * 22, centerRow + 58, undefined, undefined, true);
+  }
+  // Overgrown dry straw / hay tufts inside and around the paddock
+  if (YELLOW_DRY_GRASS_PROP_LIST.length > 0) {
+    for (let s = 0; s < 5; s++) {
+      pushProp(
+        acc,
+        rng.pick(YELLOW_DRY_GRASS_PROP_LIST),
+        farmX + rng.range(-88, 88),
+        centerRow + rng.range(-66, 66)
+      );
+    }
+  }
+
+  // Farmstead supply drops (milk/eggs/pork + weathered crate chest)
+  const farmGoods = ["loot-egg", "loot-cow-milk", "loot-pork-chop", "loot-raw-chicken"] as const;
+  acc.groundDrops.push(
+    { kind: "item", x: clampX(farmX + side * 34, 68), row: centerRow - 18, itemId: rng.pick(farmGoods) },
+    { kind: "item", x: clampX(farmX - side * 24, 68), row: centerRow + 26, itemId: rng.pick(farmGoods) },
+    {
+      kind: "chest",
+      x: clampX(farmX + side * 62, 68),
+      row: centerRow - 12,
+      chestId: rng.chance(0.35) ? "chest-iron" : "chest-wooden",
+    }
+  );
+
+  // 2 clustered farm animal bunches still lingering inside the crumbling fenced farmstead!
+  const poultryPool: readonly MobKind[] =
+    chunkIndex >= 4 || biome === "woodland" ? ["chicken", "speckled_hen", "barn_rooster"] : ["chicken", "speckled_hen"];
+  const livestockPool: readonly MobKind[] =
+    chunkIndex >= 4 || biome === "woodland"
+      ? ["pig", "brood_sow", "cow", "highland_cow"]
+      : ["pig", "cow"];
+  const primaryKind = rng.pick(poultryPool);
+  const secondaryKind = rng.pick(livestockPool);
+  acc.encounters.push(
+    {
+      id: `c${chunkIndex}-farmstead-flock`,
+      kind: primaryKind,
+      x: clampX(farmX - side * 28, 72),
+      row: centerRow - 12,
+      epbMult: +(epbMult * 0.92).toFixed(2),
+      minCountOverride: 4,
+      maxCountOverride: 6,
+      forceShortSparse: false,
+    },
+    {
+      id: `c${chunkIndex}-farmstead-herd`,
+      kind: secondaryKind,
+      x: clampX(farmX + side * 16, 72),
+      row: centerRow + 30,
+      epbMult: +(epbMult * 0.96).toFixed(2),
+      minCountOverride: baseSpecies(secondaryKind) === "pig" ? 3 : 2,
+      maxCountOverride: baseSpecies(secondaryKind) === "pig" ? 4 : 3,
+      forceShortSparse: false,
+    }
+  );
+  return true;
+}
+
+/**
+ * 7) `bandit_poacher_snare`: Crafty roadside bandit snare pocket (stakes + brush cover + baited chest/roast)
+ * that snaps a slowing snare and springs 2 hidden Bandit Poachers when approached.
+ */
+export function stampBanditPoacherSnare(
+  acc: StampAccumulator,
+  rng: SeededRng,
+  chunkIndex: number,
+  roadXAtCenter: number,
+  centerRow: number,
+  side: -1 | 1,
+  epbMult = 1,
+  biome: BiomeId = "meadow"
+): boolean {
+  const snareX = clampX(roadXAtCenter + side * rng.int(84, 126), 116);
+  if (isInsideClearing(acc.clearings, snareX, centerRow, 108)) return false;
+
+  acc.dirtMasks.push({ x: snareX, row: centerRow, rx: 52, ry: 42 });
+  acc.clearings.push({ x: snareX, row: centerRow, rx: 106, ry: 88 });
+
+  if (WARNING_STAKE_IDS.length > 0) {
+    pushProp(acc, rng.pick(WARNING_STAKE_IDS), snareX + side * 46, centerRow - 34, undefined, undefined, true);
+  }
+  if (BUSH_IDS.length > 0 && biome !== "desert") {
+    pushProp(acc, rng.pick(BUSH_IDS), snareX + side * 48, centerRow + 28, undefined, undefined, true);
+    pushProp(acc, rng.pick(BUSH_IDS), snareX - side * 38, centerRow - 38, undefined, undefined, true);
+  } else if (DESERT_ROCKS.length > 0) {
+    pushProp(acc, rng.pick(DESERT_ROCKS), snareX + side * 48, centerRow + 28, undefined, undefined, true);
+  }
+  if (CRATES_BARREL_IDS.length > 0 && rng.chance(0.75)) {
+    pushProp(acc, rng.pick(CRATES_BARREL_IDS), snareX + side * 52, centerRow - 4, undefined, undefined, true);
+  }
+
+  // Tempting bait right on the snare trigger
+  acc.groundDrops.push(
+    { kind: "gold", x: clampX(roadXAtCenter + side * 32, 60), row: centerRow + 18, goldValue: rng.int(4, 7) },
+    {
+      kind: "chest",
+      x: snareX,
+      row: centerRow,
+      chestId: rng.chance(0.4) ? "chest-iron" : "chest-wooden",
+      requireClosePickup: true,
+    }
+  );
+
+  acc.encounters.push(
+    {
+      id: `c${chunkIndex}-poacher-snare-0`,
+      kind: "human",
+      x: clampX(snareX + side * 38, 60),
+      row: centerRow - 28,
+      epbMult: +(epbMult * 1.04).toFixed(2),
+      forceSingle: true,
+      isAmbushHidden: true,
+      ambushTriggerX: snareX,
+      ambushTriggerRow: centerRow,
+      ambushSnare: true,
+      customTitle: "Bandit Trapper",
+    },
+    {
+      id: `c${chunkIndex}-poacher-snare-1`,
+      kind: "human",
+      x: clampX(snareX + side * 34, 60),
+      row: centerRow + 30,
+      epbMult: +(epbMult * 1.02).toFixed(2),
+      forceSingle: true,
+      isAmbushHidden: true,
+      ambushTriggerX: snareX,
+      ambushTriggerRow: centerRow,
+      ambushSnare: false,
+      customTitle: "Bandit Poacher",
+    }
+  );
+  return true;
+}
+
+/**
+ * 8) Ecological habitat placement & micro-storytelling props for regular encounters so mobs feel
+ * intentionally positioned (slimes/shrooms near damp water or mossy rocks, boars in mud wallows,
+ * spiders by hollow logs, wolves near bones/cover, bears in rocky lairs, bandits at roadside cover,
+ * escaped farm bunches on grassy pasture verges with broken fence rails).
+ */
+export function stampEncounterHabitat(
+  acc: StampAccumulator,
+  rng: SeededRng,
+  kind: MobKind,
+  laneX: number,
+  row: number,
+  biome: BiomeId
+): { x: number; row: number } {
+  const fam = baseSpecies(kind);
+  const side: -1 | 1 = rng.chance(0.5) ? 1 : -1;
+  let targetX = clampX(laneX + side * rng.range(18, 42), 72);
+  let targetRow = row;
+
+  // Damp-loving slimes & walking shrooms gravitate toward nearby pond shorelines when available
+  if ((fam === "slime" || fam === "shroom") && acc.ponds.length > 0) {
+    let bestPond: GroundPondMask | null = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < acc.ponds.length; i++) {
+      const p = acc.ponds[i];
+      const d = Math.hypot(p.x - laneX, p.row - row);
+      if (d < 260 && d < bestDist) {
+        bestDist = d;
+        bestPond = p;
+      }
+    }
+    if (bestPond) {
+      const towardRoad = laneX >= bestPond.x ? 1 : -1;
+      targetX = clampX(bestPond.x + towardRoad * (bestPond.rx + 28), 72);
+      targetRow = Math.round(bestPond.row + rng.range(-bestPond.ry * 0.45, bestPond.ry * 0.45));
+    }
+  }
+
+  const pickRock = () =>
+    biome === "desert" && DESERT_ROCKS.length > 0
+      ? rng.pick(DESERT_ROCKS)
+      : biome === "snow" && SNOW_ROCKS.length > 0
+        ? rng.pick(SNOW_ROCKS)
+        : biome === "undead" && UNDEAD_ROCKS.length > 0
+          ? rng.pick(UNDEAD_ROCKS)
+          : BOULDER_IDS.length > 0
+            ? rng.pick(BOULDER_IDS)
+            : null;
+  const pickBones = () =>
+    biome === "desert" && DESERT_BONES.length > 0
+      ? rng.pick(DESERT_BONES)
+      : UNDEAD_BONES.length > 0
+        ? rng.pick(UNDEAD_BONES)
+        : null;
+
+  if (isFarmAnimalKind(kind)) {
+    // Escaped farm bunch grazing off the shoulder by a stray broken fence rail & dry straw
+    targetX = clampX(laneX + side * rng.range(54, 96), 88);
+    const fenceId = WATTLE_FENCE_IDS.length > 0 ? rng.pick(WATTLE_FENCE_IDS) : SMALL_FENCE_IDS[0];
+    if (fenceId && rng.chance(0.7)) {
+      pushProp(acc, fenceId, targetX + side * 44, targetRow - 28);
+    }
+    if (YELLOW_DRY_GRASS_PROP_LIST.length > 0) {
+      pushProp(acc, rng.pick(YELLOW_DRY_GRASS_PROP_LIST), targetX - side * 22, targetRow + 18);
+      pushProp(acc, rng.pick(YELLOW_DRY_GRASS_PROP_LIST), targetX + side * 26, targetRow + 14);
+    }
+  } else if (fam === "boar") {
+    // Muddy dirt wallow + roots/twigs beside the shoulder
+    targetX = clampX(laneX + side * rng.range(36, 72), 82);
+    acc.dirtMasks.push({ x: targetX, row: targetRow, rx: 38, ry: 28, noTurnout: true });
+    if (TWIG_AND_BRANCH_IDS.length > 0) {
+      pushProp(acc, rng.pick(TWIG_AND_BRANCH_IDS), targetX + side * 34, targetRow - 16);
+    }
+    if (LOG_IDS.length > 0 && biome !== "desert" && rng.chance(0.55)) {
+      pushProp(acc, rng.pick(LOG_IDS), targetX + side * 48, targetRow - 24);
+    }
+  } else if (fam === "spider") {
+    // Hollow log or dark boulder crevice den
+    targetX = clampX(laneX + side * rng.range(42, 82), 84);
+    if (HOLLOW_LOG_IDS.length > 0 && biome !== "desert") {
+      pushProp(acc, rng.pick(HOLLOW_LOG_IDS), targetX + side * 46, targetRow - 22);
+    } else {
+      const rockId = pickRock();
+      if (rockId) pushProp(acc, rockId, targetX + side * 44, targetRow - 20);
+    }
+  } else if (fam === "wolf") {
+    // Predator pack stalking from brush/bones just off the road
+    targetX = clampX(laneX + side * rng.range(38, 76), 84);
+    const boneId = pickBones();
+    if (boneId && rng.chance(0.65)) {
+      pushProp(acc, boneId, targetX + side * 28, targetRow + 16);
+    }
+    if (BUSH_IDS.length > 0 && biome !== "desert" && biome !== "snow") {
+      pushProp(acc, rng.pick(BUSH_IDS), targetX + side * 48, targetRow - 24);
+    }
+  } else if (fam === "bear") {
+    // Rocky lair & territory marker totem
+    targetX = clampX(laneX + side * rng.range(48, 88), 90);
+    const rockId = pickRock();
+    if (rockId) pushProp(acc, rockId, targetX + side * 52, targetRow - 28);
+    if (FOREST_TOTEM_IDS.length > 0 && rng.chance(0.55)) {
+      pushProp(acc, rng.pick(FOREST_TOTEM_IDS), targetX - side * 44, targetRow - 32);
+    }
+  } else if (fam === "skeleton") {
+    // Cairn, gravestone, or bone pile vigil
+    targetX = clampX(laneX + side * rng.range(34, 72), 84);
+    if (biome === "undead" && UNDEAD_GRAVESTONES.length > 0) {
+      pushProp(acc, rng.pick(UNDEAD_GRAVESTONES), targetX + side * 42, targetRow - 24);
+    } else if (STONE_CAIRN_IDS.length > 0) {
+      pushProp(acc, rng.pick(STONE_CAIRN_IDS), targetX + side * 42, targetRow - 24);
+    }
+    const boneId = pickBones();
+    if (boneId) pushProp(acc, boneId, targetX - side * 24, targetRow + 18);
+  } else if (fam === "human") {
+    // Bandits posted behind roadside cover (crates/barricade/stakes)
+    targetX = clampX(laneX + side * rng.range(34, 68), 84);
+    if (BARRICADE_IDS.length > 0 && rng.chance(0.55)) {
+      pushProp(acc, rng.pick(BARRICADE_IDS), targetX + side * 44, targetRow - 22);
+    } else if (CRATES_BARREL_IDS.length > 0) {
+      pushProp(acc, rng.pick(CRATES_BARREL_IDS), targetX + side * 42, targetRow - 18);
+    }
+    if (WARNING_STAKE_IDS.length > 0 && rng.chance(0.45)) {
+      pushProp(acc, rng.pick(WARNING_STAKE_IDS), targetX - side * 40, targetRow + 24);
+    }
+  } else if (fam === "slime" || fam === "shroom") {
+    // Mossy stone or damp thicket edge
+    const rockId = pickRock();
+    if (rockId && rng.chance(0.6)) {
+      pushProp(acc, rockId, targetX + side * 38, targetRow - 20);
+    }
+  }
+
+  return { x: targetX, row: targetRow };
 }
 
 /** Smooth 2D multi-frequency organic meadow field (`0..1`) for natural grass/flower patch clustering. */
@@ -2821,5 +3321,492 @@ export function stampProceduralRoadsideLandmark(
   }
   for (let i = 0; i < 2 && YELLOW_DRY_GRASS_PROP_LIST.length > 0; i++) {
     pushProp(acc, rng.pick(YELLOW_DRY_GRASS_PROP_LIST), cx - side * rng.range(18, 46), row + rng.range(-28, 32));
+  }
+}
+
+/**
+ * Stateful anti-repeat asset picker: guarantees adjacent placements around ponds, lakes, tributaries,
+ * and riverbanks never repeat the exact same sprite variant back-to-back.
+ */
+function makeNoRepeatPicker(rng: SeededRng) {
+  const lastByKey = new Map<string, string>();
+  let lastGlobal = "";
+  return (key: string, primary: readonly string[], fallback: readonly string[] = []): string | null => {
+    const pValid = primary.filter(id => VALID_PROP_IDS.has(id));
+    const pool = pValid.length > 0 ? pValid : fallback.filter(id => VALID_PROP_IDS.has(id));
+    if (pool.length === 0) return null;
+    if (pool.length === 1) {
+      lastByKey.set(key, pool[0]);
+      lastGlobal = pool[0];
+      return pool[0];
+    }
+    const prevKey = lastByKey.get(key) ?? "";
+    const filtered = pool.filter(id => id !== prevKey && id !== lastGlobal);
+    const choices = filtered.length > 0 ? filtered : pool.filter(id => id !== prevKey);
+    const chosen = choices.length > 0 ? choices[rng.int(0, choices.length - 1)] : pool[rng.int(0, pool.length - 1)];
+    lastByKey.set(key, chosen);
+    lastGlobal = chosen;
+    return chosen;
+  };
+}
+
+/** Native biome shoreline & riverbank outer-verge asset pools (trees, shrubs, flowers/accents, rocks, pebbles). */
+function getBiomeShoreFloraPools(biome: BiomeId): {
+  trees: readonly string[];
+  shrubs: readonly string[];
+  accents: readonly string[];
+  rocks: readonly string[];
+  pebbles: readonly string[];
+} {
+  if (biome === "desert") {
+    return {
+      trees: DESERT_TREES,
+      shrubs: [...DESERT_AGAVE, ...DESERT_SCRUB],
+      accents: [...DESERT_FLOWERS, ...DESERT_TUFTS],
+      rocks: DESERT_ROCKS,
+      pebbles: DESERT_PEBBLES,
+    };
+  }
+  if (biome === "snow") {
+    return {
+      trees: SNOW_TREES,
+      shrubs: SNOW_BUSHES,
+      accents: [...SNOW_HEATHER, ...SNOW_TUFTS],
+      rocks: SNOW_ROCKS,
+      pebbles: SNOW_PEBBLES,
+    };
+  }
+  if (biome === "undead") {
+    return {
+      trees: UNDEAD_TREES,
+      shrubs: UNDEAD_FLORA,
+      accents: [...UNDEAD_SHROOMS, ...UNDEAD_TUFTS],
+      rocks: UNDEAD_ROCKS,
+      pebbles: UNDEAD_BONES,
+    };
+  }
+  const tempTrees = BIRCH_TREES.length > 0 ? BIRCH_TREES : ALL_CATALOG_PROPS.filter(p => isTemperateProp(p) && p.kind === "tree").map(p => p.id);
+  return {
+    trees: tempTrees,
+    shrubs: BUSH_IDS,
+    accents: FLOWER_IDS,
+    rocks: BOULDER_IDS,
+    pebbles: SMALL_STONE_PROP_LIST,
+  };
+}
+
+/**
+ * Slice 11: Stamp an off-road Pond or Lake (including optional river-feeding tributary) with biome water props,
+ * optional wooden dock/rod post, reachable 50%-opacity fishing spots, anti-repeat shoreline dressing,
+ * and native biome outer-bank trees, shrubs, flowers, and rocks.
+ */
+export function stampPondAndScenery(
+  acc: StampAccumulator,
+  rng: SeededRng,
+  pond: GroundPondMask,
+  biome: BiomeId,
+  opts: {
+    roadX: number;
+    includeDock?: boolean;
+    includeRodPost?: boolean;
+    fishSpotCount?: number;
+    offRoad01?: number;
+  }
+): void {
+  acc.ponds.push(pond);
+  // Reserve full water + wet shoreline margin so random biome scatter never sprouts inside the basin.
+  acc.clearings.push({
+    x: pond.x,
+    row: pond.row,
+    rx: pond.rx + 42,
+    ry: pond.ry + 38,
+  });
+  if (pond.tributary) {
+    const tb = pond.tributary;
+    for (let s = 1; s <= 4; s++) {
+      const u = s / 5;
+      const inv = 1 - u;
+      const tx = inv * inv * tb.fromX + 2 * inv * u * tb.ctrlX + u * u * tb.toX;
+      const tRow = inv * inv * tb.fromRow + 2 * inv * u * tb.ctrlRow + u * u * tb.toRow;
+      acc.clearings.push({ x: Math.round(tx), row: Math.round(tRow), rx: tb.halfWidth + 24, ry: tb.halfWidth + 24 });
+    }
+  }
+
+  const bTag = biome === "desert" || biome === "snow" || biome === "undead" ? biome : "temperate";
+  const pickNR = makeNoRepeatPicker(rng);
+  const WATER_PROP_POOLS = {
+    dock: bTag === "temperate" ? ["prop-pond-dock-b"] : [`prop-${bTag}-dock-a`, `prop-${bTag}-dock-b`, `prop-${bTag}-dock-c`],
+    rod: ["prop-rod-dock-b"],
+    spot:
+      bTag === "temperate"
+        ? ["prop-fish-spot-temperate-a", "prop-fish-spot"]
+        : bTag === "desert"
+          ? ["prop-fish-spot-desert-b"]
+          : bTag === "snow"
+            ? ["prop-fish-spot-snow-c"]
+            : ["prop-fish-spot-undead-b"],
+    lilypads:
+      bTag === "temperate"
+        ? ["prop-pond-lilypads-a", "prop-pond-lilypads-b", "prop-pond-lilypads-c"]
+        : bTag === "undead"
+          ? ["prop-undead-lilypads-a", "prop-undead-lilypads-c"]
+          : [`prop-${bTag}-lilypads-a`, `prop-${bTag}-lilypads-b`, `prop-${bTag}-lilypads-c`],
+    reeds: bTag === "temperate" ? ["prop-pond-reeds-a", "prop-pond-reeds-b", "prop-pond-reeds-c"] : [`prop-${bTag}-reeds-a`, `prop-${bTag}-reeds-b`, `prop-${bTag}-reeds-c`],
+    stones:
+      bTag === "desert"
+        ? [...DESERT_PEBBLES, ...DESERT_ROCKS]
+        : bTag === "temperate"
+          ? ["prop-pond-stones-a", "prop-pond-stones-b", "prop-pond-stones-c"]
+          : [`prop-${bTag}-water-stones-a`, `prop-${bTag}-water-stones-b`, `prop-${bTag}-water-stones-c`],
+    log:
+      bTag === "temperate"
+        ? ["prop-pond-log-a", "prop-pond-log-b", "prop-pond-log-c"]
+        : bTag === "desert"
+          ? ["prop-desert-driftwood-a", "prop-desert-driftwood-c"]
+          : [`prop-${bTag}-driftwood-a`, `prop-${bTag}-driftwood-b`, `prop-${bTag}-driftwood-c`],
+  } as const;
+  const FALLBACKS: Record<keyof typeof WATER_PROP_POOLS, readonly string[]> = {
+    dock: ["prop-pond-dock-b"],
+    rod: ["prop-rod-dock-b"],
+    spot: ["prop-fish-spot"],
+    lilypads: ["prop-pond-lilypads-a", "prop-pond-lilypads-b", "prop-pond-lilypads-c"],
+    reeds: ["prop-pond-reeds-a", "prop-pond-reeds-b", "prop-pond-reeds-c"],
+    stones: bTag === "desert" ? [...DESERT_PEBBLES, ...DESERT_ROCKS] : ["prop-pond-stones-a", "prop-pond-stones-b", "prop-pond-stones-c"],
+    log: ["prop-pond-log-a", "prop-pond-log-b", "prop-pond-log-c"],
+  };
+  const pickWaterProp = (key: keyof typeof WATER_PROP_POOLS): string | null =>
+    pickNR(key, WATER_PROP_POOLS[key], FALLBACKS[key]);
+
+  const sizeScale = Math.max(0.85, Math.min(2.6, Math.hypot(pond.rx, pond.ry) / 106));
+  const towardRoadSign: -1 | 1 = opts.roadX >= pond.x ? 1 : -1;
+  const dockId = opts.includeDock === true ? pickWaterProp("dock") : null;
+  const rodId = opts.includeRodPost ? pickWaterProp("rod") : null;
+  if (dockId) {
+    const dockX = pond.x + towardRoadSign * Math.round(pond.rx * 0.78);
+    const dockRow = pond.row + Math.round(rng.range(-pond.ry * 0.16, pond.ry * 0.16));
+    acc.placements.push([dockId, Math.round(dockX), Math.round(dockRow)]);
+    if (rodId) {
+      const postX = dockX + towardRoadSign * 38;
+      const postRow = dockRow + 18;
+      acc.placements.push([rodId, Math.round(postX), Math.round(postRow)]);
+    }
+  } else if (rodId) {
+    const postX = pond.x + towardRoadSign * (pond.rx + 24);
+    acc.placements.push([rodId, Math.round(postX), Math.round(pond.row + 12)]);
+  }
+
+  // Reachable fishing spots along road-facing shoreline (0..2 normally, scaled by pond size & distance from road)
+  const spotCount = Math.max(0, Math.min(3, opts.fishSpotCount ?? 1));
+  const size01 =
+    pond.sizeClass === "lake" ? 1 : pond.sizeClass === "large" ? 0.72 : pond.sizeClass === "medium" ? 0.38 : 0.08;
+  const offRoad01 = Math.max(0, Math.min(1, opts.offRoad01 ?? 0));
+  const debrisChance = 0.09 + size01 * 0.08 + offRoad01 * 0.09;
+  for (let s = 0; s < spotCount; s++) {
+    const spotId = pickWaterProp("spot");
+    if (!spotId) break;
+    const baseAng = towardRoadSign > 0 ? 0 : Math.PI;
+    const spread = spotCount === 1 ? 0 : ((s / (spotCount - 1)) - 0.5) * 1.55;
+    const ang = baseAng + spread + rng.range(-0.12, 0.12);
+    const inset = dockId ? 0.74 : 0.80;
+    const sx = pond.x + Math.cos(ang) * Math.max(pond.rx - 28, pond.rx * inset);
+    const sRow = pond.row + Math.sin(ang) * Math.max(pond.ry - 24, pond.ry * inset);
+    const rxSpot = Math.round(sx);
+    const rRowSpot = Math.round(sRow);
+    acc.placements.push([spotId, rxSpot, rRowSpot]);
+    if (rng.chance(debrisChance)) {
+      const debrisLogId = pickWaterProp("log");
+      if (debrisLogId) {
+        acc.placements.push([debrisLogId, rxSpot, rRowSpot - 1, 0.72, 0.72]);
+      }
+    }
+  }
+
+  // Floating lily pads / desert pads / snow ice floes scaled to basin area (anti-repeat)
+  const padCount = Math.round(rng.int(2, 4) * sizeScale);
+  for (let i = 0; i < padCount; i++) {
+    const padId = biome === "snow"
+      ? pickNR("lilypads", ["prop-snow-lilypads-a", "prop-snow-lilypads-b", "prop-snow-lilypads-c"])
+      : pickWaterProp("lilypads");
+    if (!padId) break;
+    const ang = (i / Math.max(1, padCount)) * Math.PI * 2 + rng.range(-0.35, 0.35);
+    const rad = rng.range(0.24, 0.68);
+    const lx = pond.x + Math.cos(ang) * pond.rx * rad;
+    const lRow = pond.row + Math.sin(ang) * pond.ry * rad;
+    const sc = +rng.range(0.86, 1.14).toFixed(2);
+    acc.placements.push([padId, Math.round(lx), Math.round(lRow), sc, sc]);
+  }
+
+  // Evenly distributed anti-repeat shoreline reeds & wet stones around perimeter (keeping casting approach open)
+  const shoreSlots = Math.max(6, Math.round((biome === "snow" ? 6 : 10) * sizeScale));
+  const angOffset = rng.range(0, Math.PI * 2);
+  for (let i = 0; i < shoreSlots; i++) {
+    const ang = angOffset + (i / shoreSlots) * Math.PI * 2 + rng.range(-0.16, 0.16);
+    const facingRoad = Math.cos(ang) * towardRoadSign > 0.70 && Math.abs(Math.sin(ang)) < 0.44;
+    if (facingRoad) continue;
+    const useStone = i % 3 === 1 || (biome === "snow" && i % 2 === 1);
+    const propId = useStone ? pickWaterProp("stones") : pickWaterProp("reeds");
+    if (!propId) continue;
+    const px = pond.x + Math.cos(ang) * (pond.rx + rng.range(3, 17));
+    const pRow = pond.row + Math.sin(ang) * (pond.ry + rng.range(3, 15));
+    if (px < 24 || px > PLAY_CHUNK_WIDTH - 24) continue;
+    const sc = +rng.range(0.84, 1.14).toFixed(2);
+    acc.placements.push([propId, Math.round(px), Math.round(pRow), sc, sc]);
+  }
+
+  // Occasional driftwood log(s) along the back shore (up to 2 on lakes, anti-repeat)
+  const logTarget = pond.sizeClass === "lake" ? 2 : rng.chance(0.58) ? 1 : 0;
+  for (let li = 0; li < logTarget; li++) {
+    const logId = pickWaterProp("log");
+    if (!logId) break;
+    const logAng = (towardRoadSign > 0 ? Math.PI * 0.82 : Math.PI * 0.18) + (li === 1 ? 0.58 : 0);
+    const lx = pond.x + Math.cos(logAng) * pond.rx * 0.86;
+    const lRow = pond.row + Math.sin(logAng) * pond.ry * 0.86;
+    acc.placements.push([logId, Math.round(lx), Math.round(lRow)]);
+  }
+
+  // Dress river-feeding tributary stream banks with alternating biome reeds & wet stones (anti-repeat)
+  if (pond.tributary) {
+    const tb = pond.tributary;
+    const tribSlots = 4;
+    for (let s = 0; s < tribSlots; s++) {
+      const u = 0.20 + (s / (tribSlots - 1)) * 0.62;
+      const inv = 1 - u;
+      const cx = inv * inv * tb.fromX + 2 * inv * u * tb.ctrlX + u * u * tb.toX;
+      const cRow = inv * inv * tb.fromRow + 2 * inv * u * tb.ctrlRow + u * u * tb.toRow;
+      const bankSide = s % 2 === 0 ? -1 : 1;
+      const propId = s % 2 === 0 ? pickWaterProp("reeds") : pickWaterProp("stones");
+      if (!propId) continue;
+      const bx = Math.round(cx + bankSide * (tb.halfWidth + rng.range(5, 13)));
+      const bRow = Math.round(cRow + rng.range(-6, 6));
+      if (bx >= 24 && bx <= PLAY_CHUNK_WIDTH - 24) {
+        acc.placements.push([propId, bx, bRow]);
+      }
+    }
+  }
+
+  // Native biome outer-bank flora & rock ring (palms/agave in Desert, pines/heather in Snow, deadwood/shrooms in Undead, birch/bushes/flowers in Temperate)
+  const flora = getBiomeShoreFloraPools(biome);
+  const outerSlots = Math.max(5, Math.round(7 * sizeScale));
+  const outerStart = rng.range(0, Math.PI * 2);
+  for (let i = 0; i < outerSlots; i++) {
+    const ang = outerStart + (i / outerSlots) * Math.PI * 2 + rng.range(-0.18, 0.18);
+    // Keep road-facing fishing approach completely unobstructed
+    const facingRoad = Math.cos(ang) * towardRoadSign > 0.56 && Math.abs(Math.sin(ang)) < 0.54;
+    if (facingRoad) continue;
+    const distMult = rng.range(1.16, 1.38);
+    const fx = Math.round(pond.x + Math.cos(ang) * (pond.rx * distMult + 12));
+    const fRow = Math.round(pond.row + Math.sin(ang) * (pond.ry * distMult + 10));
+    if (fx < 34 || fx > PLAY_CHUNK_WIDTH - 34) continue;
+    if (Math.abs(fx - opts.roadX) < 76) continue;
+
+    const slotKind = i % 4;
+    const chosenId =
+      slotKind === 0
+        ? pickNR("outer_tree", flora.trees)
+        : slotKind === 1
+          ? pickNR("outer_shrub", flora.shrubs, flora.accents)
+          : slotKind === 2
+            ? pickNR("outer_rock", flora.rocks, flora.pebbles)
+            : pickNR("outer_accent", flora.accents, flora.pebbles);
+    if (chosenId) {
+      pushProp(acc, chosenId, fx, fRow, undefined, undefined, slotKind === 0 || slotKind === 2);
+    }
+  }
+}
+
+/**
+ * Slice 11: Stamp a meandering east-west River with flat bridge/ford decks at every road crossing,
+ * riverbank clearings, anti-repeat biome reeds/stones/lilypads, native biome outer-verge flora, and fishing spots.
+ */
+export function stampRiverAndCrossings(
+  acc: StampAccumulator,
+  rng: SeededRng,
+  river: GroundRiverSpec,
+  biome: BiomeId
+): void {
+  acc.river = river;
+  const bTag = biome === "desert" || biome === "snow" || biome === "undead" ? biome : "temperate";
+  const pickNR = makeNoRepeatPicker(rng);
+  const BRIDGES = bTag === "temperate" ? ["prop-river-bridge-b"] : [`prop-${bTag}-bridge-a`, `prop-${bTag}-bridge-b`, `prop-${bTag}-bridge-c`];
+  const FORDS =
+    bTag === "temperate"
+      ? ["prop-temperate-ford-a"]
+      : bTag === "snow"
+        ? ["prop-snow-ford-a", "prop-snow-ford-c"]
+        : bTag === "undead"
+          ? ["prop-undead-ford-b"]
+          : [];
+  const SPOTS =
+    bTag === "temperate"
+      ? ["prop-fish-spot-temperate-a", "prop-fish-spot"]
+      : bTag === "desert"
+        ? ["prop-fish-spot-desert-b"]
+        : bTag === "snow"
+          ? ["prop-fish-spot-snow-c"]
+          : ["prop-fish-spot-undead-b"];
+  const RODS = ["prop-rod-dock-b"] as const;
+  const REEDS = bTag === "temperate" ? ["prop-pond-reeds-a", "prop-pond-reeds-b", "prop-pond-reeds-c"] : [`prop-${bTag}-reeds-a`, `prop-${bTag}-reeds-b`, `prop-${bTag}-reeds-c`];
+  const STONES =
+    bTag === "desert"
+      ? [...DESERT_PEBBLES, ...DESERT_ROCKS]
+      : bTag === "temperate"
+        ? ["prop-pond-stones-a", "prop-pond-stones-b", "prop-pond-stones-c"]
+        : [`prop-${bTag}-water-stones-a`, `prop-${bTag}-water-stones-b`, `prop-${bTag}-water-stones-c`];
+  const STONE_FALLBACK = bTag === "desert" ? DESERT_PEBBLES : ["prop-pond-stones-a", "prop-pond-stones-b", "prop-pond-stones-c"];
+  const LILYPADS =
+    bTag === "temperate"
+      ? ["prop-pond-lilypads-a", "prop-pond-lilypads-b", "prop-pond-lilypads-c"]
+      : bTag === "undead"
+        ? ["prop-undead-lilypads-a", "prop-undead-lilypads-c"]
+        : [`prop-${bTag}-lilypads-a`, `prop-${bTag}-lilypads-b`, `prop-${bTag}-lilypads-c`];
+  const LOGS =
+    bTag === "temperate"
+      ? ["prop-pond-log-a", "prop-pond-log-b", "prop-pond-log-c"]
+      : bTag === "desert"
+        ? ["prop-desert-driftwood-a", "prop-desert-driftwood-c"]
+        : [`prop-${bTag}-driftwood-a`, `prop-${bTag}-driftwood-b`, `prop-${bTag}-driftwood-c`];
+  const flora = getBiomeShoreFloraPools(biome);
+
+  // Reserve periodic clearings across the entire river span so biome scatter never drops trees in the channel.
+  for (let x = 40; x <= PLAY_CHUNK_WIDTH - 40; x += 68) {
+    const rRow = evalRiverCenterRow(river, x);
+    acc.clearings.push({
+      x,
+      row: rRow,
+      rx: 56,
+      ry: river.halfWidth + 46,
+    });
+  }
+
+  for (let i = 0; i < river.crossings.length; i++) {
+    const cr = river.crossings[i];
+    if (bTag === "desert" && cr.kind === "ford") {
+      // Owner confirmed: build Desert river fords from regular Desert stones/pebbles instead of retired desert wet-ford sprite.
+      const fordStones = [...DESERT_PEBBLES, ...DESERT_ROCKS];
+      const steps = 5;
+      for (let st = 0; st < steps; st++) {
+        const u = steps <= 1 ? 0 : (st / (steps - 1)) * 2 - 1;
+        const sRow = Math.round(cr.row + u * river.halfWidth * 0.72);
+        const sx = Math.round(cr.x + (st % 2 === 0 ? -1 : 1) * rng.range(5, 11));
+        const stoneId = pickNR("desert_ford_stone", fordStones, DESERT_PEBBLES);
+        if (stoneId) {
+          const sc = +rng.range(0.78, 0.92).toFixed(2);
+          acc.placements.push([stoneId, sx, sRow, sc, sc]);
+        }
+      }
+    } else {
+      const deckId = cr.kind === "bridge"
+        ? pickNR("bridge", BRIDGES, ["prop-river-bridge-b"])
+        : pickNR("ford", FORDS, ["prop-temperate-ford-a"]);
+      if (deckId) {
+        const deckH = PROP_BY_ID.get(deckId)?.height ?? (cr.kind === "bridge" ? 112 : 128);
+        const sy = +Math.max(0.95, Math.min(1.38, (river.halfWidth * 2 + 34) / deckH)).toFixed(2);
+        acc.placements.push([deckId, Math.round(cr.x), Math.round(cr.row), 1, sy]);
+      }
+    }
+
+    // Add sparse reachable fishing spots flanking the bridge/ford (2× less fertile than before; 14% Floating Debris)
+    const firstSide: -1 | 1 = rng.chance(0.5) ? -1 : 1;
+    const riverSides: (-1 | 1)[] = [];
+    if (rng.chance(0.68)) riverSides.push(firstSide);
+    if (rng.chance(0.18)) riverSides.push((firstSide * -1) as -1 | 1);
+    for (const side of riverSides) {
+      const spotId = pickNR("spot", SPOTS, ["prop-fish-spot"]);
+      if (!spotId) break;
+      const fx = Math.max(84, Math.min(PLAY_CHUNK_WIDTH - 84, Math.round(cr.x + side * rng.range(78, 128))));
+      const fRow = Math.round(evalRiverCenterRow(river, fx) + rng.range(-river.halfWidth * 0.35, river.halfWidth * 0.35));
+      acc.placements.push([spotId, fx, fRow]);
+      if (rng.chance(0.14)) {
+        const logId = pickNR("log", LOGS, ["prop-pond-log-a", "prop-pond-log-b", "prop-pond-log-c"]);
+        if (logId) {
+          acc.placements.push([logId, fx, fRow - 1, 0.72, 0.72]);
+        }
+      }
+    }
+
+    // Exploration reward: place 1–2 far-west and 1–2 far-east river fishing/debris spots well off the road!
+    const farZones: readonly [number, number][] = [
+      [78, 330],
+      [950, 1202],
+    ];
+    for (let zi = 0; zi < farZones.length; zi++) {
+      const [zMin, zMax] = farZones[zi];
+      const farCount = rng.chance(0.55) ? 2 : 1;
+      let prevFx = -999;
+      for (let fi = 0; fi < farCount; fi++) {
+        const spotId = pickNR("spot", SPOTS, ["prop-fish-spot"]);
+        if (!spotId) break;
+        const span = (zMax - zMin) / farCount;
+        const fx = Math.round(rng.range(zMin + fi * span + 10, zMin + (fi + 1) * span - 10));
+        if (Math.abs(fx - cr.x) < 210 || Math.abs(fx - prevFx) < 92) continue;
+        prevFx = fx;
+        const fRow = Math.round(evalRiverCenterRow(river, fx) + rng.range(-river.halfWidth * 0.34, river.halfWidth * 0.34));
+        acc.placements.push([spotId, fx, fRow]);
+        if (rng.chance(0.36)) {
+          const logId = pickNR("log", LOGS, ["prop-pond-log-a", "prop-pond-log-b", "prop-pond-log-c"]);
+          if (logId) {
+            acc.placements.push([logId, fx, fRow - 1, 0.76, 0.76]);
+          }
+        }
+      }
+    }
+
+    // Rare Angler's Rod Post beside the south approach of a river crossing (12% chance)
+    if (i === 0 && rng.chance(0.12)) {
+      const rodId = pickNR("rod", RODS, ["prop-rod-dock-b"]);
+      if (rodId) {
+        const side = rng.chance(0.5) ? -1 : 1;
+        const px = Math.max(76, Math.min(PLAY_CHUNK_WIDTH - 76, Math.round(cr.x + side * 66)));
+        const pRow = Math.round(evalRiverCenterRow(river, px) + river.halfWidth + 24);
+        acc.placements.push([rodId, px, pRow]);
+      }
+    }
+  }
+
+  // Dress riverbanks organically with anti-repeat reeds, mossy stones, lily pads & outer biome verge flora
+  const stepX = 112;
+  let vergeIdx = 0;
+  for (let x = 68; x < PLAY_CHUNK_WIDTH - 68; x += stepX) {
+    const jitterX = Math.round(x + rng.range(-26, 26));
+    const nearCrossing = river.crossings.some(cr => Math.abs(jitterX - cr.x) < cr.halfWidth + 50);
+    if (nearCrossing) continue;
+    const cRow = evalRiverCenterRow(river, jitterX);
+    const bankSign = vergeIdx % 2 === 0 ? -1 : 1;
+    vergeIdx++;
+    const bankRow = Math.round(cRow + bankSign * (river.halfWidth + rng.range(6, 17)));
+    if (rng.chance(biome === "snow" ? 0.38 : 0.72)) {
+      const reedId = pickNR("reeds", REEDS, ["prop-pond-reeds-a", "prop-pond-reeds-b", "prop-pond-reeds-c"]);
+      if (reedId) {
+        const sc = +rng.range(0.84, 1.14).toFixed(2);
+        acc.placements.push([reedId, jitterX, bankRow, sc, sc]);
+      }
+    }
+    if (rng.chance(0.46)) {
+      const stId = pickNR("stones", STONES, STONE_FALLBACK);
+      if (stId) {
+        const sRow = Math.round(cRow - bankSign * (river.halfWidth + rng.range(6, 16)));
+        acc.placements.push([stId, jitterX + Math.round(rng.range(-18, 18)), sRow]);
+      }
+    }
+    if (rng.chance(0.24)) {
+      const padId = biome === "snow"
+        ? pickNR("lilypads", ["prop-snow-lilypads-a", "prop-snow-lilypads-b", "prop-snow-lilypads-c"])
+        : pickNR("lilypads", LILYPADS, ["prop-pond-lilypads-a", "prop-pond-lilypads-b", "prop-pond-lilypads-c"]);
+      if (padId) {
+        acc.placements.push([padId, jitterX, Math.round(cRow + rng.range(-10, 10))]);
+      }
+    }
+    // Outer biome verge dressing (native trees, shrubs, flowers, rocks) with anti-repeat
+    const outerRow = Math.round(cRow + bankSign * (river.halfWidth + rng.range(28, 46)));
+    const vergeKind = vergeIdx % 3;
+    const outerId =
+      vergeKind === 0
+        ? pickNR("river_tree", flora.trees, flora.shrubs)
+        : vergeKind === 1
+          ? pickNR("river_shrub", flora.shrubs, flora.accents)
+          : pickNR("river_rock", flora.rocks, flora.pebbles);
+    if (outerId && rng.chance(0.75)) {
+      pushProp(acc, outerId, jitterX + Math.round(rng.range(-16, 16)), outerRow, undefined, undefined, vergeKind !== 1);
+    }
   }
 }

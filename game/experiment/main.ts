@@ -22,15 +22,18 @@ import {
   ITEMS,
   LOOT,
   getAxeWoodcuttingTier,
+  getBestOwnedFishingRod,
   getBowTiming,
   getHammerMiningBonusTier,
   getItemIcon,
   hasBasicAttackAoe,
   isBow,
   isPickaxeTool,
+  rollBaitVariant,
 } from "./equipment";
 import { campfire } from "./fire";
-import { pathRadius, road } from "./ground";
+import { createFishingUI, getFishingSpotPopupInfo } from "./fishing";
+import { type GroundPondMask, pathRadius, road } from "./ground";
 import { createHeroPreviewRenderer } from "./hero-preview";
 import { createHudSystem } from "./hud";
 import { createInventoryUI } from "./inventory";
@@ -50,6 +53,7 @@ import {
 } from "./save";
 import {
   TRADER_WALK_SPEED,
+  actorCollisionRadius,
   createActorFactory,
   createSpawnerSystem,
   preloadActorAndDropTextures,
@@ -120,6 +124,7 @@ import {
   getResolutionInfo,
   isEditorMode,
   isProceduralStreamerBusy,
+  isWaterBlockedAt,
   listNearbyGatherNodes,
   mountProceduralChunk,
   randomizeCampfires,
@@ -133,6 +138,7 @@ import {
   setActiveCrossroadLaneForRoad,
   setupWorld,
   spawnDevAltarNear,
+  steerWaypointAroundWater,
   stepResolution,
   sunShadows,
   swapVeinToRubble,
@@ -1110,6 +1116,127 @@ async function play() {
     return state.bag.snapshot().hasPickaxe;
   }
 
+  const getPlayerBestFishingRod = () =>
+    getBestOwnedFishingRod(hero.equipped, hero.equippedEnchants, state.bag);
+  const playerHasFishingRod = () => getPlayerBestFishingRod() !== null;
+
+  const pendingFishingRespawns = new Map<
+    string,
+    { ref: HarvestNodeKey; readyAt: number; pondSize01: number; offRoad01: number }
+  >();
+  const fishingRespawnKey = (ref: HarvestNodeKey) => `${ref.chunkId}:${ref.localNodeIdx}`;
+  const scheduleFishingSpotRespawn = (node: HarvestNodeView) => {
+    const pondSize01 = Math.max(0, Math.min(1, node.pondSize01 ?? 0.35));
+    const offRoad01 = Math.max(0, Math.min(1, node.offRoad01 ?? 0));
+    // Small ponds refresh in ~7.5–10 min (450–600s); medium ~5–6.8 min; biggest lakes in ~2.5–3.6 min (150–215s)
+    const minSec = 450 - pondSize01 * 300;
+    const maxSec = 600 - pondSize01 * 385;
+    const delaySec = minSec + Math.random() * Math.max(10, maxSec - minSec);
+    pendingFishingRespawns.set(fishingRespawnKey(node.ref), {
+      ref: node.ref,
+      readyAt: state.time + delaySec,
+      pondSize01,
+      offRoad01,
+    });
+  };
+  const tickFishingSpotRespawns = () => {
+    if (pendingFishingRespawns.size === 0) return;
+    for (const [key, entry] of pendingFishingRespawns) {
+      if (state.time < entry.readyAt) continue;
+      pendingFishingRespawns.delete(key);
+      const richBias = 0.28 + entry.pondSize01 * 0.36 + entry.offRoad01 * 0.22;
+      const freshCharges = Math.random() < richBias ? 3 : 2;
+      const recharged = rechargeHarvestNode(entry.ref, freshCharges);
+      if (recharged) {
+        nextGatherScanAt = 0;
+        vfx.spawnWaterSplash(recharged.x, recharged.z, 0.8);
+      }
+    }
+  };
+
+  const fishing = createFishingUI({
+    host: viewport,
+    state,
+    bag: state.bag,
+    vfx,
+    getBestRod: getPlayerBestFishingRod,
+    getRareFindMult: () => getLiveHeroStats(state).rareFindMult,
+    isNodeAlive: ref => Boolean(getHarvestNode(ref)),
+    onLayout: () => {
+      hud.syncHudOffset();
+      hud.syncSmartUI();
+      syncMainMenuUIRef?.();
+    },
+    onLanded: out => {
+      const after = depleteHarvestNode(out.node.ref, 1);
+      nextGatherScanAt = 0;
+      if (after && after.charges <= 0) {
+        scheduleFishingSpotRespawn(out.node);
+      }
+      if (out.isPrimaryCrate) {
+        const added = state.bag.addContainer(out.primaryId);
+        if (!added) spawner.spillOverflowToGround(out.primaryId, 1);
+        const cDef = CHESTS[out.primaryId];
+        if (out.bonusGold > 0) hud.setGold(state.gold + out.bonusGold);
+        hud.showToast(
+          `${tm.gold(cDef?.name ?? "Sunken Crate")}${out.bonusGold > 0 ? ` ${tm.sep} ${tm.gold(`+${out.bonusGold}G`)}` : ""}`,
+          2.2,
+          cDef?.frames[0]
+        );
+      } else if (out.primaryId === "loot-seaweed") {
+        grantGatheredLoot("loot-seaweed", 1);
+        hud.showToast(`Snagged ${LOOT["loot-seaweed"]?.name ?? "River Seaweed"}!`, 1.7, LOOT["loot-seaweed"]?.icon);
+      } else if (ITEMS[out.primaryId]) {
+        const charmDef = ITEMS[out.primaryId];
+        state.bag.addOrSpill(out.primaryId, 1, spawner.spillOverflowToGround);
+        hud.showToast(
+          `${tm.sp(`${charmDef.star}★`)} ${tm.gold(charmDef.name)} ${tm.sep} Hold in hand!`,
+          2.2,
+          charmDef.icon
+        );
+        if (out.bonusGold > 0) {
+          hud.setGold(state.gold + out.bonusGold);
+          hud.showToast(`${tm.gold(`+${out.bonusGold}G`)} Trophy Bonus`, 1.7, charmDef.icon);
+        }
+      } else {
+        const packBonus = getEquippedGatherBonus(hero.equipped);
+        const baseId = LOOT[out.primaryId]?.fishBaseId ?? out.primaryId;
+        const isCommon =
+          baseId === "loot-fish-trout" ||
+          baseId === "loot-fish-carp" ||
+          baseId === "loot-fish-pike" ||
+          baseId === "loot-fish-eel";
+        const qty = isCommon && packBonus > 0 && Math.random() < 0.45 ? 2 : 1;
+        grantGatheredLoot(out.primaryId, qty);
+        if (out.bonusGold > 0) {
+          hud.setGold(state.gold + out.bonusGold);
+          hud.showToast(`${tm.gold(`+${out.bonusGold}G`)} Trophy Bonus`, 1.7, LOOT[out.primaryId]?.icon);
+        }
+      }
+      if (out.bonusCrateId) {
+        const added = state.bag.addContainer(out.bonusCrateId);
+        if (!added) spawner.spillOverflowToGround(out.bonusCrateId, 1);
+        const bc = CHESTS[out.bonusCrateId];
+        hud.showToast(`${tm.sp("Sunken Crate!")} ${tm.gold(bc?.name ?? "Crate")}`, 2.1, bc?.frames[0]);
+      }
+      hud.updateBagLabel();
+      hud.updateRunHud();
+      if (inventory.isOpen()) inventory.refresh();
+      requestSave(false);
+    },
+    onEscaped: (node, _usedBaitId, consumedBait) => {
+      const after = depleteHarvestNode(node.ref, 1);
+      nextGatherScanAt = 0;
+      if (after && after.charges <= 0) {
+        scheduleFishingSpotRespawn(node);
+      }
+      if (consumedBait) {
+        hud.updateBagLabel();
+        if (inventory.isOpen()) inventory.refresh();
+      }
+    },
+  });
+
   function getPlayerHammerStar(): 0 | 1 | 2 | 3 | null {
     let best = state.bag.snapshot().bestHammerStar;
     for (const id of [hero.equipped.weapon1, hero.equipped.weapon2]) {
@@ -1131,14 +1258,16 @@ async function play() {
     },
     onStrike: (node, quality) => {
       hero.dir = face(node.x - hero.x, node.z - hero.z);
-      if (hero.equipped.weapon1 || hero.equipped.weapon2) {
-        const pickHand: "w1" | "w2" =
-          isPickaxeTool(hero.equipped.weapon1) ? "w1" : isPickaxeTool(hero.equipped.weapon2) ? "w2" : "w1";
+      const eqPickW1 = isPickaxeTool(hero.equipped.weapon1) || Boolean(hero.equipped.weapon1?.startsWith("weapon-hammer-"));
+      const eqPickW2 = isPickaxeTool(hero.equipped.weapon2) || Boolean(hero.equipped.weapon2?.startsWith("weapon-hammer-"));
+      if (eqPickW1 || eqPickW2) {
+        const pickHand: "w1" | "w2" = eqPickW1 ? "w1" : "w2";
+        state.gatherToolSwing = null;
         hero.lastSwing = { hand: pickHand, kind: "slam", startedAt: state.time, duration: 0.3 };
         if (hero.action === "attack1" || hero.action === "attack2") hero.action = "idle";
       } else {
-        hero.action = "attack1";
-        hero.start = state.time;
+        state.gatherToolSwing = { itemId: "weapon-pickaxe", kind: "slam", startedAt: state.time, duration: 0.32 };
+        if (hero.action === "attack1" || hero.action === "attack2") hero.action = "idle";
       }
       if (quality === "bounce") {
         sfx.play("hit_club", 0.65);
@@ -1179,6 +1308,9 @@ async function play() {
       for (const rew of rewards) {
         grantGatheredLoot(rew.id, rew.qty);
       }
+      if (Math.random() < 0.24) {
+        grantGatheredLoot(rollBaitVariant("loot-bait-glowgrub"), 1);
+      }
     },
   });
 
@@ -1194,18 +1326,18 @@ async function play() {
     },
     onSwing: (node, quality) => {
       hero.dir = face(node.x - hero.x, node.z - hero.z);
-      if (hero.equipped.weapon1 || hero.equipped.weapon2) {
-        const axeHand: "w1" | "w2" =
-          hero.equipped.weapon1 && (hero.equipped.weapon1.startsWith("weapon-axe") || hero.equipped.weapon1 === "weapon-hatchet")
-            ? "w1"
-            : hero.equipped.weapon2
-              ? "w2"
-              : "w1";
+      const eqAxeW1 = Boolean(hero.equipped.weapon1 && (hero.equipped.weapon1.startsWith("weapon-axe") || hero.equipped.weapon1 === "weapon-hatchet"));
+      const eqAxeW2 = Boolean(hero.equipped.weapon2 && (hero.equipped.weapon2.startsWith("weapon-axe") || hero.equipped.weapon2 === "weapon-hatchet"));
+      if (eqAxeW1 || eqAxeW2) {
+        const axeHand: "w1" | "w2" = eqAxeW1 ? "w1" : "w2";
+        state.gatherToolSwing = null;
         hero.lastSwing = { hand: axeHand, kind: "slash", startedAt: state.time, duration: 0.34 };
         if (hero.action === "attack1" || hero.action === "attack2") hero.action = "idle";
       } else {
-        hero.action = "attack1";
-        hero.start = state.time;
+        const bestAxe = getPlayerAxeStar();
+        const toolId = bestAxe !== null && bestAxe >= 0 ? `weapon-axe-${bestAxe}` : "weapon-hatchet";
+        state.gatherToolSwing = { itemId: toolId, kind: "slash", startedAt: state.time, duration: 0.34 };
+        if (hero.action === "attack1" || hero.action === "attack2") hero.action = "idle";
       }
       sfx.play("weapon_swoosh", 0.52);
       sfx.play("wood_chop", quality === "clean" ? 1.0 : 0.76);
@@ -1348,8 +1480,81 @@ async function play() {
   let pendingGather: PendingGather | null = null;
   let steerCampTarget: ReturnType<typeof camp.findCampfireNear> = null;
   let leftCampBlockFire: ReturnType<typeof camp.findCampfireNear> = null;
+  let steerPondTarget: GroundPondMask | null = null;
+  let leftPondBlock: GroundPondMask | null = null;
 
-  const GATHER_META: Record<HarvestKind, { dur: number; icon: () => string; col: string; liftPx: number; title: string }> = {
+  function isInsidePondRestZone(pond: GroundPondMask | null | undefined, wx: number, wz: number, extraPad = 0): boolean {
+    if (!pond) return false;
+    const dx = wx - pond.x;
+    const dRow = (wz - depth(pond.row)) * Math.SQRT1_2;
+    const rx = pond.rx + 46 + extraPad;
+    const ry = pond.ry + 42 + extraPad;
+    return (dx * dx) / (rx * rx) + (dRow * dRow) / (ry * ry) <= 1;
+  }
+
+  function findPondNear(wx: number, wz: number, extraPad = 14): GroundPondMask | null {
+    let bestD = Infinity;
+    let best: GroundPondMask | null = null;
+    for (const plan of activeChunkPlans.values()) {
+      for (let i = 0; i < plan.ponds.length; i++) {
+        const pd = plan.ponds[i];
+        if (!isInsidePondRestZone(pd, wx, wz, extraPad)) continue;
+        const d = Math.hypot(wx - pd.x, (wz - depth(pd.row)) * Math.SQRT1_2);
+        if (d < bestD) {
+          bestD = d;
+          best = pd;
+        }
+      }
+    }
+    return best;
+  }
+
+  function isPondContested(pond: GroundPondMask | null | undefined): boolean {
+    if (!pond) return false;
+    const pz = depth(pond.row);
+    for (let i = 0; i < state.enemies.length; i++) {
+      const en = state.enemies[i];
+      if (en.hp <= 0 || en.friendly || en.isTestDummy) continue;
+      const dPond = Math.hypot(en.x - pond.x, (en.z - pz) * Math.SQRT1_2);
+      const dHero = distTo(hero, en);
+      if (dPond <= Math.max(145, pond.rx + 42) || dHero <= Math.max(96, en.aggro)) return true;
+    }
+    return false;
+  }
+
+  function enterPondRest(quiet = false, pond?: GroundPondMask | null) {
+    const targetPond = pond ?? findPondNear(hero.x, hero.z, 22);
+    if (!targetPond) return;
+    if (state.mode === "play" && isPondContested(targetPond)) return;
+    const wasAtPond = state.atPond && state.activePond === targetPond;
+    state.atPond = true;
+    state.activePond = targetPond;
+    state.steerTarget = null;
+    steerPondTarget = null;
+    if (!quiet && !wasAtPond) {
+      hud.showToast("Resting by pond", 1.5, "./equipment/icons/weapon-rod-0.png");
+    }
+  }
+
+  function leavePondForAction(blockCurrent = false) {
+    if (blockCurrent && state.activePond) {
+      leftPondBlock = state.activePond;
+    }
+    state.atPond = false;
+    state.activePond = null;
+    state.pondTarget = null;
+  }
+
+  const GATHER_META: Record<
+    HarvestKind,
+    {
+      dur: number;
+      icon: (node: HarvestNodeView) => string;
+      col: string | ((node: HarvestNodeView) => string);
+      liftPx: number;
+      title: string | ((node: HarvestNodeView) => string);
+    }
+  > = {
     grass: {
       dur: 0.22,
       icon: () => "./equipment/icons/loot-dry-grass.png",
@@ -1413,12 +1618,27 @@ async function play() {
       liftPx: 32,
       title: "Tap to pray at Altar",
     },
+    fishing_rod: {
+      dur: 0.26,
+      icon: () => "./equipment/icons/weapon-rod-0.png",
+      col: "#d4b474",
+      liftPx: 24,
+      title: "Tap to take Willow Fishing Rod",
+    },
+    fishing_spot: {
+      dur: 0,
+      icon: node => getFishingSpotPopupInfo(node).icon,
+      col: node => getFishingSpotPopupInfo(node).col,
+      liftPx: 20,
+      title: node => getFishingSpotPopupInfo(node).title,
+    },
   };
 
   let cachedNearbyGatherNodes: HarvestNodeView[] = [];
   let nextGatherScanAt = 0;
   let lastScanHadAxe = false;
   let lastScanHadPickaxe = false;
+  let lastScanHadRod = false;
 
   function cancelGathering() {
     pendingGather = null;
@@ -1465,6 +1685,48 @@ async function play() {
         reach: 16,
       };
     }
+    if (node.kind === "fishing_spot") {
+      // Walk to the nearest dry bank or wooden fishing dock point (or hover right beside the spot when wearing 2★–3★ flying wings!).
+      const heroFlying = Boolean(hero.hp > 0 && hero.equipped.wings && (ITEMS[hero.equipped.wings]?.star ?? 0) >= 2);
+      if (heroFlying) {
+        const dx = hero.x - node.x;
+        const dz = (hero.z - node.z) * Math.SQRT1_2;
+        const len = Math.hypot(dx, dz) || 1;
+        return {
+          x: Math.max(26, Math.min(worldMaxX - 26, node.x + (dx / len) * 34)),
+          z: clampPlayZ(node.z + (dz / len) * 34 * Math.SQRT2, 26),
+          reach: 54,
+        };
+      }
+      let bestX = node.x;
+      let bestZ = node.z;
+      let bestScore = Infinity;
+      const radii = [32, 44, 56];
+      for (let rIdx = 0; rIdx < radii.length; rIdx++) {
+        const dist = radii[rIdx];
+        for (let aIdx = 0; aIdx < 16; aIdx++) {
+          const ang = (aIdx * Math.PI) / 8;
+          const tx = Math.max(26, Math.min(worldMaxX - 26, node.x + Math.cos(ang) * dist));
+          const tz = clampPlayZ(node.z + Math.sin(ang) * dist * Math.SQRT2, 26);
+          if (isWaterBlockedAt(tx, tz)) continue;
+          const dFromHero = Math.hypot(tx - hero.x, (tz - hero.z) * Math.SQRT1_2);
+          const score = dFromHero + dist * 0.45;
+          if (score < bestScore) {
+            bestScore = score;
+            bestX = tx;
+            bestZ = tz;
+          }
+        }
+      }
+      if (bestScore < Infinity) {
+        return { x: bestX, z: bestZ, reach: 44 };
+      }
+      return {
+        x: Math.max(26, Math.min(worldMaxX - 26, node.x + side * 48)),
+        z: clampPlayZ(node.z - 16, 26),
+        reach: 64,
+      };
+    }
     return {
       x: Math.max(26, Math.min(worldMaxX - 26, node.x + side * 14)),
       z: clampPlayZ(node.z - 3, 26),
@@ -1483,11 +1745,12 @@ async function play() {
   }
 
   hud.bindGatherPopTap((chunkId, localNodeIdx) => {
-    if (state.paused || inventory.isOpen() || woodcutting.isOpen() || mining.isOpen() || prayer.isOpen() || hud.isRunOver() || !hero.hp) return;
+    if (state.paused || inventory.isOpen() || woodcutting.isOpen() || mining.isOpen() || fishing.isOpen() || prayer.isOpen() || hud.isRunOver() || !hero.hp) return;
     const node = getHarvestNode({ chunkId, localNodeIdx });
     if (!node) return;
     if (node.kind === "tree" && !playerHasAxe()) return;
     if (node.kind === "ore_vein" && !playerHasPickaxe()) return;
+    if (node.kind === "fishing_spot" && !playerHasFishingRod()) return;
     if (node.kind === "shrine" && getActivePrayerBuffCount() >= PRAYER_BUFF_IDS.length) {
       sfx.play("ui_click", 0.45);
       hud.showToast(tm.gold("All 3 Shrine Blessings Active"), 1.6);
@@ -1536,6 +1799,8 @@ async function play() {
         new Color4(1.0, 0.93, 0.58, 1)
       );
       grantGatheredLoot("loot-dry-grass", qty);
+      if (Math.random() < 0.24) grantGatheredLoot(rollBaitVariant("loot-bait-worm"), 1);
+      else if (Math.random() < 0.14) grantGatheredLoot(rollBaitVariant("loot-bait-hopper"), 1);
       if (node.kind === "herb") {
         for (const hook of HERB_BONUS_HOOKS) {
           if (Math.random() < hook.chance) grantGatheredLoot(hook.id, 1);
@@ -1571,6 +1836,7 @@ async function play() {
         new Color4(0.96, 0.95, 0.88, 1)
       );
       grantGatheredLoot("loot-stone", qty);
+      if (Math.random() < 0.22) grantGatheredLoot(rollBaitVariant("loot-bait-worm"), 1);
       return;
     }
     if (node.kind === "hatchet") {
@@ -1618,6 +1884,33 @@ async function play() {
           ? tm.gold("+1 Miner's Pickaxe")
           : `${tm.gold("Miner's Pickaxe")} ${tm.sep} ${tm.sp("Ore Mining Unlocked")}`;
         hud.showToast(msg, 2.2, "./equipment/icons/weapon-pickaxe.png");
+        hud.updateBagLabel();
+        hud.updateRunHud();
+        if (inventory.isOpen()) inventory.refresh();
+        requestSave(false);
+      } else if (spilled > 0) {
+        hud.showToast(STRINGS.run.bagFull(state.bag.length, inventory.getBagCapacity()), 1.8);
+      }
+      return;
+    }
+    if (node.kind === "fishing_rod") {
+      const hadRodBefore = playerHasFishingRod();
+      sfx.play("fish_cast", 0.72);
+      sfx.play("equip_gear", 0.85);
+      vfx.spawnBurst(
+        node.x,
+        node.z,
+        new Color4(0.76, 0.88, 0.92, 1),
+        14,
+        14,
+        new Color4(0.96, 0.9, 0.68, 1)
+      );
+      const { added, spilled } = state.bag.addOrSpill("weapon-rod-0", 1, spawner.spillOverflowToGround);
+      if (added > 0) {
+        const msg = hadRodBefore
+          ? tm.gold("+1 Improvised Willow Rod")
+          : `${tm.gold("Improvised Willow Rod")} ${tm.sep} ${tm.sp("Fishing Unlocked")}`;
+        hud.showToast(msg, 2.3, "./equipment/icons/weapon-rod-0.png");
         hud.updateBagLabel();
         hud.updateRunHud();
         if (inventory.isOpen()) inventory.refresh();
@@ -1727,6 +2020,10 @@ async function play() {
     cancelGathering();
     steerCampTarget = null;
     leftCampBlockFire = null;
+    steerPondTarget = null;
+    leftPondBlock = null;
+    leavePondForAction(false);
+    hud.setAutoRunPaused(false, true);
     camp.closeAllPopupsForce();
     resetHeroCombatTransientState(state);
     hud.hideLocationReveal();
@@ -2029,6 +2326,10 @@ async function play() {
         if (inMainMenu) mainMenuEl.classList.remove("mm-exit");
       });
     });
+    if (!hasStartedCurrentBot) {
+      const havenFire = camp.findCampfireNear(hero.x, hero.z, 260);
+      if (havenFire) camp.enterCampRest(true, havenFire);
+    }
     stashUI.refresh();
     syncMainMenuUI();
   }
@@ -2054,8 +2355,11 @@ async function play() {
       if (!inMainMenu) mainMenuEl.hidden = true;
       mainMenuEl.classList.remove("mm-exit");
     }, 620);
+    const starterBlock = state.activeCampFire ?? camp.findCampfireNear(hero.x, hero.z, 260) ?? camp.nearestCampfireDist().spot ?? null;
     if (!fromWalkNorth) {
+      if (starterBlock) leftCampBlockFire = starterBlock;
       camp.leaveCampForAction();
+      leavePondForAction(true);
       state.steerTarget = null;
       hero.dir = "north";
       hero.action = "idle";
@@ -2066,6 +2370,7 @@ async function play() {
         state.devTarget = { x: road(stepRow), z: depth(stepRow) };
       }
     } else if (state.atCamp) {
+      if (starterBlock) leftCampBlockFire = starterBlock;
       camp.leaveCampForAction();
     }
     hud.syncHudOffset();
@@ -2205,6 +2510,11 @@ async function play() {
     cancelGathering();
     steerCampTarget = null;
     leftCampBlockFire = null;
+    steerPondTarget = null;
+    leftPondBlock = null;
+    leavePondForAction(false);
+    hud.setAutoRunPaused(false, true);
+    pendingFishingRespawns.clear();
     resetChunkHarvestNodes();
     inventory.clearMarkedForSale();
     camp.closeAllPopupsForce();
@@ -2272,10 +2582,17 @@ async function play() {
       mainMenuEl.hidden = true;
       hud.showToast(STRINGS.run.newBot);
       requestSave(true);
+    } else {
+      const havenFire = camp.findCampfireNear(hero.x, hero.z, 260);
+      if (havenFire) camp.enterCampRest(true, havenFire);
     }
     syncMainMenuUI();
   }
-  hud.onNewBotClick(() => resetBotRun(true));
+  hud.onNewBotClick(() => {
+    resetBotRun(false);
+    enterMainMenu(true);
+    hud.showToast("Starter Camp · Prepare & Start Run", 1.8);
+  });
   hud.onReturnToMainMenuClick(() => {
     if (hud.isRunOver() || hero.hp <= 0) {
       resetBotRun(false);
@@ -2329,6 +2646,10 @@ async function play() {
           mining.close();
           return;
         }
+        if (fishing.isOpen()) {
+          fishing.close();
+          return;
+        }
         if (prayer.isOpen()) {
           prayer.close();
           return;
@@ -2352,6 +2673,10 @@ async function play() {
         mining.close();
         return;
       }
+      if (fishing.isOpen()) {
+        fishing.close();
+        return;
+      }
       if (prayer.isOpen()) {
         prayer.close();
         return;
@@ -2364,6 +2689,7 @@ async function play() {
       !inventory.isOpen() &&
       !woodcutting.isOpen() &&
       !mining.isOpen() &&
+      !fishing.isOpen() &&
       !prayer.isOpen() &&
       !camp.isAnyPopupBlockingSpacebar() &&
       !state.paused &&
@@ -2418,7 +2744,7 @@ async function play() {
   }
 
   function handleCleanCanvasTap(clientX: number, clientY: number, fallbackPt: ReturnType<typeof pickTerrainPoint>) {
-    if (state.paused || inventory.isOpen() || woodcutting.isOpen() || mining.isOpen() || prayer.isOpen() || hud.isRunOver() || !hero.hp) return;
+    if (state.paused || inventory.isOpen() || woodcutting.isOpen() || mining.isOpen() || fishing.isOpen() || prayer.isOpen() || hud.isRunOver() || !hero.hp) return;
     const p = pickTerrainPoint(clientX, clientY) ?? fallbackPt;
     if (!p) return;
 
@@ -2480,6 +2806,9 @@ async function play() {
         leftCampBlockFire = state.activeCampFire ?? camp.nearestCampfireDist().spot ?? null;
         camp.leaveCampForAction();
       }
+      if (state.atPond) {
+        leavePondForAction(true);
+      }
       state.priorityTarget = tappedEnemy;
       if (state.pendingSpecial) state.pendingSpecial.target = tappedEnemy;
       state.steerTarget = null;
@@ -2504,6 +2833,11 @@ async function play() {
     if (state.atCamp) {
       // Allow walking freely anywhere (inside camp or straight onto the road); auto-run turns back on once outside camp radius.
       state.campTarget = p;
+      return;
+    }
+
+    if (state.atPond) {
+      state.pondTarget = p;
       return;
     }
 
@@ -2541,12 +2875,22 @@ async function play() {
 
     state.steerTarget = p;
     const tappedCamp = camp.findCampfireNear(p.x, p.z, 148);
+    const tappedPond = !tappedCamp ? findPondNear(p.x, p.z, 24) : null;
+    const travelDist = Math.hypot(hero.x - p.x, (hero.z - p.z) * Math.SQRT1_2);
     if (tappedCamp) {
       leftCampBlockFire = null;
       steerCampTarget = tappedCamp;
-      const travelDist = Math.hypot(hero.x - p.x, (hero.z - p.z) * Math.SQRT1_2);
+      steerPondTarget = null;
       state.steerUntil = state.time + Math.max(inMainMenu ? 14 : 2.4, travelDist / 32 + 1.8);
+    } else if (tappedPond) {
+      leftPondBlock = null;
+      steerPondTarget = tappedPond;
+      state.steerUntil = state.time + Math.max(inMainMenu ? 14 : 2.8, travelDist / 28 + 2.2);
+    } else if (state.autoRunPaused) {
+      steerPondTarget = null;
+      state.steerUntil = state.time + Math.max(4.0, travelDist / 28 + 2.0);
     } else {
+      steerPondTarget = null;
       state.steerUntil = state.time + (inMainMenu ? 14 : 1.45);
     }
   }
@@ -2570,6 +2914,26 @@ async function play() {
       sfx.play("ui_click", 0.55);
       mining.close();
       return;
+    }
+    if (fishing.isOpen()) {
+      const fPhase = fishing.getPhase();
+      if (fPhase === "bite") {
+        fishing.triggerTapFromWorld();
+        return;
+      }
+      if (fPhase === "reel") {
+        const vpRect = viewport.getBoundingClientRect();
+        if (Math.abs(e.clientX - (vpRect.left + vpRect.width * 0.5)) <= 165) {
+          fishing.triggerTapFromWorld();
+          return;
+        }
+        sfx.play("ui_click", 0.55);
+        fishing.close();
+        return;
+      }
+      if (fPhase === "cast") return;
+      // Waiting on the pond: tapping ground cancels cast cleanly and falls through so the Bot walks away naturally.
+      fishing.close();
     }
     if (prayer.isOpen()) {
       if (!prayer.isDrawing()) {
@@ -2688,6 +3052,10 @@ async function play() {
     viewport.classList.add("in-main-menu");
     mainMenuEl.classList.remove("mm-exit");
     mainMenuEl.hidden = false;
+    if (!hasStartedCurrentBot) {
+      const havenFire = camp.findCampfireNear(hero.x, hero.z, 260);
+      if (havenFire) camp.enterCampRest(true, havenFire);
+    }
     syncMainMenuUI();
   }
   hideLoadingScreen();
@@ -2725,6 +3093,16 @@ async function play() {
   };
 
   const activeNpcTelegraphs: { caster: Actor; cast: NpcSpecialCast }[] = [];
+  const surroundInner = new Uint8Array(12);
+  const surroundOuter = new Uint8Array(16);
+  const frameActiveEnemies: Actor[] = [];
+
+  function moveHeroSmart(tx: number, tz: number, speed: number, stepDt: number): boolean {
+    const canFly = Boolean(hero.hp > 0 && hero.equipped.wings && (ITEMS[hero.equipped.wings]?.star ?? 0) >= 2);
+    if (canFly) return spawner.move(hero, tx, tz, speed, stepDt);
+    const wp = steerWaypointAroundWater(hero.x, hero.z, tx, tz);
+    return spawner.move(hero, wp.x, wp.z, speed, stepDt);
+  }
 
   engine.runRenderLoop(() => {
     const t0 = performance.now();
@@ -2900,7 +3278,7 @@ async function play() {
       }
 
       // Silent Z-coordinate rebase every ~20,000 units (exact multiple of BUCKET_Z = 512, zero visual jump).
-      if (hero.z >= 20000 && !woodcutting.isOpen() && !mining.isOpen() && !prayer.isOpen()) {
+      if (hero.z >= 20000 && !woodcutting.isOpen() && !mining.isOpen() && !fishing.isOpen() && !prayer.isOpen()) {
         const shiftZ = -Math.floor((hero.z - 6656) / 512) * 512;
         if (shiftZ !== 0) {
           rebaseWorldZ(shiftZ);
@@ -2983,6 +3361,7 @@ async function play() {
     if (!invOpen) state.tradingWithGoblin = false;
     const hasAxeNow = playerHasAxe();
     const hasPickaxeNow = playerHasPickaxe();
+    const hasRodNow = playerHasFishingRod();
     if (!hasAxeNow) {
       if (woodcutting.isOpen()) woodcutting.close();
       if (pendingGather?.kind === "tree") cancelGathering();
@@ -2991,9 +3370,14 @@ async function play() {
       if (mining.isOpen()) mining.close();
       if (pendingGather?.kind === "ore_vein") cancelGathering();
     }
+    if (!hasRodNow) {
+      if (fishing.isOpen()) fishing.close();
+      if (pendingGather?.kind === "fishing_spot") cancelGathering();
+    }
     if (invOpen || camp.isAnyPopupBlockingSpacebar()) {
       if (woodcutting.isOpen()) woodcutting.close();
       if (mining.isOpen()) mining.close();
+      if (fishing.isOpen()) fishing.close();
       if (prayer.isOpen()) prayer.close();
       if (pendingGather) cancelGathering();
     }
@@ -3002,6 +3386,7 @@ async function play() {
       if (hostileThreat) {
         if (woodcutting.isOpen()) woodcutting.close();
         if (mining.isOpen()) mining.close();
+        if (fishing.isOpen()) fishing.close();
         if (prayer.isOpen()) {
           prayer.close();
           hud.showToast("Prayer interrupted!", 1.4);
@@ -3010,14 +3395,16 @@ async function play() {
       }
       woodcutting.tick(worldDt);
       mining.tick(worldDt);
+      fishing.tick(worldDt);
+      tickFishingSpotRespawns();
       prayer.tick(worldDt);
     }
     camp.tickCampAndCooking(worldDt, hud.isRunOver(), inMainMenu);
 
-    // Advance active single-tap walk-and-gather / tree woodcutting / ore mining / altar prayer before standard auto-run movement.
+    // Advance active single-tap walk-and-gather / tree woodcutting / ore mining / fishing / altar prayer before standard auto-run movement.
     let gatheringHandledMove = false;
     if (hero.hp > 0 && worldActive && !heroStunned) {
-      if (woodcutting.isOpen() || mining.isOpen() || prayer.isOpen()) {
+      if (woodcutting.isOpen() || mining.isOpen() || fishing.isOpen() || prayer.isOpen()) {
         gatheringHandledMove = true;
         heroRunning = false;
       } else if (pendingGather) {
@@ -3029,7 +3416,7 @@ async function play() {
           const stand = gatherStandTarget(node);
           let arrived = pendingGather.channeling || distTo(hero, stand) <= stand.reach;
           if (!arrived) {
-            heroRunning = spawner.move(hero, stand.x, stand.z, heroSpeed, dt);
+            heroRunning = moveHeroSmart(stand.x, stand.z, heroSpeed, dt);
             if (!heroRunning) arrived = true;
           }
           if (arrived) {
@@ -3044,6 +3431,18 @@ async function play() {
               cancelEatingFood(state);
               sfx.play("ui_click", 0.78);
               mining.openForVein(node);
+            } else if (node.kind === "fishing_spot") {
+              pendingGather = null;
+              heroRunning = false;
+              cancelEatingFood(state);
+              camp.closeNonBusyPopups();
+              const nearPond = findPondNear(node.x, node.z, 54) ?? findPondNear(hero.x, hero.z, 36);
+              if (nearPond && state.mode === "play") {
+                leftPondBlock = null;
+                enterPondRest(true, nearPond);
+              }
+              sfx.play("ui_click", 0.65);
+              fishing.openForSpot(node);
             } else if (node.kind === "shrine") {
               pendingGather = null;
               heroRunning = false;
@@ -3086,6 +3485,12 @@ async function play() {
     if (leftCampBlockFire && !camp.isInsideCampZone(leftCampBlockFire, hero.x, hero.z, 10)) {
       leftCampBlockFire = null;
     }
+    if (leftPondBlock && !isInsidePondRestZone(leftPondBlock, hero.x, hero.z, 18)) {
+      leftPondBlock = null;
+    }
+    if (state.atPond && (state.mode === "dev" || hostileThreat || isPondContested(state.activePond))) {
+      leavePondForAction(false);
+    }
 
     state.bowKiteHold = false;
     if (hero.hp > 0 && worldActive && !gatheringHandledMove && !heroStunned) {
@@ -3110,7 +3515,7 @@ async function play() {
       } else if (state.atCamp) {
         const fireAnchor = state.activeCampFire ?? camp.nearestCampfireDist().spot;
         if (camp.isCanMoveAtCamp(invOpen) && state.campTarget) {
-          heroRunning = spawner.move(hero, state.campTarget.x, state.campTarget.z, heroSpeed, dt);
+          heroRunning = moveHeroSmart(state.campTarget.x, state.campTarget.z, heroSpeed, dt);
           if (!heroRunning) state.campTarget = null;
         }
         if (!fireAnchor || !camp.isInsideCampZone(fireAnchor, hero.x, hero.z, 4)) {
@@ -3122,6 +3527,22 @@ async function play() {
             state.steerUntil = time + 14;
           } else if (!inMainMenu) {
             hud.showToast(STRINGS.camp.leftCamp, 1.4);
+          }
+        }
+      } else if (state.atPond) {
+        if (state.pondTarget) {
+          heroRunning = moveHeroSmart(state.pondTarget.x, state.pondTarget.z, heroSpeed, dt);
+          if (!heroRunning) state.pondTarget = null;
+        }
+        const pondAnchor = state.activePond;
+        if (!pondAnchor || !isInsidePondRestZone(pondAnchor, hero.x, hero.z, 10)) {
+          const carriedDest = inMainMenu ? state.pondTarget : null;
+          leavePondForAction(true);
+          if (inMainMenu && carriedDest && distTo(hero, carriedDest) > 6) {
+            state.steerTarget = carriedDest;
+            state.steerUntil = time + 14;
+          } else if (!inMainMenu && !state.autoRunPaused) {
+            hud.showToast("Back on the road", 1.3);
           }
         }
       } else if (camp.hasCampUiHold(invOpen)) {
@@ -3168,7 +3589,27 @@ async function play() {
             camp.enterCampRest(false, targetFire);
             if (distTo(hero, dest) > 8 && camp.isInsideCampZone(targetFire, dest.x, dest.z, 4)) {
               state.campTarget = dest;
-              heroRunning = spawner.move(hero, dest.x, dest.z, heroSpeed, dt);
+              heroRunning = moveHeroSmart(dest.x, dest.z, heroSpeed, dt);
+            }
+          }
+          if (state.steerTarget && !state.atCamp) {
+            const st = state.steerTarget;
+            const targetPond =
+              steerPondTarget ??
+              findPondNear(st.x, st.z, 18) ??
+              findPondNear(hero.x, hero.z, 8);
+            if (
+              targetPond &&
+              targetPond !== leftPondBlock &&
+              !isPondContested(targetPond) &&
+              isInsidePondRestZone(targetPond, hero.x, hero.z, 4) &&
+              isInsidePondRestZone(targetPond, st.x, st.z, 24)
+            ) {
+              enterPondRest(false, targetPond);
+              if (distTo(hero, st) > 8 && isInsidePondRestZone(targetPond, st.x, st.z, 12)) {
+                state.pondTarget = st;
+                heroRunning = moveHeroSmart(st.x, st.z, heroSpeed, dt);
+              }
             }
           }
           if (state.steerTarget) {
@@ -3176,13 +3617,26 @@ async function play() {
             if (time >= state.steerUntil || dSteer < 8) {
               state.steerTarget = null;
               steerCampTarget = null;
+              steerPondTarget = null;
             } else {
-              heroRunning = spawner.move(hero, state.steerTarget.x, state.steerTarget.z, heroSpeed, dt);
+              heroRunning = moveHeroSmart(state.steerTarget.x, state.steerTarget.z, heroSpeed, dt);
             }
           }
         }
 
-        if (!state.steerTarget && !state.atCamp && !camp.hasCampUiHold(invOpen)) {
+        // Pause auto-run automatically when strolling off-road into an uncontested pond's bank apron.
+        if (!state.steerTarget && !state.atCamp && !state.atPond && !inMainMenu && state.mode === "play") {
+          const curRowNow = rowFromZ(hero.z);
+          const offMainRoad = Math.abs(hero.x - road(curRowNow)) > pathRadius(curRowNow) + 14;
+          if (offMainRoad) {
+            const nearPond = findPondNear(hero.x, hero.z, 2);
+            if (nearPond && nearPond !== leftPondBlock && !isPondContested(nearPond)) {
+              enterPondRest(false, nearPond);
+            }
+          }
+        }
+
+        if (!state.steerTarget && !state.atCamp && !state.atPond && !camp.hasCampUiHold(invOpen)) {
           if (state.priorityTarget && distTo(hero, state.priorityTarget) <= 180) {
             combatTarget = state.priorityTarget;
           } else if (!inMainMenu) {
@@ -3257,12 +3711,52 @@ async function play() {
             heroRunning = spawner.move(hero, bowLoot.x, bowLoot.z, heroSpeed, dt);
           } else if (combatTarget) {
             const d = distTo(hero, combatTarget);
-            if (d > heroRange - 2) {
-              heroRunning = spawner.move(hero, combatTarget.x, combatTarget.z, heroSpeed, dt);
+            const minContactDist = actorCollisionRadius(hero) + actorCollisionRadius(combatTarget);
+            const effectiveHeroRange = heroBowArmed ? heroRange : Math.max(heroRange, minContactDist + 5);
+            if (d > effectiveHeroRange - 1) {
+              heroRunning = moveHeroSmart(combatTarget.x, combatTarget.z, heroSpeed, dt);
+            } else if (!heroBowArmed && state.mode === "play" && !combatTarget.isTestDummy && heroAtkDone) {
+              // Realistic melee duel footwork: occasionally sidestep/circle around target between swings, leaning away from nearby crowds.
+              if (time >= (hero.nextFootworkAt ?? 0)) {
+                hero.nextFootworkAt = time + 1.8 + Math.random() * 1.4;
+                if (Math.random() < 0.42) {
+                  let crowdSide = 0;
+                  const baseAng = Math.atan2((hero.z - combatTarget.z) * Math.SQRT1_2, hero.x - combatTarget.x);
+                  const tx = -Math.sin(baseAng);
+                  const ty = Math.cos(baseAng);
+                  spawner.forEachEnemyNearZ(hero.z, 86, other => {
+                    if (other === combatTarget || other.hp <= 0 || other.isTestDummy) return;
+                    const odx = other.x - hero.x;
+                    const ody = (other.z - hero.z) * Math.SQRT1_2;
+                    if (odx * odx + ody * ody < 4200) {
+                      crowdSide += odx * tx + ody * ty;
+                    }
+                  });
+                  const dirSign = Math.abs(crowdSide) > 6 ? (crowdSide > 0 ? -1 : 1) : Math.random() < 0.5 ? -1 : 1;
+                  hero.footworkAngOff = dirSign * (0.55 + Math.random() * 0.4);
+                  hero.footworkRadOff = Math.random() * 3.0;
+                  hero.footworkUntil = time + 0.30 + Math.random() * 0.22;
+                }
+              }
+              if (time < (hero.footworkUntil ?? 0)) {
+                const curAng = Math.atan2((hero.z - combatTarget.z) * Math.SQRT1_2, hero.x - combatTarget.x);
+                const goalAng = curAng + (hero.footworkAngOff ?? 0) * Math.min(1, dt * 3.8 + 0.32);
+                const orbitR = Math.max(minContactDist + 5, effectiveHeroRange + (hero.footworkRadOff ?? 0));
+                const fx = Math.max(28, Math.min(worldMaxX - 28, combatTarget.x + Math.cos(goalAng) * orbitR));
+                const fz = clampPlayZ(combatTarget.z + Math.sin(goalAng) * orbitR * Math.SQRT2, 28);
+                heroRunning = moveHeroSmart(fx, fz, heroSpeed * 0.72, dt);
+                hero.dir = face(combatTarget.x - hero.x, combatTarget.z - hero.z);
+              }
             }
           } else if (inMainMenu) {
             // In the Main Menu Lobby, never auto-run north on its own; only step to a nearby ground drop right at our feet.
             const closeDrop = spawner.findNearestDrop(38);
+            if (closeDrop) {
+              heroRunning = spawner.move(hero, closeDrop.x, closeDrop.z, heroSpeed, dt);
+            }
+          } else if (state.autoRunPaused) {
+            // Chill Mode: stay right here while combat, regen, gathering & fishing remain live; only pick up drops at feet.
+            const closeDrop = spawner.findNearestDrop(42);
             if (closeDrop) {
               heroRunning = spawner.move(hero, closeDrop.x, closeDrop.z, heroSpeed, dt);
             }
@@ -3281,6 +3775,7 @@ async function play() {
                 prayer.close();
                 cancelGathering();
                 steerCampTarget = null;
+                pendingFishingRespawns.clear();
                 resetChunkHarvestNodes();
                 resetHeroCombatTransientState(state);
                 randomizeCampfires();
@@ -3313,11 +3808,12 @@ async function play() {
       !stashUI.isOpen() &&
       !woodcutting.isOpen() &&
       !mining.isOpen() &&
+      !fishing.isOpen() &&
       !prayer.isOpen() &&
       !camp.isAnyPopupBlockingSpacebar()
     ) {
-      const onNorthRoad = heroRow <= menuOriginRow - 78 && Math.abs(hero.x - road(heroRow)) <= pathRadius(heroRow) + 56;
-      const farNorthOffroad = heroRow <= menuOriginRow - 148;
+      const onNorthRoad = heroRow <= menuOriginRow - 136 && Math.abs(hero.x - road(heroRow)) <= pathRadius(heroRow) + 60;
+      const farNorthOffroad = heroRow <= menuOriginRow - 172;
       if (onNorthRoad || farNorthOffroad) {
         launchIntoRunFromMenu(true);
       }
@@ -3343,7 +3839,9 @@ async function play() {
     }
 
     const inColdCampMenu = camp.isInColdCampMenu(campDist, invOpen);
-    const crowdSpreadActive = spawner.getHordeStats().visibleMobs > 12;
+    surroundInner.fill(0);
+    surroundOuter.fill(0);
+    frameActiveEnemies.length = 0;
     let nearestInRange = null as Actor | null;
     let nearestDist = Infinity;
     activeNpcTelegraphs.length = 0;
@@ -3353,6 +3851,11 @@ async function play() {
       }
 
       const d = distTo(hero, en);
+      const minContactDist = actorCollisionRadius(hero) + actorCollisionRadius(en);
+      const enEngageDist = Math.max(22, minContactDist + 3);
+      const enStrikeReach = Math.max(24, minContactDist + 6);
+      const heroTargetReach = heroBowArmed ? heroRange : Math.max(heroRange, minContactDist + 6);
+
       const mobSlowMult = time < en.slowUntil ? en.slowFactor : 1;
       const mobBaseMove = en.actorStats ? en.actorStats.moveSpeed : en.baseSpeed + en.equipStats.speed * 2;
       const mobSprintSpeed = mobBaseMove * mobSlowMult;
@@ -3375,16 +3878,95 @@ async function play() {
         en.wandering = false;
         en.animScale = Math.min(1.4, mobSprintSpeed / Math.max(24, en.baseSpeed));
         if (!enemyAct.blocksMove) {
-          if (crowdSpreadActive && (en.uid & 7) !== 0) {
-            const slotAng = (en.uid * 2.39996323) % (Math.PI * 2);
-            const slotRad = 22 + (en.uid % 13) * 6.5;
-            const goalX = Math.max(28, Math.min(worldMaxX - 28, hero.x + Math.cos(slotAng) * slotRad));
-            const goalZ = clampPlayZ(hero.z + Math.sin(slotAng) * slotRad * Math.SQRT2, 28);
-            const dGoal = Math.hypot(en.x - goalX, (en.z - goalZ) * Math.SQRT1_2);
-            moving = dGoal > 5 && spawner.move(en, goalX, goalZ, mobSprintSpeed, dt);
-            if (!moving) en.dir = face(hero.x - en.x, hero.z - en.z);
-          } else {
-            moving = d > 22 && spawner.move(en, hero.x, hero.z, mobSprintSpeed, dt);
+          // Universal StarCraft-style surround ring (12 inner + 16 outer sectors) + realistic duel footwork
+          const rawAng = Math.atan2((en.z - hero.z) * Math.SQRT1_2, en.x - hero.x);
+          const prefInner = ((Math.round((rawAng / (Math.PI * 2)) * 12) % 12) + 12) % 12;
+          let chosenAng = rawAng;
+          let chosenRad = enEngageDist + 2;
+          let claimed = false;
+          for (let off = 0; off <= 6; off++) {
+            const idxA = (prefInner + off) % 12;
+            if (surroundInner[idxA] === 0) {
+              surroundInner[idxA] = 1;
+              chosenAng = (idxA / 12) * Math.PI * 2;
+              claimed = true;
+              break;
+            }
+            if (off > 0 && off < 6) {
+              const idxB = (prefInner - off + 12) % 12;
+              if (surroundInner[idxB] === 0) {
+                surroundInner[idxB] = 1;
+                chosenAng = (idxB / 12) * Math.PI * 2;
+                claimed = true;
+                break;
+              }
+            }
+          }
+          if (!claimed) {
+            const prefOuter = ((Math.round((rawAng / (Math.PI * 2)) * 16) % 16) + 16) % 16;
+            chosenRad = enEngageDist + 24;
+            for (let off = 0; off <= 8; off++) {
+              const idxA = (prefOuter + off) % 16;
+              if (surroundOuter[idxA] === 0) {
+                surroundOuter[idxA] = 1;
+                chosenAng = (idxA / 16) * Math.PI * 2;
+                claimed = true;
+                break;
+              }
+              if (off > 0 && off < 8) {
+                const idxB = (prefOuter - off + 16) % 16;
+                if (surroundOuter[idxB] === 0) {
+                  surroundOuter[idxB] = 1;
+                  chosenAng = (idxB / 16) * Math.PI * 2;
+                  claimed = true;
+                  break;
+                }
+              }
+            }
+            if (!claimed) {
+              chosenAng = (en.uid * 2.39996323) % (Math.PI * 2);
+              chosenRad = enEngageDist + 38 + (en.uid % 7) * 6;
+            }
+          }
+
+          // Realistic combat footwork: especially agile on humans, modest on wolves/skeletons/beasts
+          const enClip = en.spec.clips[en.action];
+          const enAtkDone = !isAttack(en.action) || time - en.start >= enClip.count / enClip.fps;
+          if (enAtkDone && d <= enEngageDist + 22) {
+            if (time >= (en.nextFootworkAt ?? 0)) {
+              const isHumanMob = en.kind === "human";
+              const sp = baseSpecies(en.kind);
+              const isHeavy = sp === "bear" || sp === "cow";
+              const cadence = isHumanMob
+                ? 0.85 + Math.random() * 0.7
+                : isHeavy
+                  ? 1.9 + Math.random() * 1.1
+                  : 1.35 + Math.random() * 0.95;
+              en.nextFootworkAt = time + cadence;
+              const chance = isHumanMob ? 0.68 : isHeavy ? 0.22 : 0.42;
+              if (Math.random() < chance) {
+                const sign = Math.random() < 0.5 ? -1 : 1;
+                en.footworkAngOff = sign * (isHumanMob ? 0.48 + Math.random() * 0.44 : 0.32 + Math.random() * 0.34);
+                en.footworkRadOff = (Math.random() - 0.4) * (isHumanMob ? 5.5 : 3.5);
+                en.footworkUntil = time + (isHumanMob ? 0.32 + Math.random() * 0.2 : 0.24 + Math.random() * 0.18);
+              }
+            }
+            if (time < (en.footworkUntil ?? 0)) {
+              chosenAng += en.footworkAngOff ?? 0;
+              chosenRad = Math.max(minContactDist + 2, chosenRad + (en.footworkRadOff ?? 0));
+            }
+          }
+
+          const goalX = Math.max(28, Math.min(worldMaxX - 28, hero.x + Math.cos(chosenAng) * chosenRad));
+          const goalZ = clampPlayZ(hero.z + Math.sin(chosenAng) * chosenRad * Math.SQRT2, 28);
+          const dGoal = Math.hypot(en.x - goalX, (en.z - goalZ) * Math.SQRT1_2);
+          if (dGoal > 4.5) {
+            const wp = dGoal > 36 ? steerWaypointAroundWater(en.x, en.z, goalX, goalZ) : { x: goalX, z: goalZ };
+            const stepSpeed = time < (en.footworkUntil ?? 0) && d <= enEngageDist + 16 ? mobSprintSpeed * 0.78 : mobSprintSpeed;
+            moving = spawner.move(en, wp.x, wp.z, stepSpeed, dt);
+          }
+          if (!moving || time < (en.footworkUntil ?? 0)) {
+            en.dir = face(hero.x - en.x, hero.z - en.z);
           }
         }
       } else {
@@ -3414,10 +3996,10 @@ async function play() {
           }
         }
       }
-      if (canAggro && !enemyAct.blocksMelee && d <= 24) {
+      if (canAggro && !enemyAct.blocksMelee && d <= enStrikeReach) {
         combat.strike(en, hero, en.baseDmg, time);
       }
-      if (en.hp > 0 && hero.hp > 0 && !state.atCamp && d <= heroRange) {
+      if (en.hp > 0 && hero.hp > 0 && !state.atCamp && d <= heroTargetReach) {
         const score = en === state.priorityTarget ? d - 500 : d;
         if (score < nearestDist) {
           nearestDist = score;
@@ -3429,8 +4011,16 @@ async function play() {
       if (en.hp > 0 && (!isAttack(en.action) || time - en.start >= attackDur)) {
         spawner.pose(en, moving ? "move" : "idle", time);
       }
-      spawner.draw(en, time, state, dt);
+      frameActiveEnemies.push(en);
     });
+    // Mob exclusion collision cages are [Deferred] / disabled for now; surround rings & duel footwork stay active.
+    const ENABLE_ACTOR_EXCLUSION = false;
+    if (ENABLE_ACTOR_EXCLUSION && worldActive && worldDt > 0) {
+      spawner.resolveActorCollisions(worldDt);
+    }
+    for (let i = 0; i < frameActiveEnemies.length; i++) {
+      spawner.draw(frameActiveEnemies[i], time, state, dt);
+    }
     vfx.syncNpcTelegraphs(activeNpcTelegraphs);
 
     if (
@@ -3500,6 +4090,7 @@ async function play() {
           leftCampInPlay ||
           woodcutting.isOpen() ||
           mining.isOpen() ||
+          fishing.isOpen() ||
           prayer.isOpen() ||
           camp.isAnyPopupBlockingSpacebar() ||
           pendingGather !== null ||
@@ -3535,9 +4126,15 @@ async function play() {
               state.foodRegenIcon = def.icon;
               applyBuff(state, "food_regen", FOOD_REGEN_DURATION_SEC);
               const grantedWellFed = Boolean(def.grantsWellFed);
-              if (grantedWellFed) {
-                applyBuff(state, "well_fed", WELL_FED_DURATION_SEC);
-                wasWellFed = true;
+              const grantedFishBuff = def.fishBuffId;
+              if (grantedFishBuff) {
+                applyBuff(state, grantedFishBuff, WELL_FED_DURATION_SEC);
+              }
+              if (grantedWellFed || grantedFishBuff) {
+                if (grantedWellFed) {
+                  applyBuff(state, "well_fed", WELL_FED_DURATION_SEC);
+                  wasWellFed = true;
+                }
                 recalcHeroCaps(state, true);
                 vfx.spawnBurst(
                   hero.x,
@@ -3557,9 +4154,12 @@ async function play() {
                   new Color4(1, 0.92, 0.55, 0.9)
                 );
               }
+              const fishBuffTitle = grantedFishBuff ? BUFF_DEFS[grantedFishBuff].title : null;
               hud.showToast(
-                STRINGS.camp.mealRegen(hpRate, epRate, grantedWellFed),
-                grantedWellFed ? 2.4 : 1.8,
+                fishBuffTitle
+                  ? `${tm.gold(fishBuffTitle)} ${tm.sep} ${STRINGS.camp.mealRegen(hpRate, epRate, grantedWellFed)}`
+                  : STRINGS.camp.mealRegen(hpRate, epRate, grantedWellFed),
+                grantedWellFed || fishBuffTitle ? 2.4 : 1.8,
                 def.icon
               );
               hud.updateBagLabel();
@@ -3641,42 +4241,12 @@ async function play() {
 
     const skyState = fire.getSkyState();
 
-    // Improvised Lantern: auto-lights mid-evening (1 Kindling/Wood Scraps) and passively burns Lard at night
+    // Improvised Lantern: manual ON/OFF toggle in Inventory (no auto-ignition); burns Lard while lit
     // (pausing Lard burn while resting beside a lit campfire or idling on the Main Menu).
     if (runAutoActive && hero.hp > 0) {
       const ownsLantern = state.bag.has("loot-lantern");
-      const isEveningOrNight = skyState.nightFactor >= 0.45;
-      const isDaytime = skyState.nightFactor < 0.25;
-      if (!ownsLantern || isDaytime) {
+      if (!ownsLantern) {
         if (state.lanternLit) state.lanternLit = false;
-        if (isDaytime) state.lanternWarnedNight = false;
-      } else if (isEveningOrNight && !state.lanternLit) {
-        const hasLard = state.bag.has("loot-lard");
-        const kindlingOrder = [
-          "loot-wood-scraps",
-          "loot-dry-grass",
-          "loot-scraps",
-          "loot-scraps-2",
-          "loot-scraps-3",
-        ] as const;
-        const kindlingId = kindlingOrder.find(id => state.bag.has(id));
-        if (hasLard && kindlingId) {
-          state.bag.removeById(kindlingId, 1);
-          state.lanternLit = true;
-          state.lanternBurnSec = 0;
-          state.lanternWarnedNight = false;
-          sfx.playFireLight();
-          hud.showToast("Lantern lit", 1.8, "./equipment/icons/loot-lantern.png");
-          if (inventory.isOpen()) inventory.refresh();
-          hud.updateRunHud();
-        } else if (!state.lanternWarnedNight) {
-          state.lanternWarnedNight = true;
-          hud.showToast(
-            hasLard ? "Lantern needs Kindling to light" : "Lantern needs Lard fuel",
-            2.1,
-            "./equipment/icons/loot-lantern.png"
-          );
-        }
       } else if (state.lanternLit && dt > 0) {
         const restingAtLitCamp = Boolean(
           state.atCamp && state.activeCampFire && state.activeCampFire.burnRemaining > 0
@@ -3685,6 +4255,7 @@ async function play() {
           if (!state.bag.has("loot-lard")) {
             state.lanternLit = false;
             hud.showToast("Lantern out of Lard", 2.0, "./equipment/icons/loot-lard.png");
+            if (inventory.isOpen()) inventory.refresh();
           } else {
             const durPerLard = lanternBurnDurationPerLard(state);
             state.lanternBurnSec += dt;
@@ -3696,6 +4267,7 @@ async function play() {
               if (!state.bag.has("loot-lard")) {
                 state.lanternLit = false;
                 hud.showToast("Lantern out of Lard", 2.0, "./equipment/icons/loot-lard.png");
+                if (inventory.isOpen()) inventory.refresh();
               }
             }
           }
@@ -3720,8 +4292,13 @@ async function play() {
       state.lanternLit && state.bag.has("loot-lantern") && hero.hp > 0 ? lanternLightRadius(state) : 0;
     const heroWingDef = hero.hp > 0 && hero.equipped.wings ? ITEMS[hero.equipped.wings] : undefined;
     const heroWingFloatStar = heroWingDef && heroWingDef.star >= 2 ? heroWingDef.star : 0;
-    const activeWingGlowRad = heroWingFloatStar >= 3 ? 268 : heroWingFloatStar === 2 ? 196 : 0;
-    const heroWingGlowPalette: "gold" | "arcane" = heroWingDef?.wingStyle === "seraph" ? "gold" : "arcane";
+    const activeWingGlowRad = heroWingFloatStar >= 3 ? 280 : heroWingFloatStar === 2 ? 196 : 0;
+    const heroWingGlowRgb: readonly [number, number, number] =
+      heroWingDef?.wingStyle === "seraph"
+        ? (heroWingFloatStar >= 3 ? [1.0, 0.84, 0.34] : [0.96, 0.76, 0.36])
+        : heroWingDef?.wingStyle === "abyss"
+          ? (heroWingFloatStar >= 3 ? [1.0, 0.20, 0.30] : [0.68, 0.44, 0.94])
+          : (heroWingFloatStar >= 3 ? [0.44, 0.62, 1.0] : [1.0, 0.52, 0.20]);
     const weatherState = weather.update({
       dt,
       time,
@@ -3773,14 +4350,16 @@ async function play() {
       !stashUI.isOpen() &&
       !woodcutting.isOpen() &&
       !mining.isOpen() &&
+      !fishing.isOpen() &&
       !prayer.isOpen() &&
       !camp.isAnyPopupBlockingSpacebar() &&
       !hud.isRunOver() &&
       !hostileThreat
     ) {
-      if (hasAxeNow !== lastScanHadAxe || hasPickaxeNow !== lastScanHadPickaxe) {
+      if (hasAxeNow !== lastScanHadAxe || hasPickaxeNow !== lastScanHadPickaxe || hasRodNow !== lastScanHadRod) {
         lastScanHadAxe = hasAxeNow;
         lastScanHadPickaxe = hasPickaxeNow;
+        lastScanHadRod = hasRodNow;
         nextGatherScanAt = 0;
       }
       if (time >= nextGatherScanAt) {
@@ -3795,7 +4374,8 @@ async function play() {
           3,
           pendingGather?.ref ?? null,
           hasAxeNow,
-          hasPickaxeNow
+          hasPickaxeNow,
+          hasRodNow
         );
       }
       const bob = Math.sin(time * 2.6) * 2.2;
@@ -3821,13 +4401,13 @@ async function play() {
           localNodeIdx: node.ref.localNodeIdx,
           screenX: pt.x,
           screenY: pt.y + (isActive ? 0 : bob),
-          iconUrl: meta.icon(),
+          iconUrl: meta.icon(node),
           opacity,
           active: isActive,
           channeling: isChanneling,
           progress: isChanneling && pendingGather ? pendingGather.channelProgress : 0,
-          colorHex: meta.col,
-          title: meta.title,
+          colorHex: typeof meta.col === "function" ? meta.col(node) : meta.col,
+          title: typeof meta.title === "function" ? meta.title(node) : meta.title,
         });
       }
       hud.syncGatherPops(pops);
@@ -3869,6 +4449,7 @@ async function play() {
         !state.atCamp &&
         !woodcutting.isOpen() &&
         !mining.isOpen() &&
+        !fishing.isOpen() &&
         !prayer.isOpen() &&
         !camp.isAnyPopupBlockingSpacebar() &&
         heroRow <= xr.entryRow + 90 &&
@@ -3900,8 +4481,8 @@ async function play() {
             x: hero.x,
             z: hero.z,
             radius: activeWingGlowRad,
-            palette: heroWingGlowPalette,
-            strength: heroWingFloatStar >= 3 ? 1.05 : 0.78,
+            rgb: heroWingGlowRgb,
+            strength: heroWingFloatStar >= 3 ? 1.15 : 0.78,
           }
         : undefined
     );
