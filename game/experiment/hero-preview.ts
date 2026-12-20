@@ -1,3 +1,4 @@
+import { ENCHANT_PATTERN_GLSL } from "./enchant-pattern";
 import type { ActorSheet } from "./actor-sheet";
 import type { EquippedEnchantsMap, EquippedMap } from "./data/items";
 
@@ -84,19 +85,19 @@ const GEAR_ENCHANT_GLSL = `
     } else if (vColor.r < 11.0) {
       vec3 bcLight = vec3(max(0.0, vColor.r - 8.0), vColor.g, vColor.b);
       vec3 bcLit = max(bcLight, vec3(0.46, 0.46, 0.52));
-      float bcBand = pow(0.5 + 0.5 * sin((vLocalPos.x * 0.12 + vLocalPos.y * 0.14) - uTime * 3.2), 6.0);
-      outRgb = mix(rawRgb, vec3(0.36, 0.92, 1.00), 0.20) * bcLight + vec3(0.36, 0.94, 1.00) * (0.09 + bcBand * (0.34 + 0.38 * bcLum)) * bcLit;
+      float bcBand = botrunPattern(vLocalPos, uTime, pow(0.5 + 0.5 * sin((vLocalPos.x * 0.12 + vLocalPos.y * 0.14) - uTime * 3.2), 6.0), 0.0, 1.0);
+      outRgb = mix(rawRgb, vec3(1.00, 0.24, 0.48), 0.134) * bcLight + vec3(1.00, 0.20, 0.46) * (0.09 + bcBand * (0.34 + 0.38 * bcLum)) * 0.67 * bcLit;
     } else if (vColor.r < 15.0) {
       vec3 bcLight = vec3(max(0.0, vColor.r - 12.0), vColor.g, vColor.b);
       vec3 bcLit = max(bcLight, vec3(0.52, 0.46, 0.58));
-      float bcBand = pow(0.5 + 0.5 * sin((vLocalPos.x * 0.12 + vLocalPos.y * 0.15) - uTime * 4.4), 5.0);
+      float bcBand = botrunPattern(vLocalPos, uTime, pow(0.5 + 0.5 * sin((vLocalPos.x * 0.12 + vLocalPos.y * 0.15) - uTime * 4.4), 5.0), 0.0, 2.0);
       float bcPulse = 0.5 + 0.5 * sin(uTime * 5.0);
       outRgb = mix(rawRgb, vec3(0.78, 0.36, 1.00), 0.26 + 0.08 * bcPulse) * bcLight + (vec3(0.78, 0.32, 1.00) * (0.16 + 0.12 * bcPulse) + vec3(1.00, 0.80, 1.00) * bcBand * (0.46 + 0.42 * bcLum)) * bcLit;
     } else if (vColor.r < 19.0) {
       vec3 bcLight = vec3(max(0.0, vColor.r - 16.0), vColor.g, vColor.b);
       vec3 bcLit = max(bcLight, vec3(0.60, 0.50, 0.58));
-      float bcBand = pow(0.5 + 0.5 * sin((vLocalPos.x * 0.14 + vLocalPos.y * 0.16) - uTime * 5.4), 4.5);
-      float bcGold = pow(0.5 + 0.5 * sin((vLocalPos.x * 0.16 - vLocalPos.y * 0.12) + uTime * 4.2), 9.0);
+      float bcBand = botrunPattern(vLocalPos, uTime, pow(0.5 + 0.5 * sin((vLocalPos.x * 0.14 + vLocalPos.y * 0.16) - uTime * 5.4), 4.5), 0.0, 3.0);
+      float bcGold = botrunPattern(vLocalPos, uTime, pow(0.5 + 0.5 * sin((vLocalPos.x * 0.16 - vLocalPos.y * 0.12) + uTime * 4.2), 9.0), 1.0, 3.0);
       float bcPulse = 0.5 + 0.5 * sin(uTime * 6.2);
       vec3 bcShift = mix(vec3(1.00, 0.18, 0.56), vec3(0.68, 0.20, 1.00), 0.5 + 0.5 * sin(uTime * 3.5 + vLocalPos.y * 0.12));
       outRgb = mix(rawRgb, bcShift, 0.32 + 0.10 * bcPulse) * bcLight + (bcShift * (0.20 + 0.16 * bcPulse) + vec3(1.00, 0.50, 0.78) * bcBand * (0.50 + 0.40 * bcLum) + vec3(1.00, 0.90, 0.38) * bcGold * (0.58 + 0.38 * bcLum)) * bcLit;
@@ -136,6 +137,7 @@ const FRAG_CORE_SRC = `#version 300 es
 precision highp float;
 uniform sampler2D uTex;
 uniform float uTime;
+${ENCHANT_PATTERN_GLSL}
 uniform int uLayerMode;
 in vec2 vUv;
 in vec3 vColor;
@@ -162,21 +164,21 @@ void main() {
       vec3 eaLit = max(vColor, vec3(0.42, 0.40, 0.46));
       if (tex.a >= 0.980) {
         float eaPhase = (vLocalPos.x * 0.12 + vLocalPos.y * 0.14) - uTime * 3.0;
-        float eaBand = pow(0.5 + 0.5 * sin(eaPhase), 7.0);
+        float eaBand = botrunPattern(vLocalPos, uTime, pow(0.5 + 0.5 * sin(eaPhase), 7.0), 0.0, 1.0);
         float eaRim = 0.08 + 0.05 * sin(uTime * 3.6 + vLocalPos.y * 0.08);
-        vec3 eaTint = mix(rawRgb, vec3(0.40, 0.90, 1.00), 0.16 + eaRim * 0.4);
-        outRgb = eaTint * vColor + vec3(0.32, 0.90, 1.00) * (eaBand * (0.28 + 0.36 * eaLum)) * eaLit;
+        vec3 eaTint = mix(rawRgb, vec3(1.00, 0.24, 0.48), (0.16 + eaRim * 0.4) * 0.67);
+        outRgb = eaTint * vColor + vec3(1.00, 0.20, 0.46) * (eaBand * (0.28 + 0.36 * eaLum)) * 0.67 * eaLit;
       } else if (tex.a >= 0.964) {
         float eaPhase = (vLocalPos.x * 0.11 + vLocalPos.y * 0.15) - uTime * 4.2;
-        float eaBand = pow(0.5 + 0.5 * sin(eaPhase), 6.0);
+        float eaBand = botrunPattern(vLocalPos, uTime, pow(0.5 + 0.5 * sin(eaPhase), 6.0), 0.0, 2.0);
         float eaPulse = 0.5 + 0.5 * sin(uTime * 5.0 + vLocalPos.y * 0.10);
         vec3 eaTint = mix(rawRgb, vec3(0.76, 0.38, 1.00), 0.24 + 0.10 * eaPulse);
         outRgb = eaTint * vColor + (vec3(0.76, 0.34, 1.00) * (0.14 + 0.12 * eaPulse) + vec3(0.98, 0.78, 1.00) * eaBand * (0.45 + 0.42 * eaLum)) * eaLit;
       } else {
         float eaPhase1 = (vLocalPos.x * 0.13 + vLocalPos.y * 0.16) - uTime * 5.2;
         float eaPhase2 = (vLocalPos.x * 0.16 - vLocalPos.y * 0.13) + uTime * 4.1;
-        float eaBand = pow(0.5 + 0.5 * sin(eaPhase1), 5.0);
-        float eaGold = pow(0.5 + 0.5 * sin(eaPhase2), 10.0);
+        float eaBand = botrunPattern(vLocalPos, uTime, pow(0.5 + 0.5 * sin(eaPhase1), 5.0), 0.0, 3.0);
+        float eaGold = botrunPattern(vLocalPos, uTime, pow(0.5 + 0.5 * sin(eaPhase2), 10.0), 1.0, 3.0);
         float eaPulse = 0.5 + 0.5 * sin(uTime * 6.4);
         vec3 eaShift = mix(vec3(0.95, 0.16, 0.54), vec3(0.66, 0.20, 1.00), 0.5 + 0.5 * sin(uTime * 3.4 + vLocalPos.y * 0.12));
         vec3 eaTint = mix(rawRgb, eaShift, 0.30 + 0.12 * eaPulse);
@@ -197,6 +199,7 @@ const FRAG_RIM_SRC = `#version 300 es
 precision highp float;
 uniform sampler2D uTex;
 uniform float uTime;
+${ENCHANT_PATTERN_GLSL}
 in vec2 vUv;
 in vec3 vColor;
 in vec2 vLocalPos;
@@ -222,6 +225,7 @@ const FRAG_GLOW_SRC = `#version 300 es
 precision highp float;
 uniform sampler2D uTex;
 uniform float uTime;
+${ENCHANT_PATTERN_GLSL}
 in vec2 vUv;
 in vec3 vColor;
 in vec2 vLocalPos;

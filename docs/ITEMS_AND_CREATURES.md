@@ -32,7 +32,7 @@ Read this file when adding or tuning equipment sets, weapons/arrows, the Improvi
 ## Equipment Grades, Weapons & Cloth Progression (`0★–3★`)
 
 - **Armor rules:** `10` equipment slots (`head`, `shoulders`, `chest`, `gloves`, `pants`, `boots`, `back`, `wings`, `weapon1`, `weapon2` — PixelLab `character_equipment` maps `chest/gloves/pants/boots` to `top/hands/bottoms/shoes`; **`back`** Cloaks/Capes/Quivers/Packs & **`wings`** trophies land in `Slice 10`). **No physical/magical resists and no durability** — armor adds HP, EP, and Stat bonuses only.
-- **Grades & star combine:** Low = **Cloth** *(IDs `cloth-{slot}-{0..3}`)*, Mid = **Leather** *(IDs `leather-{slot}-{0..3}`)*, High = **Metal** *(IDs `metal-{slot}-{0..3}`)*. `3` matching copies at the same star & enchant combine into `1` next-star piece up to **`3★`** (`5★` `[Deferred — Post-Great-Plan]`), upgrading stats (`[Open]` step sizes), `32×32` icon, and worn sprite (`0★` partial → `1★` full → `2★` thick → `3★` master-fitted):
+- **Grades & star combine:** Low = **Cloth** *(IDs `cloth-{slot}-{0..3}`)*, Mid = **Leather** *(IDs `leather-{slot}-{0..3}`)*, High = **Metal** *(IDs `metal-{slot}-{0..3}`)*. `3` matching copies at the same star, enchant & craftsmanship combine into `1` next-star piece up to **`3★`** (`5★` `[Deferred — Post-Great-Plan]`), upgrading stats (`[Open]` step sizes), `32×32` icon, and worn sprite (`0★` partial → `1★` full → `2★` thick → `3★` master-fitted):
 
 | Cloth Slot (`id` key) | `0★` Base | `1★` | `2★` | `3★` |
 | :--- | :--- | :--- | :--- | :--- |
@@ -70,7 +70,7 @@ Read this file when adding or tuning equipment sets, weapons/arrows, the Improvi
   - *No-Star Gathering Tools (`2`, `noStar: true`, `stats: {}`, zero weapon skills, work directly from Bag with 3D swings, flimsy `2–4` base dmg if equipped):* `Woodcutter's Hatchet` (`weapon-hatchet`, unlocks Tree Woodcutting) & `Miner's Pickaxe` (`weapon-pickaxe`, `14G/5G` in Trader `MISC` or pulled from `prop-pickaxe-rock`, unlocks Ore Mining; excluded from combat `WEAPON` shop/chest rolls).
   - *2H Melee Polearms (`4`, `twoHanded`, `basicAttackAoe: true`, `weapon-spear-{0..3}`):* `0★ Iron Trident` → `1★ Barbed Trident` → `2★ Steel War Trident` → `3★ Champion Trident` (locks `W2`, upgrades basics to **AoE Cleave** + `W1` `Whirlwind Cleave`; `32×32` inventory icons + `64×64` Slice 7 3D weapon sprites).
   - *2H Bows (`4`, `twoHanded`, `basicAttackAoe: false`):* `0★ Short Bow` → `1★ Recurve Bow` → `2★ Hunting Bow` → `3★ Reinforced Longbow` (`3`-of-a-kind combine; `32×32` inventory icons + `48×48` (`0★–2★`) / `64×64` (`3★` Longbow) **empty-string draw clips** where the engine renders the equipped arrow tier on the string). **Single-target** `W2` `Shot` (`0 EP`, `122px`) + `W1` `Piercing Shot` (`48 EP`, `4.5s` CD, `155px` line).
-  - *Arrows (`0★–3★` + same-star **Masterwork**):* `0★` **Wood-Tipped Arrow** (`+2`, MW `+4`), `1★` **Stone-Tipped Arrow** (`+4`, MW `+6`), `2★` **Metal-Tipped Arrow** (`+7`, MW `+9`), `3★` **Bronze-Tipped Arrow** (`+10`, MW `+13`). Workbench **all-Perfect** crafts a **Masterwork** version (`ammo-arrow-mw-0..3`) at the *same* star (golden name + `MW` tag + bonus damage); stackable in `Weapons` tab, highest-damage loaded first, never combines.
+  - *Arrows:* Wood/Stone/Metal/Bronze base flat damage +2/+4/+7/+10. Craftsmanship adds separate flat damage; older Masterwork arrows remain usable for compatibility. See [COMBAT_AND_STATS.md](COMBAT_AND_STATS.md).
   - *`0★–3★` Fishing Rods (`Slice 11`, `weapon-rod-0..3`, **`Luck`-only** `+1/+2/+4/+7`, zero weapon skills, works directly from Bag, flimsy `1–2` base dmg if equipped):* `0★ Improvised Willow Rod` → `1★ Ashwood Angler Rod` → `2★ Brass-Reel River Rod` → `3★ Masterwork Bronze Rod` (combinable `3`-of-a-kind; `+1..+3` enchants scale `Luck` only; excluded from NPC Bandit weapon rolls).
 
 ### Fishing Baits, Crates & `0★–3★` Disjoint Fish Roles *(Slice 11)*
@@ -92,7 +92,7 @@ Read this file when adding or tuning equipment sets, weapons/arrows, the Improvi
 
 | Output (Yield) | Ingredients (per `1×` batch; supports `1× / 2× / 4×`) | Tip Material → Fixed Star (`Marks × batch`) | Quality Rules |
 | :--- | :--- | :--- | :--- |
-| **Arrow Bundle** (`6` base arrows) | `2× Arrow Shafts` + `1× Tip Material` + `3× Feathers` | `Wood Scraps → 0★` (`3`); `Stone Tips → 1★` (`4`); `Iron Ingot / 2× Metal Scraps → 2★` (`5`); `Bronze → 3★` (`6`) | `-1` arrow per `Miss`; `0 Miss` adds bonus arrows; **all Perfect** crafts same-star **Masterwork** arrows (`+2–3` extra bow dmg, standard sell price) |
+| **Arrow Bundle** (`6` base arrows) | `2× Arrow Shafts` + `1× Tip Material` + `3× Feathers` | `Wood Scraps → 0★` (`3`); `Stone Tips → 1★` (`4`); `Iron Ingot / 2× Metal Scraps → 2★` (`5`); `Bronze → 3★` (`6`) | `-1` arrow per `Miss`; `0 Miss` adds bonus arrows; craftsmanship determined by mark performance |
 
 ### Material Refining, Workbench Expansion & `Back`/`Wings` *(Live in Slice 10)*
 

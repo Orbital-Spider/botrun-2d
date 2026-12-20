@@ -12,7 +12,13 @@ Read this file when adding or tuning mobs, creature variants, drop tables, farm-
   - **Pickup & Inventory opening:** The Bot collects **100%** of loot it steps over or passes in close range (`≤ 68px` melee / `≤ 230px` bow), while active players can also sweep distant drops via `Swipe` / `Tap` (`MENU` switch `[Experiment]`). Both stack cleanly in the **Bag** and **open inside Inventory**.
 
 | Creature / NPC | Zone & Spawn Role | Behavior & Combat Profile | Characteristic Drops |
-| :--- | :--- | :--- | :--- |
+| :---
+## Retreat temperament (confirmed; initial tuning [Experiment])
+- Hostiles initially engage as normal. A damaged mob receives one temperament roll per life; if its health crosses the threshold, it briefly retreats rather than attacking.
+- Farm animals: 84% may retreat at 55–85% HP; wild beasts 36% at 18–42% HP; monsters ~2% at very low HP. Bosses never retreat.
+- Humans: 22% may flee after virtually any damage, 42% may retreat below a variable 22–70% HP, and 36% stand their ground.
+- An attempt lasts about 1.25–2.15 seconds or until roughly 108 world px from the Bot, with water-aware pathing and no map-length chase. Each life gets at most one attempt.
+--- | :--- | :--- | :--- |
 | **Chicken** | Meadow (`6` camp-area slots + meadow pool) | Passive small 4-dir mob; reacts within `60px` (`54–78 HP`, `1–3 dmg`, `3–5 XP`); vanishes in white feather burst | Always `10–20 Feathers`; `45%` `Raw Chicken` *(4-tier cook)*; `30%` `Egg` *(raw small HP or 4-tier `Scrambled Eggs`)* (`× DropRateMult`, cap `95%`) |
 | **Farm Pig** | Meadow / Abandoned Farmsteads | Low-tier escaped herd creature | `Pork Chops` *(high-HP cooked camp food)*, **`68%` `1–2` `Lard`** *(lantern/tanning)*, `Raw Hide` |
 | **Meadow Cow** | Meadow / Abandoned Farmsteads | Passive/low-tier herd creature | `Fresh Milk` *(restores EP)*, **`56%` `1–2` `Lard`**, `Raw Hide` |

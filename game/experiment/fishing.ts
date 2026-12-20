@@ -1,3 +1,4 @@
+import { getQuality, qualityMult, type Quality } from "./quality";
 import { sfx } from "./audio";
 import type { Bag } from "./bag";
 import type { BiomeId } from "./director";
@@ -424,7 +425,7 @@ export function createFishingUI(opts: {
   state: RunState;
   bag: Bag;
   vfx: VfxSystem;
-  getBestRod: () => { id: string; star: 0 | 1 | 2 | 3; enchant: EnchantLevel } | null;
+  getBestRod: () => { id: string; star: 0 | 1 | 2 | 3; enchant: EnchantLevel; quality: Quality } | null;
   getRareFindMult: () => number;
   isNodeAlive: (ref: { chunkId: number; localNodeIdx: number }) => boolean;
   onLayout: () => void;
@@ -492,7 +493,7 @@ export function createFishingUI(opts: {
   const RING_CIRC = 175.93;
 
   let activeNode: HarvestNodeView | null = null;
-  let activeRod: { id: string; star: 0 | 1 | 2 | 3; enchant: EnchantLevel } = { id: "weapon-rod-0", star: 0, enchant: 0 };
+  let activeRod: { id: string; star: 0 | 1 | 2 | 3; enchant: EnchantLevel; quality: Quality } = { id: "weapon-rod-0", star: 0, enchant: 0, quality: 1 };
   let activeBiome: BiomeId = "grasslands";
   let selectedBaitPref: string | null | "auto" = "auto";
   let activeBaitId: string | null = null;
@@ -528,7 +529,8 @@ export function createFishingUI(opts: {
 
   function effectiveBaitPower(): number {
     const base = activeBaitId ? (LOOT[activeBaitId]?.baitPower ?? 0) : 0;
-    return base + (hasBuff(opts.state, "fish_fortune") ? 20 : 0);
+    const q = Math.max(1, ...opts.bag.slots.filter(s => s.id === activeBaitId).map(s => getQuality(s.meta))) as 1|2|3|4;
+    return base * qualityMult(q) + (hasBuff(opts.state, "fish_fortune") ? 20 : 0);
   }
 
   function syncPositions() {
@@ -646,7 +648,8 @@ export function createFishingUI(opts: {
     if (!def?.baitConsumeChance) return false;
     const saveMult = ROD_BAIT_CONSUME_MULT[activeRod.star] * Math.max(0.68, 1 - activeRod.enchant * 0.08);
     if (Math.random() < def.baitConsumeChance * saveMult) {
-      return opts.bag.removeById(baitId, 1) > 0;
+      const slot = opts.bag.slots.filter(s => s.id === baitId).sort((a,b) => getQuality(b.meta)-getQuality(a.meta))[0];
+      return Boolean(slot && opts.bag.removeByUid(slot.uid, 1) > 0);
     }
     return false;
   }
@@ -669,10 +672,10 @@ export function createFishingUI(opts: {
       baitDef?.baitPrimeBonus ?? 0,
       activeRod.star,
       activeRod.enchant,
-      opts.getRareFindMult()
+      opts.getRareFindMult() * qualityMult(activeRod.quality)
     );
     // Better fishing poles grant a noticeably taller green reel-in catch bar (0★..3★ + enchant)
-    const gearBarH = ROD_BAR_H[activeRod.star] + activeRod.enchant * 9;
+    const gearBarH = ROD_BAR_H[activeRod.star] + activeRod.enchant * 9 + (activeRod.quality - 1) * 3;
     const diffShrink = Math.max(0.76, 1 - currentCatch.difficulty * 0.20);
     barH = Math.round(Math.max(68, Math.min(214, gearBarH * diffShrink)));
     barY = COL_H - barH - 16;

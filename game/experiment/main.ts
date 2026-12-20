@@ -1,3 +1,5 @@
+import { moraleThreshold } from "./morale";
+import { getQuality, qualityMult, arrowQualityBonus } from "./quality";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { sfx } from "./audio";
@@ -848,14 +850,16 @@ async function play() {
     mount: viewport,
     equipped: hero.equipped,
     equippedEnchants: (hero.equippedEnchants ??= {}),
+    equippedQualities: (hero.equippedQualities ??= {}),
     bag: state.bag,
     bagCapacity: state.bag.getCapacity(),
     sheet: hero.sheet!,
     getDiscoveryCtx: () => getDiscoveryCtx(state),
     getHeroStats: () => getLiveHeroStats(state),
     quiverState: {
-      get: () => ({ arrows: state.quiverArrows, arrowId: state.quiverArrowId }),
-      set: (arrows, arrowId) => {
+      get: () => ({ arrows: state.quiverArrows, arrowId: state.quiverArrowId, quality: state.quiverQuality }),
+      set: (arrows, arrowId, quality = 1) => {
+        state.quiverQuality = quality;
         state.quiverArrows = Math.max(0, Math.floor(arrows));
         state.quiverArrowId = LOOT[arrowId]?.arrowStar !== undefined ? arrowId : "ammo-arrow-0";
       },
@@ -865,24 +869,17 @@ async function play() {
         const cap = qDef.quiverCapacity;
         const room = Math.max(0, cap - state.quiverArrows);
         if (room <= 0) return { loaded: 0, arrowId: state.quiverArrowId };
-        const bagBest = state.bag.snapshot().bestArrowId;
-        if (!bagBest) return { loaded: 0, arrowId: state.quiverArrowId };
-        // Prefer matching current quiver arrow type if present; otherwise load the best Bag arrows and upgrade the quiver tier.
-        const useId =
-          state.quiverArrows > 0 && state.bag.count(state.quiverArrowId) > 0
-            ? state.quiverArrowId
-            : bagBest;
-        const take = Math.min(room, state.bag.count(useId));
-        if (take <= 0) return { loaded: 0, arrowId: state.quiverArrowId };
-        const removed = state.bag.removeById(useId, take);
-        if (removed <= 0) return { loaded: 0, arrowId: state.quiverArrowId };
-        if (
-          state.quiverArrows <= 0 ||
-          getArrowBonusDmgById(useId) > getArrowBonusDmgById(state.quiverArrowId)
-        ) {
-          state.quiverArrowId = useId;
+        const candidates = state.bag.slots.filter(s => LOOT[s.id]?.arrowStar !== undefined &&
+          (state.quiverArrows === 0 || (s.id === state.quiverArrowId && getQuality(s.meta) === state.quiverQuality)));
+        candidates.sort((a,b) => getArrowBonusDmgById(b.id)+arrowQualityBonus(getQuality(b.meta))-getArrowBonusDmgById(a.id)-arrowQualityBonus(getQuality(a.meta)));
+        const chosen = candidates[0];
+        if (!chosen) return { loaded: 0, arrowId: state.quiverArrowId };
+        const removed = state.bag.removeByUid(chosen.uid, Math.min(room, chosen.qty));
+        if (removed > 0 && state.quiverArrows === 0) {
+          state.quiverArrowId = chosen.id;
+          state.quiverQuality = getQuality(chosen.meta);
         }
-        state.quiverArrows = Math.min(cap, state.quiverArrows + removed);
+        state.quiverArrows += removed;
         return { loaded: removed, arrowId: state.quiverArrowId };
       },
     },
@@ -1117,7 +1114,7 @@ async function play() {
   }
 
   const getPlayerBestFishingRod = () =>
-    getBestOwnedFishingRod(hero.equipped, hero.equippedEnchants, state.bag);
+    getBestOwnedFishingRod(hero.equipped, hero.equippedEnchants, state.bag, hero.equippedQualities);
   const playerHasFishingRod = () => getPlayerBestFishingRod() !== null;
 
   const pendingFishingRespawns = new Map<
@@ -2503,6 +2500,7 @@ async function play() {
     state.lanternWarnedNight = false;
     state.quiverArrows = 0;
     state.quiverArrowId = "ammo-arrow-0";
+    state.quiverQuality = 1;
     state.tradingWithGoblin = false;
     woodcutting.close();
     mining.close();
@@ -2534,6 +2532,7 @@ async function play() {
     inventory.setBagCapacity(getEffectiveBagCapacity(hero.equipped));
     hud.setPaused(false);
     for (const k of Object.keys(hero.equipped) as (keyof EquippedMap)[]) delete hero.equipped[k];
+    if (hero.equippedQualities) for (const k of Object.keys(hero.equippedQualities) as (keyof EquippedMap)[]) delete hero.equippedQualities[k];
     if (hero.equippedEnchants) {
       for (const k of Object.keys(hero.equippedEnchants) as (keyof EquippedMap)[]) delete hero.equippedEnchants[k];
     }
@@ -3868,12 +3867,34 @@ async function play() {
         canAggro &&
         ((!inColdCampMenu && d <= en.aggro) || (time < en.provokedUntil && d <= provokeRange));
 
+      // A losing enemy makes one short, bounded escape attempt, then regains its nerve.
+      if (inAggro && !en.friendly && !en.isBoss && !en.isTestDummy && !en.isStressMob && en.hp < en.maxHp && !en.fledOnce) {
+        en.moraleThreshold ??= moraleThreshold(en.kind);
+        if (en.hp / Math.max(1, en.maxHp) <= en.moraleThreshold) {
+          en.fledOnce = true;
+          en.fleeUntil = time + 1.25 + Math.random() * 0.9;
+          en.specialCast = null;
+        }
+      }
+      const fleeing = canAggro && time < (en.fleeUntil ?? 0);
       const enemyAct = worldActive
-        ? combat.tickEnemyCombat(en, d, canAggro, inAggro, worldDt, activeNpcTelegraphs)
+        ? combat.tickEnemyCombat(en, d, canAggro && !fleeing, inAggro && !fleeing, worldDt, activeNpcTelegraphs)
         : { blocksMove: true, blocksMelee: true };
 
       let moving = false;
-      if (inAggro) {
+      if (fleeing) {
+        en.sprinting = true;
+        en.wandering = false;
+        en.animScale = Math.min(1.4, mobSprintSpeed / Math.max(24, en.baseSpeed));
+        if (d < 108 && time >= en.stunUntil) {
+          const angle = Math.atan2((en.z - hero.z) * Math.SQRT1_2, en.x - hero.x);
+          const goalX = Math.max(28, Math.min(worldMaxX - 28, hero.x + Math.cos(angle) * 112));
+          const goalZ = clampPlayZ(hero.z + Math.sin(angle) * 112 * Math.SQRT2, 28);
+          const wp = steerWaypointAroundWater(en.x, en.z, goalX, goalZ);
+          moving = spawner.move(en, wp.x, wp.z, mobSprintSpeed * 1.05, worldDt);
+        }
+        if (d >= 108) en.fleeUntil = Math.min(en.fleeUntil ?? time, time + 0.25);
+      } else if (inAggro) {
         en.sprinting = !enemyAct.blocksMove;
         en.wandering = false;
         en.animScale = Math.min(1.4, mobSprintSpeed / Math.max(24, en.baseSpeed));
@@ -3996,7 +4017,7 @@ async function play() {
           }
         }
       }
-      if (canAggro && !enemyAct.blocksMelee && d <= enStrikeReach) {
+      if (canAggro && !fleeing && !enemyAct.blocksMelee && d <= enStrikeReach) {
         combat.strike(en, hero, en.baseDmg, time);
       }
       if (en.hp > 0 && hero.hp > 0 && !state.atCamp && d <= heroTargetReach) {
@@ -4111,6 +4132,8 @@ async function play() {
             state.eating = null;
             sfx.playEatFinish();
             const def = LOOT[itemId];
+            const foodSlot = (slotUid !== undefined ? state.bag.findByUid(slotUid) : undefined) ?? state.bag.slots.find(s => s.id === itemId);
+            const foodQuality = qualityMult(getQuality(foodSlot?.meta));
             let removed = 0;
             if (slotUid !== undefined && state.bag.findByUid(slotUid)?.id === itemId) {
               removed = state.bag.removeByUid(slotUid, 1);
@@ -4119,8 +4142,8 @@ async function play() {
               removed = state.bag.removeById(itemId, 1);
             }
             if (removed > 0 && def?.isFood) {
-              const hpRate = def.foodRegenHpPerSec ?? 0;
-              const epRate = def.foodRegenEpPerSec ?? 0;
+              const hpRate = (def.foodRegenHpPerSec ?? 0) * foodQuality;
+              const epRate = (def.foodRegenEpPerSec ?? 0) * foodQuality;
               state.foodRegenHpRate = hpRate;
               state.foodRegenEpRate = epRate;
               state.foodRegenIcon = def.icon;

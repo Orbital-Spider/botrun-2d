@@ -1,3 +1,5 @@
+import { applyEnchantIcon } from "./enchant-icon";
+import { type Quality, getQuality, withQuality, qualityName } from "./quality";
 import { sfx } from "./audio";
 import type { ContainerParcel, SavedBagSlot } from "./bag";
 import type { BranchKind, CrossroadLane } from "./director";
@@ -113,8 +115,10 @@ export interface ActiveRunSaveV1 {
   lanternEffLvl: number;
   equipped: Partial<Record<EquipSlot, string>>;
   equippedEnchants: Partial<Record<EquipSlot, 1 | 2 | 3>>;
+  equippedQualities?: Partial<Record<EquipSlot, Quality>>;
   quiverArrows?: number;
   quiverArrowId?: string;
+  quiverQuality?: Quality;
   bagCapacity: number;
   bagSlots: SavedBagSlot[];
   parcelQueues: Record<string, ContainerParcel[]>;
@@ -127,8 +131,10 @@ export interface HeirloomStashEntry {
   id: string;
   qty: number;
   enchant?: 1 | 2 | 3;
+  quality?: Quality;
   quiverQty?: number;
   quiverArrowId?: string;
+  quiverQuality?: Quality;
 }
 
 function clampInt(v: unknown, min: number, max: number, fallback: number): number {
@@ -175,11 +181,14 @@ export function serializeActiveRun(
   const { hero } = state;
   const equipped: Partial<Record<EquipSlot, string>> = {};
   const equippedEnchants: Partial<Record<EquipSlot, 1 | 2 | 3>> = {};
+  const equippedQualities: Partial<Record<EquipSlot, Quality>> = {};
   for (let i = 0; i < EQUIP_SLOTS.length; i++) {
     const slot = EQUIP_SLOTS[i];
     const id = hero.equipped[slot];
     if (id && ITEMS[id]) {
       equipped[slot] = id;
+      const q = hero.equippedQualities?.[slot] ?? 1;
+      if (q > 1) equippedQualities[slot] = q;
       const ench = hero.equippedEnchants?.[slot];
       if (ench === 1 || ench === 2 || ench === 3) {
         equippedEnchants[slot] = ench;
@@ -192,7 +201,7 @@ export function serializeActiveRun(
     const s = state.bag.slots[i];
     if (s.qty <= 0) continue;
     const ench = getSlotEnchant(s.meta);
-    const meta = ench > 0 ? { enchant: ench } : undefined;
+    const meta = withQuality(withEnchantMeta(s.meta, ench), getQuality(s.meta));
     const markedSell = ctx.markedUids.has(s.uid) ? true : undefined;
     bagSlots.push({
       id: s.id,
@@ -268,8 +277,10 @@ export function serializeActiveRun(
     lanternEffLvl: state.lanternEffLvl,
     equipped,
     equippedEnchants,
+      equippedQualities,
     quiverArrows: Math.max(0, Math.floor(state.quiverArrows || 0)),
     quiverArrowId: state.quiverArrowId || "ammo-arrow-0",
+    quiverQuality: state.quiverQuality,
     bagCapacity: Math.max(DEFAULT_BAG_CAPACITY, ctx.bagCapacity),
     bagSlots,
     parcelQueues: state.bag.exportParcels(),
@@ -347,14 +358,18 @@ export function loadActiveRunSave(): ActiveRunSaveV1 | null {
     const unlockedRaw = (parsed.unlockedAbilities ?? {}) as Record<string, unknown>;
     const eqRaw = (parsed.equipped ?? {}) as Record<string, unknown>;
     const eqEnchRaw = (parsed.equippedEnchants ?? {}) as Record<string, unknown>;
+    const eqQualityRaw = (parsed.equippedQualities ?? {}) as Record<string, unknown>;
     const equipped: Partial<Record<EquipSlot, string>> = {};
     const equippedEnchants: Partial<Record<EquipSlot, 1 | 2 | 3>> = {};
+  const equippedQualities: Partial<Record<EquipSlot, Quality>> = {};
     for (let i = 0; i < EQUIP_SLOTS.length; i++) {
       const slot = EQUIP_SLOTS[i];
       const rawId = eqRaw[slot];
       const id = typeof rawId === "string" ? normalizeLegacyItemId(rawId) : undefined;
       if (typeof id === "string" && ITEMS[id]) {
         equipped[slot] = id;
+        const q = getQuality({quality: eqQualityRaw[slot]});
+        if (q > 1) equippedQualities[slot] = q;
         const e = Number(eqEnchRaw[slot]);
         if (e === 1 || e === 2 || e === 3) equippedEnchants[slot] = e;
       }
@@ -362,6 +377,7 @@ export function loadActiveRunSave(): ActiveRunSaveV1 | null {
     if (equipped.weapon1 && (isBow(equipped.weapon1) || ITEMS[equipped.weapon1]?.twoHanded)) {
       delete equipped.weapon2;
       delete equippedEnchants.weapon2;
+      delete equippedQualities.weapon2;
     }
 
     const rawCue = parsed.pendingLocationCue as Record<string, unknown> | null | undefined;
@@ -465,7 +481,9 @@ export function loadActiveRunSave(): ActiveRunSaveV1 | null {
       lanternEffLvl: clampInt(parsed.lanternEffLvl, 0, LANTERN_EFF_TIERS.length - 1, 0),
       equipped,
       equippedEnchants,
+      equippedQualities,
       quiverArrows: clampInt(parsed.quiverArrows, 0, 9999, 0),
+      quiverQuality: getQuality({quality: parsed.quiverQuality}),
       quiverArrowId:
         typeof parsed.quiverArrowId === "string" && LOOT[parsed.quiverArrowId]?.arrowStar !== undefined
           ? parsed.quiverArrowId
@@ -526,6 +544,8 @@ export function applyLoadedRunToState(
 
   for (const k of Object.keys(hero.equipped) as (keyof EquippedMap)[]) delete hero.equipped[k];
   hero.equippedEnchants ??= {};
+  hero.equippedQualities ??= {};
+  for (const k of Object.keys(hero.equippedQualities) as EquipSlot[]) delete hero.equippedQualities[k];
   for (const k of Object.keys(hero.equippedEnchants) as (keyof EquippedEnchantsMap)[]) {
     delete hero.equippedEnchants[k];
   }
@@ -534,6 +554,8 @@ export function applyLoadedRunToState(
     const id = save.equipped[slot];
     if (id && ITEMS[id]) {
       hero.equipped[slot] = id;
+      const q = save.equippedQualities?.[slot] ?? 1;
+      if (q > 1) hero.equippedQualities[slot] = q;
       const ench = save.equippedEnchants[slot];
       if (ench === 1 || ench === 2 || ench === 3) {
         hero.equippedEnchants[slot] = ench;
@@ -543,6 +565,7 @@ export function applyLoadedRunToState(
 
   const qDef = hero.equipped.back ? ITEMS[hero.equipped.back] : undefined;
   if (qDef?.backKind === "quiver" && (qDef.quiverCapacity ?? 0) > 0) {
+    state.quiverQuality = save.quiverQuality ?? 1;
     state.quiverArrows = Math.max(0, Math.min(qDef.quiverCapacity!, Math.floor(save.quiverArrows ?? 0)));
     state.quiverArrowId =
       save.quiverArrowId && LOOT[save.quiverArrowId]?.arrowStar !== undefined
@@ -551,6 +574,7 @@ export function applyLoadedRunToState(
   } else {
     state.quiverArrows = 0;
     state.quiverArrowId = "ammo-arrow-0";
+    state.quiverQuality = 1;
   }
 
   const targetCap = Math.max(save.bagCapacity, getEffectiveBagCapacity(hero.equipped));
@@ -616,13 +640,14 @@ export function loadHeirloomStash(): HeirloomStashEntry[] {
         out.push({
           id: normId,
           qty: 1,
+          ...(getQuality(e) > 1 ? { quality: getQuality(e) } : {}),
           ...(ench === 1 || ench === 2 || ench === 3 ? { enchant: ench as 1 | 2 | 3 } : {}),
           ...(qQty !== undefined ? { quiverQty: qQty } : {}),
-          ...(qAid !== undefined ? { quiverArrowId: qAid } : {}),
+          ...(qAid !== undefined ? { quiverArrowId: qAid, quiverQuality: getQuality({quality: e.quiverQuality}) } : {}),
         });
       } else {
         const qty = clampInt(e.qty, 1, 99999, 1);
-        out.push({ id: normId, qty });
+        out.push({ id: normId, qty, ...(getQuality(e) > 1 ? {quality: getQuality(e)} : {}) });
       }
     }
     return out;
@@ -680,6 +705,7 @@ export function createHeirloomStashUI(opts: {
       btn.type = "button";
       btn.className = entry ? "stash-slot filled" : "stash-slot empty";
       if (entry) {
+        btn.classList.add(`build-q${entry.quality ?? 1}`);
         const ico = getItemIcon(entry.id);
         const st = itemStar(entry.id);
         const starHtml =
@@ -695,20 +721,20 @@ export function createHeirloomStashUI(opts: {
           </span>
           <span class="st-meta"><b>${itemName(entry.id)}</b><small>${editable ? "Tap to withdraw" : "Stashed heirloom"}</small></span>
         `;
+        const iconWrap = btn.querySelector<HTMLElement>(".st-ico-wrap");
+        if (iconWrap) applyEnchantIcon(iconWrap, entry.enchant ?? 0);
         btn.disabled = !editable;
         btn.onclick = () => {
           if (!opts.canModify()) {
             opts.showToast("Rest at a Camp to withdraw Heirlooms", 1.6);
             return;
           }
-          let meta: Record<string, unknown> | undefined = entry.enchant
-            ? withEnchantMeta(undefined, entry.enchant as EnchantLevel)
-            : undefined;
+          let meta = withQuality(withEnchantMeta(undefined, entry.enchant ?? 0), entry.quality ?? 1);
           if (entry.quiverQty !== undefined || entry.quiverArrowId) {
             meta = {
               ...(meta ?? {}),
               ...(entry.quiverQty !== undefined ? { quiverQty: entry.quiverQty } : {}),
-              ...(entry.quiverArrowId ? { quiverArrowId: entry.quiverArrowId } : {}),
+              ...(entry.quiverArrowId ? { quiverArrowId: entry.quiverArrowId, quiverQuality: entry.quiverQuality ?? 1 } : {}),
             };
           }
           const added = state.bag.add(entry.id, entry.qty, meta);
@@ -760,12 +786,12 @@ export function createHeirloomStashUI(opts: {
       const ench = getSlotEnchant(s.meta);
       const mergeableIdx =
         !ITEMS[s.id] && isStackableItem(s.id)
-          ? entries.findIndex(e => e.id === s.id && !e.enchant)
+          ? entries.findIndex(e => e.id === s.id && !e.enchant && (e.quality ?? 1) === getQuality(s.meta))
           : -1;
       const canDeposit = mergeableIdx >= 0 || entries.length < HEIRLOOM_STASH_CAPACITY;
       const chip = document.createElement("button");
       chip.type = "button";
-      chip.className = `stash-bag-chip${ench > 0 ? " ench" : ""}`;
+      chip.className = `stash-bag-chip build-q${getQuality(s.meta)}`;
       chip.disabled = !canDeposit;
       const ico = getItemIcon(s.id);
       chip.title = `${itemName(s.id)}${ench > 0 ? ` +${ench}` : ""}${s.qty > 1 ? ` ×${s.qty}` : ""} — tap to stash`;
@@ -774,6 +800,7 @@ export function createHeirloomStashUI(opts: {
         ${ench > 0 ? `<span class="st-ench">+${ench}</span>` : ""}
         ${s.qty > 1 ? `<small>×${s.qty}</small>` : ""}
       `;
+      applyEnchantIcon(chip, ench);
       chip.onclick = () => {
         if (!opts.canModify()) return;
         const liveSlot = state.bag.findByUid(s.uid);
@@ -784,7 +811,7 @@ export function createHeirloomStashUI(opts: {
         const slotEnch = getSlotEnchant(liveSlot.meta);
         const mIdx =
           !ITEMS[liveSlot.id] && isStackableItem(liveSlot.id)
-            ? entries.findIndex(e => e.id === liveSlot.id && !e.enchant)
+            ? entries.findIndex(e => e.id === liveSlot.id && !e.enchant && (e.quality ?? 1) === getQuality(liveSlot.meta))
             : -1;
         if (mIdx < 0 && entries.length >= HEIRLOOM_STASH_CAPACITY) {
           opts.showToast("Heirloom Stash full (2/2)", 1.5);
@@ -800,9 +827,10 @@ export function createHeirloomStashUI(opts: {
           entries.push({
             id: liveSlot.id,
             qty: ITEMS[liveSlot.id] ? 1 : removed,
+            ...(getQuality(liveSlot.meta) > 1 ? { quality: getQuality(liveSlot.meta) } : {}),
             ...(slotEnch === 1 || slotEnch === 2 || slotEnch === 3 ? { enchant: slotEnch } : {}),
             ...(typeof rawQ === "number" && Number.isFinite(rawQ) ? { quiverQty: Math.max(0, Math.floor(rawQ)) } : {}),
-            ...(typeof rawQa === "string" && LOOT[rawQa]?.arrowStar !== undefined ? { quiverArrowId: rawQa } : {}),
+            ...(typeof rawQa === "string" && LOOT[rawQa]?.arrowStar !== undefined ? { quiverArrowId: rawQa, quiverQuality: getQuality({quality: liveSlot.meta?.quiverQuality}) } : {}),
           });
         }
         saveHeirloomStash(entries);

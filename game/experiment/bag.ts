@@ -1,3 +1,4 @@
+import { getQuality, qualityOnly, qualityStackMatch, withQuality, qualityMult, arrowQualityBonus } from "./quality";
 import {
   ARROW_IDS_BEST_FIRST,
   BAIT_IDS_BEST_FIRST,
@@ -18,7 +19,7 @@ import {
   isPickaxeTool,
   isStackableItem,
   normalizeLegacyItemId,
-} from "./equipment";
+} from "./data/items";
 
 /**
  * Queued drop parcel stored externally per container ID (Guardrail #4: never put on `BagSlot.meta`,
@@ -52,6 +53,7 @@ export interface BagDerivedSnapshot {
   readonly usedSlots: number;
   readonly arrowCount: number;
   readonly bestArrowId: string | null;
+  readonly bestArrowBonus: number;
   readonly bestFood: { uid: number; id: string; qty: number } | null;
   readonly bestDrink: { uid: number; id: string; qty: number } | null;
   readonly hasRawFood: boolean;
@@ -112,7 +114,7 @@ export class Bag {
 
   /** Sort slots in-place by RPG category order (higher enchant first on identical gear) while preserving each slot's immutable `uid`. */
   sort(): void {
-    this.slots.sort((a, b) => bagSortCompare(a.id, b.id) || getSlotEnchant(b.meta) - getSlotEnchant(a.meta) || a.uid - b.uid);
+    this.slots.sort((a, b) => bagSortCompare(a.id, b.id) || getSlotEnchant(b.meta) - getSlotEnchant(a.meta) || getQuality(b.meta) - getQuality(a.meta) || a.uid - b.uid);
     this.touch();
   }
 
@@ -120,8 +122,8 @@ export class Bag {
   canAdd(rawId: string, qty = 1, meta?: Record<string, unknown>, requireAll = false): boolean {
     const id = normalizeLegacyItemId(rawId);
     if (qty <= 0 || !this.isValidId(id)) return false;
-    if (!meta && isStackableItem(id)) {
-      if (this.slots.some(s => s.id === id && !s.meta)) return true;
+    if (qualityOnly(meta) && isStackableItem(id) && (!isChest(id) || !meta)) {
+      if (this.slots.some(s => s.id === id && qualityStackMatch(s.meta, meta))) return true;
       return this.slots.length < this.capacity;
     }
     const free = this.capacity - this.slots.length;
@@ -137,15 +139,15 @@ export class Bag {
     const n = Math.floor(qty);
     if (n <= 0 || !this.isValidId(id)) return 0;
 
-    if (!meta && isStackableItem(id)) {
-      const existing = this.slots.find(s => s.id === id && !s.meta);
+    if (qualityOnly(meta) && isStackableItem(id) && (!isChest(id) || !meta)) {
+      const existing = this.slots.find(s => s.id === id && qualityStackMatch(s.meta, meta));
       if (existing) {
         existing.qty += n;
         this.touch();
         return n;
       }
       if (this.slots.length >= this.capacity) return 0;
-      this.slots.push({ uid: this.nextUid++, id, qty: n });
+      this.slots.push({ uid: this.nextUid++, id, qty: n, ...(meta ? { meta: { ...meta } } : {}) });
       this.sort();
       return n;
     }
@@ -367,8 +369,8 @@ export class Bag {
 
       if (ITEMS[normId]) {
         const rawEnch = entry.meta && typeof entry.meta === "object" ? Number((entry.meta as { enchant?: unknown }).enchant) : 0;
-        const cleanMeta =
-          rawEnch === 1 || rawEnch === 2 || rawEnch === 3 ? { enchant: rawEnch } : undefined;
+        const cleanMeta = withQuality(
+          { ...(ITEMS[normId].backKind === "quiver" ? {quiverQty: entry.meta?.quiverQty, quiverArrowId: entry.meta?.quiverArrowId, quiverQuality: getQuality({quality: entry.meta?.quiverQuality})} : {}), ...(rawEnch === 1 || rawEnch === 2 || rawEnch === 3 ? {enchant:rawEnch} : {}) }, getQuality(entry.meta));
         if (this.slots.length >= this.capacity) continue;
         const uid = this.nextUid++;
         this.slots.push({
@@ -379,7 +381,8 @@ export class Bag {
         });
         if (entry.markedSell) markedUids.push(uid);
       } else if (isStackableItem(normId)) {
-        const existing = this.slots.find(s => s.id === normId && !s.meta);
+        const meta = isChest(normId) ? undefined : withQuality(undefined, getQuality(entry.meta));
+        const existing = this.slots.find(s => s.id === normId && qualityStackMatch(s.meta, meta));
         if (existing) {
           existing.qty += rawQty;
           if (entry.markedSell && !isChest(normId) && !markedUids.includes(existing.uid)) {
@@ -387,7 +390,7 @@ export class Bag {
           }
         } else if (this.slots.length < this.capacity) {
           const uid = this.nextUid++;
-          this.slots.push({ uid, id: normId, qty: rawQty });
+          this.slots.push({ uid, id: normId, qty: rawQty, ...(meta ? { meta } : {}) });
           if (entry.markedSell && !isChest(normId)) markedUids.push(uid);
         }
       }
@@ -432,14 +435,14 @@ export class Bag {
   private addNoSort(id: string, qty: number, meta?: Record<string, unknown>): void {
     const n = Math.floor(qty);
     if (n <= 0 || !this.isValidId(id)) return;
-    if (!meta && isStackableItem(id)) {
-      const existing = this.slots.find(s => s.id === id && !s.meta);
+    if (qualityOnly(meta) && isStackableItem(id) && (!isChest(id) || !meta)) {
+      const existing = this.slots.find(s => s.id === id && qualityStackMatch(s.meta, meta));
       if (existing) {
         existing.qty += n;
         return;
       }
       if (this.slots.length >= this.capacity) return;
-      this.slots.push({ uid: this.nextUid++, id, qty: n });
+      this.slots.push({ uid: this.nextUid++, id, qty: n, ...(meta ? { meta: { ...meta } } : {}) });
       return;
     }
     const free = Math.max(0, this.capacity - this.slots.length);
@@ -472,7 +475,8 @@ export class Bag {
     let bestFoodStar = -1;
     let bestDrink: { uid: number; id: string; qty: number } | null = null;
     let bestDrinkEp = -1;
-    const arrowPresent = new Set<string>();
+    let bestArrowId: string | null = null;
+    let bestArrowBonus = -1;
 
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i];
@@ -480,7 +484,8 @@ export class Bag {
       const id = s.id;
       if (isArrow(id)) {
         arrowCount += s.qty;
-        arrowPresent.add(id);
+        const bonus = (LOOT[id].arrowBonusDmg ?? 0) + arrowQualityBonus(getQuality(s.meta));
+        if (bonus > bestArrowBonus) {bestArrowId = id; bestArrowBonus = bonus;}
       }
       if (isCampFuel(id)) {
         woodCount += s.qty;
@@ -509,27 +514,22 @@ export class Bag {
       if (def.cookable) hasRawFood = true;
       if (def.isFood && def.healHp) {
         const star = def.star ?? -1;
-        if (def.healHp > bestFoodHp || (def.healHp === bestFoodHp && star > bestFoodStar)) {
-          bestFoodHp = def.healHp;
+        const foodHp = def.healHp * qualityMult(getQuality(s.meta));
+        if (foodHp > bestFoodHp || (foodHp === bestFoodHp && star > bestFoodStar)) {
+          bestFoodHp = foodHp;
           bestFoodStar = star;
           bestFood = { uid: s.uid, id, qty: s.qty };
         }
       }
       if (def.isDrink && def.restoreEp) {
-        if (def.restoreEp > bestDrinkEp) {
-          bestDrinkEp = def.restoreEp;
+        const drinkEp = def.restoreEp * qualityMult(getQuality(s.meta));
+        if (drinkEp > bestDrinkEp) {
+          bestDrinkEp = drinkEp;
           bestDrink = { uid: s.uid, id, qty: s.qty };
         }
       }
     }
 
-    let bestArrowId: string | null = null;
-    for (const aid of ARROW_IDS_BEST_FIRST) {
-      if (arrowPresent.has(aid)) {
-        bestArrowId = aid;
-        break;
-      }
-    }
 
     let bestBaitId: string | null = null;
     for (const bid of BAIT_IDS_BEST_FIRST) {
@@ -544,6 +544,7 @@ export class Bag {
       usedSlots: this.slots.length,
       arrowCount,
       bestArrowId,
+      bestArrowBonus,
       bestFood,
       bestDrink,
       hasRawFood,

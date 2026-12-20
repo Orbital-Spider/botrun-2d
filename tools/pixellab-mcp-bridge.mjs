@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 const PIXELLAB_MCP_URL = "https://api.pixellab.ai/mcp";
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const defaultDpapiPath = path.join(projectRoot, ".botrun-editor", "pixellab.dpapi");
+const connectorFile = path.join(projectRoot, ".botrun-editor", "pixellab-connector.json");
 
 let cachedToken = process.env.PIXELLAB_API_KEY?.trim() || "";
 let sessionId = null;
@@ -41,6 +42,17 @@ function getToken() {
   return cachedToken;
 }
 
+function getConnection() {
+  if (!cachedToken && fs.existsSync(connectorFile)) {
+    const { port, key } = JSON.parse(fs.readFileSync(connectorFile, "utf8"));
+    if (!Number.isInteger(port) || port < 1 || port > 65535 || !/^[a-f0-9]{64}$/.test(key)) {
+      throw new Error('Invalid local PixelLab connector configuration. Restart "Connect PixelLab for ChatGPT.cmd".');
+    }
+    return { url: `http://127.0.0.1:${port}/mcp`, token: key, local: true };
+  }
+  return { url: PIXELLAB_MCP_URL, token: getToken(), local: false };
+}
+
 function sendStdout(message) {
   process.stdout.write(`${JSON.stringify(message)}\n`);
 }
@@ -68,9 +80,9 @@ async function forwardMessage(msg) {
   const hasId = msg && Object.prototype.hasOwnProperty.call(msg, "id") && msg.id !== null && msg.id !== undefined;
 
   try {
-    const token = getToken();
+    const connection = getConnection();
     const headers = {
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${connection.token}`,
       Accept: "application/json, text/event-stream",
       "Content-Type": "application/json",
     };
@@ -78,7 +90,7 @@ async function forwardMessage(msg) {
       headers["Mcp-Session-Id"] = sessionId;
     }
 
-    const response = await fetch(PIXELLAB_MCP_URL, {
+    const response = await fetch(connection.url, {
       method: "POST",
       headers,
       body: JSON.stringify(msg),

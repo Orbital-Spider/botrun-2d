@@ -20,7 +20,7 @@ Read this file when working on the Seamless In-World Main Menu, `game/experiment
 
 ### Layout & Non-Pausing Behavior
 - Docks left (`min(304px, calc(100% - 76px))` wide down to `#hud-lower`) in `70%` black (`rgba(0, 0, 0, 0.7)`).
-- Keeps the right meadow, lower HUD, and auto-run/combat live while open.
+- Keeps the right meadow, lower HUD, and auto-run/combat live while open. The gameplay HUD must retain its original screen position when inventory or camp popups open/close; never include camp actions in the HUD layout.
 - Renders **on top of `#top-left`** distance/FPS/buffs (`#top-left` sits behind open Inventory/Equipment UI).
 - Bottom-right HUD Bag button switches to `CLOSE ×`; tapping the open right meadow also closes Inventory.
 
@@ -39,7 +39,7 @@ Read this file when working on the Seamless In-World Main Menu, `game/experiment
 
 ### Slot Borders, Value Tiers & Consumable Gradients
 - Regular gear uses neutral dark borders (`#5e5344`).
-- Glowing outlines are reserved for HUD Relics, Grace, unopened Chests/Loot Bags, enchanted gear, and green combinables.
+- Glowing slot outlines are reserved for HUD Relics, Grace, unopened Chests/Loot Bags, and green combinables. Craftsmanship owns metallic quality frames and glints; enchantment glows and animated tier patterns follow the item sprite alpha, not the slot border. See [ART_AND_PIXELLAB.md](ART_AND_PIXELLAB.md).
 - **At-a-glance Gold Value & 4-Tier Visual Rarity (Fishes & Crafting/Refining Materials):** All Fishes and Crafting/Refining Materials display a top-left `${sellPrice}G` pill (`.inv-val-tag`, hidden when marked for sale) and 4-tier value borders/inner glow (`val-t0` `≤2G`, `val-t1` `3–5G`, `val-t2` `6–14G`, `val-t3` `≥15G`, plus `bagVfx` golden sparkle on `≥30G` trophy/charm jackpots).
 - **Distinct Fish Role & Lantern Slot Backgrounds:**
   - **Teal-Gold (`PRIZE`, `.prize-slot`)** — Sell-Only Prize Trophy Fishes

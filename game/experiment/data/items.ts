@@ -1,4 +1,5 @@
 import type { Bag } from "../bag";
+import { type Quality, getQuality, qualityStat, qualityMult, withQuality } from "../quality";
 import {
   CHESTS,
   type DiscoveryCtx,
@@ -57,6 +58,7 @@ export type EquippedMap = Partial<Record<EquipSlot, string>>;
 export type EnchantLevel = 0 | 1 | 2 | 3;
 export const MAX_ENCHANT_LEVEL: EnchantLevel = 3;
 export type EquippedEnchantsMap = Partial<Record<EquipSlot, EnchantLevel>>;
+export type EquippedQualityMap = Partial<Record<EquipSlot, Quality>>;
 export const ENCHANT_SUCCESS_RATES = [0.80, 0.55, 0.32] as const;
 
 export function getSlotEnchant(meta?: Record<string, unknown> | null): EnchantLevel {
@@ -115,7 +117,7 @@ const ARMOR_PRIMARY_FALLBACK: Record<EquipSlot, [CoreStatField, CoreStatField]> 
   weapon2: ["power", "speed"],
 };
 
-export function getEnchantedItemStats(
+function getBaseEnchantedItemStats(
   itemId: string,
   enchant: EnchantLevel = 0
 ): Required<ItemStats> & { flatDmgBonus: number } {
@@ -1232,24 +1234,25 @@ export function getFishingRodTier(itemId?: string): 0 | 1 | 2 | 3 | null {
 export function getBestOwnedFishingRod(
   equipped: EquippedMap,
   equippedEnchants: EquippedEnchantsMap | undefined,
-  bag: Bag
-): { id: string; star: 0 | 1 | 2 | 3; enchant: EnchantLevel } | null {
-  let best: { id: string; star: 0 | 1 | 2 | 3; enchant: EnchantLevel } | null = null;
-  const consider = (id: string | undefined, ench: EnchantLevel) => {
+  bag: Bag,
+  qualities?: EquippedQualityMap
+): { id: string; star: 0 | 1 | 2 | 3; enchant: EnchantLevel; quality: Quality } | null {
+  let best: { id: string; star: 0 | 1 | 2 | 3; enchant: EnchantLevel; quality: Quality } | null = null;
+  const consider = (id: string | undefined, ench: EnchantLevel, quality: Quality) => {
     if (!id || !isFishingRodTool(id)) return;
     const item = ITEMS[id];
     if (!item) return;
-    if (!best || item.star > best.star || (item.star === best.star && ench > best.enchant)) {
-      best = { id, star: item.star, enchant: ench };
+    if (!best || item.star > best.star || (item.star === best.star && (ench > best.enchant || (ench === best.enchant && quality > best.quality)))) {
+      best = { id, star: item.star, enchant: ench, quality };
     }
   };
-  consider(equipped.weapon1, equippedEnchants?.weapon1 ?? 0);
-  consider(equipped.weapon2, equippedEnchants?.weapon2 ?? 0);
+  consider(equipped.weapon1, equippedEnchants?.weapon1 ?? 0, qualities?.weapon1 ?? 1);
+  consider(equipped.weapon2, equippedEnchants?.weapon2 ?? 0, qualities?.weapon2 ?? 1);
   for (let i = 0; i < bag.slots.length; i++) {
     const s = bag.slots[i];
     if (s.qty <= 0) continue;
     if (isFishingRodTool(s.id)) {
-      consider(s.id, getSlotEnchant(s.meta));
+      consider(s.id, getSlotEnchant(s.meta), getQuality(s.meta));
     }
   }
   return best;
@@ -1678,13 +1681,13 @@ export function rollNpcEquipment(strength = 0.35): EquippedMap {
 
 const ENCHANT_SELL_MULT = [1, 1.35, 1.80, 2.50] as const;
 
-export function getSellPrice(id: string, enchant: EnchantLevel = 0): number {
+export function getSellPrice(id: string, enchant: EnchantLevel = 0, quality: Quality = 1): number {
   const item = ITEMS[id];
   if (item) {
     const mult = ENCHANT_SELL_MULT[enchant] ?? 1;
-    return Math.max(1, Math.round(item.sellPrice * mult));
+    return Math.max(1, Math.round(item.sellPrice * mult * qualityMult(quality)));
   }
-  return CHESTS[id]?.sellPrice ?? LOOT[id]?.sellPrice ?? 1;
+  return Math.max(1, Math.round((CHESTS[id]?.sellPrice ?? LOOT[id]?.sellPrice ?? 1) * qualityMult(quality)));
 }
 
 export function getItemPrice(id: string): number {
@@ -1805,15 +1808,30 @@ export function rollShopStock(tab: ShopCategory, count = 6, ctx?: DiscoveryCtx):
   return Array.from({ length: count }, pickWeightedItem);
 }
 
+/** Quality scales crafted gear separately from star and enchant. */
+export function getEnchantedItemStats(itemId: string, enchant: EnchantLevel = 0, quality: Quality = 1): Required<ItemStats> & { flatDmgBonus: number } {
+  const st = getBaseEnchantedItemStats(itemId, enchant);
+  const item = ITEMS[itemId];
+  if (quality === 1 || !item || item.isLuckyCharmFish) return st;
+  // Scale the base contribution, not the enchant bonus; both remain independent.
+  const base = getBaseEnchantedItemStats(itemId);
+  for (const k of ["hp", "ep", "power", "speed", "energy", "luck"] as const) {
+    st[k] += qualityStat(base[k], quality) - base[k];
+  }
+  if (item.category === "weapon" && !isGatheringTool(itemId)) st.flatDmgBonus += [0,1,2,4][quality - 1];
+  return st;
+}
+
 export function sumEquipmentStats(
   equipped: EquippedMap,
-  enchants?: EquippedEnchantsMap
+  enchants?: EquippedEnchantsMap,
+  qualities?: EquippedQualityMap
 ): Required<ItemStats> & { flatDmgBonus: number } {
   let hp = 0, ep = 0, power = 0, speed = 0, energy = 0, luck = 0, flatDmgBonus = 0;
   for (const [slot, id] of Object.entries(equipped) as [EquipSlot, string | undefined][]) {
     if (!id || !ITEMS[id]) continue;
     const lvl = enchants?.[slot] ?? 0;
-    const st = getEnchantedItemStats(id, lvl);
+    const st = getEnchantedItemStats(id, lvl, qualities?.[slot] ?? 1);
     hp += st.hp;
     ep += st.ep;
     power += st.power;
@@ -1828,6 +1846,7 @@ export function sumEquipmentStats(
 export interface CombinableGroup {
   itemId: string;
   enchant: EnchantLevel;
+  quality: Quality;
   bagUids: number[];
   equippedSlots: EquipSlot[];
 }
@@ -1840,14 +1859,15 @@ const EQUIP_COMBINE_ORDER: readonly EquipSlot[] = [
 export function findCombinableGroups(
   bag: Bag,
   equipped: EquippedMap = {},
-  equippedEnchants?: EquippedEnchantsMap
+  equippedEnchants?: EquippedEnchantsMap,
+  equippedQualities?: EquippedQualityMap
 ): CombinableGroup[] {
-  const byKey = new Map<string, { itemId: string; enchant: EnchantLevel; bagUids: number[]; equippedSlots: EquipSlot[] }>();
-  const ensure = (id: string, enchant: EnchantLevel) => {
-    const key = `${id}+${enchant}`;
+  const byKey = new Map<string, { itemId: string; enchant: EnchantLevel; quality: Quality; bagUids: number[]; equippedSlots: EquipSlot[] }>();
+  const ensure = (id: string, enchant: EnchantLevel, quality: Quality) => {
+    const key = `${id}+${enchant}q${quality}`;
     let entry = byKey.get(key);
     if (!entry) {
-      entry = { itemId: id, enchant, bagUids: [], equippedSlots: [] };
+      entry = { itemId: id, enchant, quality, bagUids: [], equippedSlots: [] };
       byKey.set(key, entry);
     }
     return entry;
@@ -1856,12 +1876,12 @@ export function findCombinableGroups(
     const id = equipped[slot];
     if (id && ITEMS[id]?.nextId) {
       const ench: EnchantLevel = equippedEnchants?.[slot] ?? 0;
-      ensure(id, ench).equippedSlots.push(slot);
+      ensure(id, ench, equippedQualities?.[slot] ?? 1).equippedSlots.push(slot);
     }
   }
   for (const slot of bag.slots) {
     if (ITEMS[slot.id]?.nextId) {
-      ensure(slot.id, getSlotEnchant(slot.meta)).bagUids.push(slot.uid);
+      ensure(slot.id, getSlotEnchant(slot.meta), getQuality(slot.meta)).bagUids.push(slot.uid);
     }
   }
   const groups: CombinableGroup[] = [];
@@ -1875,6 +1895,7 @@ export function findCombinableGroups(
       groups.push({
         itemId: entry.itemId,
         enchant: entry.enchant,
+        quality: entry.quality,
         equippedSlots: entry.equippedSlots.slice(eqIdx, eqIdx + eqTake),
         bagUids: entry.bagUids.slice(bagIdx, bagIdx + bagTake),
       });
@@ -1901,84 +1922,49 @@ export function isProtectedFromAutoSell(
 }
 
 export function combineThree(
-  bag: Bag,
-  itemId: string,
-  equipped: EquippedMap = {},
-  preferredBagUid?: number,
-  equippedEnchants?: EquippedEnchantsMap,
-  targetEnchant?: EnchantLevel
-): { created: string; autoEquipped: boolean; equippedSlot?: EquipSlot; createdUid?: number; enchant: EnchantLevel } | null {
+  bag: Bag, itemId: string, equipped: EquippedMap = {}, preferredBagUid?: number,
+  equippedEnchants?: EquippedEnchantsMap, targetEnchant?: EnchantLevel,
+  equippedQualities?: EquippedQualityMap, targetQuality?: Quality
+): { created: string; autoEquipped: boolean; equippedSlot?: EquipSlot; createdUid?: number; enchant: EnchantLevel; quality: Quality } | null {
   const next = ITEMS[itemId]?.nextId;
   if (!next) return null;
-
-  let wantEnchant: EnchantLevel | null = null;
-  if (targetEnchant !== undefined) {
-    wantEnchant = targetEnchant;
-  } else if (preferredBagUid !== undefined) {
-    const pref = bag.findByUid(preferredBagUid);
-    if (pref && pref.id === itemId) wantEnchant = getSlotEnchant(pref.meta);
-  } else {
-    for (const lvl of [0, 1, 2, 3] as const) {
-      let count = 0;
-      for (const slot of EQUIP_COMBINE_ORDER) {
-        if (equipped[slot] === itemId && (equippedEnchants?.[slot] ?? 0) === lvl) count++;
-      }
-      for (const s of bag.slots) {
-        if (s.id === itemId && getSlotEnchant(s.meta) === lvl) count++;
-      }
-      if (count >= 3) {
-        wantEnchant = lvl;
-        break;
-      }
-    }
-  }
-  if (wantEnchant === null) return null;
-
-  const equippedSlots: EquipSlot[] = [];
-  for (const slot of EQUIP_COMBINE_ORDER) {
-    if (equipped[slot] === itemId && (equippedEnchants?.[slot] ?? 0) === wantEnchant && equippedSlots.length < 2) {
-      equippedSlots.push(slot);
-    }
-  }
-  const needFromBag = 3 - equippedSlots.length;
-  const bagMatches: number[] = [];
-  if (preferredBagUid !== undefined && needFromBag > 0) {
-    const pref = bag.findByUid(preferredBagUid);
-    if (pref && pref.id === itemId && getSlotEnchant(pref.meta) === wantEnchant) {
-      bagMatches.push(preferredBagUid);
-    }
-  }
-  for (let i = 0; i < bag.slots.length && bagMatches.length < needFromBag; i++) {
-    const s = bag.slots[i];
-    if (s.id === itemId && getSlotEnchant(s.meta) === wantEnchant && !bagMatches.includes(s.uid)) {
-      bagMatches.push(s.uid);
-    }
-  }
-  if (bagMatches.length < needFromBag) return null;
-
+  const pref = preferredBagUid === undefined ? undefined : bag.findByUid(preferredBagUid);
+  const wantEnchant = targetEnchant ?? (pref ? getSlotEnchant(pref.meta) : undefined);
+  const wantQuality = targetQuality ?? (pref ? getQuality(pref.meta) : undefined);
+  const groups = findCombinableGroups(bag, equipped, equippedEnchants, equippedQualities);
+  const group = groups.find(g => g.itemId === itemId && (wantEnchant === undefined || g.enchant === wantEnchant) && (wantQuality === undefined || g.quality === wantQuality));
+  if (!group) return null;
+  const { enchant, quality } = group;
+  const equippedSlots = group.equippedSlots;
+  const bagMatches = [...group.bagUids];
+  if (pref?.id === itemId && getSlotEnchant(pref.meta) === enchant && getQuality(pref.meta) === quality && !bagMatches.includes(pref.uid)) bagMatches[0] = pref.uid;
+  const meta = withQuality(withEnchantMeta(undefined, enchant), quality);
   if (equippedSlots.length > 0) {
     for (const uid of bagMatches) bag.removeByUid(uid, 1);
     const primarySlot = equippedSlots[0];
     equipped[primarySlot] = next;
     if (equippedEnchants) {
-      if (wantEnchant > 0) equippedEnchants[primarySlot] = wantEnchant;
-      else delete equippedEnchants[primarySlot];
-      for (let i = 1; i < equippedSlots.length; i++) delete equippedEnchants[equippedSlots[i]];
+      if (enchant > 0) equippedEnchants[primarySlot] = enchant; else delete equippedEnchants[primarySlot];
     }
-    for (let i = 1; i < equippedSlots.length; i++) delete equipped[equippedSlots[i]];
+    if (equippedQualities) {
+      if (quality > 1) equippedQualities[primarySlot] = quality; else delete equippedQualities[primarySlot];
+    }
+    for (const slot of equippedSlots.slice(1)) {
+      delete equipped[slot];
+      if (equippedEnchants) delete equippedEnchants[slot];
+      if (equippedQualities) delete equippedQualities[slot];
+    }
     if (ITEMS[next]?.twoHanded && equipped.weapon2 && primarySlot === "weapon1") {
-      const offhandEnchant = equippedEnchants?.weapon2 ?? 0;
-      bag.add(equipped.weapon2, 1, withEnchantMeta(undefined, offhandEnchant));
+      bag.add(equipped.weapon2, 1, withQuality(withEnchantMeta(undefined, equippedEnchants?.weapon2 ?? 0), equippedQualities?.weapon2 ?? 1));
       delete equipped.weapon2;
       if (equippedEnchants) delete equippedEnchants.weapon2;
+      if (equippedQualities) delete equippedQualities.weapon2;
     }
-    return { created: next, autoEquipped: true, equippedSlot: primarySlot, enchant: wantEnchant };
+    return { created: next, autoEquipped: true, equippedSlot: primarySlot, enchant, quality };
   }
-
-  const createdUid = bag.replaceByUid(bagMatches[0], next, withEnchantMeta(undefined, wantEnchant)) ?? undefined;
-  bag.removeByUid(bagMatches[1], 1);
-  bag.removeByUid(bagMatches[2], 1);
-  return { created: next, autoEquipped: false, createdUid, enchant: wantEnchant };
+  const createdUid = bag.replaceByUid(bagMatches[0], next, meta) ?? undefined;
+  bag.removeByUid(bagMatches[1], 1); bag.removeByUid(bagMatches[2], 1);
+  return { created: next, autoEquipped: false, createdUid, enchant, quality };
 }
 
 /** Draw a simple 32x32 pixel-art prototype icon onto a 32x32 canvas context when an icon PNG is missing. */

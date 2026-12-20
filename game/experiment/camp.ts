@@ -1,3 +1,4 @@
+import { type Quality, withQuality, qualityName, qualityMult } from "./quality";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { sfx } from "./audio";
 import { createCraftingUI } from "./crafting";
@@ -453,6 +454,7 @@ export function createCampSystem(opts: {
     let outcomeId: string | null = null;
     let outcomeQty = 1;
     let tierLabel = "";
+    let quality: Quality = 1;
     if (pos < z.burnL || pos > z.burnR) {
       sfx.playCookOutcome("burn");
       vfx.spawnBurst(state.hero.x, state.hero.z, new Color4(0.35, 0.32, 0.3, 0.9), 14, 12, new Color4(0.85, 0.32, 0.12, 0.9));
@@ -460,6 +462,7 @@ export function createCampSystem(opts: {
       opts.showToast(`${tm.cost("Burnt")} ${tm.esc(def.name)}`, 1.5, def.icon);
     } else if (pos >= z.s3L && pos <= z.s3R) {
       const fishStar = def.isFish ? (def.star ?? 0) : -1;
+      quality = 4;
       const bonusDouble = fishStar >= 2;
       outcomeId = def.cookSpecialOutId ?? def.cookedTiers[3];
       outcomeQty = bonusDouble ? 2 : 1;
@@ -468,6 +471,7 @@ export function createCampSystem(opts: {
       vfx.spawnBurst(state.hero.x, state.hero.z, new Color4(1, 0.86, 0.3, 1), 24, 16, new Color4(1, 1, 0.9, 1));
     } else if (pos >= z.s2L && pos <= z.s2R) {
       const fishStar = def.isFish ? (def.star ?? 0) : -1;
+      quality = 3;
       outcomeId = def.cookSpecialOutId ?? def.cookedTiers[2];
       outcomeQty = fishStar >= 3 ? 2 : 1;
       tierLabel = outcomeQty > 1 ? "2★ SAVORY ×2!" : "2★ SAVORY!";
@@ -475,6 +479,7 @@ export function createCampSystem(opts: {
       vfx.spawnBurst(state.hero.x, state.hero.z, new Color4(1, 0.68, 0.25, 1), 16, 12, new Color4(1, 0.9, 0.55, 1));
     } else if (pos >= z.s1L && pos <= z.s1R) {
       const fishStar = def.isFish ? (def.star ?? 0) : -1;
+      quality = 2;
       outcomeId = def.cookedTiers[1];
       outcomeQty = fishStar >= 3 ? 2 : 1;
       tierLabel = outcomeQty > 1 ? "1★ CHARRED ×2" : "1★ CHARRED";
@@ -488,11 +493,12 @@ export function createCampSystem(opts: {
     }
 
     if (outcomeId) {
-      const { spilled } = state.bag.addOrSpill(outcomeId, outcomeQty, opts.spillOverflowToGround);
+      tierLabel += ` · ${qualityName(quality)}`;
+      const { spilled } = state.bag.addOrSpill(outcomeId, outcomeQty, opts.spillOverflowToGround, withQuality(undefined, quality));
       const outDef = LOOT[outcomeId];
       const color = FOOD_STAR_COLORS[outDef.star ?? 0];
-      const hpRate = outDef.foodRegenHpPerSec ?? 0;
-      const epRate = outDef.foodRegenEpPerSec ?? 0;
+      const hpRate = Number(((outDef.foodRegenHpPerSec ?? 0) * qualityMult(quality)).toFixed(1));
+      const epRate = Number(((outDef.foodRegenEpPerSec ?? 0) * qualityMult(quality)).toFixed(1));
       const rateLbl = `+${hpRate} HP/s${epRate > 0 ? ` · +${epRate} EP/s` : ""}${outDef.grantsWellFed ? " · Well Fed" : ""}`;
       cookResultEl.innerHTML = `<img src="${outDef.icon}" alt=""><span style="color:${color}">${tierLabel}</span> <span>${rateLbl}</span>`;
       opts.showToast(
@@ -545,12 +551,21 @@ export function createCampSystem(opts: {
         arrowId: state.quiverArrowId,
       };
     },
-    onApplyQuiverRefill: addQty => {
+    onApplyQuiverRefill: (addQty, quality) => {
       const qDef = getEquippedQuiver(state);
       if (!qDef?.quiverCapacity) return 0;
+      if (state.quiverArrows > 0 && (state.quiverArrowId !== "ammo-arrow-0" || state.quiverQuality !== quality)) {
+        state.bag.addOrSpill("ammo-arrow-0", addQty, opts.spillOverflowToGround, withQuality(undefined, quality));
+        opts.showToast("Different arrow type or quality — crafted arrows go to Bag.", 2);
+        return 0;
+      }
+      state.quiverQuality = quality;
+      state.quiverArrowId = "ammo-arrow-0";
       const before = state.quiverArrows;
       state.quiverArrows = Math.min(qDef.quiverCapacity, state.quiverArrows + Math.max(0, Math.floor(addQty)));
       if (!LOOT[state.quiverArrowId]) state.quiverArrowId = "ammo-arrow-0";
+      const excess = addQty - (state.quiverArrows - before);
+      if (excess > 0) state.bag.addOrSpill("ammo-arrow-0", excess, opts.spillOverflowToGround, withQuality(undefined, quality));
       return state.quiverArrows - before;
     },
     getExtraGrace: () => Math.max(0, Math.floor(state.grace)),
@@ -915,13 +930,16 @@ export function createCampSystem(opts: {
         : "hide";
     const showTradeBtn =
       state.hero.hp > 0 && !invOpen && !firePopOpen && !cookOpen && !craftOpen && nearTrader;
-    const campState = `${campBase}|t:${showTradeBtn ? 1 : 0}`;
+    const lobby = Boolean(document.querySelector("main.in-main-menu"));
+    const campState = `${campBase}|t:${showTradeBtn ? 1 : 0}|l:${lobby}`;
     if (hudChanged("campUI", campState)) {
       tradeBtn.hidden = !showTradeBtn;
       // Trade opens Inventory with both Equip + Shop/Sell active, so Trade replaces Equip when Trader is present.
-      equipBtn.hidden = campBase === "hide" || showTradeBtn;
+      // The persistent Bag button still permits equipping at camp. Stash uses the same row unless it will not fit.
+      equipBtn.hidden = campBase === "hide" || showTradeBtn || campBase === "cold" || canCook;
       craftBtn.hidden = campBase === "hide";
       stashBtn.hidden = campBase === "hide";
+
       if (campBase === "cold") {
         campActionsEl.hidden = false;
         cookBtn.hidden = true;

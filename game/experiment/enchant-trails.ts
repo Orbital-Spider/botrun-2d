@@ -8,6 +8,7 @@ import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 as V } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
+import type { Quality } from "./quality";
 import type { EnchantLevel } from "./data/items";
 import { isProceduralStreamerBusy, scene } from "./world";
 
@@ -16,14 +17,15 @@ const BUSY_PARTICLE_CAP = 110;
 const SQRT2 = Math.SQRT2;
 const SQRT1_2 = Math.SQRT1_2;
 
-// 2x2 pixel-art sprite atlas UVs (32x32 texture, four 16x16 sprites: star, diamond, rune-ring, ember).
+// 4x2 pixel-art sprite atlas UVs (64x32 texture, five occupied cells: star, diamond, rune-ring, ember, soft aura).
 // Inset by 0.5 texel so nearest filtering never bleeds across cells.
 const UV_CELLS: readonly (readonly [number, number, number, number])[] = [
   // [u0, u1, vBot, vTop]
-  [0.5 / 32, 15.5 / 32, 16.5 / 32, 31.5 / 32], // 0: 4-point star glint (top-left)
-  [16.5 / 32, 31.5 / 32, 16.5 / 32, 31.5 / 32], // 1: crisp diamond mote (top-right)
-  [0.5 / 32, 15.5 / 32, 0.5 / 32, 15.5 / 32], // 2: hollow rune-diamond (bottom-left)
-  [16.5 / 32, 31.5 / 32, 0.5 / 32, 15.5 / 32], // 3: ember dot (bottom-right)
+  [0.5 / 64, 15.5 / 64, 16.5 / 32, 31.5 / 32], // 0: 4-point star glint (top-left)
+  [16.5 / 64, 31.5 / 64, 16.5 / 32, 31.5 / 32], // 1: crisp diamond mote (top-right)
+  [0.5 / 64, 15.5 / 64, 0.5 / 32, 15.5 / 32], // 2: hollow rune-diamond (bottom-left)
+  [16.5 / 64, 31.5 / 64, 0.5 / 32, 15.5 / 32], // 3: ember dot (bottom-right)
+  [32.5 / 64, 47.5 / 64, 16.5 / 32, 31.5 / 32], // soft radial aura
 ];
 
 interface EnchantTierProfile {
@@ -43,7 +45,7 @@ interface EnchantTierProfile {
 }
 
 const TIER_PROFILES: Record<1 | 2 | 3, EnchantTierProfile> = {
-  // +1: Arcane Ice-Cyan — subtle, crisp sparkle wake
+  // +1: Muted crimson-magenta — subtle, crisp sparkle wake
   1: {
     distPerMote: 21.0,
     idleRate: 1.6,
@@ -55,9 +57,9 @@ const TIER_PROFILES: Record<1 | 2 | 3, EnchantTierProfile> = {
     swirlFreq: 5.5,
     twinkle: false,
     palette: [
-      [0.26, 0.94, 1.0],  // #42f0ff
-      [0.72, 0.99, 1.0],  // #b8fcff
-      [0.36, 0.88, 1.0],
+      [1.0, 0.20, 0.46],  // crimson
+      [1.0, 0.62, 0.73],  // rose
+      [0.94, 0.27, 0.53],
     ],
   },
   // +2: Arcane Amethyst-Violet — ~2x denser, longer swirling trail
@@ -130,7 +132,7 @@ interface EmitterTrack {
 function buildParticleAtlas(): DynamicTexture {
   const tex = new DynamicTexture(
     "EnchantTrailAtlasTex",
-    { width: 32, height: 32 },
+    { width: 64, height: 32 },
     scene,
     false,
     Texture.NEAREST_SAMPLINGMODE
@@ -141,7 +143,7 @@ function buildParticleAtlas(): DynamicTexture {
   tex.wrapV = Texture.CLAMP_ADDRESSMODE;
 
   const g = tex.getContext() as unknown as CanvasRenderingContext2D;
-  g.clearRect(0, 0, 32, 32);
+  g.clearRect(0, 0, 64, 32);
 
   // Cell 0 (0, 0): 4-point pixel star glint
   g.fillStyle = "rgba(255,255,255,0.45)";
@@ -187,6 +189,11 @@ function buildParticleAtlas(): DynamicTexture {
   g.fillStyle = "#ffffff";
   g.fillRect(23, 23, 2, 2);
 
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const a = Math.max(0, 1 - Math.hypot(x - 7.5, y - 7.5) / 8);
+    g.fillStyle = `rgba(255,255,255,${a * a})`;
+    g.fillRect(32 + x, y, 1, 1);
+  }
   tex.update(true);
   return tex;
 }
@@ -272,6 +279,8 @@ export function createEnchantTrailSystem() {
   const swirlFreq = new Float32Array(MAX_PARTICLES);
   const phase = new Float32Array(MAX_PARTICLES);
   const spriteIdx = new Uint8Array(MAX_PARTICLES);
+  const opacity = new Float32Array(MAX_PARTICLES);
+  const auraKey = new Float64Array(MAX_PARTICLES);
   const twinkle = new Uint8Array(MAX_PARTICLES);
 
   let aliveCount = 0;
@@ -293,7 +302,7 @@ export function createEnchantTrailSystem() {
     backVx: number,
     backVz: number,
     paletteOverride?: readonly (readonly [number, number, number])[]
-  ): void {
+  ): number {
     const prof = TIER_PROFILES[enchant];
     let slot: number;
     if (aliveCount < activeCap) {
@@ -338,6 +347,9 @@ export function createEnchantTrailSystem() {
             ? (Math.random() < 0.45 ? 0 : Math.random() < 0.72 ? 1 : 2)
             : Math.floor(Math.random() * 4);
     twinkle[slot] = prof.twinkle || paletteOverride ? 1 : 0;
+    opacity[slot] = enchant === 1 && !paletteOverride ? 0.67 : 1;
+    auraKey[slot] = 0;
+    return slot;
   }
 
   function updateAndBegin(t: number, uiOverlayOpen = false): void {
@@ -380,6 +392,8 @@ export function createEnchantTrailSystem() {
             phase[i] = phase[last];
             spriteIdx[i] = spriteIdx[last];
             twinkle[i] = twinkle[last];
+            opacity[i] = opacity[last];
+            auraKey[i] = auraKey[last];
           }
           aliveCount--;
           continue;
@@ -562,6 +576,40 @@ export function createEnchantTrailSystem() {
     tr.lastStamp = frameStamp;
   }
 
+  const qualityPalettes = [
+    [[1, 1, 1]], [[0.8, 0.9, 1], [1, 1, 1]], [[1, 0.82, 0.34], [1, 0.96, 0.67]]
+  ] as const;
+  // Craftsmanship stays near the item instead of forming an enchant wake.
+  function emitQuality(key: number, x: number, y: number, z: number, q: Quality, radius: number): void {
+    if (q < 2) return;
+    let tr = emitters.get(key);
+    if (!tr || frameStamp - tr.lastStamp > 4) {
+      tr = { lastStamp: frameStamp, lastX: x, lastY: y, lastZ: z, timeCarry: Math.random(), distCarry: 0 };
+      emitters.set(key, tr);
+    }
+    tr.lastX = x; tr.lastY = y; tr.lastZ = z; tr.lastStamp = frameStamp;
+    tr.timeCarry += curDt * (q === 2 ? 0.75 : q === 3 ? 1.75 : 2.5);
+    const palette = qualityPalettes[q - 2];
+    if (tr.timeCarry >= 1 && aliveCount < activeCap) {
+      tr.timeCarry -= 1;
+      const i = spawnParticle(x,y,z,1,radius,0,0,palette);
+      spriteIdx[i] = 0; opacity[i] = 0.95; swirlAmp[i] = 0;
+      if (q >= 3) baseSize[i] *= q === 4 ? 1.35 : 1.2;
+      vx[i] *= 0.15; vy[i] *= 0.22; vz[i] *= 0.15;
+      life[i] = (q >= 3 ? 0.70 : 0.55) + Math.random()*0.22;
+    }
+    if (q >= 3) {
+      tr.distCarry += curDt;
+      if (tr.distCarry >= 0.22 && aliveCount < activeCap) {
+        tr.distCarry = 0;
+        const i = spawnParticle(x,y,z,1,0,0,0,palette);
+        spriteIdx[i] = 4; opacity[i] = q === 4 ? 0.36 : 0.24;
+        life[i] = 0.42; baseSize[i] = radius * (q === 4 ? 2.65 : 2.45); swirlAmp[i] = 0;
+        vx[i] = vy[i] = vz[i] = 0; twinkle[i] = 0; auraKey[i] = key;
+      }
+    }
+  }
+
   function commit(): void {
     const n = aliveCount;
     if (n === 0) {
@@ -576,7 +624,10 @@ export function createEnchantTrailSystem() {
       const fadeIn = u < 0.10 ? u / 0.10 : 1;
       const mu = Math.max(0, 1 - u);
       const fadeOut = mu * (1 - 0.38 * u);
-      let alpha = fadeIn * fadeOut * 0.96;
+      let alpha = fadeIn * fadeOut * 0.96 * opacity[i];
+      const aura = auraKey[i] ? emitters.get(auraKey[i]) : undefined;
+      if (aura && aura.lastStamp === frameStamp) { px[i] = aura.lastX; py[i] = aura.lastY; pz[i] = aura.lastZ; }
+      else if (auraKey[i]) alpha = 0;
       if (twinkle[i] === 1) {
         alpha *= 0.68 + 0.32 * Math.sin(age[i] * 14.0 * Math.PI * 2 + phase[i]);
       }
@@ -598,7 +649,7 @@ export function createEnchantTrailSystem() {
       positions[p + 6] = wx + halfW; positions[p + 7] = wy + halfH; positions[p + 8] = wz;
       positions[p + 9] = wx - halfW; positions[p + 10] = wy + halfH; positions[p + 11] = wz;
 
-      const uvCell = UV_CELLS[spriteIdx[i] & 3];
+      const uvCell = UV_CELLS[spriteIdx[i]];
       const uOff = i * 8;
       uvs[uOff] = uvCell[0];     uvs[uOff + 1] = uvCell[2];
       uvs[uOff + 2] = uvCell[1]; uvs[uOff + 3] = uvCell[2];
@@ -646,6 +697,7 @@ export function createEnchantTrailSystem() {
     updateAndBegin,
     emitSource,
     emitWingThemeMotes,
+    emitQuality,
     commit,
     rebaseZ,
   };
