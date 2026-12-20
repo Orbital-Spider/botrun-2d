@@ -1,3 +1,4 @@
+import { ENCHANT_PATTERN_GLSL } from "./enchant-pattern";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { Material } from "@babylonjs/core/Materials/material";
@@ -115,7 +116,8 @@ vec2 bcSeam = floor(bcTexel + 0.5);
 vec2 bcDenom = clamp(fwidth(bcTexel) * 1.15, vec2(1e-4), vec2(1.0));
 vec2 bcAaUv = (bcSeam + clamp((bcTexel - bcSeam) / bcDenom, -0.5, 0.5)) / ${ATLAS_SIZE}.0;
 baseColor = TEXRD(diffuseSampler, bcAaUv);`,
-      CUSTOM_FRAGMENT_DEFINITIONS: `uniform float uBackTime;`,
+      CUSTOM_FRAGMENT_DEFINITIONS: `uniform float uBackTime;
+${ENCHANT_PATTERN_GLSL}`,
       CUSTOM_FRAGMENT_MAIN_BEGIN: `vec3 bcRawRgb = vec3(0.0); float bcRawAlpha = 0.0;`,
       CUSTOM_FRAGMENT_UPDATE_ALPHA: rimAlphaCode,
       CUSTOM_FRAGMENT_UPDATE_DIFFUSE: `
@@ -134,19 +136,19 @@ if (vColor.r >= 3.0) {
   } else if (vColor.r < 11.0) {
     vec3 bcLight = vec3(max(0.0, vColor.r - 8.0), vColor.g, vColor.b);
     vec3 bcLit = max(bcLight, vec3(0.46, 0.46, 0.52));
-    float bcBand = pow(0.5 + 0.5 * sin((vPositionW.x * 0.12 + vPositionW.y * 0.14) - uBackTime * 3.2), 6.0);
-    baseColor.rgb = mix(bcRawRgb, vec3(0.36, 0.92, 1.00), 0.20) * bcLight + vec3(0.36, 0.94, 1.00) * (0.09 + bcBand * (0.34 + 0.38 * bcLum)) * bcLit;
+    float bcBand = botrunPattern(vPositionW.xy, uBackTime, pow(0.5 + 0.5 * sin((vPositionW.x * 0.12 + vPositionW.y * 0.14) - uBackTime * 3.2), 6.0), 0.0, 1.0);
+    baseColor.rgb = mix(bcRawRgb, vec3(1.00, 0.24, 0.48), 0.134) * bcLight + vec3(1.00, 0.20, 0.46) * (0.09 + bcBand * (0.34 + 0.38 * bcLum)) * 0.67 * bcLit;
   } else if (vColor.r < 15.0) {
     vec3 bcLight = vec3(max(0.0, vColor.r - 12.0), vColor.g, vColor.b);
     vec3 bcLit = max(bcLight, vec3(0.52, 0.46, 0.58));
-    float bcBand = pow(0.5 + 0.5 * sin((vPositionW.x * 0.12 + vPositionW.y * 0.15) - uBackTime * 4.4), 5.0);
+    float bcBand = botrunPattern(vPositionW.xy, uBackTime, pow(0.5 + 0.5 * sin((vPositionW.x * 0.12 + vPositionW.y * 0.15) - uBackTime * 4.4), 5.0), 0.0, 2.0);
     float bcPulse = 0.5 + 0.5 * sin(uBackTime * 5.0);
     baseColor.rgb = mix(bcRawRgb, vec3(0.78, 0.36, 1.00), 0.26 + 0.08 * bcPulse) * bcLight + (vec3(0.78, 0.32, 1.00) * (0.16 + 0.12 * bcPulse) + vec3(1.00, 0.80, 1.00) * bcBand * (0.46 + 0.42 * bcLum)) * bcLit;
   } else if (vColor.r < 19.0) {
     vec3 bcLight = vec3(max(0.0, vColor.r - 16.0), vColor.g, vColor.b);
     vec3 bcLit = max(bcLight, vec3(0.60, 0.50, 0.58));
-    float bcBand = pow(0.5 + 0.5 * sin((vPositionW.x * 0.14 + vPositionW.y * 0.16) - uBackTime * 5.4), 4.5);
-    float bcGold = pow(0.5 + 0.5 * sin((vPositionW.x * 0.16 - vPositionW.y * 0.12) + uBackTime * 4.2), 9.0);
+    float bcBand = botrunPattern(vPositionW.xy, uBackTime, pow(0.5 + 0.5 * sin((vPositionW.x * 0.14 + vPositionW.y * 0.16) - uBackTime * 5.4), 4.5), 0.0, 3.0);
+    float bcGold = botrunPattern(vPositionW.xy, uBackTime, pow(0.5 + 0.5 * sin((vPositionW.x * 0.16 - vPositionW.y * 0.12) + uBackTime * 4.2), 9.0), 1.0, 3.0);
     float bcPulse = 0.5 + 0.5 * sin(uBackTime * 6.2);
     vec3 bcShift = mix(vec3(1.00, 0.18, 0.56), vec3(0.68, 0.20, 1.00), 0.5 + 0.5 * sin(uBackTime * 3.5 + vPositionW.y * 0.12));
     baseColor.rgb = mix(bcRawRgb, bcShift, 0.32 + 0.10 * bcPulse) * bcLight + (bcShift * (0.20 + 0.16 * bcPulse) + vec3(1.00, 0.50, 0.78) * bcBand * (0.50 + 0.40 * bcLum) + vec3(1.00, 0.90, 0.38) * bcGold * (0.58 + 0.38 * bcLum)) * bcLit;
@@ -1088,9 +1090,10 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
           );
         }
         // Bottom hem enchant trail emitters (inset slightly onto visible scalloped cloak corners)
-        if (!inp.previewOnly && r === CAPE_ROWS - 1 && enchantTrails && bEnch >= 1 && (inp.isHero || Boolean(actor.isBoss) || Boolean(actor.isLeader))) {
+        if (!inp.previewOnly && r === CAPE_ROWS - 1 && enchantTrails && (bEnch >= 1 || (actor.equippedQualities?.back ?? 1) > 1) && (inp.isHero || Boolean(actor.isBoss) || Boolean(actor.isLeader))) {
           const wakeMult = inp.isHero ? 0.95 : 0.5;
           if (c === 0) {
+            enchantTrails.emitQuality(-(actor.uid*16+5), capeGx[bl]*0.75+capeGx[br]*0.25, Math.max(floorY,capeGy[bl]*0.75+capeGy[br]*0.25+dyVis)+1.5*vScale, capeGz[bl]*0.75+capeGz[br]*0.25+dzVis, actor.equippedQualities?.back ?? 1, 5*vScale);
             enchantTrails.emitSource(
               actor.uid * 16 + 5,
               capeGx[bl] * 0.75 + capeGx[br] * 0.25,
@@ -1102,6 +1105,7 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
             );
           }
           if (c === CAPE_COLS - 1) {
+            enchantTrails.emitQuality(-(actor.uid*16+6), capeGx[br]*0.75+capeGx[bl]*0.25, Math.max(floorY,capeGy[br]*0.75+capeGy[bl]*0.25+dyVis)+1.5*vScale, capeGz[br]*0.75+capeGz[bl]*0.25+dzVis, actor.equippedQualities?.back ?? 1, 5*vScale);
             enchantTrails.emitSource(
               actor.uid * 16 + 6,
               capeGx[br] * 0.75 + capeGx[bl] * 0.25,
@@ -1295,6 +1299,7 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
         const tipX = wingGx[tipMid] + upX * topH * 0.35;
         const tipY = wingGy[tipMid] + upY * topH * 0.35;
         const tipZ = wingGz[tipMid] + upZ * topH * 0.35;
+        enchantTrails.emitQuality(-(actor.uid*16+(side < 0 ? 3 : 4)), tipX, tipY, tipZ, actor.equippedQualities?.wings ?? 1, 7*vScale);
         if (wEnch >= 1) {
           const wingWakeMult = (inp.isHero ? 1.05 : 0.55) * (isMoving ? 1.2 : 0.85);
           enchantTrails.emitSource(
@@ -1460,6 +1465,7 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
       shadBatch.pushQuad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, entry.u0, entry.u1, entry.vBot, entry.vTop, 1, 1, 1, 1);
     }
     if (!inp.previewOnly && enchantTrails && bEnch >= 1 && (inp.isHero || Boolean(actor.isBoss) || Boolean(actor.isLeader))) {
+      enchantTrails.emitQuality(-(actor.uid*16+5), cx,cy,cz,actor.equippedQualities?.back ?? 1,7*vScale);
       enchantTrails.emitSource(
         actor.uid * 16 + 5,
         cx, cy, cz,

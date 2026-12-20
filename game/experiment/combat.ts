@@ -1,3 +1,4 @@
+import { getQuality, arrowQualityBonus } from "./quality";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { sfx } from "./audio";
@@ -542,8 +543,9 @@ export function createCombatSystem(opts: {
     let dmg = Math.max(4, Math.round(rollBasicAttackDamage(st) * 2.25 * st.critDmgMult));
     let gsTriggered = false;
     if (state.goldShotsOn) {
-      if (consumeGoldShot(state)) {
-        dmg *= 2;
+      const shotMult = consumeGoldShot(state);
+      if (shotMult) {
+        dmg *= 2 * shotMult;
         gsTriggered = true;
         if (goldShotCount(state) <= 0) {
           state.goldShotsOn = false;
@@ -754,8 +756,8 @@ export function createCombatSystem(opts: {
           totalDamage *= 2;
           empowered = true;
           vfx.spawnGoldShotImpactVfx(b.x, b.z);
-        } else if (consumeGoldShot(state)) {
-          totalDamage *= 2;
+        } else if (goldShotCount(state) > 0) {
+          totalDamage *= 2 * consumeGoldShot(state);
           empowered = true;
           for (const tgt of targets) vfx.spawnGoldShotImpactVfx(tgt.x, tgt.z);
           sfx.play("goldshot_hit");
@@ -818,14 +820,16 @@ export function createCombatSystem(opts: {
   }
 
   function takeBestArrow(): number | null {
-    const bagId = state.bag.snapshot().bestArrowId;
+    const arrowDmg = (id: string) => LOOT[id].arrowBonusDmg ?? ARROW_DMG_BONUS[LOOT[id].arrowStar ?? 0];
+    const bagArrow = state.bag.slots.filter(s => LOOT[s.id]?.arrowStar !== undefined).sort((a,b) => arrowDmg(b.id) + arrowQualityBonus(getQuality(b.meta)) - arrowDmg(a.id) - arrowQualityBonus(getQuality(a.meta)))[0];
+    const bagId = bagArrow?.id;
     const backDef = state.hero.equipped.back ? ITEMS[state.hero.equipped.back] : undefined;
     const hasQuiver = backDef?.backKind === "quiver" && (backDef.quiverCapacity ?? 0) > 0;
     const qId = hasQuiver && state.quiverArrows > 0 && LOOT[state.quiverArrowId] ? state.quiverArrowId : null;
     if (!bagId && !qId) return null;
 
-    const bagBonus = bagId ? (LOOT[bagId].arrowBonusDmg ?? ARROW_DMG_BONUS[LOOT[bagId].arrowStar ?? 0]) : -1;
-    const qBonus = qId ? (LOOT[qId].arrowBonusDmg ?? ARROW_DMG_BONUS[LOOT[qId].arrowStar ?? 0]) : -1;
+    const bagBonus = bagId ? arrowDmg(bagId) + arrowQualityBonus(getQuality(bagArrow.meta)) : -1;
+    const qBonus = qId ? arrowDmg(qId) + arrowQualityBonus(state.quiverQuality) : -1;
     const useQuiver = Boolean(qId && qBonus >= bagBonus);
     const chosenId = (useQuiver ? qId : bagId)!;
     const chosenBonus = useQuiver ? qBonus : bagBonus;
@@ -836,7 +840,7 @@ export function createCombatSystem(opts: {
     if (!saved) {
       if (useQuiver) {
         state.quiverArrows = Math.max(0, state.quiverArrows - 1);
-      } else if (state.bag.removeById(chosenId, 1) <= 0) {
+      } else if (!bagArrow || state.bag.removeByUid(bagArrow.uid, 1) <= 0) {
         return null;
       }
       opts.updateBagLabel();
@@ -1456,8 +1460,9 @@ export function createCombatSystem(opts: {
     if (isCrit) dmg = Math.round(dmg * st.critDmgMult);
     let gsTriggered = false;
     if (state.goldShotsOn) {
-      if (consumeGoldShot(state)) {
-        dmg *= 2;
+      const shotMult = consumeGoldShot(state);
+      if (shotMult) {
+        dmg *= 2 * shotMult;
         gsTriggered = true;
         if (goldShotCount(state) <= 0) {
           state.goldShotsOn = false;

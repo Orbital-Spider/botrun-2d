@@ -235,10 +235,15 @@ output .loot-chip small{
 }
 #camp-actions[hidden]{display:none}
 .camp-row-bottom{
-  display:flex;flex-wrap:wrap-reverse;align-items:center;justify-content:center;gap:5px;width:100%;pointer-events:none;
+  display:flex;flex-wrap:nowrap;align-items:center;justify-content:center;gap:5px;width:100%;pointer-events:none;
 }
 .camp-row-bottom[hidden]{display:none}
 #camp-actions button{pointer-events:auto}
+#camp-stash-overflow{position:absolute;left:50%;transform:translateX(-50%);z-index:24;pointer-events:none}
+#camp-stash-overflow button{pointer-events:auto}
+#camp-stash-extra{display:flex;justify-content:center;pointer-events:none}
+#camp-stash-extra:empty,#camp-stash-overflow:empty{display:none}
+main.inv-open #stash-btn{display:none!important}
 #equip-btn,#cook-btn,#craft-btn,#stash-btn,#fire-btn,#trade-btn{
   background:rgba(0,0,0,0.7);border:1.5px solid #6b5a42;color:#fff4d8;
   min-width:56px;height:56px;padding:0 11px 0 8px;border-radius:6px;font:800 12px/1.15 system-ui;letter-spacing:.25px;
@@ -1308,7 +1313,6 @@ main.in-main-menu.inv-open #mm-play-btn,main.in-main-menu.inv-open .mm-sub-row{o
   background:rgba(20,22,19,0.9);border:1.5px solid #594b38;
   display:flex;align-items:center;justify-content:center;
 }
-.stash-bag-chip.ench{border-color:#6bc4ff}
 .stash-bag-chip:disabled{opacity:.38;cursor:default}
 .stash-bag-chip img{width:28px;height:28px;image-rendering:pixelated;object-fit:contain;pointer-events:none}
 .stash-bag-chip small{position:absolute;right:2px;bottom:1px;font:800 8.5px/1 system-ui;color:#fff6de;text-shadow:1px 1px 0 #000}
@@ -1419,7 +1423,55 @@ main.in-main-menu.inv-open #mm-play-btn,main.in-main-menu.inv-open .mm-sub-row{o
 .xr-btn.sel.kind-safe{background:rgba(16,42,22,0.88);border-color:#7ce486;box-shadow:0 0 10px rgba(124,228,134,0.44),0 3px 10px #000b}
 .xr-btn.sel.kind-elite{background:rgba(48,16,14,0.88);border-color:#ff7a6b;box-shadow:0 0 10px rgba(255,122,107,0.46),0 3px 10px #000b}
 .xr-btn.sel.kind-mystery{background:rgba(34,18,52,0.88);border-color:#cc98ff;box-shadow:0 0 10px rgba(204,152,255,0.46),0 3px 10px #000b}
-</style></head><body><main>
+</style><style>
+/* Native pixel metal frames; enchant and craftsmanship remain visually independent. */
+.build-q2 { --craft-frame:url("./hud/quality-metal-2.png"); --craft-glint:#fff; --craft-rate:3.2s; --craft-spark:8px; }
+.build-q3 { --craft-frame:url("./hud/quality-metal-3.png"); --craft-glint:#e9f7ff; --craft-rate:2.2s; --craft-spark:10px; }
+.build-q4 { --craft-frame:url("./hud/quality-metal-4.png"); --craft-glint:#ffe082; --craft-rate:1.75s; --craft-spark:12px; }
+:is(.inv-slot,.inv-card-icon,.ench-slot,.ench-target-ico,.stash-bag-chip):is(.build-q2,.build-q3,.build-q4)::before,
+.stash-slot:is(.build-q2,.build-q3,.build-q4) .st-ico-wrap::before {
+  content:""; position:absolute; inset:0; pointer-events:none; z-index:1;
+  background:var(--craft-frame) center / 100% 100% no-repeat; image-rendering:pixelated;
+}
+:is(.inv-slot,.inv-card-icon,.ench-slot,.ench-target-ico,.stash-bag-chip):is(.build-q2,.build-q3,.build-q4)::after,
+.stash-slot:is(.build-q2,.build-q3,.build-q4) .st-ico-wrap::after {
+  content:""; position:absolute; pointer-events:none; z-index:2; left:59%; top:26%;
+  width:var(--craft-spark); height:var(--craft-spark); background:var(--craft-glint);
+  clip-path:polygon(44% 0,56% 0,56% 33%,67% 44%,100% 44%,100% 56%,67% 56%,56% 67%,56% 100%,44% 100%,44% 67%,33% 56%,0 56%,0 44%,33% 44%,44% 33%);
+  animation:craft-glint var(--craft-rate) steps(6,end) infinite;
+}
+@keyframes craft-glint { 0%,50%,100% {opacity:0; transform:scale(.6)} 62%,80% {opacity:1; transform:scale(1)} 92% {opacity:.4} }
+
+/* Sprite silhouette only: the enchant texture is an animated image masked by the gear's own alpha. */
+.enchant-icon-shader{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:32px;height:32px;
+  pointer-events:none;z-index:1;image-rendering:pixelated;display:none;
+  mask-image:var(--enchant-mask);mask-repeat:no-repeat;mask-position:center;mask-size:contain;
+  -webkit-mask-image:var(--enchant-mask);-webkit-mask-repeat:no-repeat;-webkit-mask-position:center;-webkit-mask-size:contain;
+  mix-blend-mode:screen;
+}
+.enchant-1 {--ench-glow:#ec487c}
+.enchant-2 {--ench-glow:#b45aff}
+.enchant-3 {--ench-glow:#e788d1}
+:is(.enchant-1,.enchant-2,.enchant-3)>img,
+:is(.enchant-1,.enchant-2,.enchant-3)>canvas {
+  filter:drop-shadow(0 0 1px var(--ench-glow)) drop-shadow(0 0 2px var(--ench-glow));
+}
+.enchant-1>.enchant-icon-shader{display:block;background-image:url("./hud/enchant-icon-1.png");background-size:76px 76px;animation:ember-icon-scroll 4.2s linear infinite}
+.enchant-2>.enchant-icon-shader{display:block;background-image:url("./hud/enchant-icon-2.png");background-size:48px 48px;animation:cross-icon-scroll 2.8s linear infinite}
+.enchant-3>.enchant-icon-shader{display:block;background-image:url("./hud/enchant-icon-3.png");background-size:64px 64px;animation:wave-icon-scroll 2.7s linear infinite}
+.ench-slot>.enchant-icon-shader{width:36px;height:36px}
+.ench-target-ico>.enchant-icon-shader{width:38px;height:38px}
+.inv-card-icon>.enchant-icon-shader{width:86%;height:86%}
+.st-ico-wrap>.enchant-icon-shader,.stash-bag-chip>.enchant-icon-shader{width:28px;height:28px}
+#stash-pop .enchant-1>.st-ench{color:#ffb1ca}
+#stash-pop .enchant-2>.st-ench{color:#e6b4ff}
+#stash-pop .enchant-3>.st-ench{color:#ffe47a}
+@keyframes ember-icon-scroll{from{background-position:0 0}to{background-position:0 -76px}}
+@keyframes cross-icon-scroll{from{background-position:0 0}to{background-position:48px -48px}}
+@keyframes wave-icon-scroll{from{background-position:0 0}to{background-position:64px -64px}}
+</style>
+</head><body><main>
 <canvas aria-label="Wildflower Meadow"></canvas>
 <div id="float-layer"></div>
 <div id="gather-layer"></div>
@@ -1504,15 +1556,17 @@ main.in-main-menu.inv-open #mm-play-btn,main.in-main-menu.inv-open .mm-sub-row{o
 </div>
 
 <div id="camp-actions" hidden>
+  <div id="camp-stash-extra"></div>
   <div class="camp-row-bottom">
     <button id="equip-btn" type="button" hidden><img class="camp-ico" src="./equipment/icons/cloth-chest-1.png" alt=""><span>Equip</span></button>
     <button id="trade-btn" type="button" hidden><img class="camp-ico" src="./hud/goblin-trader.png" alt=""><span>Trade</span></button>
     <button id="craft-btn" type="button" hidden><img class="camp-ico" src="./hud/craft.png" alt=""><span>Craft</span></button>
-    <button id="stash-btn" type="button" hidden><img class="camp-ico" src="./hud/heirloom-stash.png" alt=""><span>Stash</span></button>
     <button id="cook-btn" type="button"><img class="camp-ico" src="./equipment/icons/food-roast-3.png" alt=""><span>Cook</span></button>
     <button id="fire-btn" type="button" hidden><img class="camp-ico" src="./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png" alt=""><span>Light Fire</span></button>
+    <button id="stash-btn" type="button" hidden><img class="camp-ico" src="./hud/heirloom-stash.png" alt=""><span>Stash</span></button>
   </div>
 </div>
+<div id="camp-stash-overflow"></div>
 <button id="parry-qte-btn" type="button" aria-label="Parry Counter Attack" hidden>
   <svg class="pq-ring" viewBox="0 0 64 64" aria-hidden="true">
     <circle class="pq-track" cx="32" cy="32" r="28"></circle>
@@ -1643,6 +1697,8 @@ main.in-main-menu.inv-open #mm-play-btn,main.in-main-menu.inv-open .mm-sub-row{o
     </div>
     <div id="xp-bar"><i></i></div>
   </div>
+
+
 </div>
 
 <div id="sp-choice-ui" role="dialog" aria-label="Choose a stat to increase" hidden>

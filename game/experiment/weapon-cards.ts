@@ -1,3 +1,4 @@
+import { ENCHANT_PATTERN_GLSL } from "./enchant-pattern";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { Material } from "@babylonjs/core/Materials/material";
@@ -225,6 +226,7 @@ vec2 wcAaUv = (wcSeam + clamp((wcTexel - wcSeam) / wcDenom, -0.5, 0.5)) / ${ATLA
 baseColor = TEXRD(diffuseSampler, wcAaUv);`,
       CUSTOM_FRAGMENT_DEFINITIONS: `
 uniform float uWepTime;
+${ENCHANT_PATTERN_GLSL}
 `,
       CUSTOM_FRAGMENT_MAIN_BEGIN: `
 vec3 wcRawRgb = vec3(0.0);
@@ -250,19 +252,19 @@ if (vColor.r >= 3.0) {
     float wcSpec = pow(0.5 + 0.5 * sin(wcPhase), 7.0) * (0.35 + 0.65 * wcMetal);
     baseColor.rgb = (wcGold + vec3(1.0, 0.97, 0.78) * wcSpec * 0.60) * wcLight;
   } else if (vColor.r < 11.0) {
-    // +1 Enchanted weapon: crisp cyan arcane edge shimmer
+    // +1 Enchanted weapon: muted crimson-magenta edge shimmer
     vec3 wcLight = vec3(max(0.0, vColor.r - 8.0), vColor.g, vColor.b);
     vec3 wcLit = max(wcLight, vec3(0.46, 0.46, 0.52));
     float wcPhase = (vPositionW.x * 0.14 + vPositionW.y * 0.16) - uWepTime * 3.4;
-    float wcBand = pow(0.5 + 0.5 * sin(wcPhase), 6.0);
-    vec3 wcTint = mix(wcRawRgb, vec3(0.36, 0.92, 1.00), 0.22);
-    baseColor.rgb = wcTint * wcLight + vec3(0.36, 0.94, 1.00) * (0.10 + wcBand * (0.36 + 0.42 * wcLum)) * wcLit;
+    float wcBand = botrunPattern(vPositionW.xy, uWepTime, pow(0.5 + 0.5 * sin(wcPhase), 6.0), 0.0, 1.0);
+    vec3 wcTint = mix(wcRawRgb, vec3(1.00, 0.24, 0.48), 0.1474);
+    baseColor.rgb = wcTint * wcLight + vec3(1.00, 0.20, 0.46) * (0.10 + wcBand * (0.36 + 0.42 * wcLum)) * 0.67 * wcLit;
   } else if (vColor.r < 15.0) {
     // +2 Enchanted weapon: pulsing violet-magenta sheen + sharp blade glint
     vec3 wcLight = vec3(max(0.0, vColor.r - 12.0), vColor.g, vColor.b);
     vec3 wcLit = max(wcLight, vec3(0.52, 0.46, 0.58));
     float wcPhase = (vPositionW.x * 0.14 + vPositionW.y * 0.17) - uWepTime * 4.6;
-    float wcBand = pow(0.5 + 0.5 * sin(wcPhase), 5.0);
+    float wcBand = botrunPattern(vPositionW.xy, uWepTime, pow(0.5 + 0.5 * sin(wcPhase), 5.0), 0.0, 2.0);
     float wcPulse = 0.5 + 0.5 * sin(uWepTime * 5.4);
     vec3 wcTint = mix(wcRawRgb, vec3(0.78, 0.36, 1.00), 0.30 + 0.10 * wcPulse);
     baseColor.rgb = wcTint * wcLight + (vec3(0.78, 0.32, 1.00) * (0.18 + 0.14 * wcPulse) + vec3(1.00, 0.80, 1.00) * wcBand * (0.50 + 0.45 * wcLum)) * wcLit;
@@ -272,8 +274,8 @@ if (vColor.r >= 3.0) {
     vec3 wcLit = max(wcLight, vec3(0.62, 0.52, 0.60));
     float wcPhase1 = (vPositionW.x * 0.16 + vPositionW.y * 0.18) - uWepTime * 5.6;
     float wcPhase2 = (vPositionW.x * 0.18 - vPositionW.y * 0.14) + uWepTime * 4.4;
-    float wcBand = pow(0.5 + 0.5 * sin(wcPhase1), 4.5);
-    float wcGold = pow(0.5 + 0.5 * sin(wcPhase2), 9.0);
+    float wcBand = botrunPattern(vPositionW.xy, uWepTime, pow(0.5 + 0.5 * sin(wcPhase1), 4.5), 0.0, 3.0);
+    float wcGold = botrunPattern(vPositionW.xy, uWepTime, pow(0.5 + 0.5 * sin(wcPhase2), 9.0), 1.0, 3.0);
     float wcPulse = 0.5 + 0.5 * sin(uWepTime * 6.8);
     vec3 wcShift = mix(vec3(1.00, 0.18, 0.56), vec3(0.68, 0.20, 1.00), 0.5 + 0.5 * sin(uWepTime * 3.8 + vPositionW.y * 0.14));
     vec3 wcTint = mix(wcRawRgb, wcShift, 0.36 + 0.12 * wcPulse);
@@ -1545,10 +1547,11 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
         }
       }
 
-      if (enchantTrails && allowEnchantWake && ench1 >= 1) {
+      if (enchantTrails && allowEnchantWake && (ench1 >= 1 || (a.equippedQualities?.weapon1 ?? 1) > 1)) {
         const ex = bowPos.midX + (bowPos.tipX - bowPos.midX) * 0.65;
         const ey = bowPos.midY + (bowPos.tipY - bowPos.midY) * 0.65;
         const ez = bowPos.midZ + (bowPos.tipZ - bowPos.midZ) * 0.65;
+        enchantTrails.emitQuality(-(a.uid*16+1), ex, ey, ez, a.equippedQualities?.weapon1 ?? 1, 5*vScale);
         enchantTrails.emitSource(a.uid * 16 + 1, ex, ey, ez, ench1, 2.6 * vScale, (trailActive ? 2.2 : 1.0) * wakeActorMult);
       }
       return;
@@ -1758,10 +1761,11 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
           }
         }
 
-        if (enchantTrails && allowEnchantWake && enchant >= 1) {
+        if (enchantTrails && allowEnchantWake && (enchant >= 1 || (a.equippedQualities?.[isOffhand ? "weapon2" : "weapon1"] ?? 1) > 1)) {
           const ex = pts.midX + (pts.tipX - pts.midX) * 0.65;
           const ey = pts.midY + (pts.tipY - pts.midY) * 0.65;
           const ez = pts.midZ + (pts.tipZ - pts.midZ) * 0.65;
+          enchantTrails.emitQuality(-(a.uid*16+(isOffhand ? 2 : 1)), ex, ey, ez, a.equippedQualities?.[isOffhand ? "weapon2" : "weapon1"] ?? 1, 5*vScale);
           enchantTrails.emitSource(
             a.uid * 16 + (isOffhand ? 2 : 1),
             ex, ey, ez,
@@ -2015,10 +2019,11 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
         }
       }
 
-      if (enchantTrails && allowEnchantWake && enchant >= 1) {
+      if (enchantTrails && allowEnchantWake && (enchant >= 1 || (a.equippedQualities?.weapon1 ?? 1) > 1)) {
         const ex = pts.midX + (pts.tipX - pts.midX) * 0.65;
         const ey = pts.midY + (pts.tipY - pts.midY) * 0.65;
         const ez = pts.midZ + (pts.tipZ - pts.midZ) * 0.65;
+        enchantTrails.emitQuality(-(a.uid*16+1), ex, ey, ez, a.equippedQualities?.weapon1 ?? 1, 6*vScale);
         enchantTrails.emitSource(
           a.uid * 16 + 1,
           ex, ey, ez,

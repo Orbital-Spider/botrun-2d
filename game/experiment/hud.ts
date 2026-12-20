@@ -1,3 +1,4 @@
+import { getQuality, qualityMult } from "./quality";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { sfx } from "./audio";
 import type { BagInitEntry } from "./bag";
@@ -169,6 +170,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   const cookBtn = document.querySelector<HTMLButtonElement>("#cook-btn")!;
   const craftBtn = document.querySelector<HTMLButtonElement>("#craft-btn")!;
   const stashBtn = document.querySelector<HTMLButtonElement>("#stash-btn")!;
+  const stashOverflow = document.querySelector<HTMLElement>("#camp-stash-overflow")!;
+  const stashExtra = document.querySelector<HTMLElement>("#camp-stash-extra")!;
   const fireBtn = document.querySelector<HTMLButtonElement>("#fire-btn")!;
   const tradeBtn = document.querySelector<HTMLButtonElement>("#trade-btn")!;
   const menuMainBtn = document.querySelector<HTMLButtonElement>("#menu-main")!;
@@ -812,9 +815,28 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
         ? parsedVar
         : (hudLowerEl && hudLowerEl.offsetHeight > 0 ? hudLowerEl.offsetHeight : 160) + 8;
 
-    if (!campActionsEl.hidden && campRowBottomEl) {
-      campRowBottomEl.hidden =
-        equipBtn.hidden && cookBtn.hidden && craftBtn.hidden && stashBtn.hidden && fireBtn.hidden && tradeBtn.hidden;
+    if (campRowBottomEl) {
+      // The Stash is never a child of #hud-lower: its visibility and size cannot move the HUD.
+      const other = [equipBtn, cookBtn, craftBtn, fireBtn, tradeBtn].filter(btn => !btn.hidden);
+      const showStash = !campActionsEl.hidden && !stashBtn.hidden;
+      campRowBottomEl.hidden = !other.length && !showStash;
+      if (showStash) {
+        const rowWidth = campRowBottomEl.clientWidth;
+        const stashWidth = stashBtn.offsetWidth || 92;
+        const required = other.reduce((sum, btn) => sum + btn.offsetWidth, stashWidth) + other.length * 5;
+        const fits = other.length < 3 && required <= rowWidth;
+        const anchor = inMenu ? mmDockEl : charFrameEl;
+        const bottomRoom = anchor ? vpRect.bottom - anchor.getBoundingClientRect().bottom : 0;
+        const stashHeight = stashBtn.offsetHeight || 56;
+        const target = fits ? campRowBottomEl : !inMenu && bottomRoom >= stashHeight + 4 ? stashOverflow : stashExtra;
+        if (target === stashOverflow) {
+          stashOverflow.style.bottom = Math.max(2, Math.floor((bottomRoom - stashHeight) / 2)) + "px";
+        }
+        if (stashBtn.parentElement !== target) target.appendChild(stashBtn);
+        if (!other.length && target !== campRowBottomEl) campRowBottomEl.hidden = true;
+      } else if (stashBtn.parentElement !== campRowBottomEl) {
+        campRowBottomEl.appendChild(stashBtn);
+      }
     }
 
     if (!parryQteBtn.hidden) {
@@ -857,7 +879,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
 
     // When Inventory is open or when above-HUD popups occupy the normal toast slot, display cleanly below the main HUD
     // in the open bottom margin beneath #char-frame.
-    if (cantFitNormal && bottomRoom >= 26) {
+    if (cantFitNormal && bottomRoom >= 26 && (stashBtn.hidden || stashBtn.parentElement !== stashOverflow)) {
       output.classList.add("below-hud");
       const effH = output.offsetHeight || outH;
       const belowBottom = Math.max(3, Math.round((bottomRoom - effH) * 0.5));
@@ -2443,10 +2465,11 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
     const best = state.bag.snapshot().bestDrink;
     if (!best) return;
+    const drinkGrade = qualityMult(getQuality(state.bag.findByUid(best.uid)?.meta));
     if (state.bag.removeByUid(best.uid, 1) <= 0) return;
     const def = LOOT[best.id];
     const prevEp = state.ep;
-    if (def.restoreEp) state.ep = Math.min(state.maxEp, state.ep + def.restoreEp);
+    if (def.restoreEp) state.ep = Math.min(state.maxEp, state.ep + def.restoreEp * drinkGrade);
     if (def.speedBoostSec) applyBuff(state, "haste", def.speedBoostSec);
     const gainedEp = Math.round(state.ep - prevEp);
     sfx.play("golden_potion", 0.85);
@@ -2791,6 +2814,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   function handleInventoryConsume(lootId: string, slotUid?: number): string | { consumed: boolean; message: string } {
     const loot = LOOT[lootId];
     if (!loot) return "Used item.";
+    const gradeMult = qualityMult(getQuality((slotUid !== undefined ? state.bag.findByUid(slotUid) : state.bag.slots.find(s => s.id === lootId))?.meta));
     if (loot.unlockAbility) {
       const key = loot.unlockAbility;
       if (state.unlockedAbilities[key]) {
@@ -2882,13 +2906,13 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       if (state.hero.hp <= 0 || state.paused) {
         return { consumed: false, message: "Cannot use right now." };
       }
-      applyBuff(state, loot.fishBuffId, loot.instantFishBuffSec);
+      applyBuff(state, loot.fishBuffId, loot.instantFishBuffSec * gradeMult);
       recalcHeroCaps(state, true);
       if (loot.healHp) {
-        state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + loot.healHp);
+        state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + loot.healHp * gradeMult);
       }
       if (loot.restoreEp) {
-        state.ep = Math.min(state.maxEp, state.ep + loot.restoreEp);
+        state.ep = Math.min(state.maxEp, state.ep + loot.restoreEp * gradeMult);
         state.hero.ep = state.ep;
       }
       sfx.playEatFinish();
@@ -2943,14 +2967,14 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     const richMsgs: string[] = [];
     if (loot.healHp && state.hero.hp > 0) {
       const before = state.hero.hp;
-      state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + loot.healHp);
+      state.hero.hp = Math.min(state.hero.maxHp, state.hero.hp + loot.healHp * gradeMult);
       const gained = Math.round(state.hero.hp - before);
       plainMsgs.push(`+${gained} HP`);
       richMsgs.push(tm.hp(`+${gained} HP`));
     }
     if (loot.restoreEp) {
       const before = state.ep;
-      state.ep = Math.min(state.maxEp, state.ep + loot.restoreEp);
+      state.ep = Math.min(state.maxEp, state.ep + loot.restoreEp * gradeMult);
       const gained = Math.round(state.ep - before);
       plainMsgs.push(`+${gained} EP`);
       richMsgs.push(tm.ep(`+${gained} EP`));
@@ -3200,6 +3224,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     hero.equipped.wings = "wings-seraph-2";
     state.quiverArrows = 0;
     state.quiverArrowId = "ammo-arrow-0";
+    state.quiverQuality = 1;
     if (!hero.equippedEnchants) hero.equippedEnchants = {};
     else {
       for (const k of Object.keys(hero.equippedEnchants) as (keyof typeof hero.equippedEnchants)[]) {
@@ -3209,6 +3234,10 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     invRef?.clearMarkedForSale?.();
 
     const entries: BagInitEntry[] = [];
+    Object.assign(hero.equippedEnchants, { weapon1: 1, weapon2: 2, chest: 2, back: 3 });
+    for (const k of Object.keys(hero.equippedQualities ?? {}) as (keyof NonNullable<typeof hero.equippedQualities>)[]) delete hero.equippedQualities![k];
+    Object.assign((hero.equippedQualities ??= {}), { head: 2, chest: 3, weapon1: 4, back: 4 });
+    entries.push({id:"weapon-sword-1",meta:{quality:4}}, {id:"weapon-sword-1",meta:{quality:3}}, {id:"weapon-sword-1",meta:{quality:2}});
     // Spawn 1 unenchanted copy of EVERY gear item (type & star level).
     for (const id of Object.keys(ITEMS)) {
       entries.push(id);

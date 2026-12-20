@@ -1,3 +1,4 @@
+import { getQuality, qualityMult, arrowQualityBonus, type Quality } from "./quality";
 import { Bag } from "./bag";
 import type { Action, MobKind, MobSheetSpec } from "./data/creatures";
 import {
@@ -8,6 +9,7 @@ import {
   type DiscoveryCtx,
   type EnchantLevel,
   type EquippedEnchantsMap,
+  type EquippedQualityMap,
   type EquippedMap,
   type HudArtifactKey,
   ITEMS,
@@ -179,6 +181,7 @@ export interface Actor {
   sheet: ActorSheet | null;
   equipped: EquippedMap;
   equippedEnchants?: EquippedEnchantsMap;
+  equippedQualities?: EquippedQualityMap;
   equipStats: Required<ItemStats>;
   equipFlatDmgBonus?: number;
   lastSwing?: ActorSwingState | null;
@@ -187,6 +190,9 @@ export interface Actor {
   spawnRow: number;
   /** Hit by the Bot (e.g. an arrow from outside aggro range): chase the Bot until this time. */
   provokedUntil: number;
+  moraleThreshold?: number;
+  fledOnce?: boolean;
+  fleeUntil?: number;
   offsetX: number;
   danger: number;
   baseHp: number;
@@ -540,6 +546,7 @@ export interface RunState {
   quiverArrows: number;
   /** Loot ID of arrows inside the equipped Quiver (e.g. `ammo-arrow-0..3` or `ammo-arrow-mw`). */
   quiverArrowId: string;
+  quiverQuality: Quality;
   tradingWithGoblin: boolean;
   lastCombat: number;
   shakeMag: number;
@@ -637,6 +644,7 @@ export function createRunState(hero: Actor, goblinTrader: Actor, traderMule: Act
     gatherToolSwing: null,
     quiverArrows: 0,
     quiverArrowId: "ammo-arrow-0",
+    quiverQuality: 1,
     tradingWithGoblin: false,
     lastCombat: -99,
     shakeMag: 0,
@@ -677,12 +685,12 @@ export function getArrowBonusDmgById(arrowId: string | null | undefined): number
 
 /** Returns the highest-damage arrow ID available across Bag + equipped Quiver reservoir. */
 export function getBestAvailableArrowId(state: RunState): string | null {
-  const bagBest = state.bag.snapshot().bestArrowId;
+  const bagBest = state.bag.snapshot();
   const qDef = getEquippedQuiver(state);
   const qId = qDef && state.quiverArrows > 0 && LOOT[state.quiverArrowId] ? state.quiverArrowId : null;
-  if (!bagBest) return qId;
-  if (!qId) return bagBest;
-  return getArrowBonusDmgById(qId) >= getArrowBonusDmgById(bagBest) ? qId : bagBest;
+  if (!bagBest.bestArrowId) return qId;
+  if (!qId) return bagBest.bestArrowId;
+  return getArrowBonusDmgById(qId) + arrowQualityBonus(state.quiverQuality) >= bagBest.bestArrowBonus ? qId : bagBest.bestArrowId;
 }
 
 /** Total arrows available to fire (Bag stacks + equipped Quiver reservoir). */
@@ -799,8 +807,10 @@ export function formatExactBuffTime(remSec: number): string {
 
 export const goldShotCount = (state: RunState): number => state.bag.count("loot-gold-shot");
 
-export const consumeGoldShot = (state: RunState): boolean =>
-  state.bag.removeById("loot-gold-shot", 1) > 0;
+export function consumeGoldShot(state: RunState): number {
+  const shot = state.bag.slots.filter(s => s.id === "loot-gold-shot").sort((a,b) => getQuality(b.meta)-getQuality(a.meta))[0];
+  return shot && state.bag.removeByUid(shot.uid,1) > 0 ? qualityMult(getQuality(shot.meta)) : 0;
+}
 
 export const goldShotCost = (state: RunState): number =>
   1 + Math.floor((Math.max(1, state.level) - 1) / 5);
@@ -909,7 +919,7 @@ export function getLiveHeroStats(state: RunState): ComputedStats {
 }
 
 export function recalcHeroCaps(state: RunState, keepRatio = false): void {
-  const eq = sumEquipmentStats(state.hero.equipped, state.hero.equippedEnchants);
+  const eq = sumEquipmentStats(state.hero.equipped, state.hero.equippedEnchants, state.hero.equippedQualities);
   state.hero.equipStats = eq;
   state.hero.equipFlatDmgBonus = eq.flatDmgBonus;
   const prevMaxHp = state.hero.maxHp;

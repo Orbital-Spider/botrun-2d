@@ -1,3 +1,4 @@
+import { type Quality, qualityFromMarks, qualityName, QUALITY_COLORS, withQuality } from "./quality";
 import { sfx } from "./audio";
 import type { Bag } from "./bag";
 import { FISH_SPECIES_GRADES, ITEMS, LOOT, getItemIcon, withEnchantMeta } from "./equipment";
@@ -808,7 +809,7 @@ export interface CraftingOptions {
   toast: (text: string, sec?: number, icon?: string) => void;
   getStationState: () => CraftingStationState;
   getQuiverRefillState: () => QuiverRefillInfo;
-  onApplyQuiverRefill: (addQty: number) => number;
+  onApplyQuiverRefill: (addQty: number, quality: Quality) => number;
   getExtraGrace?: () => number;
   spendExtraGrace?: (amt: number) => number;
 }
@@ -947,11 +948,12 @@ export function createCraftingUI(opts: CraftingOptions) {
       }
     }
     const outQty = baseQty + res.bonusQty;
-    const { added, spilled } = bag.addOrSpill(res.recipe.outputId, outQty, opts.onOverflowDrop);
+    const { added, spilled } = bag.addOrSpill(res.recipe.outputId, outQty, opts.onOverflowDrop, withQuality(undefined, res.quality));
     const def = LOOT[res.recipe.outputId];
     const bonusTag = res.bonusQty > 0 ? ` <span style="color:#9ef28d">(+${res.bonusQty} Perfect!)</span>` : "";
     resultHtml = `<img src="${def?.icon ?? ""}" alt=""><span style="color:${res.perfect ? "#ffd95e" : "#eef6dc"}">+${outQty} ${def?.name ?? res.recipe.name}</span>${bonusTag}${spilled > 0 ? ` <span style="color:#ffb894">(${added} bag)</span>` : ""}`;
     if (spilled > 0) opts.toast(`Bag Full · +${spilled} Ground`, 1.7, def?.icon);
+    resultHtml += ` <span style="color:${QUALITY_COLORS[res.quality-1]}">${qualityName(res.quality)}</span>`;
     sfx.playCraftFinish(res.perfect);
     opts.onBagChanged();
     clampRefineBatch();
@@ -1605,6 +1607,8 @@ export function createCraftingUI(opts: CraftingOptions) {
     const misses = marks.filter(m => m.result === "miss").length;
     const perfects = marks.filter(m => m.result === "perfect").length;
     const allPerfect = totalMarks > 0 && perfects === totalMarks;
+    const quality = qualityFromMarks(totalMarks, perfects, misses);
+    const qualityMeta = withQuality(undefined, quality);
     marks = [];
 
     if (craftRecipe.kind === "arrows") {
@@ -1612,12 +1616,12 @@ export function createCraftingUI(opts: CraftingOptions) {
       const bonusQty =
         misses === 0 ? roundBatch + (perfects >= Math.ceil(totalMarks * 0.6) ? roundBatch : 0) : 0;
       const qty = Math.max(0, baseQty - misses + bonusQty);
-      const outId = allPerfect ? `ammo-arrow-mw-${tierStar}` : `ammo-arrow-${tierStar}`;
+      const outId = `ammo-arrow-${tierStar}`;
       if (qty <= 0) {
         resultHtml = `<span style="color:#ff8672">Ruined! Arrows snapped.</span>`;
         sfx.playCookOutcome("burn");
       } else {
-        const { added, spilled } = bag.addOrSpill(outId, qty, opts.onOverflowDrop);
+        const { added, spilled } = bag.addOrSpill(outId, qty, opts.onOverflowDrop, qualityMeta);
         const def = LOOT[outId];
         const nameCol = allPerfect ? "#ffd95e" : STAR_COLORS[tierStar];
         const bonusTag = bonusQty > 0 ? ` <span style="color:#9ef28d">(+${bonusQty})</span>` : "";
@@ -1627,8 +1631,8 @@ export function createCraftingUI(opts: CraftingOptions) {
       }
     } else if (craftRecipe.kind === "quiver_refill") {
       const addQty = allPerfect ? (craftRecipe.perfectYield ?? 125) : Math.max(50, craftRecipe.yield - misses * 12);
-      const added = opts.onApplyQuiverRefill(addQty);
-      resultHtml = `<img src="${craftRecipe.icon}" alt=""><span style="color:${allPerfect ? "#ffd95e" : "#b8f397"}">Quiver +${added} Arrows!</span>`;
+      const added = opts.onApplyQuiverRefill(addQty, quality);
+      resultHtml = `<img src="${craftRecipe.icon}" alt=""><span style="color:${allPerfect ? "#ffd95e" : "#b8f397"}">${added > 0 ? `Quiver +${added} Arrows!` : "Arrows crafted into Bag"}</span>`;
       sfx.playCraftFinish(allPerfect);
     } else if (craftRecipe.kind === "gold_shots") {
       if (craftRecipe.id === "craft-dragonfly-lure") {
@@ -1640,7 +1644,7 @@ export function createCraftingUI(opts: CraftingOptions) {
         const per = allPerfect ? (craftRecipe.perfectYield ?? 2) : Math.max(1, craftRecipe.yield - misses);
         const qty = per * roundBatch;
         const lureDef = LOOT[outId];
-        const { added, spilled } = bag.addOrSpill(outId, qty, opts.onOverflowDrop);
+        const { added, spilled } = bag.addOrSpill(outId, qty, opts.onOverflowDrop, qualityMeta);
         const ico = lureDef?.icon ?? craftRecipe.icon;
         resultHtml = `<img src="${ico}" alt=""><span style="color:${allPerfect ? "#ffd95e" : "#eef6dc"}">+${qty} ${lureDef?.name ?? "Dragonfly Lure"}${allPerfect ? " (Master!)" : ""}</span>${spilled > 0 ? ` <span style="color:#ffb894">(${added} bag)</span>` : ""}`;
         if (spilled > 0) opts.toast(`Bag Full · +${spilled} Ground`, 1.7, ico);
@@ -1648,7 +1652,7 @@ export function createCraftingUI(opts: CraftingOptions) {
       } else {
         const per = allPerfect ? (craftRecipe.perfectYield ?? 13) : Math.max(6, craftRecipe.yield - misses * 2);
         const qty = per * roundBatch;
-        const { added, spilled } = bag.addOrSpill("loot-gold-shot", qty, opts.onOverflowDrop);
+        const { added, spilled } = bag.addOrSpill("loot-gold-shot", qty, opts.onOverflowDrop, qualityMeta);
         resultHtml = `<img src="${craftRecipe.icon}" alt=""><span style="color:#ffd95e">+${qty} Gold Shots${allPerfect ? " (Perfect!)" : ""}</span>${spilled > 0 ? ` <span style="color:#ffb894">(${added} bag)</span>` : ""}`;
         if (spilled > 0) opts.toast(`Bag Full · +${spilled} Ground`, 1.7, craftRecipe.icon);
         sfx.playCraftFinish(allPerfect);
@@ -1656,16 +1660,16 @@ export function createCraftingUI(opts: CraftingOptions) {
     } else if (craftRecipe.kind === "wings" && craftRecipe.wingPrefix) {
       const outId = `${craftRecipe.wingPrefix}-${tierStar}`;
       const wDef = ITEMS[outId];
-      const meta = allPerfect ? withEnchantMeta(undefined, 1) : undefined;
+      const meta = qualityMeta;
       const { added, spilled } = bag.addOrSpill(outId, 1, opts.onOverflowDrop, meta);
-      const tag = allPerfect ? " (+1 Master-Forged!)" : "";
+      const tag = "";
       const ico = wDef?.icon ?? craftRecipe.icon;
       resultHtml = `<img src="${ico}" alt=""><span style="color:${allPerfect ? "#ffd95e" : STAR_COLORS[tierStar]}">${wDef?.name ?? craftRecipe.name} (${tierStar}★)${tag}</span>${spilled > 0 ? ` <span style="color:#ffb894">(${added} bag)</span>` : ""}`;
       if (spilled > 0) opts.toast(`Bag Full · Dropped ${wDef?.name ?? craftRecipe.name}`, 1.7, ico);
       sfx.playCraftFinish(allPerfect);
     } else if (craftRecipe.outputId) {
       const outId = craftRecipe.outputId;
-      let meta: Record<string, unknown> | undefined = allPerfect ? withEnchantMeta(undefined, 1) : undefined;
+      let meta: Record<string, unknown> | undefined = qualityMeta;
       if (outId === "back-quiver-0") {
         meta = {
           ...(meta ?? {}),
@@ -1677,16 +1681,17 @@ export function createCraftingUI(opts: CraftingOptions) {
       const tag =
         outId === "back-quiver-0"
           ? allPerfect
-            ? " (+1 · 240 Arrows!)"
+            ? " (240 Arrows!)"
             : " (200 Arrows)"
           : allPerfect
-            ? " (+1 Master-Stitched!)"
+            ? ""
             : "";
       resultHtml = `<img src="${craftRecipe.icon}" alt=""><span style="color:${allPerfect ? "#ffd95e" : "#eef6dc"}">${craftRecipe.name}${tag}</span>${spilled > 0 ? ` <span style="color:#ffb894">(${added} bag)</span>` : ""}`;
       if (spilled > 0) opts.toast(`Bag Full · Dropped ${craftRecipe.name}`, 1.7, craftRecipe.icon);
       sfx.playCraftFinish(allPerfect);
     }
 
+    if (!resultHtml.includes("Ruined!")) resultHtml += ` <span style="color:${QUALITY_COLORS[quality-1]}">${qualityName(quality)}</span>`;
     opts.onBagChanged();
     pickDefaultArrowTier();
     clampCraftBatch();

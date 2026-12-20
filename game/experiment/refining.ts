@@ -1,3 +1,4 @@
+import { type Quality, qualityFromMarks } from "./quality";
 import { sfx } from "./audio";
 import type { Bag } from "./bag";
 import { CLOTH_RAG_IDS, FISH_SPECIES_GRADES, LOOT } from "./data/loot";
@@ -317,6 +318,7 @@ export interface RefineFinishResult {
   recipe: RefineRecipe;
   batch: number;
   perfect: boolean;
+  quality: Quality;
   bonusQty: number;
 }
 
@@ -355,6 +357,8 @@ export function createRefineMinigame(
   let recipe: RefineRecipe = REFINE_RECIPES[0];
   let batch = 1;
   let elapsed = 0;
+  let swipeMistakes = 0;
+  let knapMisses = 0;
 
   let pointerDown = false;
   let dragStartX = 0;
@@ -431,8 +435,10 @@ export function createRefineMinigame(
   function complete(perfect: boolean) {
     active = false;
     pointerDown = false;
-    const bonusQty = perfect ? Math.max(1, batch) : 0;
-    onFinish({ recipe, batch, perfect, bonusQty });
+
+    const quality: Quality = recipe.verb === "knap" ? qualityFromMarks(KNAP_TOTAL, knapPerfects, knapMisses) : recipe.verb === "whittle" ? (swipeMistakes === 0 && elapsed <= 4.4 ? 4 : swipeMistakes <= 1 && elapsed <= 5.5 ? 3 : swipeMistakes <= 2 && elapsed <= 7 ? 2 : 1) : bellowsSlips === 0 && elapsed <= 4.8 ? 4 : bellowsSlips < 0.35 && elapsed <= 5.5 ? 3 : bellowsSlips < 1 ? 2 : 1;
+    const bonusQty = quality === 4 ? Math.max(1, batch) : 0;
+    onFinish({ recipe, batch, perfect: quality === 4, quality, bonusQty });
   }
 
   function handleKnapTap() {
@@ -448,6 +454,7 @@ export function createRefineMinigame(
       showFlash("GOOD", "#a6e887");
       spawnSparks(W * 0.5, H * 0.52, "#b8f29e", 10);
     } else {
+      knapMisses++;
       sfx.playCraftTap("miss", "tip");
       showFlash("OFF-BEAT", "#ff9b78");
       spawnSparks(W * 0.5, H * 0.52, "#d88a68", 6);
@@ -500,6 +507,7 @@ export function createRefineMinigame(
   });
 
   const endPtr = () => {
+    if (active && recipe.verb === "whittle" && pointerDown && swipeTracked) swipeMistakes++;
     pointerDown = false;
     swipeTracked = false;
   };
@@ -654,6 +662,7 @@ export function createRefineMinigame(
       batch = Math.max(1, b);
       active = true;
       elapsed = 0;
+      swipeMistakes = 0; knapMisses = 0;
       pointerDown = false;
       swipeTracked = false;
       flashTimer = 0;
@@ -709,6 +718,7 @@ export function createRefineMinigame(
         } else {
           knapPhase += dt / knapRingDur;
           if (knapPhase > 1.26) {
+            knapMisses++;
             sfx.playCraftTap("miss", "tip");
             showFlash("TOO LATE", "#ff9b78");
             knapDone++;

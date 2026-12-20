@@ -1,3 +1,4 @@
+import { ENCHANT_PATTERN_GLSL } from "./enchant-pattern";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
@@ -710,6 +711,7 @@ class EnchantArmorPlugin extends MaterialPluginBase {
     return {
       CUSTOM_FRAGMENT_DEFINITIONS: `
 uniform float uEnchantTime;
+${ENCHANT_PATTERN_GLSL}
 `,
       CUSTOM_FRAGMENT_MAIN_BEGIN: `
 vec3 eaRawRgb = vec3(0.0);
@@ -729,21 +731,21 @@ if (vColor.r <= 3.0 && eaRawAlpha >= 0.45 && eaRawAlpha < 0.994) {
   vec3 eaLit = max(vColor.rgb, vec3(0.42, 0.40, 0.46));
   if (eaRawAlpha >= 0.980) {
     float eaPhase = (vPositionW.x * 0.12 + vPositionW.y * 0.14) - uEnchantTime * 3.0;
-    float eaBand = pow(0.5 + 0.5 * sin(eaPhase), 7.0);
+    float eaBand = botrunPattern(vPositionW.xy, uEnchantTime, pow(0.5 + 0.5 * sin(eaPhase), 7.0), 0.0, 1.0);
     float eaRim = 0.08 + 0.05 * sin(uEnchantTime * 3.6 + vPositionW.y * 0.08);
-    vec3 eaTint = mix(eaRawRgb, vec3(0.40, 0.90, 1.00), 0.16 + eaRim * 0.4);
-    baseColor.rgb = eaTint * vColor.rgb + vec3(0.32, 0.90, 1.00) * (eaBand * (0.28 + 0.36 * eaLum)) * eaLit;
+    vec3 eaTint = mix(eaRawRgb, vec3(1.00, 0.24, 0.48), (0.16 + eaRim * 0.4) * 0.67);
+    baseColor.rgb = eaTint * vColor.rgb + vec3(1.00, 0.20, 0.46) * (eaBand * (0.28 + 0.36 * eaLum)) * 0.67 * eaLit;
   } else if (eaRawAlpha >= 0.964) {
     float eaPhase = (vPositionW.x * 0.11 + vPositionW.y * 0.15) - uEnchantTime * 4.2;
-    float eaBand = pow(0.5 + 0.5 * sin(eaPhase), 6.0);
+    float eaBand = botrunPattern(vPositionW.xy, uEnchantTime, pow(0.5 + 0.5 * sin(eaPhase), 6.0), 0.0, 2.0);
     float eaPulse = 0.5 + 0.5 * sin(uEnchantTime * 5.0 + vPositionW.y * 0.10);
     vec3 eaTint = mix(eaRawRgb, vec3(0.76, 0.38, 1.00), 0.24 + 0.10 * eaPulse);
     baseColor.rgb = eaTint * vColor.rgb + (vec3(0.76, 0.34, 1.00) * (0.14 + 0.12 * eaPulse) + vec3(0.98, 0.78, 1.00) * eaBand * (0.45 + 0.42 * eaLum)) * eaLit;
   } else {
     float eaPhase1 = (vPositionW.x * 0.13 + vPositionW.y * 0.16) - uEnchantTime * 5.2;
     float eaPhase2 = (vPositionW.x * 0.16 - vPositionW.y * 0.13) + uEnchantTime * 4.1;
-    float eaBand = pow(0.5 + 0.5 * sin(eaPhase1), 5.0);
-    float eaGold = pow(0.5 + 0.5 * sin(eaPhase2), 10.0);
+    float eaBand = botrunPattern(vPositionW.xy, uEnchantTime, pow(0.5 + 0.5 * sin(eaPhase1), 5.0), 0.0, 3.0);
+    float eaGold = botrunPattern(vPositionW.xy, uEnchantTime, pow(0.5 + 0.5 * sin(eaPhase2), 10.0), 1.0, 3.0);
     float eaPulse = 0.5 + 0.5 * sin(uEnchantTime * 6.4);
     vec3 eaShift = mix(vec3(0.95, 0.16, 0.54), vec3(0.66, 0.20, 1.00), 0.5 + 0.5 * sin(uEnchantTime * 3.4 + vPositionW.y * 0.12));
     vec3 eaTint = mix(eaRawRgb, eaShift, 0.30 + 0.12 * eaPulse);
@@ -1855,6 +1857,20 @@ export function createActorFactory(
         }
       }
 
+      if (a === hero && a.hp > 0 && a.equippedQualities) {
+        const q = a.equippedQualities;
+        const k = -(a.uid * 16 + 32);
+        const unit = Math.SQRT2 * vScale;
+        const z = zTie - 1.8;
+        const emit = (slot: keyof typeof q, offset: number, height: number, radius: number, dx = 0) => {
+          const grade = q[slot] ?? 1;
+          if (grade > 1 && a.equipped?.[slot]) enchantTrails.emitQuality(k - offset, wepX + dx * vScale, wepY + height * unit + extraLift, z, grade, radius * vScale);
+        };
+        emit("head",1,55,5); emit("shoulders",2,45,7); emit("chest",3,35,7);
+        emit("gloves",4,29,8); emit("pants",5,19,6); emit("boots",6,6,6);
+        // Weapons and back gear emit from their own animated geometry.
+      }
+
       if (bufSunShadow[i] === 1) {
         pair.shad.pushShadowUpright(x0, x1, y0, y1, zTie, u0, u1, vBot, vTop);
         sunShadowCasters++;
@@ -2613,6 +2629,7 @@ export function createSpawnerSystem(
       allowTreasure: !anyTreasureAlive,
     });
     applyRolledUnitToActor(en, u, en.spawnRow, en.offsetX);
+    en.moraleThreshold = undefined; en.fledOnce = false; en.fleeUntil = 0;
     if (en.sheet) void en.sheet.compose(en.equipped, en.skinTone ?? 0, en.equippedEnchants);
     else if (en.kind === "human") npcSheetPool.refreshIfOwned(en);
   }
