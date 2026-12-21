@@ -1,6 +1,29 @@
 # Botrun 2D — Inventory, Trader & Gameplay HUD
 
-Read this file when working on the Seamless In-World Main Menu, `game/experiment/inventory.ts`, `game/experiment/hud.ts`, `game/index.html` UI layout, tooltips, toasts, the Goblin Trader shop/sell flow, or lower-HUD action slots.
+Read this file when working on the Seamless In-World Main Menu, `game/experiment/inventory.ts`, `game/experiment/hud.ts`, `game/index.html` UI layout, tooltips, the HUD editor, toasts, or lower-HUD action slots.
+
+## Phone UI editor - Phases 1-5
+
+- During a run in either mode on a development preview, choose Menu → Edit UI. Freeze the game and restore its previous pause state on exit.
+- Drag HUD elements with one finger. Keep Menu accessible and the lower character frame together. Move the toolbar by its dotted grip. Undo reverses the last move and X discards the session.
+- Original previews the protected starting layout. Undo reverses the preview. Save & resume persists the current positions without reloading. The editor must never overwrite or delete the original.
+- Pair each phone browser once using the six-digit code in the PC's Preview on phone terminal. Pairing lasts up to a year across reloads and server restarts on the same host. Clearing cookies or changing host requires pairing again.
+- Tap an element and choose Adjust to nudge by 1 px, rotate by preset or degree, or reset that element. Resize exposes a proportional corner and independent side handles. Scaling is about the center. Done returns to dragging.
+- Snap aligns edges and centers with temporary pink guides. Fine nudging bypasses snapping. Undo and Redo step through completed gestures.
+- Pinch to zoom up to 6x and pan with two fingers. Fit restores 1x. Grid shows 8 px intervals below 3x and individual pixels at higher zoom. Preview hides controls until the next tap.
+- Tap empty space and choose Tools for global controls including Original layout.
+- Color-code editor actions consistently. Keep text and icons visible alongside the colors. Use green for Save, red for Delete, cyan for resizing, blue for nudges, violet for rotation and amber for resets. Filled Snap and Grid buttons indicate enabled settings.
+- Open Inventory, Equip or the desired Crafting or Refining screen before Menu → Edit UI. Adjust → Move window moves the visible panel as a unit. Done returns to individual controls. Tools → Reset window only clears its translation.
+- Edit gear slots individually, plus name, preview, stats, sell controls and filter strip. The scrolling bag stays a single five-column grid. Adjust → Slot gap changes spacing from 0 to 8 px and refits square cells.
+- Craft and Refine share controls such as the recipe grid, materials and action button. Repeated entries move together. Close and Back remain available.
+- Adjust → Delete hides a control and disables its input while preserving the original layout space and game state. Undo immediately or tap empty space → Tools → Restore for that element, even after saving. Whole windows and Menu are protected.
+- Tap Select, then tap individual items to add or remove them. Clear empties the selection. Drag a member to move the set. Resize scales items and spacing together using the outer handles.
+- Arrange groups or ungroups items, locks, deletes, rotates, aligns edges or centers and spaces three or more items evenly. Match width, height or scale uses the first selected item as reference. Saved groups select together in normal mode.
+- With no selection, open Tools to draw a black translucent rectangle or circle. Tap for a default size or drag to draw. Adjust the fill, opacity, border and corner radius, duplicate shapes or change their order behind controls. Layers gives access to covered and locked items.
+- For one element use Adjust → Comment. For multiple elements tap Comment beside Resize. Tools → + Pin attaches a note to a screen location. Tools → Comments lists open and resolved requests across screens. Show highlights current targets or the original pin when targets are gone.
+- Save persists notes with the layout. Undo, Redo and discard include comment changes. Original layout keeps comments. Resolve keeps a note in history until deleted and Reopen returns it to the open list.
+- When asked to process UI comments, read open requests in `game/experiment/data/hud-layout.json`, use the recorded screen, target IDs and relative point, and mark only completed requests resolved. Leave unclear requests open. Saving alone never calls an AI service.
+- [Deferred] Live two-device editing.
 
 ---
 
@@ -32,7 +55,7 @@ Read this file when working on the Seamless In-World Main Menu, `game/experiment
 
 ### Folder Tabs, `200`-Slot Grid & Auto-Sort
 - `4` tall (`42px`) connected folder tabs (`All`, `Armor`, `Weapons`, `Misc`; active tab merges into grid background; green dots flag combinables).
-- Below tabs: a **virtualized** `5-column` `1:1` square `200`-slot scrollable grid (`<= 45` pooled DOM cells recycled on scroll, single delegated pointer handler, dirty-checked `2×64` paperdoll, pure-math `30Hz` `vfxCanvas`, zero infinite CSS box-shadow/spark DOM loops) that **always displays at least `3` rows (`15` slots) even when empty**.
+- Below tabs: a **virtualized** `5-column` `1:1` square `200`-slot scrollable grid (`<= 45` pooled DOM cells recycled on scroll, single delegated pointer handler, dirty-checked `2×64` paperdoll, pure-math `30Hz` `vfxCanvas`, zero infinite CSS box-shadow/spark DOM loops) with at least `15` slots even when empty. On short screens, the gear panel and bag can scroll independently so Sell and the message gap still fit.
 - **Auto-sort order:** Relics/Grace → Chests → Weapons *(+ Arrows in `Weapons` tab)* → Armor → Food/Drinks → Firewood/Kindling → Other Loot.
 - **Stacking & UIDs:** Non-equipment stacks by ID (`×N` badge; tap uses/opens `1`; drag-to-sell sells full stack); gear stays `1`-per-slot at native `32×32` with immutable slot `uid`s.
 - **Full-bag (`200/200`) overflow:** Excess chest rewards, crafted arrows, cooked food, and unequipped `W2` off-hands spill onto the ground at the Bot's feet (`1.5s` pickup-settle guard); uncollectable ground items are skipped by auto-loot (`"Bag is full"` walk-over toast) so `Play` auto-run never stalls.
@@ -80,7 +103,8 @@ Read this file when working on the Seamless In-World Main Menu, `game/experiment
 - **Long-pressing** any active buff **or any lower-HUD skill/feature** (`Gold Shots`, `Food`, `Drink`, `Golden Potion`, `W1`, `W2`, `Divine Rescue`, `Grace`, `Gold`, `Level` — even while locked/disabled, without triggering clicks) opens a structured, color-coded MMO tooltip: header/status badge → stat/cost/CD/range chips → effect → footer.
 
 ### Upper-Right Stack
-- `MENU`: `Main Menu` (save & return to live backdrop), `Mode: Play/Dev`, Dev tools (`Seed`, `Biome`, granular integer `Zoom [−/+]`, `Creatures [−/+]` with `All`/`Mobs` scope + pinnable top tuner, `Load All Test Gear`, `Horde Test`, `Bullet Wave (600)`), `Loot: Both/Swipe/Tap`, `SP Picker: Right/Left`, integer-scale `Res W×H`, `Full screen`, `Time`, `Fog`, `Weather`, `Audio`.
+- `MENU` includes Main Menu, Play/Dev mode, [camera switching and the player tuner](CAMERA_3D.md), Loot, SP Picker, resolution, Full screen, Time, Fog, Weather and Audio.
+- Dev tools include Seed, Biome, integer Zoom, creature scaling for All or Mobs with a pinnable tuner, Load All Test Gear, Horde Test and Bullet Wave (600).
 - `SOUND / MUTED` toggle.
 - `PAUSE / PLAY` (`P`, ducks audio to `15%`).
 - `AUTO / CHILL` (`#autorun-btn`): pauses northbound road auto-run so players can chill, explore, fish, or gather in the wilds while combat, regen, and world time stay live (`"Chill"` buff chip).
@@ -107,5 +131,5 @@ Read this file when working on the Seamless In-World Main Menu, `game/experiment
 
 ### System Messages & Mobile Screen
 - System messages (`<output>`) render as single-line **borderless** (`border: none`) pill whispers (`18×18` sprites + stat/gold tokens; pickups show **sprite-only** `34×34` chips).
-- Anchored **above `#hud-lower`** normally, and docked **below the main HUD at the very bottom of the screen** whenever Inventory is open or when above-HUD popups/buttons occupy the normal slot.
+- Messages and chest/bag loot sit above the visible HUD or lobby dock, clearing any camp actions and open panels. With Inventory open, center them 5px below Sell Area, or below the bag when away from the trader. Reserve the gap before showing loot so controls stay still.
 - Mobile touch defaults to fullscreen (`requestFullscreen({ navigationUI: "hide" })` on `click` in tabs; `"display": "fullscreen"` PWA via `manifest.webmanifest` when added to Home Screen so no browser exit-fullscreen card appears) with tandem keep-awake.

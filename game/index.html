@@ -13,6 +13,9 @@
 <style>
 *,*::before,*::after{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 ::selection{background:transparent}
+[data-ui-deleted],[data-ui-deleted] *{visibility:hidden!important;pointer-events:none!important}
+main.in-main-menu > [data-decoration]{display:none}
+.inv-left-stack:has(> [data-decoration]){position:relative;isolation:isolate}
 body{margin:0;background:#171e18;color:#fff7e4;font:13px system-ui,sans-serif;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 main{position:relative;overflow:hidden;margin:auto;width:min(100vw,65dvh);height:100dvh}
 main>canvas{position:absolute;width:100%;height:100%;display:block;touch-action:none;image-rendering:pixelated}
@@ -151,6 +154,8 @@ main.inv-open #top-left *{pointer-events:none}
   text-align:left;padding:7px 9px;border-radius:4px;background:#2a2e27;border:1px solid #494e45;
   color:#fff4d8;font:700 12px/1.1 system-ui;text-shadow:none;
 }
+#menu-pop #cam-mode,#menu-pop #dev-persp,#mm-settings-panel #mm-cam-mode,#mm-settings-panel #mm-tuner{min-height:44px}
+#menu-pop button:disabled,#mm-settings-panel button:disabled{opacity:.7;cursor:default}
 #menu-pop button:active{background:#3a4036}
 #menu-pop button.active{background:#3e2f1c;border-color:#d4b66a;color:#ffe694}
 #menu-pop .dev-step-row{display:grid;grid-template-columns:28px 1fr 28px;gap:3px;align-items:stretch}
@@ -194,10 +199,9 @@ output .toast-txt{
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;line-height:1.25;
 }
 output.icon-only{background:rgba(8,10,9,0.54);padding:4px 7px;gap:4px;border-radius:12px}
-output.below-hud{z-index:31}
-output.below-hud.icon-only{padding:2px 6px;gap:4px}
-output.below-hud .loot-chip,output.below-hud .loot-chip img{width:32px;height:32px;flex-basis:32px}
-output.below-hud.icon-only .toast-ico{width:32px;height:32px;flex-basis:32px}
+output.under-bag{z-index:31}
+output.under-bag.icon-only{padding:2px 6px}
+output.under-bag .loot-chip,output.under-bag .loot-chip img{width:32px;height:32px;flex-basis:32px}
 output .toast-ico{
   width:18px;height:18px;image-rendering:pixelated;object-fit:contain;flex:0 0 18px;display:block;
 }
@@ -607,7 +611,8 @@ main.inv-open #stash-btn{display:none!important}
 /* Lower Running HUD (faithful proportions to Botrun 3D concept art) */
 #hud-lower{
   position:absolute;left:0;right:0;bottom:0;z-index:22;
-  padding:0 3px max(5px,env(safe-area-inset-bottom));
+  --safe-bottom:env(safe-area-inset-bottom,0px);
+  padding:0 3px max(5px,var(--safe-bottom));
   display:flex;flex-direction:column;gap:5px;pointer-events:none;
 }
 @media (pointer: fine) and (min-height: 580px){
@@ -1544,6 +1549,8 @@ main.in-main-menu.inv-open #mm-play-btn,main.in-main-menu.inv-open .mm-sub-row{o
   <button id="dev-haven-ed" type="button" hidden>Haven Builder (PC)</button>
   <button id="dev-horde" type="button" hidden>Horde Test: Off</button>
   <button id="dev-bullets" type="button" hidden>Bullet Wave (600)</button>
+  <button id="cam-mode" type="button">Camera: 3D Cam 2</button>
+  <button id="dev-persp" type="button">3D Camera Tuner</button>
   <button id="loot-pickup-mode" type="button">Loot: Both</button>
   <button id="sp-side-mode" type="button">SP Picker: Right</button>
   <button id="res" type="button">Res</button>
@@ -1834,6 +1841,8 @@ main.in-main-menu.inv-open #mm-play-btn,main.in-main-menu.inv-open .mm-sub-row{o
         </div>
       </div>
       <div id="mm-settings-panel" hidden>
+        <button id="mm-cam-mode" type="button">Camera: 3D Cam 2</button>
+        <button id="mm-tuner" type="button">3D Camera Tuner</button>
         <button id="mm-set-audio" type="button">Audio: On</button>
         <button id="mm-set-fog" type="button">Fog: Mid</button>
         <button id="mm-set-weather" type="button">Weather: Auto</button>

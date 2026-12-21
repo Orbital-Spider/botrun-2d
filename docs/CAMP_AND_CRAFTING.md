@@ -29,7 +29,7 @@ Read this file when working on camp rest, fire lighting, the Improvised Lantern,
 - **Lighting cold pits (`Light Fire`):** Spends `1–3 Firewood` + `5 Kindling` (`Dry Grass`, `Battle Scraps`, or `Wood Scraps`; gear never burns).
 - **Shared camp utility buttons (`#camp-actions`):**
   - Large (`~56px`, native `32×32` icons) utility buttons (`Equip`, `Cook`, `Light Fire`, `Craft`, `Trade`) stay in **stable positions**.
-  - Camp actions share one centered row above the HUD, normally at most three buttons (including Stash). Stash retains its original size and moves to an independent centered position below the HUD only if the row is full. Trader proximity is an exception.
+  - Camp actions share one centered row 8px above the visible action buttons or the lobby dock, normally at most three buttons (including Stash). Stash retains its original size and moves to an independent centered position below the HUD only if the row is full. Trader proximity is an exception.
   - When the viewport cannot physically fit Stash beneath the fixed HUD, or in the lobby with no main HUD, use a second centered camp row above the HUD/dock instead.
   - Hide Equip when Cook or Light Fire is available, or when Trade is visible; the persistent Bag still allows camp equipment changes.
   - All camp popups share `70%` black (`rgba(0, 0, 0, 0.7)`), `#6b5a42` borders, and `44×48` slots.

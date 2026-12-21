@@ -67,6 +67,8 @@ import {
   getNextLevelExp,
 } from "./stats";
 import type { VfxSystem } from "./vfx";
+import { getHudVariant } from "./hud-layout";
+import { createDevPerspPanel } from "./dev-persp";
 import {
   MAP_MIN_ROW,
   camera,
@@ -155,6 +157,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   const devGearBtn = document.querySelector<HTMLButtonElement>("#dev-gear")!;
   const devHordeBtn = document.querySelector<HTMLButtonElement>("#dev-horde")!;
   const devBulletsBtn = document.querySelector<HTMLButtonElement>("#dev-bullets")!;
+  const tunerBtn = document.querySelector<HTMLButtonElement>("#dev-persp")!;
+  const devPerspPanel = createDevPerspPanel(tunerBtn, document.querySelector<HTMLButtonElement>("#cam-mode")!, viewport);
   const lootPickupBtn = document.querySelector<HTMLButtonElement>("#loot-pickup-mode")!;
   const spSideBtn = document.querySelector<HTMLButtonElement>("#sp-side-mode")!;
   const fogBtn = document.querySelector<HTMLButtonElement>("#fog")!;
@@ -215,8 +219,10 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     const cs = getCreatureScaleInfo();
     const ratioTxt = cs.scaleFactor === 1 ? "1×" : `${cs.scaleFactor.toFixed(2).replace(/\.?0+$/, "")}×`;
     devZoomLblBtn.textContent = `Zoom: ${res.scale}px · ${res.artWidth}×${res.artHeight}`;
-    devZoomOutBtn.disabled = res.scale <= res.minDevScale;
-    devZoomInBtn.disabled = res.scale >= res.maxDevScale;
+    const locked = getHudVariant() === "3d";
+    devZoomOutBtn.disabled = locked || res.scale <= res.minDevScale;
+    devZoomInBtn.disabled = locked || res.scale >= res.maxDevScale;
+    devZoomLblBtn.disabled = dvhZoomLblBtn.disabled = locked;
 
     devCScaleLblBtn.textContent = `Creatures: ${cs.creatureTexelPx}px (${ratioTxt})`;
     devCScaleLblBtn.classList.toggle("active", cs.offsetPx !== 0);
@@ -787,20 +793,26 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     return true;
   }
 
+  // Editor translations move the controls independently of their fixed flex container.
+  const lowerControls = hudLowerEl!.querySelectorAll<HTMLElement>(".act-btn,#btn-food,#btn-drink,#gold,.cast-wrap,.grace-pill,#char-frame");
   function syncHudOffset() {
-    const hudH = hudLowerEl && hudLowerEl.offsetHeight > 0 ? hudLowerEl.offsetHeight + 8 : 0;
-    let effective = hudH;
+    const frame = viewport.getBoundingClientRect();
+    if (!frame.width || !frame.height) return;
+    const zoom = frame.width / viewport.clientWidth;
+    const lower = hudLowerEl!.getBoundingClientRect();
+    let top = lower.bottom;
+    for (const control of lowerControls) {
+      if (control.inert) continue;
+      const rect = control.getBoundingClientRect();
+      if (rect.height) top = Math.min(top, rect.top);
+    }
+    // Measure relative to the parent so the lobby exit animation can't move the final anchor.
+    let height = (lower.bottom - top) / zoom;
     if (viewport.classList.contains("in-main-menu") && mmDockEl) {
-      const vpRect = viewport.getBoundingClientRect();
-      const dockRect = mmDockEl.getBoundingClientRect();
-      if (dockRect.height > 0 && vpRect.height > 0) {
-        const dockBottom = Math.round(vpRect.bottom - dockRect.top + 8);
-        effective = Math.max(hudH, dockBottom);
-      }
+      const dock = mmDockEl.getBoundingClientRect();
+      if (dock.height) height = (frame.bottom - dock.top) / zoom;
     }
-    if (effective > 0) {
-      viewport.style.setProperty("--hud-bottom", `${effective}px`);
-    }
+    viewport.style.setProperty("--hud-bottom", `${Math.ceil(height) + 8}px`);
     syncSmartUI();
   }
 
@@ -845,69 +857,37 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
 
     if (output.hidden) return;
-    const outW = output.offsetWidth || 120;
-    const outH = output.offsetHeight || 36;
+    const zoom = vpRect.width / viewport.clientWidth;
     const invOpen = viewport.classList.contains("inv-open");
-    const craftPopEl = document.getElementById("craft-pop");
-    const chopPopEl = document.getElementById("chop-pop");
-    const minePopEl = document.getElementById("mine-pop");
-    const fishTapEl = document.getElementById("fish-tap-btn");
-    const fishReelEl = document.getElementById("fish-reel-box");
-    const prayPopEl = document.getElementById("pray-pop");
-    const stashPopEl = document.getElementById("stash-pop");
-
-    const normalZoneBlocked = [
-      campActionsEl,
-      parryQteBtn,
-      spChoiceEl,
-      statsSheetEl,
-      firePopEl,
-      cookPopEl,
-      craftPopEl,
-      chopPopEl,
-      minePopEl,
-      fishTapEl,
-      fishReelEl,
-      prayPopEl,
-      stashPopEl,
-    ].some(panel => Boolean(panel && !panel.hidden && panel.offsetHeight > 0));
-
-    const anchorEl = inMenu ? mmDockEl : charFrameEl;
-    const anchorRect = anchorEl?.getBoundingClientRect();
-    const bottomRoom = anchorRect && anchorRect.height > 0 ? vpRect.bottom - anchorRect.bottom : 0;
-    const cantFitNormal = invOpen || normalZoneBlocked || outW > vpRect.width - 14;
-
-    // When Inventory is open or when above-HUD popups occupy the normal toast slot, display cleanly below the main HUD
-    // in the open bottom margin beneath #char-frame.
-    if (cantFitNormal && bottomRoom >= 26 && (stashBtn.hidden || stashBtn.parentElement !== stashOverflow)) {
-      output.classList.add("below-hud");
-      const effH = output.offsetHeight || outH;
-      const belowBottom = Math.max(3, Math.round((bottomRoom - effH) * 0.5));
-      output.style.left = "50%";
-      output.style.bottom = `${belowBottom}px`;
-      return;
-    }
-
-    output.classList.remove("below-hud");
-    if (cantFitNormal) {
-      // Fallback for ultra-short desktop windows (< 580px tall) with zero bottom HUD margin: lift above active panel.
-      const maxButtonLiftTop = Math.min(hudBottom + 275, vpRect.height - outH - 52);
-      let desiredBottom = hudBottom + 4;
-      for (const panel of [campActionsEl, parryQteBtn, spChoiceEl, firePopEl, cookPopEl, craftPopEl, chopPopEl, minePopEl]) {
-        if (!panel || panel.hidden || panel.offsetHeight <= 0) continue;
-        const pr = panel.getBoundingClientRect();
-        const topFromBottom = vpRect.bottom - pr.top;
-        if (topFromBottom <= maxButtonLiftTop && topFromBottom + 6 > desiredBottom) {
-          desiredBottom = topFromBottom + 6;
-        }
+    output.classList.toggle("under-bag", invOpen);
+    const outH = output.offsetHeight;
+    if (invOpen) {
+      // Away from the trader the sell bar is absent. Follow the scrolling bag instead.
+      const sell = viewport.querySelector(".inv-sell-wrap")?.getBoundingClientRect();
+      const bag = viewport.querySelector(".inv-bag-stage")?.getBoundingClientRect();
+      const anchor = sell?.height ? sell : bag;
+      if (anchor?.height) {
+        const half = output.offsetWidth / 2 + 4;
+        const center = (anchor.left + anchor.width / 2 - vpRect.left) / zoom;
+        output.style.left = `${Math.max(half, Math.min(viewport.clientWidth - half, center))}px`;
+        const below = (vpRect.bottom - anchor.bottom) / zoom - outH - 5;
+        output.style.bottom = `${Math.max(4, Math.floor(below))}px`;
+        return;
       }
-      output.style.left = "50%";
-      output.style.bottom = `${Math.round(Math.max(hudBottom + 4, Math.min(maxButtonLiftTop + 6, desiredBottom)))}px`;
-      return;
     }
 
     output.style.left = "50%";
-    output.style.bottom = `${Math.round(hudBottom + 4)}px`;
+    let bottom = hudBottom;
+    const half = output.offsetWidth * zoom / 2;
+    const center = vpRect.left + vpRect.width / 2;
+    for (const panel of [campActionsEl, parryQteBtn, spChoiceEl, statsSheetEl, firePopEl, cookPopEl,
+      ...viewport.querySelectorAll<HTMLElement>("#craft-pop,#chop-pop,#mine-pop,#fish-tap-btn,#fish-reel-box,#pray-pop,#stash-pop")]) {
+      if (!panel || panel.hidden) continue;
+      const rect = panel.getBoundingClientRect();
+      if (!rect.height || rect.right < center - half || rect.left > center + half) continue;
+      bottom = Math.max(bottom, (vpRect.bottom - rect.top) / zoom + 6);
+    }
+    output.style.bottom = `${Math.min(viewport.clientHeight - outH - 6, Math.ceil(bottom))}px`;
   }
 
   let toastUntil = 0;
@@ -1879,7 +1859,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   function hitTestHudTipTarget(clientX: number, clientY: number): { key: HudTipKey; el: HTMLElement } | null {
     if (viewport.classList.contains("inv-open") || !runOverEl.hidden || !unlockPopWrap.hidden) return null;
     for (const entry of HUD_TIP_TARGETS) {
-      if (entry.el.hidden || entry.el.offsetParent === null) continue;
+      if (entry.el.hidden || entry.el.inert || entry.el.offsetParent === null) continue;
       const r = entry.el.getBoundingClientRect();
       if (clientX >= r.left - 2 && clientX <= r.right + 2 && clientY >= r.top - 2 && clientY <= r.bottom + 2) {
         return entry;
@@ -1892,6 +1872,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   viewport.addEventListener(
     "pointerdown",
     e => {
+      if ((e.target as Element).closest("#hud-editor")) return;
       if (e.pointerType === "mouse" && e.button !== 0) return;
       if (!hudInfoPop.hidden && hudInfoPop.contains(e.target as Node)) return;
       const hit = hitTestHudTipTarget(e.clientX, e.clientY);
@@ -3307,6 +3288,10 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   devGearBtn.onclick = loadDevTestGear;
   devHordeBtn.onclick = cycleHordeStress;
   devBulletsBtn.onclick = fireDevBulletWave;
+  tunerBtn.onclick = () => {
+    hideMenuPop();
+    devPerspPanel.toggle();
+  };
 
   function bindInteractiveSystems(refs: {
     inventory: HudInventoryAdapter;

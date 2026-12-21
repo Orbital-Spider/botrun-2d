@@ -1,4 +1,5 @@
 import { execSync } from "node:child_process";
+import { hudSave, publicHud } from "./hud-save.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -189,5 +190,5 @@ export default {
   define: {
     __BOTRUN_DEV_SANDBOX__: JSON.stringify(!isMainBranch),
   },
-  plugins: [mapEditor()],
+  plugins: [mapEditor(), hudSave(), publicHud()],
 };

@@ -1,4 +1,5 @@
 import { moraleThreshold } from "./morale";
+import { createLayout, onHudVariantChange, getHudVariant } from "./hud-layout";
 import { getQuality, qualityMult, arrowQualityBonus } from "./quality";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -124,6 +125,8 @@ import {
   getCreatureScaleInfo,
   getHarvestNode,
   getResolutionInfo,
+  isDevPerspActive,
+  projectArtPointToViewport,
   isEditorMode,
   isProceduralStreamerBusy,
   isWaterBlockedAt,
@@ -172,7 +175,8 @@ function getCachedViewportRect(): DOMRect {
 function updateResButton() {
   cachedVpRect = viewport.getBoundingClientRect();
   const info = getResolutionInfo();
-  resBtn.textContent = `Res ${info.artWidth}×${info.artHeight}`;
+  resBtn.disabled = getHudVariant() === "3d";
+  resBtn.textContent = `${resBtn.disabled ? "Max" : "Res"} ${info.artWidth}×${info.artHeight}`;
   resBtn.title = `Game ${info.artWidth}×${info.artHeight} (${info.scale}× integer pixel scale · buffer ${info.renderWidth}×${info.renderHeight})`;
   layoutSyncHook?.();
 }
@@ -821,6 +825,7 @@ async function play() {
   await spawner.composeAllHumanSheets();
 
   const hud = createHudSystem(state, vfx);
+  let editingHud = false;
   layoutSyncHook = () => {
     hud.syncHudOffset();
     hud.syncDevScaleUI();
@@ -1022,6 +1027,20 @@ async function play() {
     syncSmartUI: hud.syncSmartUI,
     showToast: hud.showToast,
   });
+  // Both inventory and crafting mount their editable controls during setup.
+  if (!isEditorMode) {
+    const layout = createLayout(viewport, inventory.setGridGap, hud.syncHudOffset);
+    onHudVariantChange(updateResButton);
+    updateResButton();
+    if (import.meta.env.DEV) {
+      void import("./hud-editor").then(({ installHudEditor }) => {
+        installHudEditor(viewport, layout, active => {
+          editingHud = active;
+          sfx.setPaused(active || state.paused);
+        });
+      });
+    }
+  }
   canModifyStashRef = () => {
     if (state.mode === "dev") return true;
     if (inMainMenu) return !hasStartedCurrentBot || state.atCamp;
@@ -1731,10 +1750,12 @@ async function play() {
     };
   }
 
-  function projectNodeToViewport(wx: number, wz: number, liftPx: number): { x: number; y: number } | null {
+  function projectNodeToViewport(wx: number, wz: number, liftPx: number, lift3dPx = liftPx): { x: number; y: number } | null {
     if (!camera.orthoRight || !camera.orthoTop) return null;
     const vp = getCachedViewportRect();
     if (vp.width <= 0 || vp.height <= 0) return null;
+    // Dev 3D camera: anchor the pop to the node's true 3D position (art-px height above its base).
+    if (isDevPerspActive()) return projectArtPointToViewport(wx, lift3dPx, wz, vp.width, vp.height);
     const u = 0.5 + (wx - state.lastCamX) / (2 * camera.orthoRight);
     const dy = (wz - state.lastCamZ) * Math.SQRT1_2 + liftPx;
     const v = 0.5 - dy / (2 * camera.orthoTop);
@@ -2223,8 +2244,8 @@ async function play() {
     mmSetAudioBtn.textContent = hud.isMuted() ? "Audio: Off" : "Audio: On";
     mmSetFogBtn.textContent = hud.getFogLabel();
     mmSetWeatherBtn.textContent = weather.getButtonLabel().replace("Weather: ", "Wth: ");
-    const rInfo = getResolutionInfo();
-    mmSetResBtn.textContent = `Res ${rInfo.artWidth}×${rInfo.artHeight}`;
+    mmSetResBtn.disabled = resBtn.disabled;
+    mmSetResBtn.textContent = resBtn.textContent;
     const fsOn = isStandaloneDisplayMode() || !!document.fullscreenElement || viewport.classList.contains("expanded");
     mmSetFullBtn.textContent = fsOn ? "Exit Full" : "Full screen";
     mmSetModeBtn.hidden = !DEV_SANDBOX_DEFAULT;
@@ -2440,6 +2461,12 @@ async function play() {
   mmSetWeatherBtn.onclick = () => {
     weatherBtn.click();
     syncMainMenuUI();
+  };
+  document.getElementById("mm-cam-mode")!.onclick = () => document.getElementById("cam-mode")!.click();
+  document.getElementById("mm-tuner")!.onclick = () => {
+    mmSettingsPanelEl.hidden = true;
+    syncMainMenuUI();
+    document.getElementById("dev-persp")!.click();
   };
   mmSetResBtn.onclick = () => {
     resBtn.click();
@@ -3104,6 +3131,7 @@ async function play() {
   }
 
   engine.runRenderLoop(() => {
+    if (editingHud) return;
     const t0 = performance.now();
     tickMainMenuVortex(t0);
     const rawDt = Math.min(desktopPointer.matches ? 0.15 : 0.07, engine.getDeltaTime() / 1000);
@@ -4246,7 +4274,7 @@ async function play() {
       state.shakeMag = Math.max(0, state.shakeMag - rawDt * 22);
     }
     const tScenery0 = performance.now();
-    followCamera(cx, cz);
+    followCamera(cx, cz, hero.x, hero.z);
     trackSun(cx, cz);
     animateScenery(time, cx, cz, hero.x, hero.z);
     const tScenery1 = performance.now();
@@ -4412,7 +4440,8 @@ async function play() {
             pendingGather.ref.localNodeIdx === node.ref.localNodeIdx
         );
         const isChanneling = Boolean(isActive && pendingGather?.channeling);
-        const pt = projectNodeToViewport(node.x, node.z, meta.liftPx);
+        // 3D camera: trees anchor low on the trunk; other nodes keep their lift (top/centre of the prop).
+        const pt = projectNodeToViewport(node.x, node.z, meta.liftPx, node.kind === "tree" ? 16 : meta.liftPx);
         if (!pt) continue;
         const dHero = Math.hypot(node.x - hero.x, (node.z - hero.z) * Math.SQRT1_2);
         const maxDist = node.kind === "tree" ? 285 : node.kind === "ore_vein" ? 265 : node.kind === "shrine" ? 175 : 245;

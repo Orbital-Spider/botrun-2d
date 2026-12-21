@@ -40,6 +40,16 @@ export interface WorldFogUniforms {
   time: number;
   driftAmp: number;
   dayMist: number;
+  /** Dev perspective camera experiment: eye (world), haze start/end (art px) and strength toward the sky colour. */
+  perspX: number;
+  perspY: number;
+  perspZ: number;
+  perspStart: number;
+  perspEnd: number;
+  perspStrength: number;
+  skyR: number;
+  skyG: number;
+  skyB: number;
 }
 
 /** Shared live 3D world-space fog state read by every attached WorldFog3DPlugin without shader recompilation. */
@@ -63,6 +73,15 @@ export const worldFogState: WorldFogUniforms = {
   time: 0,
   driftAmp: 0.25,
   dayMist: 0,
+  perspX: 0,
+  perspY: 0,
+  perspZ: 0,
+  perspStart: 500,
+  perspEnd: 1600,
+  perspStrength: 0,
+  skyR: 0.62,
+  skyG: 0.75,
+  skyB: 0.88,
 };
 
 /**
@@ -90,7 +109,7 @@ class WorldFog3DPlugin extends MaterialPluginBase {
 
   override getUniforms() {
     return {
-      externalUniforms: ["uWFogFocus", "uWFogColor", "uWFogFire", "uWFogFlash", "uWFogAnim"],
+      externalUniforms: ["uWFogFocus", "uWFogColor", "uWFogFire", "uWFogFlash", "uWFogAnim", "uWFogPersp", "uWFogPersp2", "uWFogSky"],
     };
   }
 
@@ -103,6 +122,9 @@ class WorldFog3DPlugin extends MaterialPluginBase {
     effect.setFloat4("uWFogFire", f.fireX, f.fireZ, f.fireRadius, f.fireStrength);
     effect.setFloat4("uWFogFlash", f.flashX, f.flashZ, f.flashRadius, f.flashStrength);
     effect.setFloat4("uWFogAnim", f.time, f.driftAmp, f.dayMist, 0);
+    effect.setFloat4("uWFogPersp", f.perspX, f.perspY, f.perspZ, f.perspStrength);
+    effect.setFloat4("uWFogPersp2", f.perspStart, f.perspEnd, 0, 0);
+    effect.setFloat4("uWFogSky", f.skyR, f.skyG, f.skyB, 0);
   }
 
   override bindForSubMesh(
@@ -132,6 +154,9 @@ uniform vec4 uWFogColor;
 uniform vec4 uWFogFire;
 uniform vec4 uWFogFlash;
 uniform vec4 uWFogAnim;
+uniform vec4 uWFogPersp;
+uniform vec4 uWFogPersp2;
+uniform vec4 uWFogSky;
 `,
       CUSTOM_FRAGMENT_BEFORE_FOG: `
 if (uWFogFocus.w > 0.002 || uWFogAnim.z > 0.002) {
@@ -160,6 +185,12 @@ if (uWFogFocus.w > 0.002 || uWFogAnim.z > 0.002) {
   float wfDith = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 0.018 - 0.009;
   wfAmt = clamp(wfAmt + wfDith, 0.0, 0.94);
   color.rgb = mix(color.rgb, uWFogColor.rgb, wfAmt);
+}
+if (uWFogPersp.w > 0.001) {
+  // Dev perspective camera: distance haze in art px (world Y/Z carry the 1/slope ortho stretch).
+  vec3 wpD = vec3(vPositionW.x - uWFogPersp.x, (vPositionW.y - uWFogPersp.y) * 0.70710678, (vPositionW.z - uWFogPersp.z) * 0.70710678);
+  float wpAmt = smoothstep(uWFogPersp2.x, uWFogPersp2.y, length(wpD)) * uWFogPersp.w;
+  color.rgb = mix(color.rgb, uWFogSky.rgb, wpAmt);
 }
 `,
     };
