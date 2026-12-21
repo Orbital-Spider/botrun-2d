@@ -1,0 +1,185 @@
+#menu-pop #edit-ui { min-height:44px; color:#99e8ef; background:#1e333b; border-color:#42606c }
+#hud-editor {
+  position:absolute; inset:0; z-index:2147483647; touch-action:none;
+  user-select:none; cursor:default; color:#eef5fc; font:500 13px system-ui;
+}
+#hud-editor .he-focus {
+  position:absolute; pointer-events:none; outline:2px solid #65ecff; outline-offset:2px;
+  box-shadow:0 0 0 5px #06172480; border-radius:5px;
+}
+#hud-editor .he-tools { position:absolute; max-width:calc(100% - 4px) }
+#hud-editor .he-bar {
+  display:flex; align-items:center; padding:4px; background:#151b23f7;
+  border:1px solid #ffffff30; border-radius:18px; box-shadow:0 4px 18px #0007;
+}
+#hud-editor .he-note {
+  position:absolute; bottom:calc(100% + 8px); left:50%; transform:translateX(-50%);
+  background:#10171ef5; width:max-content; max-width:100%; text-align:center;
+  padding:7px 12px; border-radius:12px; pointer-events:none; font-size:12px;
+}
+#hud-editor .he-note:empty { display:none }
+#hud-editor button, #hud-editor .he-grip {
+  height:44px; min-width:44px; display:grid; place-items:center;
+  border-radius:13px; font:600 13px system-ui; color:inherit; white-space:nowrap;
+}
+#hud-editor .he-grip { color:#9caabb; cursor:grab }
+#hud-editor svg { width:21px; height:21px; pointer-events:none }
+#hud-editor button svg { stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; fill:none }
+html:has(#hud-editor) { overflow:hidden }
+main:has(#hud-editor), #hud-editor { transform-origin:0 0 }
+#hud-editor [hidden], #hud-editor.he-preview > * { display:none!important }
+#hud-editor .he-tools { z-index:3 }
+#hud-editor [aria-label="Redo"] svg { transform:scaleX(-1) }
+#hud-editor .he-bar .he-more { width:54px }
+#hud-editor button {
+  --ink:#c2d0e7;
+  color:var(--ink);
+  background:color-mix(in srgb,var(--ink) 17%,#0b111c);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 26%,transparent);
+}
+#hud-editor .he-bar button { border:1px solid #151b23; background-clip:padding-box }
+#hud-editor [aria-label="Undo"] { --ink:#ffd18b }
+#hud-editor [aria-label="Redo"] { --ink:#96caff }
+#hud-editor .he-more { --ink:#cbb6ff }
+#hud-editor .he-more[data-mode="Adjust"] { --ink:#8deafa }
+#hud-editor .he-more[data-mode="Done"] { --ink:#89e7cf }
+#hud-editor .he-save { padding:0 9px; background:#78e7a9; color:#092c21 }
+#hud-editor [aria-label="Cancel"] { --ink:#ffac98 }
+#hud-editor [data-act="size"] { --ink:#8af1ff }
+#hud-editor :is([data-act="reset"],[data-act="home"]) { --ink:#ffbe7a }
+#hud-editor :is([data-act="left"],[data-act="right"],[data-act="up"],[data-act="down"]) { --ink:#9ccaff }
+#hud-editor :is([data-turn],[data-act="minus"],[data-act="plus"]) { --ink:#d5afff }
+#hud-editor .he-gap button { --ink:#ffde85 }
+#hud-editor [data-act="panel"] { --ink:#82e7d6 }
+#hud-editor [data-act="delete"] { --ink:#ffb5bc; background:#652333 }
+#hud-editor [data-act="snap"] { --ink:#ff9bdc }
+#hud-editor [data-act="grid"] { --ink:#a3dcff }
+#hud-editor :is([data-act="zoom"],.he-zoom) { --ink:#c4c0ff }
+#hud-editor [data-act="preview"] { --ink:#d1eca0 }
+#hud-editor [data-restore] { --ink:#8fefc5 }
+#hud-editor .he-original { --ink:#ffe095 }
+#hud-editor button[aria-pressed=true] {
+  color:#121822; background:var(--ink); box-shadow:inset 0 -3px #0003;
+}
+#hud-editor button:disabled { opacity:.45; cursor:default }
+#hud-editor button:enabled:active { filter:brightness(1.3) }
+#hud-editor button:focus-visible { outline:2px solid white }
+#hud-editor .he-zoom {
+  position:absolute; top:max(10px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
+  padding:0 14px; z-index:2;
+}
+#hud-editor .he-grid, #hud-editor .he-line { pointer-events:none; position:absolute; inset:0 }
+#hud-editor .he-grid {
+  background-image:linear-gradient(#c9ffff36 1px, transparent 1px),linear-gradient(90deg,#c9ffff36 1px,transparent 1px);
+}
+#hud-editor .he-line { background:#ff8ad7; box-shadow:0 0 2px #000 }
+#hud-editor .he-h { height:1px }
+#hud-editor .he-v { width:1px }
+#hud-editor .he-handles { position:absolute; left:50%; top:50% }
+#hud-editor [data-axis] {
+  position:absolute; pointer-events:auto; display:grid; place-items:center;
+  width:44px; height:44px; margin:-22px; color:#101822; font:700 19px system-ui;
+  background:radial-gradient(circle,#9af3ff 13px,#102435 14px 15px,transparent 16px);
+}
+#hud-editor [data-axis="x"] { cursor:ew-resize }
+#hud-editor [data-axis="y"] { cursor:ns-resize }
+#hud-editor [data-axis="xy"] { cursor:nwse-resize }
+#hud-editor .he-sheet {
+  position:absolute; top:calc(100% + 6px); width:100%; padding:8px;
+  max-height:calc(100dvh - 128px); overflow:auto; touch-action:pan-y;
+  background:#151b23fa; border:1px solid #ffffff30; border-radius:17px;
+  box-shadow:0 4px 18px #0007;
+}
+#hud-editor .he-above .he-sheet { top:auto; bottom:calc(100% + 6px) }
+#hud-editor .he-row { display:flex; gap:4px; align-items:center; justify-content:space-between; margin-bottom:5px }
+#hud-editor .he-sheet span { color:#bcd0de; min-width:48px; text-align:center; font-size:12px }
+#hud-editor .he-sheet button { padding:0 7px; flex:1; border-radius:10px }
+#hud-editor .he-sheet .he-original { width:100% }
+#hud-editor .he-restore button { width:100%; margin-bottom:5px }
+#hud-editor .he-selection:not([hidden]) ~ .he-original { display:none }
+#hud-editor .he-sheet input { min-width:0; flex:3; accent-color:#d5afff; height:40px; touch-action:none }
+#hud-editor .he-selection .he-row:has([data-act=left]) button { font-size:20px }
+#hud-editor .he-read { font-variant-numeric:tabular-nums }
+#hud-editor .he-members i, #hud-editor .he-draft {
+  position:absolute; pointer-events:none; border-radius:4px;
+  background:#44cfff20; outline:1.5px solid #87efff;
+}
+#hud-editor .he-draft { background:#0009; outline-style:dashed }
+#hud-editor .he-select { --ink:#a5eaff; min-width:56px }
+#hud-editor .he-bar .he-save { min-width:54px }
+#hud-editor .he-quick {
+  position:absolute; top:calc(100% + 6px); left:50%; transform:translateX(-50%);
+  display:flex; gap:5px; background:#151b23; border:1px solid #ffffff30;
+  padding:4px; border-radius:16px; box-shadow:0 4px 14px #0006;
+}
+#hud-editor .he-quick.he-up { top:auto; bottom:calc(100% + 6px) }
+#hud-editor .he-quick.he-up:not([hidden]) ~ * { z-index:1 }
+#hud-editor .he-tools:has(.he-quick.he-up:not([hidden])) .he-note { bottom:calc(100% + 66px) }
+#hud-editor .he-quick button { min-width:90px }
+#hud-editor :is([data-act=arrange],[data-act=group],[data-act=layers],[data-layer]) { --ink:#abcbff }
+#hud-editor :is([data-act=style],[data-draw]) { --ink:#f6baff }
+#hud-editor :is([data-act=lock],[data-lock]) { --ink:#ffda8b }
+#hud-editor [data-align] { --ink:#b6e4ff }
+#hud-editor [data-align=across], #hud-editor [data-align=down] { --ink:#8ae8cd }
+#hud-editor .he-sheet[data-page=multi] > :not(.he-multi),
+#hud-editor .he-sheet[data-page=layers] > :not(.he-layers),
+#hud-editor .he-sheet[data-page=style] > :not(.he-style) { display:none }
+#hud-editor .he-layers [data-layer] { flex:3; justify-content:start; padding-left:12px }
+#hud-editor .he-style input[type=color] { padding:2px; border:none; border-radius:8px; background:#344356 }
+#hud-editor .he-style label span:first-child { width:60px }
+#hud-editor .he-quick + .he-sheet { overscroll-behavior:contain }
+/* Keep the selected panel's controls clear of the grid. Tap empty space for view tools. */
+#hud-editor .he-selection:not([hidden]) ~ .he-actions:has([data-act=panel]:not([hidden])) + .he-row { display:none }
+@media(max-width:355px) {
+  #hud-editor .he-bar .he-select,#hud-editor .he-bar .he-save { min-width:48px; font-size:12px }
+  #hud-editor .he-save { padding:0 4px; font-size:12px }
+  #hud-editor .he-grip { min-width:32px }
+  #hud-editor .he-bar .he-more { width:48px; font-size:12px }
+}
+
+#hud-editor :is([data-act=comment],[data-act=comments],[data-act=pin]) { --ink:#ffb5df }
+#hud-editor .he-review {
+  position:fixed; margin:clamp(12px,8dvh,80px) auto auto; padding:14px; width:min(356px,94vw);
+  border:1px solid #ffffff38; border-radius:18px; background:#151b23; color:#eef5fc;
+  font:500 14px system-ui; box-shadow:0 12px 40px #0007; max-height:84dvh;
+}
+#hud-editor .he-review::backdrop { background:#060b1388 }
+#hud-editor .he-review[open] { display:grid; gap:10px }
+#hud-editor .he-review strong { color:#ffb5df; font-size:17px }
+#hud-editor .he-review small { display:block; font-size:13px; color:#bcd0de; max-height:4em; overflow:auto }
+#hud-editor .he-review > div { display:flex; gap:6px; align-items:center }
+#hud-editor .he-review button { flex:1; padding:0 10px; touch-action:manipulation }
+#hud-editor .he-review section { overflow:auto; overscroll-behavior:contain; max-height:54dvh; touch-action:pan-y }
+#hud-editor .he-review section button {
+  width:100%; display:block; text-align:left; height:auto; min-height:54px; margin-bottom:6px;
+  padding:10px; white-space:pre-wrap; overflow-wrap:anywhere; color:white; font-size:14px;
+}
+#hud-editor .he-review section button small { color:#ffb5df; margin-bottom:4px; overflow:hidden }
+#hud-editor .he-review textarea {
+  width:100%; height:clamp(78px,14dvh,136px); resize:none; padding:10px; font:400 16px/1.35 system-ui;
+  color:white; background:#0b111c; border:1px solid #697589; border-radius:10px;
+  user-select:text; -webkit-user-select:text; touch-action:pan-y; outline-color:#ffb5df;
+}
+#hud-editor .he-review .he-submit { background:#ffb5df; color:#32162a }
+#hud-editor .he-review .he-ok { --ink:#78e7a9 }
+#hud-editor .he-review .he-remove { --ink:#ff9b9b }
+#hud-editor.he-reviewing > :not(.he-review) { visibility:hidden }
+#hud-editor .he-map[open] {
+  margin:0; width:100vw; height:100dvh; max-width:none; max-height:none; padding:0;
+  background:transparent; border:none; box-shadow:none; overflow:hidden; border-radius:0;
+}
+#hud-editor .he-map::backdrop { background:transparent }
+#hud-editor .he-map section { position:absolute; max-height:none; touch-action:none; overflow:hidden }
+#hud-editor .he-map i { position:absolute; outline:3px solid #ffb5df; background:#ffb5df44 }
+#hud-editor .he-map b {
+  position:absolute; transform:translate(-50%,-50%); background:#ffb5df; color:#32162a; border-radius:50%;
+  font:700 22px system-ui; text-align:center; width:32px; line-height:32px; box-shadow:0 0 0 3px #37132c;
+}
+#hud-editor .he-map > div {
+  pointer-events:none;
+  position:absolute; top:max(10px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
+  background:#151b23; border-radius:16px; padding:4px 4px 4px 12px; white-space:nowrap; color:#ffb5df;
+}
+#hud-editor .he-map > div button { pointer-events:auto }
+#hud-editor .he-map > div.he-low { top:auto; bottom:max(10px,env(safe-area-inset-bottom)) }
+

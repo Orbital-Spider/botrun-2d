@@ -91,7 +91,11 @@ const STYLES = `
   display:grid;grid-template-columns:42px 1fr 42px;
   gap:4px;align-items:start;flex:0 0 auto;width:100%;
 }
+.inv-paperdoll.compact{overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin}
+.inv-paperdoll.compact .inv-slot{touch-action:pan-y}
 .inv-col{position:relative;z-index:2;display:flex;flex-direction:column;gap:3px;align-items:center}
+.inv-col:has([data-ui-adjusted]){z-index:4}
+.inv-col [data-ui-adjusted]{z-index:5}
 .inv-hero-col{
   position:relative;z-index:3;
   display:flex;flex-direction:column;align-items:center;gap:0;width:100%;min-width:0;
@@ -585,6 +589,7 @@ const STYLES = `
   color:#14120c;font:900 10px/1 system-ui;display:flex;align-items:center;justify-content:center;
   cursor:pointer;padding:0;text-shadow:none;touch-action:none;
 }
+.inv-bag-stage:has([data-ui-adjusted]):has(.shop-drawer[hidden]){overflow:visible}
 .inv-bag-stage{
   position:relative;width:100%;flex:0 1 auto;min-height:0;
   display:flex;flex-direction:column;gap:0;overflow:hidden;border-radius:4px;
@@ -794,6 +799,7 @@ export interface InventoryVitals {
 }
 
 export interface InventoryController {
+  setGridGap(px: number): void;
   open(): void;
   openWithShop(): void;
   close(): void;
@@ -2520,6 +2526,7 @@ export function createInventoryUI(options: {
   let cachedTotalCells = 15;
   let cachedTotalRows = 3;
   let cachedSlotSz = 50;
+  let gridGap = 3;
   let cachedGridInnerW = 280;
   let cachedColStride = 53;
   let layoutDirty = true;
@@ -2804,6 +2811,7 @@ export function createInventoryUI(options: {
     };
     const isOutsideInv = (cx: number, cy: number) => {
       if (!cachedStackRect) return false;
+      if (document.elementFromPoint(cx, cy)?.closest(".inv-left-stack")) return false;
       return cx < cachedStackRect.left - 10 || cx > cachedStackRect.right + 10 || cy < cachedStackRect.top - 10 || cy > cachedStackRect.bottom + 10;
     };
 
@@ -2860,7 +2868,7 @@ export function createInventoryUI(options: {
         if (qtyNow <= 0) return;
         dragging = true;
         activeDragUid = slotUid;
-        cachedSellRect = canTrade ? sellBar.getBoundingClientRect() : null;
+        cachedSellRect = canTrade && !sellWrapEl.inert ? sellBar.getBoundingClientRect() : null;
         cachedStackRect = leftStack.getBoundingClientRect();
         try {
           root.setPointerCapture(pointerId);
@@ -3124,25 +3132,39 @@ export function createInventoryUI(options: {
     layoutDirty = false;
     // Dynamically match #hud-lower's real height so Inventory NEVER intersects or overlaps the HUD on any device.
     const hudLower = document.querySelector<HTMLElement>("#hud-lower");
-    const padBottom = hudLower && hudLower.offsetHeight > 0 ? hudLower.offsetHeight + 8 : 162;
-    root.style.paddingBottom = `${padBottom}px`;
+    const baseline = hudLower && hudLower.offsetHeight > 0 ? hudLower.offsetHeight + 8 : 162;
+    // Keep the original bag size wherever the lowered HUD already leaves room for loot.
+    // Reserve the gap before opening a chest so the sell target never shifts under a finger.
+    root.style.paddingBottom = `max(${baseline}px, calc(var(--hud-bottom) + 38px))`;
+    const padBottom = parseFloat(getComputedStyle(root).paddingBottom);
 
     // Compute exact rigid 1:1 square slot size & adaptive visible row count so slots never squish or overlap on mobile browsers.
     const stackW = leftStack.clientWidth || Math.min(304, Math.max(220, (root.clientWidth || window.innerWidth) - 76));
-    const gap = 3;
+    const gap = gridGap;
     const innerW = Math.max(180, stackW - 16); // 2px borders + 8px padding + 6px scrollbar margin
     const slotSz = Math.max(34, Math.floor((innerW - gap * 4) / 5));
     cachedSlotSz = slotSz;
     gridEl.style.setProperty("--bag-slot-sz", `${slotSz}px`);
 
+    // On short phones let the gear pane scroll before it can crowd out the entire bag.
+    const sellH = canTrade ? (sellWrapEl.offsetHeight || 48) + 3 : 0;
+    const available = root.clientHeight - padBottom - parseFloat(getComputedStyle(root).paddingTop);
+    const paperRoom = Math.floor(available - sellH - markBarEl.offsetHeight - bagTabsEl.offsetHeight
+      - 6 - (slotSz * 2 + gap + 10));
+    const compact = canEquip && paperRoom < 222;
+    paperdollEl.classList.toggle("compact", compact);
+    paperdollEl.style.maxHeight = compact ? `${Math.max(52, paperRoom)}px` : "";
+
+    // Measure the flow position, so editing the window or grid cannot change row count.
     const rootRect = root.getBoundingClientRect();
-    const gridRect = gridEl.getBoundingClientRect();
+    const zoom = rootRect.height / root.clientHeight || 1;
+    const windowShift = parseFloat(leftStack.style.translate.split(" ")[1]) || 0;
+    const gridTop = (bagStage.getBoundingClientRect().top-rootRect.top)/zoom - windowShift + bagTabsEl.offsetHeight;
     const gridPadY = 10; // 5px top + 4px bottom + 1px bottom border
     let availGridH: number;
-    const sellH = canTrade ? (sellWrapEl.offsetHeight || 48) + 3 : 0;
-    if (canEquip && rootRect.height > 0 && gridRect.top > rootRect.top) {
+    if (canEquip && root.clientHeight > 0 && gridTop > 0) {
       // At Camp / Dev (top-aligned stack): measure exact space from .inv-grid top down to #hud-lower (reserving bottom sell bar).
-      availGridH = rootRect.bottom - padBottom - sellH - gridRect.top;
+      availGridH = root.clientHeight - padBottom - sellH - gridTop;
     } else {
       const rootStyle = window.getComputedStyle(root);
       const padTop = parseFloat(rootStyle.paddingTop) || 4;
@@ -3161,7 +3183,9 @@ export function createInventoryUI(options: {
       visibleBagRows = 3;
       displayRows = 3;
     }
-    const snappedGridH = displayRows * slotSz + Math.max(0, displayRows - 1) * gap + gridPadY;
+    const rowHeight = displayRows * slotSz + Math.max(0, displayRows - 1) * gap + gridPadY;
+    // Very short screens still need to scroll all the way to the last item.
+    const snappedGridH = Math.min(rowHeight, Math.max(slotSz, Math.floor(availGridH)));
     gridEl.style.height = `${snappedGridH}px`;
     gridEl.style.maxHeight = `${snappedGridH}px`;
     const cw = Math.max(1, Math.round(gridEl.clientWidth || innerW + 8));
@@ -3174,14 +3198,15 @@ export function createInventoryUI(options: {
     }
     syncEnchantBottomToInventory(padBottom);
   }
-  window.addEventListener("resize", () => {
+  // The content height also changes when switching cameras with the bag open.
+  new ResizeObserver(() => {
     layoutDirty = true;
     if (!root.hidden) {
       sizePreviewTo2xGamePixels(true);
       renderVirtualBagWindow(true);
       rebuildBagVfxCache();
     }
-  });
+  }).observe(root);
 
   let lastStatsSig = "";
   function renderStatsPanel(force = false) {
@@ -3453,7 +3478,7 @@ export function createInventoryUI(options: {
   }
 
   function renderVirtualBagWindow(forceRebind: boolean) {
-    const rowPitch = cachedSlotSz + 3;
+    const rowPitch = cachedSlotSz + gridGap;
     const scrollTop = gridEl.scrollTop;
     const firstRow = Math.max(0, Math.floor((scrollTop - 5) / rowPitch) - 1);
     const endRow = Math.min(cachedTotalRows, firstRow + visibleBagRows + 3);
@@ -3529,7 +3554,7 @@ export function createInventoryUI(options: {
       : filledRows;
     cachedTotalCells = Math.min(bagCap, Math.max(15, targetRows * 5));
     cachedTotalRows = Math.max(3, Math.ceil(cachedTotalCells / 5));
-    const totalContentH = 5 + cachedTotalRows * cachedSlotSz + Math.max(0, cachedTotalRows - 1) * 3 + 4;
+    const totalContentH = 5 + cachedTotalRows * cachedSlotSz + Math.max(0, cachedTotalRows - 1) * gridGap + 4;
     gridSizerEl.style.height = `${totalContentH}px`;
 
     renderVirtualBagWindow(true);
@@ -3585,7 +3610,7 @@ export function createInventoryUI(options: {
       return;
     }
     const slotSz = cachedSlotSz;
-    const rowPitch = slotSz + 3;
+    const rowPitch = slotSz + gridGap;
     const colStride = cachedColStride;
     for (let i = 0; i < cachedFilteredEntries.length; i++) {
       const entry = cachedFilteredEntries[i];
@@ -3751,6 +3776,13 @@ export function createInventoryUI(options: {
   });
 
   return {
+    setGridGap(px: number) {
+      if (gridGap === px) return;
+      gridGap = px;
+      gridWindowEl.style.gap = px + "px";
+      layoutDirty = true;
+      if (!root.hidden) refresh();
+    },
     open() {
       setInvVisible(true);
     },

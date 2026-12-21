@@ -1,0 +1,26 @@
+{
+  "comments": [
+    {
+      "id": 1,
+      "screen": "Inventory",
+      "point": [
+        0.1935,
+        0.1077
+      ],
+      "targets": [],
+      "text": "wont let me select this UI backdrop plate. the one under the character preview",
+      "resolved": false
+    },
+    {
+      "id": 2,
+      "screen": "Inventory",
+      "point": [
+        0.8785,
+        0.3243
+      ],
+      "targets": [],
+      "text": "this needs to be a proper button, i just resized it roughly into the shape i need but its jumbled up.",
+      "resolved": false
+    }
+  ]
+}

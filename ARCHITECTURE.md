@@ -67,6 +67,7 @@ Keep this file comfortably under `32 KB` / `500 lines` with crisp, scannable bul
   - Smooth **Biome Weather Modes:** `Desert` (windblown golden sand/dust & heat haze), `Snow` (continuous 3D snowflakes & cold mist), and `Undead` (low green/violet crypt fog carved by campfires & `2×` Lantern).
 - `game/experiment/audio.ts` — Web Audio engine: round-robin `SfxPool` (swings/hits, bows, unarmed, 5 beast families, `9` Skeleton bone cues, 3-variant SFW `human_death`, `wood_chop`/`tree_fall`, `mine_pick`/`vein_shatter`, `14` `fish-*` cues, `shrine_*` + `prayer_sign`, footsteps, chests, `eat_bite`, `reveal_*`), `≤ 3 voices / 45ms` limiter (`5ms` duck), `-36%` combat mix, fire crackle, Goblin quips, ambience, thunder, travel & branch music, `15%` pause duck & teardown.
 - `game/experiment/editor.ts` & `game/vite.config.mjs` — dev-only desktop `?editor` (legacy `640×3648`) & `?editor=haven` (`1280×2048` Starter Haven Builder with live `Dirt 5` ellipse sculpting, prop layers & mobile safe-frame guides; excluded from prod builds), local-only `/__editor/{files,save,haven}` endpoints with SHA-256 conflict guard & backups, and branch-gated `__BOTRUN_DEV_SANDBOX__` (`false` on `main` → `Play` mode & no `Test Dummy`).
+- `game/experiment/dev-persp.ts` & `dev-backdrop.ts` — `[Experiment]` 3D camera modes (`Classic` / `3D Cam 1` / `3D Cam 2`), player tuner, HUD variants & perspective rendering. All 3D camera invariants live in [docs/CAMERA_3D.md](docs/CAMERA_3D.md).
 - `game/experiment/{placements,footprints,library,shadows}.json` & `game/woodland.json` — map placements, sprite metadata, and shadow caster overrides.
 - `game/public/`:
   - `equipment/` (`72` packed `2592×768` sheets: `24` Cloth + `24` Leather + `24` Metal aligned to `game/human-combat.png`, packed via `tools/pack-equipment.ps1`) + `equipment/icons/` (`32×32` icons).
@@ -107,6 +108,16 @@ Keep this file comfortably under `32 KB` / `500 lines` with crisp, scannable bul
 ---
 
 ## Dev Preview, Deploy & Multi-AI Handoff Checklist
+
+- Bind UI targets after Inventory and Camp mount. Rebind replaced equipment slots by name, never by pooled bag index. Window offsets apply before child transforms. A sixth value of `1` marks a deleted control as hidden and inert. Window targets only accept translation pairs. `bagGap: [px]` drives grid layout, scrolling and VFX together.
+
+- LAN HUD pairing uses a path-scoped HttpOnly SameSite=Strict cookie. Only token hashes are kept as filenames in ignored `.botrun-editor/hud-devices/`. Removing those files revokes existing browser pairings. Never persist the terminal PIN.
+
+- HUD editing uses a dev-only dynamic import (`hud-editor.ts`). `data/hud-layout.json` maps IDs from `data/hud-targets.json` to viewport-relative offsets from CSS anchors. Read both legacy `[x,y]` and `[x,y,scaleX,scaleY,degrees]`. Empty offsets restore the original. Never bake edits into the baseline (pre-editor Git revision `274d95d`).
+- Keep editor zoom and pan transient in `hud-viewport.ts`. Apply centered scale (0.25–4) and rotation independently of existing CSS animations. Fit transformed bounds within the game viewport and keep Menu accessible.
+- `hud-selection.ts` handles selection geometry and `hud-tools.ts` supplies arrangement and drawing tools. Optional `groups`, `locked` and `shapes` metadata travels with the poses. Decorations ignore gameplay pointer events.
+- `hud-comments.ts` stores optional `comments` in the same layout transaction. Each records screen, target IDs, normalized viewport point, text and resolution state. Reserve IDs of referenced shapes after deletion. The Vite `publicHud` build plugin strips comments from production.
+- `game/hud-save.mjs` validates poses and metadata at `/__hud/save`, checks the prior layout, pairs LAN clients with a server code and backs up each replaced layout under `.botrun-editor/hud-backups/`. Suppress layout hot reload during a run. Map editor routes remain PC-only.
 
 - **Phone / PC preview:** `Preview on PC.cmd` (`npm run dev`) serves `127.0.0.1:5173`; `Preview on phone.cmd` (`npm run phone`) serves `0.0.0.0:4173` on LAN. Vite permits only one dev server per project — stop `npm run dev` before launching phone preview.
 - **GitHub Pages:** Pushing `main` triggers `.github/workflows/deploy-pages.yml` (`GITHUB_REF_NAME=main`, setting `__BOTRUN_DEV_SANDBOX__ = false` so `Dev` mode, `Test Dummy`, and boot Dev Altar stay off; `vite build --base ./` + `postbuild` `tools/build-asset-library.mjs`), publishing `/` (game, editor excluded) and `/library/` (asset catalog + live style guide from `docs/ART_AND_PIXELLAB.md`).

@@ -48,7 +48,8 @@ import {
   setDynamicRoadSampler,
 } from "./ground";
 import type { BiomeId, ChunkPlan } from "./director";
-import {attachWorldFog} from "./weather";
+import {attachWorldFog,worldFogState} from "./weather";
+import {createDevBackdrop,type DevBackdrop} from "./dev-backdrop";
 export {MAP_MIN_ROW,MAP_MAX_ROW,PLAY_CHUNK_HEIGHT,PLAY_CHUNK_WIDTH,PLAY_ROAD_CENTER_X,EDITOR_CHUNK_WIDTH};
 
 export const canvas=document.querySelector("canvas")!;
@@ -141,7 +142,7 @@ export function getResolutionInfo(){
     renderWidth:engine.getRenderWidth(),
     renderHeight:engine.getRenderHeight(),
     steps:scaleSteps,
-    stepIndex:Math.max(0,scaleIndex),
+    stepIndex:maxResOverride?scaleSteps.length-1:Math.max(0,scaleIndex),
     minDevScale:minDevScaleNow,
     maxDevScale:maxDevScaleNow,
   };
@@ -184,6 +185,13 @@ export function toggleCreatureScaleScope(){
   return getCreatureScaleInfo();
 }
 let sunReady=false;
+let maxResOverride=false;
+/** Force max resolution in 3D without overwriting the Classic scale selection. */
+export function setMaxResOverride(on:boolean){
+  if(maxResOverride===on)return;
+  maxResOverride=on;
+  resize();
+}
 export function resize(){
   const ratio=window.devicePixelRatio || 1;
   const bounds=canvas.parentElement!.getBoundingClientRect();
@@ -194,7 +202,7 @@ export function resize(){
   const nextSteps=buildScaleSteps(physW,physH);
   const stepsChanged=nextSteps.length!==scaleSteps.length || nextSteps[0]!==scaleSteps[0] || nextSteps[nextSteps.length-1]!==scaleSteps[scaleSteps.length-1];
   if(stepsChanged || scaleIndex<0){
-    const prevScale=devicePixelsPerUnit;
+    const prevScale=scaleSteps[scaleIndex]??devicePixelsPerUnit;
     scaleSteps=nextSteps;
     if(scaleIndex<0 || !userPickedScale){
       // Default to the integer scale closest to 360x675.
@@ -210,6 +218,10 @@ export function resize(){
     scale=devCustomScale;
     const exact=scaleSteps.indexOf(scale);
     if(exact>=0)scaleIndex=exact;
+  }
+  if(maxResOverride){
+    // 3D camera mode: always render at the highest game resolution (smallest integer scale).
+    scale=scaleSteps[scaleSteps.length-1];
   }
   devicePixelsPerUnit=scale;
   const effOffset=isEditorMode?0:creaturePxOffset;
@@ -260,11 +272,16 @@ function syncSunFrustum(){
 }
 resize();window.addEventListener("resize",resize);
 desktopPointer.addEventListener("change",resize);
-export function followCamera(x:number,z:number){
+export function followCamera(x:number,z:number,focusX=x,focusZ=z){
   const left=x-camera.orthoRight!,bottom=z*slope-camera.orthoTop!;
   const snappedX=Math.round(left*pixelsPerUnit)/pixelsPerUnit;
   const snappedY=Math.round(bottom*pixelsPerUnit)/pixelsPerUnit;
   camera.position.set(snappedX+camera.orthoRight!,800,(snappedY+camera.orthoTop!)/slope-800);
+  if(devPersp.enabled){
+    applyDevPersp(focusX,focusZ);
+    if(canvas.style.transform)canvas.style.transform="";
+    return;
+  }
   if(devicePixelsPerUnit>pixelsPerUnit){
     // Present the residual pan in physical display pixels on both phone and desktop while the scene stays texel-aligned.
     const dx=Math.round((snappedX-left)*devicePixelsPerUnit)/devicePixelRatio;
@@ -273,6 +290,155 @@ export function followCamera(x:number,z:number){
   }else if(canvas.style.transform){
     canvas.style.transform="";
   }
+}
+// ── Player perspective camera experiment (third-person "HD-2D" fork test) ──
+// Gameplay keeps the 45° ortho camera transform (camera.position / orthoTop stay valid for every system);
+// only the GPU projection is swapped for a low perspective view in true 1:1 art-px proportions
+// (world Y and Z are stretched by 1/slope for the ortho view, so the art-space scale undoes that).
+export interface DevPerspSettings{
+  enabled:boolean;fogBlack:boolean;followRoad:boolean;backdrop:boolean;
+  pitchDeg:number;fovDeg:number;distance:number;height:number;lookAhead:number;fogStart:number;fogEnd:number;renderDist:number;
+  smooth:number;tilt:number;
+}
+export const devPersp:DevPerspSettings={
+  enabled:false,fogBlack:true,followRoad:false,backdrop:true,
+  pitchDeg:14,fovDeg:55,distance:230,height:40,lookAhead:70,fogStart:500,fogEnd:1600,renderDist:1800,
+  smooth:35,tilt:3,
+};
+const perspProj=Matrix.Identity();
+const perspA=new Matrix(),perspB=new Matrix(),perspView=new Matrix(),perspLens=new Matrix();
+const perspArtVP=new Matrix(); // art-space view · lens (for projecting art-px points)
+const perspArtScale=Matrix.Scaling(1,slope,slope);
+const perspEye=new V(),perspTarget=new V(),perspUp=new V(0,1,0),perspFwd=new V(0,0,1);
+let perspFrozen=false;
+let perspSavedClear:[number,number,number,number]|null=null;
+// Smoothed camera follow state (art space).
+let camSmX=0,camSmZ=0,camSmYaw=0,camSmRoll=0,camLastT=0,camHasState=false;
+let devBackdrop:DevBackdrop|null=null;
+/** Set by the scenery system: re-mounts props so 3D-only size multipliers apply/revert. */
+let sceneryRescaleHook:(()=>void)|null=null;
+/** 3D camera mode: grass slightly smaller, trees slightly bigger (1 in classic mode). */
+function propScale3d(scaleKind:"tree"|"grass"|"other"){
+  if(!devPersp.enabled)return 1;
+  return scaleKind==="tree"?1.25:scaleKind==="grass"?0.75:1;
+}
+export function setDevPerspEnabled(on:boolean){
+  const was=devPersp.enabled;
+  devPersp.enabled=on;
+  if(was!==on)sceneryRescaleHook?.();
+  if(on||!perspFrozen)return;
+  camera.unfreezeProjectionMatrix();
+  camera.getProjectionMatrix(true);
+  perspFrozen=false;
+  camHasState=false;
+  if(perspSavedClear)scene.clearColor.set(...perspSavedClear);
+  worldFogState.perspStrength=0;
+  devBackdrop?.setEnabled(false);
+  sun.shadowMaxZ=2200;
+  syncSunFrustum();
+}
+/** Road heading (radians, art space: +x right, +z north) just ahead of the given art row position. */
+function roadYawAt(artZ:number){
+  const row=zOriginRow-artZ;
+  const ahead=90,span=140;
+  const x0=road(row-ahead),x1=road(row-ahead-span);
+  if(!Number.isFinite(x0)||!Number.isFinite(x1))return 0;
+  return Math.max(-0.7,Math.min(0.7,Math.atan2(x1-x0,span)));
+}
+function applyDevPersp(fx:number,fz:number){
+  if(!perspFrozen){
+    const c=scene.clearColor;perspSavedClear=[c.r,c.g,c.b,c.a];
+    camera.freezeProjectionMatrix(perspProj);
+    perspFrozen=true;
+  }
+  const p=devPersp;
+  const now=performance.now()/1000;
+  const dt=camHasState?Math.min(.1,Math.max(0,now-camLastT)):0;
+  camLastT=now;
+  // Smoothed follow of the hero and (optionally) the road heading; snaps on teleports.
+  const hx=fx,hz=fz*slope;
+  const wantYaw=p.followRoad?roadYawAt(hz):0;
+  if(!camHasState||Math.hypot(hx-camSmX,hz-camSmZ)>420){
+    camSmX=hx;camSmZ=hz;camSmYaw=wantYaw;camSmRoll=0;camHasState=true;
+  }
+  const rate=30+(2.2-30)*Math.min(1,Math.max(0,p.smooth/100));
+  const a=dt>0?1-Math.exp(-dt*rate):1;
+  const prevX=camSmX,prevYaw=camSmYaw;
+  camSmX+=(hx-camSmX)*a;camSmZ+=(hz-camSmZ)*a;
+  const yawA=dt>0?1-Math.exp(-dt*Math.min(rate,6)):1;
+  camSmYaw+=(wantYaw-camSmYaw)*yawA;
+  // Gentle roll into turns and sideways motion.
+  const sy=Math.sin(camSmYaw),cy=Math.cos(camSmYaw);
+  const latVel=dt>0?(((camSmX-prevX)*cy)/dt+((camSmYaw-prevYaw)/dt)*120):0;
+  const maxRoll=p.tilt*Math.PI/180;
+  const wantRoll=Math.max(-maxRoll,Math.min(maxRoll,-latVel*0.0016*(maxRoll>0?1:0)));
+  camSmRoll+=(wantRoll-camSmRoll)*(dt>0?1-Math.exp(-dt*5):1);
+  const pitch=p.pitchDeg*Math.PI/180;
+  perspFwd.set(sy,0,cy);
+  perspTarget.set(camSmX+sy*p.lookAhead,p.height,camSmZ+cy*p.lookAhead);
+  const back=p.distance*Math.cos(pitch);
+  perspEye.set(perspTarget.x-sy*back,p.height+p.distance*Math.sin(pitch),perspTarget.z-cy*back);
+  // Up vector rolled around the view axis (right = (cy,0,-sy)).
+  const sr0=Math.sin(camSmRoll),cr0=Math.cos(camSmRoll);
+  perspUp.set(cy*sr0,cr0,-sy*sr0);
+  Matrix.LookAtLHToRef(perspEye,perspTarget,perspUp,perspView);
+  const far=Math.max(2000,Math.max(p.fogEnd,p.renderDist)*1.3+p.distance);
+  const reverse=engine.useReverseDepthBuffer;
+  const aspect=engine.getRenderWidth()/Math.max(1,engine.getRenderHeight());
+  Matrix.PerspectiveFovLHToRef(p.fovDeg*Math.PI/180,aspect,reverse?far:2,reverse?2:far,perspLens,true,engine.isNDCHalfZRange,0,reverse);
+  perspView.multiplyToRef(perspLens,perspArtVP);
+  // proj' = inverse(orthoView) · artScale · perspView · perspLens, so orthoView · proj' renders the perspective shot.
+  camera.getViewMatrix(true).invertToRef(perspA);
+  perspA.multiplyToRef(perspArtScale,perspB);
+  perspB.multiplyToRef(perspView,perspA);
+  perspA.multiplyToRef(perspLens,perspB);
+  perspProj.copyFrom(perspB);
+  // Distance haze (black by default, or sky-coloured) that also hides the end of the 3-chunk ring.
+  const k=Math.max(.12,Math.min(1.1,(sun.intensity+sky.intensity)/1.02));
+  const sr=.62*k,sg=.75*k,sb=.88*k;
+  scene.clearColor.set(p.fogBlack?0:sr,p.fogBlack?0:sg,p.fogBlack?0:sb,1);
+  const f=worldFogState;
+  f.perspX=perspEye.x;f.perspY=perspEye.y/slope;f.perspZ=perspEye.z/slope;
+  f.perspStart=p.fogStart;f.perspEnd=Math.max(p.fogStart+1,p.fogEnd);f.perspStrength=1;
+  if(p.fogBlack){f.skyR=0;f.skyG=0;f.skyB=0;}else{f.skyR=sr;f.skyG=sg;f.skyB=sb;}
+  // Horizon backdrop silhouettes.
+  if(!devBackdrop)devBackdrop=createDevBackdrop(scene);
+  if(p.backdrop)devBackdrop.update(p.pitchDeg,p.fovDeg,aspect,camSmYaw*180/Math.PI,camSmX);
+  else devBackdrop.setEnabled(false);
+  // Wider sun-shadow coverage reaching ahead of the hero.
+  sun.shadowFrustumSize=Math.max(1024,Math.min(2600,Math.ceil(Math.min(p.renderDist,p.fogEnd)*1.05+420)));
+  sun.shadowMaxZ=3400;
+}
+export function isDevPerspActive(){return devPersp.enabled&&perspFrozen;}
+/** Dev 3D camera: project an art-space point (x, height, art rows) to NDC; null if behind the camera. */
+function projectArtNdc(ax:number,ay:number,az:number):{x:number;y:number;w:number}|null{
+  const m=perspArtVP.m;
+  const w=ax*m[3]+ay*m[7]+az*m[11]+m[15];
+  if(w<=1e-4)return null;
+  return {x:(ax*m[0]+ay*m[4]+az*m[8]+m[12])/w,y:(ax*m[1]+ay*m[5]+az*m[9]+m[13])/w,w};
+}
+/** Dev 3D camera: project a ground point lifted `artLift` art px (upright-card height) into viewport CSS px; null if off-screen/behind. */
+export function projectArtPointToViewport(wx:number,artLift:number,wz:number,vpW:number,vpH:number):{x:number;y:number}|null{
+  const n=projectArtNdc(wx,artLift,wz*slope);
+  if(!n||n.x<-1.2||n.x>1.2||n.y<-1.2||n.y>1.2)return null;
+  return {x:(n.x*.5+.5)*vpW,y:(.5-n.y*.5)*vpH};
+}
+/**
+ * Dev 3D camera: scale factor that keeps world-space overhead labels (HP bars, name tags) at their normal
+ * ortho on-screen size regardless of distance. Returns 1 when the 3D camera is off. `wy` is world Y.
+ */
+export function labelScaleAt(wx:number,wy:number,wz:number):number{
+  if(!devPersp.enabled||!perspFrozen)return 1;
+  const dx=wx-perspEye.x,dy=wy*slope-perspEye.y,dz=wz*slope-perspEye.z;
+  const fx=perspTarget.x-perspEye.x,fy=perspTarget.y-perspEye.y,fz=perspTarget.z-perspEye.z;
+  const depth=(dx*fx+dy*fy+dz*fz)/Math.max(1e-3,Math.hypot(fx,fy,fz));
+  const k=(depth*Math.tan(devPersp.fovDeg*Math.PI/360))/Math.max(1,camera.orthoTop!);
+  return Math.max(.12,Math.min(4,k));
+}
+/** Dev 3D camera: actor visibility/simulation half-range in art-px rows (normal ortho view range when off). */
+export function actorViewTop():number{
+  const top=camera.orthoTop??340;
+  return devPersp.enabled?Math.max(top,devPersp.renderDist):top;
 }
 const SHADOW_MAP_SIZE=2048;
 export const sun=new DirectionalLight("Daylight",new V(.36,-1,-.33),scene);
@@ -298,6 +464,11 @@ export function setSunDirection(dx:number,dy:number,dz:number){
   V.CrossToRef(lightForward,lightRight,lightUp);
 }
 export function trackSun(x:number,z:number){
+  if(devPersp.enabled&&perspFrozen){
+    // Dev 3D camera: centre the shadow map ahead of the hero along the camera heading.
+    const ahead=sun.shadowFrustumSize*.32;
+    x+=perspFwd.x*ahead;z+=(perspFwd.z*ahead)/slope;
+  }
   const texel=sun.shadowFrustumSize/SHADOW_MAP_SIZE;
   const u=Math.round((lightRight.x*x+lightRight.z*z)/texel)*texel;
   const v=Math.round((lightUp.x*x+lightUp.z*z)/texel)*texel;
@@ -1888,6 +2059,7 @@ async function scenery(){
     return {
       key,origKey:key,x,row,sx,sy,baseSx:sx,baseSy:sy,index,z,contour,shadow:null as InstancedMesh|null,casts,y:height(x,z),frames,rhythm,start,phase:Math.floor(Math.random()*5),
       atlasEligible,biomeFamily,shadowSpec,
+      scaleKind:(isTree?"tree":kind==="grass"||harvestKind==="grass"||harvestKind==="herb"?"grass":"other") as "tree"|"grass"|"other",
       instance:null as InstancedMesh|null,fireSpot,
       isTree,treeShape,veinType,spotKind:"normal" as "normal"|"debris",isRiverSpot:false,pondSize01:0.35,offRoad01:0,size:prop.size,width:pw,height:ph,foot,
       chunkId,localNodeIdx,harvestKind,origHarvestKind:harvestKind,isGatherSpot:false,charges:maxCharges,maxCharges,
@@ -2021,7 +2193,25 @@ async function scenery(){
   const TREE_ENTER_DELAY=0.26;
   const TREE_FADE_IN_SPEED=4.2;
   const TREE_FADE_OUT_SPEED=9.0;
-  const isTreeCoveringHero=(item:Item,heroX:number,heroZ:number):boolean=>{
+  const TREE_LENS_RADIUS=110; // art pixels, independent of the tuner's follow distance
+  const shouldFadeTree=(item:Item,heroX?:number,heroZ?:number):boolean=>{
+    if(isEditorMode)return false;
+    if(devPersp.enabled){
+      if(!perspFrozen)return false;
+      // Measure from the smoothed lens to the upright canopy in art space.
+      // A small exit margin avoids flickering when the camera rests on the boundary.
+      const radius=TREE_LENS_RADIUS+(item.occluded?12:0);
+      const dz=item.z*slope-perspEye.z;
+      if(Math.abs(dz)>=radius)return false;
+      const scale=propScale3d("tree");
+      const halfW=item.width*Math.abs(item.sx)*scale*0.35;
+      const dx=Math.max(0,Math.abs(item.x-perspEye.x)-halfW);
+      const base=item.y*slope;
+      const top=base+item.foot*item.sy*scale;
+      const dy=Math.max(0,base-perspEye.y,perspEye.y-top);
+      return dx*dx+dy*dy+dz*dz<radius*radius;
+    }
+    if(heroX===undefined||heroZ===undefined)return false;
     // Both cards are upright XY planes; a tree draws in front of the player iff item.z < heroZ.
     if(item.z>=heroZ-2)return false;
     const dy=(heroZ-item.z)*slope; // screen px from tree base up to player feet
@@ -2054,7 +2244,7 @@ async function scenery(){
   };
   rebuildBuckets();
   // Scale about the foot, which sits at the mesh origin, so scaled sprites stay grounded.
-  const grow=(m:Mesh|InstancedMesh,item:Item)=>{m.scaling.x*=item.sx;m.scaling.y*=item.sy;m.scaling.z*=item.sy};
+  const grow=(m:Mesh|InstancedMesh,item:Item)=>{const k=propScale3d(item.scaleKind);m.scaling.x*=item.sx*k;m.scaling.y*=item.sy*k;m.scaling.z*=item.sy*k};
   let nextUpdate=0;
   let lastFadeTime=0;
   const release=(item:Item)=>{
@@ -2139,6 +2329,7 @@ async function scenery(){
   editable.scale=(i,sx,sy)=>{const item=items[i];release(item);item.sx=sx;item.sy=sy;nextUpdate=0};
   editable.shadow=(key,spec)=>{if(spec)shadowSpecs[key]=spec;else delete shadowSpecs[key];shadowSpecCache.delete(key);items.forEach(i=>{if(i.key===key)release(i)});nextUpdate=0};
   editable.replace=list=>{chunkLocalCounts.clear();items.forEach(release);items=list.map((e,idx)=>makeItem(e,idx));indexHarvestNodes();rebuildBuckets();nextUpdate=0};
+  sceneryRescaleHook=()=>{for(const it of items){if(!it.isFalling&&(it.instance||it.fadeMesh))release(it);}nextUpdate=0;};
 
   const rebuildGatherBuckets=()=>{
     gatherBuckets.clear();
@@ -2823,18 +3014,19 @@ async function scenery(){
       const hit=resolveResidentAtlasHit(item.key,item.biomeFamily);
       if(hit){
         const uv=hit.uvs[Math.min(frame,hit.uvs.length-1)];
-        const halfW=item.width*0.5*item.sx;
+        const k3=propScale3d(item.scaleKind),isx=item.sx*k3,isy=item.sy*k3;
+        const halfW=item.width*0.5*isx;
         const x0=item.x-halfW,x1=item.x+halfW;
-        const y0=item.y+((item.foot-item.height)*item.sy)/slope;
-        const y1=item.y+(item.foot*item.sy)/slope;
+        const y0=item.y+((item.foot-item.height)*isy)/slope;
+        const y1=item.y+(item.foot*isy)/slope;
         hit.atlas.sceneryBatch.push(x0,x1,y0,y1,item.z,uv,item.index,frame);
         if(item.casts){
           const spec=item.shadowSpec;
           const shH=spec?spec.height:1;
           const shD=spec?spec.depth:0;
-          const ys0=item.y+((item.foot-item.height)*item.sy*shH)/slope;
-          const ys1=item.y+(item.foot*item.sy*shH)/slope;
-          const zS=item.z+(shD*item.sy)/slope;
+          const ys0=item.y+((item.foot-item.height)*isy*shH)/slope;
+          const ys1=item.y+(item.foot*isy*shH)/slope;
+          const zS=item.z+(shD*isy)/slope;
           hit.atlas.shadowBatch.push(x0,x1,ys0,ys1,zS,uv,item.index,frame);
         }
         return;
@@ -2845,7 +3037,7 @@ async function scenery(){
       }
     }
     if(item.isTree){
-      const nextOccluded=!isEditorMode&&heroX!==undefined&&heroZ!==undefined&&isTreeCoveringHero(item,heroX,heroZ);
+      const nextOccluded=shouldFadeTree(item,heroX,heroZ);
       if(nextOccluded){
         item.occluded=true;
         fadingTrees.add(item);
@@ -3052,15 +3244,18 @@ async function scenery(){
       }
     }
     if(fadingTrees.size>0&&fadeDt>0){
+      // 3D camera: blocking trees vanish fast (to 0) and return quickly once the camera has passed.
+      const is3dFade=devPersp.enabled&&perspFrozen;
+      const fadeMin=is3dFade?0:TREE_FADE_ALPHA;
       for(const item of fadingTrees){
         // Re-check occlusion every frame for active/pending trees so exit restores immediately with zero 80ms lag.
-        const stillCovered=!isEditorMode&&heroX!==undefined&&heroZ!==undefined&&isTreeCoveringHero(item,heroX,heroZ);
+        const stillCovered=shouldFadeTree(item,heroX,heroZ);
         item.occluded=stillCovered;
         if(stillCovered){
           item.occludedTime+=fadeDt;
-          if(item.occludedTime>=TREE_ENTER_DELAY){
-            if(item.fadeAlpha>TREE_FADE_ALPHA){
-              item.fadeAlpha=Math.max(TREE_FADE_ALPHA,item.fadeAlpha-TREE_FADE_IN_SPEED*fadeDt);
+          if(item.occludedTime>=(is3dFade?0.04:TREE_ENTER_DELAY)){
+            if(item.fadeAlpha>fadeMin){
+              item.fadeAlpha=Math.max(fadeMin,item.fadeAlpha-(is3dFade?10:TREE_FADE_IN_SPEED)*fadeDt);
             }
             if(item.fadeAlpha<0.995){
               if(!item.fadeMesh)ensureFadedMesh(item,item.lastFrame);
@@ -3086,8 +3281,15 @@ async function scenery(){
     }
     if(time<nextUpdate)return;
     nextUpdate=time+.08;
-    const viewX=camera.orthoRight!;
-    const viewZ=camera.orthoTop!;
+    let viewX=camera.orthoRight!;
+    let viewZ=camera.orthoTop!;
+    if(devPersp.enabled){
+      // Dev 3D camera: mount scenery out to the render distance ahead (art-px rows), keeping the normal margin behind.
+      const ahead=Math.max(viewZ,devPersp.renderDist),behind=viewZ;
+      viewZ=(ahead+behind)*.5;
+      cz+=((ahead-behind)*.5)/slope;
+      viewX=Math.max(viewX,Math.min(activeCenterX+64,ahead*.8));
+    }
     const zSpan=(viewZ+340)/slope;
     const minB=Math.floor((cz-zSpan)/BUCKET_Z);
     const maxB=Math.floor((cz+zSpan)/BUCKET_Z);

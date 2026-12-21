@@ -19,6 +19,7 @@ Owner's latest decisions override older notes. Untagged rules are **confirmed cu
 | [docs/CREATURES.md](docs/CREATURES.md) | Creature & variant roster, drop table, farm-mob `Lard` yields & `70%` Bandit scrap matrix | When adding or tuning mobs, creature variants, drop tables, Lard yields, or Bandit scrap rates |
 | [docs/ITEMS_AND_CREATURES.md](docs/ITEMS_AND_CREATURES.md) | `0★–3★` Cloth/Leather/Metal & weapons catalog, Lantern, chests, `0★–3★` fishes (5 disjoint roles) & recipes | When adding or tuning items, gear tiers, Lantern, fishes, buffs, or crafting/refining recipes |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Module layout, Babylon.js camera/lighting/shadow/batching invariants, dev server & deploy handoff | Before modifying TypeScript code, shaders, rendering, or builds |
+| [docs/CAMERA_3D.md](docs/CAMERA_3D.md) | `[Experiment]` 3D camera modes (`Classic`/`3D Cam 1`/`3D Cam 2`), player tuner, 3D HUD variant, perspective rendering invariants | When touching `dev-persp.ts`, `dev-backdrop.ts`, camera modes, 3D HUD layout, or perspective rendering |
 | [docs/ART_AND_PIXELLAB.md](docs/ART_AND_PIXELLAB.md) | Visual identity, `/library/` style markers, 5–6 clip human animation budget, scenery & ambient motion | Before packing art, equipment sheets, or editing map scenery |
 | [docs/PIXELLAB_PROMPTING.md](docs/PIXELLAB_PROMPTING.md) | PixelLab prompt formula, medieval material translation (incl. Magitech), `0★–3★` cues, 3-candidate gate, SFX prompts | Always read before writing any PixelLab prompt or generating art/SFX |
 | [docs/MAP_EDITOR.md](docs/MAP_EDITOR.md) | Desktop `?editor` tools, `[id, x, row, scaleX?, scaleY?]` format, shadow tuning, authored stamps, `testSave` guard | Only when touching `editor.ts`, `placements.json`, `shadows.json`, or editor saves |
@@ -80,6 +81,8 @@ Owner's latest decisions override older notes. Untagged rules are **confirmed cu
 - **Open (`[Open]`):**
   - Balance & tuning: exact `EPB` curve & mutations, Flask/Lantern upgrade prices, loot/chest odds & pack gold, star stat steps & 4-stat parent/child scaling, `Food Regen` rates & `Well Fed` duration, fire burn times, `Chaos Gem` `+1..+3` stats, workbench recipes/yields, `Divine Rescue` Boss damage cap, Cross-Bot Heirloom Stash slot cap, and prod camera size.
   - Naming & meta: bow `1★–3★` names and Grace revival HP/position.
+- **Experiments (`[Experiment]`):**
+  - **Third-person art experiment** and the live camera prototype are tracked in [Camera modes](docs/CAMERA_3D.md).
 - **Deferred / Post-Great-Plan Roadmap (`[Deferred]` — Explicitly Waiting):**
   - **`5★` item star-combines:** Waiting until post-Great-Plan (star combines stay capped at `3★` for now).
   - **Online Multiplayer (waiting until after core mechanics & balancing):**
@@ -94,18 +97,10 @@ Owner's latest decisions override older notes. Untagged rules are **confirmed cu
 
 ## Current Work
 
-**Great Plan Slices 1–11 complete ([docs/BUILD_LOG.md](docs/BUILD_LOG.md)); Slice 11 art is 100% finalized with `144` owner-approved PixelLab V3 PNGs live (`4` Pro `64×64` Wang Water Tilesets + `75` biome water props/fords/spots + `4` rods + `4` crates + `4` meals + `12` graded baits + `41` graded fishes) + `14` PixelLab WAV SFX (`2026-12-19`).**
+- Phone UI editor Phase 5 is ready for on-device feedback. See [UI and HUD](docs/UI_AND_HUD.md) for object comments, screen pins and processing saved requests.
 
-- **Built in Slice 11 (Water Terrain, Pro Wang Tilesets, River-Fed Lakes, `0★–3★` Rods, Graded Baits & Fishes, Terraria Crates, `1.5×` Fishing UI, Tool & Cape Polish):**
-  - **2D World-UV Water, Lakes & River-Fed Tributaries (`ground.ts`, `prefabs.ts`, `director.ts`, `world.ts`):** Live `64×64` Pro Wang Water Tilesets (`temperate-a`, `desert-c`, `snow-b`, `undead-c`), meandering rivers (~42% non-Crossroads chunks) with bridges/fords, `WaterShimmerBatch`, and `resolveWaterWalkable()`.
-  - **Varied Water Zones & Native Biome Flora (`director.ts`, `prefabs.ts`):** Starter Haven Pond + wild ponds varied up to sweeping lakes (`rx 68..222`) with optional docks/posts, river-fed oxbows & curved tributaries (`evalTributaryDist`), anti-repeat dressing, and native biome shore flora.
-  - **Stardew In-World Bite, `346px` Reel Bar, Floating Debris & Reactive SFX (`fishing.ts`, `vfx.ts`, `audio.ts`, `world.ts`, `prefabs.ts`):** Crisp pixel-art bobber & golden `"!"` bite play on `50%`-opacity spots (`emissiveColor = White` fixing black bobber/shimmer tearing); common-fish & Floating Debris treasure popups; centered `346px` (`1.5×`-taller) reel bar (`2×` longer, slightly harder, vanishing locked chest), treasure-boosting baits & reactive reel SFX.
-  - **Tools From Bag, Static Chests, Wing Flight, AA Gear & Hero Preview (`back-cards.ts`, `weapon-cards.ts`, `smooth-atlas.ts`, `hero-preview.ts`, `spawner.ts`, `inventory.ts`):** `Luck`-only Rods & tools work from Bag; static Inventory chests; `2★–3★` levitating wings fly over water; overlapping multi-layer wing cards seal flap holes; `2×` EPX + bilinear + soft AA rim smooths Wings, Capes & Weapons; front-locked (`South`) HiDPI MSAA Hero Preview.
-  - **Narrower `2.5×` Mining UI, Rarer Farm Herds, Ruined Farms & Bandit Traps (`mining.ts`, `prefabs.ts`, `director.ts`, `progression.ts`, `spawner.ts`):** Narrow `236px` `#mine-pop` with `256px` ore rock & enlarged tap VFX; retired `prop-desert-ford-c`/`prop-desert-water-stones-c` for regular Desert stones; `~3×` rarer wild farm animals in escaped bunches, crumbling fenced Abandoned Farmsteads, ecological habitats & crafty Bandit snare traps.
-  - **Slice 11 Post-Review World & Combat (`world.ts`, `spawner.ts`, `director.ts`, `main.ts`):** Starter Haven full-plaza Camp Rest, Pond Rest, `#autorun-btn` (`AUTO`/`CHILL`), manual Lantern tap toggle, 2D SDF water perimeter pathing, StarCraft surround rings + melee duel footwork (`actor exclusion [Deferred]`), far-edge river/lake spots + manual dirt footpaths.
-  - **Slice 11 Post-Review Economy & Fishing (`data/loot.ts`, `data/items.ts`, `fishing.ts`, `inventory.ts`, `crafting.ts`, `refining.ts`):** `0★–3★` fishes across 5 disjoint roles (`Cook`/`Prize`/`Buff`/`Charm`/`Refine`), Inventory gold value tiers, long unbaited vs fast baited bites, taller rod bars, `3×` ore/metal & `2×` leather/cloth costs, `8` craftable `0★` weapons, `0/1/3/6` Wing Grace, boosted farm `Lard`, and elevated crafting arena.
-- **Previous Milestones (`Slices 1–10`):** Full archive in [docs/BUILD_LOG.md](docs/BUILD_LOG.md).
-- **Pre-Slice 12 polish:** Fixed HUD and responsive camp popup layout; variable creature retreat; independent crafted-item quality with metal frames; selected tier-specific enchant patterns. See owning docs; balance remains pending playtesting.
+- The published Cam 2 preset and player camera tuner are ready for phone review on the working branch. See [Camera modes](docs/CAMERA_3D.md).
+- Great Plan Slices 1–11 and pre-Slice 12 polish are complete. See [Build log](docs/BUILD_LOG.md).
 - **Next ([docs/GREAT_PLAN_SLICED.md](docs/GREAT_PLAN_SLICED.md)):**
   - *Slice 12 (next):* `W2` Offhand Shields & `1H` Elemental Staffs (`Fire`, `Ice`, `Lightning`, `Holy`) + Single-Atlas Expansion.
   - *Slices 13–18:* Bosses & Forest Biomes → Survival Arena & `Traits/Talents` → Secrets/Puzzles → Expanded Melee/Bows/Crossbows → Black-Powder & Magitech → Lore, Story & Cutscenes.

@@ -1,0 +1,32 @@
+{
+  "Cam 1": {
+    "fogBlack": true,
+    "followRoad": false,
+    "backdrop": false,
+    "pitchDeg": 20,
+    "fovDeg": 90,
+    "distance": 470,
+    "height": 44,
+    "lookAhead": 175,
+    "smooth": 100,
+    "tilt": 0,
+    "fogStart": 100,
+    "fogEnd": 1900,
+    "renderDist": 4000
+  },
+  "Cam 2": {
+    "fogBlack": true,
+    "followRoad": false,
+    "backdrop": false,
+    "pitchDeg": 24,
+    "fovDeg": 86,
+    "distance": 355,
+    "height": 30,
+    "lookAhead": 85,
+    "smooth": 35,
+    "tilt": 0,
+    "fogStart": 100,
+    "fogEnd": 1225,
+    "renderDist": 4000
+  }
+}

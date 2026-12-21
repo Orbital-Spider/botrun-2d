@@ -112,6 +112,10 @@ import {
   spriteMaterial,
   texture,
   upright,
+  actorViewTop,
+  labelScaleAt,
+  isDevPerspActive,
+  projectArtPointToViewport,
 } from "./world";
 
 export const TRADER_WALK_SPEED = 36;
@@ -1376,7 +1380,7 @@ export function createActorFactory(
       a.animPhase += dtStep * clip.fps * a.animScale;
     }
     const dzScreen = Math.abs(z - state.lastCamZ) * Math.SQRT1_2;
-    const orthoTop = camera.orthoTop ?? 340;
+    const orthoTop = actorViewTop();
     const isPooledHuman = a.kind === "human" && !a.sheet;
     if (isPooledHuman && dzScreen > orthoTop + 420) {
       npcSheetPool.release(a);
@@ -1905,15 +1909,17 @@ export function createActorFactory(
       if (showBar) {
         hpBars++;
         const barCenterY = y + spec.barY * vScale;
+        // Dev 3D camera: keep bars/tags at their normal on-screen size (1 when the 3D camera is off).
+        const ls = labelScaleAt(x, barCenterY, z);
         // Disjoint depth buckets (step 0.14 > 0.09 gap) prevent fill/bg Z-fighting even on 16-bit mobile depth buffers.
         const barBucketOff = (a.uid & 15) * 0.14;
         const zBar = z - 0.8 - barBucketOff;
         const zFill = zBar - 0.09;
         hpBarBatch.pushColorRect(
-          x - 13,
-          x + 13,
-          barCenterY - 2.5,
-          barCenterY + 2.5,
+          x - 13 * ls,
+          x + 13 * ls,
+          barCenterY - 2.5 * ls,
+          barCenterY + 2.5 * ls,
           zBar,
           HP_BG_RGB.r,
           HP_BG_RGB.g,
@@ -1927,10 +1933,10 @@ export function createActorFactory(
               ? { r: 1.0, g: 0.85, b: 0.22 }
               : MOB_BAR_RGB[a.kind];
           hpBarBatch.pushColorRect(
-            x - 12,
-            x - 12 + 24 * ratio,
-            barCenterY - 1.5,
-            barCenterY + 1.5,
+            x - 12 * ls,
+            x + (-12 + 24 * ratio) * ls,
+            barCenterY - 1.5 * ls,
+            barCenterY + 1.5 * ls,
             zFill,
             fillRgb.r,
             fillRgb.g,
@@ -1942,13 +1948,13 @@ export function createActorFactory(
             0.03,
             Math.min(1, (t - a.specialCast.startedAt) / Math.max(0.1, a.specialCast.duration))
           );
-          const cBarY = barCenterY - 5.2;
-          hpBarBatch.pushColorRect(x - 13, x + 13, cBarY - 1.6, cBarY + 1.6, zBar, 0.08, 0.04, 0.04);
+          const cBarY = barCenterY - 5.2 * ls;
+          hpBarBatch.pushColorRect(x - 13 * ls, x + 13 * ls, cBarY - 1.6 * ls, cBarY + 1.6 * ls, zBar, 0.08, 0.04, 0.04);
           hpBarBatch.pushColorRect(
-            x - 12,
-            x - 12 + 24 * castProg,
-            cBarY - 0.9,
-            cBarY + 0.9,
+            x - 12 * ls,
+            x + (-12 + 24 * castProg) * ls,
+            cBarY - 0.9 * ls,
+            cBarY + 0.9 * ls,
             zFill,
             1.0,
             0.34 + castProg * 0.42,
@@ -1982,9 +1988,9 @@ export function createActorFactory(
           if (tagText) {
             const uv = getOverheadTagUv(tagText, tagColor);
             if (uv) {
-              const tagHalfW = 36;
-              const tagH = 14.4 * Math.SQRT2;
-              const tagY0 = barCenterY + 2.8;
+              const tagHalfW = 36 * ls;
+              const tagH = 14.4 * Math.SQRT2 * ls;
+              const tagY0 = barCenterY + 2.8 * ls;
               nameTagBatch.pushUpright(
                 x - tagHalfW,
                 x + tagHalfW,
@@ -2192,7 +2198,7 @@ export function createSpawnerSystem(
    * while cleanly disabling any previously-visible enemies left behind after camera warps.
    */
   function tickActiveEnemies(simFn: (en: Actor) => void) {
-    const orthoTop = camera.orthoTop ?? 340;
+    const orthoTop = actorViewTop();
     const simRadiusZ = (orthoTop + 460) * Math.SQRT2;
     const stamp = ++visitStamp;
 
@@ -3573,6 +3579,11 @@ export function createSpawnerSystem(
     const orthoTop = camera.orthoTop;
     if (!orthoRight || !orthoTop || vpRect.width <= 0 || vpRect.height <= 0) return null;
     const liftPx = d.kind === "chest" ? (isMaterialPack(d.chestId) ? 13 : 15) : 12;
+    if (isDevPerspActive()) {
+      // 3D camera: project the drop's true 3D position.
+      const p = projectArtPointToViewport(d.x, liftPx, d.z, vpRect.width, vpRect.height);
+      return p ? { cx: vpRect.left + p.x, cy: vpRect.top + p.y } : null;
+    }
     const u = 0.5 + (d.x - state.lastCamX) / (2 * orthoRight);
     const v = 0.5 - ((d.z - state.lastCamZ) * Math.SQRT1_2 + liftPx) / (2 * orthoTop);
     return {

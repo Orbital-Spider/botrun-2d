@@ -548,7 +548,7 @@ export const CRAFT_RECIPES: readonly CraftRecipeDef[] = [
 
 const CATEGORIES: readonly { id: CraftCategory; label: string; icon: string }[] = [
   { id: "ammo", label: "Ammo", icon: "./equipment/icons/ammo-arrow-2.png" },
-  { id: "weapons", label: "Weaps", icon: "./equipment/icons/weapon-sword-0.png" },
+  { id: "weapons", label: "Weaps", icon: "./equipment/icons/weapon-sword.png" },
   { id: "cloth", label: "Cloth", icon: "./equipment/icons/cloth-chest-0.png" },
   { id: "leather", label: "Hide", icon: "./equipment/icons/leather-chest-0.png" },
   { id: "metal", label: "Metal", icon: "./equipment/icons/metal-chest-0.png" },
@@ -605,6 +605,7 @@ const CSS = `
   color:#e6dec8;font:800 18px/1 system-ui;cursor:pointer;padding:0;flex-shrink:0;
 }
 .cr-close:active{background:#3a2822}
+#craft-pop .cr-close,#craft-pop .cr-back{position:relative;z-index:5}
 
 /* View 1: Entry Home — Two Big Iconic Buttons */
 .cr-home{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -1091,6 +1092,7 @@ export function createCraftingUI(opts: CraftingOptions) {
   }
 
   function render() {
+    el.dataset.workbench = mode;
     const st = opts.getStationState();
     const busy = isBusy();
     el.classList.toggle("in-arena", busy);
