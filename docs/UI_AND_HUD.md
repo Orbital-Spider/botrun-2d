@@ -105,6 +105,7 @@ Read this file when working on the Seamless In-World Main Menu, `game/experiment
 ### Upper-Right Stack
 - `MENU` includes Main Menu, Play/Dev mode, [camera switching and the player tuner](CAMERA_3D.md), Loot, SP Picker, resolution, Full screen, Time, Fog, Weather and Audio.
 - Dev tools include Seed, Biome, integer Zoom, creature scaling for All or Mobs with a pinnable tuner, Load All Test Gear, Horde Test and Bullet Wave (600).
+- `[Experiment]` In Dev mode, MENU → Bot variants opens a touch panel for the [four human trials](CAMERA_3D.md#experiment-separate-art-direction). Tap a canvas size to switch models. Auto follows movement, or choose one of eight facings. Use −/+ for 50–200% in 10% steps and tap the percentage for 100%. Exit or Play restores the equipped Bot.
 - `SOUND / MUTED` toggle.
 - `PAUSE / PLAY` (`P`, ducks audio to `15%`).
 - `AUTO / CHILL` (`#autorun-btn`): pauses northbound road auto-run so players can chill, explore, fish, or gather in the wilds while combat, regen, and world time stay live (`"Chill"` buff chip).

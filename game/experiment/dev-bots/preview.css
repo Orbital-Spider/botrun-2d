@@ -1,0 +1,29 @@
+#menu-pop #dev-bot-variants { min-height:44px; color:#ffe494; border-color:#997b43 }
+#bot-tuner {
+  position:absolute; z-index:24; left:6px; top:calc(max(8px,env(safe-area-inset-top)) + 42px);
+  width:min(340px,100% - 66px); padding:5px; background:#181c18ef;
+  border:1px solid #b59b5c; border-radius:8px; box-shadow:0 3px 12px #0007;
+  pointer-events:auto; touch-action:manipulation; container-type:inline-size;
+}
+#bot-tuner[hidden],main.in-main-menu #bot-tuner,main.inv-open #bot-tuner { display:none }
+#bot-tuner>div { display:grid; gap:3px }
+#bot-tuner .bot-choices {grid-template-columns:repeat(4,1fr)}
+#bot-tuner .bot-adjust {grid-template-columns:1.35fr 1fr 1.1fr 1fr 1fr; margin-top:4px}
+#bot-tuner .bot-render {grid-template-columns:1fr repeat(4,minmax(44px, .6fr)); margin-top:4px; align-items:center}
+#bot-tuner .bot-render[hidden] {display:none}
+#bot-tuner .bot-render span {white-space:pre-line; text-align:center; font:700 11px/1.35 system-ui; color:#abdfcf}
+#bot-tuner .bot-render [aria-pressed="true"] {background:#abdfcf; color:#152e27; border-color:#d6fff1}
+#bot-tuner :is(button,select) {
+  min-width:0; min-height:44px; border:1px solid #545b50; border-radius:5px;
+  background:#2c342e; color:#fff6dd; font:700 12px system-ui; padding:0;
+}
+#bot-tuner select {text-align:center; font-size:14px}
+#bot-tuner [data-delta]:not([data-delta="0"]) { font-size:20px }
+#bot-tuner [data-exit] {color:#ffc2ac; background:#452a25}
+#bot-tuner [aria-pressed="true"] {background:#f1ce7b; color:#302313; border-color:#ffe8b6}
+#bot-tuner button:disabled {opacity:.45}
+#bot-tuner button:active {filter:brightness(1.25)}
+#bot-tuner[aria-busy="true"] .bot-choices {opacity:.65}
+@container (max-width:245px) {
+  #bot-tuner .bot-choices button {font-size:11px}
+}

@@ -1465,6 +1465,9 @@ export function createActorFactory(
     enchantTrails.updateAndBegin(state.time, invOpenNow);
 
     const hero = state.hero;
+    const preview = DEV_SANDBOX_DEFAULT && state.mode === "dev" && hero.hp > 0 && !invOpenNow ? state.devBot : undefined;
+    const bodyTexture = preview?.texture ?? hero.sheet?.texture ?? textures.baseHumanTex;
+    if (heroMat.diffuseTexture !== bodyTexture) heroMat.diffuseTexture = bodyTexture;
     const heroX = hero.x;
     const heroZ = hero.z;
     const priorityTarget = state.priorityTarget;
@@ -1559,7 +1562,8 @@ export function createActorFactory(
       const a = bufActors[i];
       const t = bufTime[i];
       const col = bufCol[i];
-      const safeRow = bufRow[i];
+      const trial = a === hero ? preview : undefined;
+      const safeRow = trial?.facing ?? bufRow[i];
       const spec = a.spec;
       const x = a.x;
       const z = a.z;
@@ -1570,12 +1574,12 @@ export function createActorFactory(
       const applyCScale = devCScaleActive && (cScale.scope === "all" || a.kind !== "human");
       const baseVScale = a.visualScale ?? 1;
       // Quantize scaled actors to exact integer physical pixels per sprite texel so pixels never jumble.
-      const vScale = applyCScale
+      const vScale = (applyCScale
         ? Math.max(1, Math.round(baseVScale * cScale.creatureTexelPx)) / cScale.worldTexelPx
-        : baseVScale;
+        : baseVScale) * (trial?.scale ?? 1);
       const halfW = spec.cardSize * 0.5 * vScale;
       const halfH = halfW * Math.SQRT2;
-      const wingDefRender = a.kind === "human" && a.hp > 0 && a.equipped.wings ? ITEMS[a.equipped.wings] : undefined;
+      const wingDefRender = !trial && a.kind === "human" && a.hp > 0 && a.equipped.wings ? ITEMS[a.equipped.wings] : undefined;
       const floatWingStar = wingDefRender && wingDefRender.star >= 2 ? wingDefRender.star : 0;
       const hoverLift =
         floatWingStar >= 2
@@ -1608,8 +1612,8 @@ export function createActorFactory(
       }
 
       const invCols = 1 / spec.cols;
-      const u0 = col * invCols;
-      const u1 = (col + 1) * invCols;
+      const u0 = trial ? 0 : col * invCols;
+      const u1 = trial ? 1 : (col + 1) * invCols;
       const vBot = (7 - safeRow) * 0.125;
       const vTop = (8 - safeRow) * 0.125;
 
@@ -1709,11 +1713,18 @@ export function createActorFactory(
         pair = mobPairs[a.kind];
       }
 
-      pair.vis.pushUpright(x0, x1, y0, y1, zTie, u0, u1, vBot, vTop, r, g, b);
+      // Keep the inventory mirror on the equipped sheet and its original card bounds.
+      const previewFrame = trial?.frames[safeRow];
+      const drawHalf = previewFrame ? previewFrame.width * vScale * 0.5 : halfW;
+      const drawLeft = previewFrame ? wepX - drawHalf : x0;
+      const drawRight = previewFrame ? wepX + drawHalf : x1;
+      const drawBottom = previewFrame ? wepY + previewFrame.bottom * vScale * Math.SQRT2 : y0;
+      const drawTop = previewFrame ? drawBottom + drawHalf * 2 * Math.SQRT2 : y1;
+      pair.vis.pushUpright(drawLeft, drawRight, drawBottom, drawTop, zTie, u0, u1, vBot, vTop, r, g, b);
 
       const captureHeroNow = a === hero && heroPreview !== null && heroPreview.isActive();
 
-      if (a.kind === "human" && a.hp > 0 && (a.equipped.weapon1 || a.equipped.weapon2)) {
+      if (!trial && a.kind === "human" && a.hp > 0 && (a.equipped.weapon1 || a.equipped.weapon2)) {
         weaponCards.pushActorWeapons({
           actor: a,
           isHero: a === hero,
@@ -1732,7 +1743,7 @@ export function createActorFactory(
           state,
         });
       }
-      if (a.kind === "human" && a.hp > 0 && (a.equipped.back || a.equipped.wings)) {
+      if (!trial && a.kind === "human" && a.hp > 0 && (a.equipped.back || a.equipped.wings)) {
         backCards.pushActorBackGear({
           actor: a,
           isHero: a === hero,
@@ -1832,6 +1843,7 @@ export function createActorFactory(
         }
       }
       if (
+        !trial &&
         a.kind === "human" &&
         a.hp > 0 &&
         a.equippedEnchants &&
@@ -1861,7 +1873,7 @@ export function createActorFactory(
         }
       }
 
-      if (a === hero && a.hp > 0 && a.equippedQualities) {
+      if (!trial && a === hero && a.hp > 0 && a.equippedQualities) {
         const q = a.equippedQualities;
         const k = -(a.uid * 16 + 32);
         const unit = Math.SQRT2 * vScale;
@@ -1876,7 +1888,7 @@ export function createActorFactory(
       }
 
       if (bufSunShadow[i] === 1) {
-        pair.shad.pushShadowUpright(x0, x1, y0, y1, zTie, u0, u1, vBot, vTop);
+        pair.shad.pushShadowUpright(drawLeft, drawRight, drawBottom, drawTop, zTie, u0, u1, vBot, vTop);
         sunShadowCasters++;
       } else {
         const csHalfW = spec.cardSize * 0.22 * vScale;

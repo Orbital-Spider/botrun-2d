@@ -131,11 +131,28 @@ export function getCreatureScaleInfo(){
     scope:creatureScaleScope,
   };
 }
+export const renderPresets = [0, 100, 75, 50] as const;
+export type RenderPreset = typeof renderPresets[number];
+const renderKey = "botrun.render3d.v1";
+let renderPreset: RenderPreset = 0;
+try {
+  const saved = Number(localStorage.getItem(renderKey));
+  renderPreset = renderPresets.find(p => p === saved) ?? 0;
+} catch { /* Private browsing may disable storage. */ }
+let renderPercent = 100;
+export function setRenderPreset(preset: RenderPreset){
+  if(!maxResOverride || isEditorMode || !renderPresets.includes(preset)) return;
+  renderPreset=preset;
+  try {localStorage.setItem(renderKey,String(preset));} catch { /* Session only. */ }
+  resize();
+}
 export function getResolutionInfo(){
-  const artWidth=Math.round(engine.getRenderWidth()/pixelsPerUnit);
-  const artHeight=Math.round(engine.getRenderHeight()/pixelsPerUnit);
+  const artWidth=Math.round(camera.orthoRight!*2);
+  const artHeight=Math.round(camera.orthoTop!*2);
   return {
     scale:devicePixelsPerUnit,
+    renderPreset:maxResOverride?renderPreset:null,
+    renderPercent,
     pixelsPerUnit,
     artWidth,
     artHeight,
@@ -148,6 +165,10 @@ export function getResolutionInfo(){
   };
 }
 export function stepResolution(){
+  if(maxResOverride){
+    setRenderPreset(renderPresets[(renderPresets.indexOf(renderPreset)+1)%renderPresets.length]);
+    return getResolutionInfo();
+  }
   devCustomScale=null;
   if(scaleSteps.length>1){
     userPickedScale=true;
@@ -186,7 +207,7 @@ export function toggleCreatureScaleScope(){
 }
 let sunReady=false;
 let maxResOverride=false;
-/** Force max resolution in 3D without overwriting the Classic scale selection. */
+/** Keep 3D world framing independent of render quality and Classic zoom. */
 export function setMaxResOverride(on:boolean){
   if(maxResOverride===on)return;
   maxResOverride=on;
@@ -220,7 +241,7 @@ export function resize(){
     if(exact>=0)scaleIndex=exact;
   }
   if(maxResOverride){
-    // 3D camera mode: always render at the highest game resolution (smallest integer scale).
+    // Both 3D cameras use the widest integer art view.
     scale=scaleSteps[scaleSteps.length-1];
   }
   devicePixelsPerUnit=scale;
@@ -247,7 +268,27 @@ export function resize(){
       }
     }
   }
+  if(maxResOverride){
+    // 3D has no sub-pixel CSS pan. Scale only the drawing buffer, never the
+    // camera extents used by gameplay, labels and culling. Zero means Auto.
+    const limit=Math.min(4096,engine.getCaps().maxTextureSize,engine.getCaps().maxRenderTextureSize);
+    const fraction=Math.min(renderPreset ? renderPreset/100 : 1/magnification,limit/Math.max(physW,physH));
+    const width=Math.max(1,Math.round(physW*fraction));
+    const height=Math.max(1,Math.round(physH*fraction));
+    pixelsPerUnit=scale*fraction;
+    renderPercent=Math.round(100*fraction);
+    canvas.style.width=canvas.style.height="100%";
+    canvas.style.left=canvas.style.top="0px";
+    canvas.style.transform="";
+    engine.setHardwareScalingLevel(1/(ratio*fraction));
+    engine.setSize(width,height);
+    camera.orthoTop=physH/(2*scale); camera.orthoBottom=-camera.orthoTop;
+    camera.orthoRight=physW/(2*scale); camera.orthoLeft=-camera.orthoRight;
+    syncSunFrustum();
+    return;
+  }
   pixelsPerUnit=nextPpu;
+  renderPercent=Math.round(100/magnification);
   const border=magnification>1?1:0;
   const width=Math.max(1,Math.floor(bounds.width*ratio/magnification))+2*border;
   const height=Math.max(1,Math.floor(bounds.height*ratio/magnification))+2*border;
@@ -272,13 +313,13 @@ function syncSunFrustum(){
 }
 resize();window.addEventListener("resize",resize);
 desktopPointer.addEventListener("change",resize);
-export function followCamera(x:number,z:number,focusX=x,focusZ=z){
+export function followCamera(x:number,z:number,focusX=x,focusZ=z,runVelocityX=0,runVelocityZ=0){
   const left=x-camera.orthoRight!,bottom=z*slope-camera.orthoTop!;
   const snappedX=Math.round(left*pixelsPerUnit)/pixelsPerUnit;
   const snappedY=Math.round(bottom*pixelsPerUnit)/pixelsPerUnit;
   camera.position.set(snappedX+camera.orthoRight!,800,(snappedY+camera.orthoTop!)/slope-800);
   if(devPersp.enabled){
-    applyDevPersp(focusX,focusZ);
+    applyDevPersp(focusX,focusZ,runVelocityX,runVelocityZ*slope);
     if(canvas.style.transform)canvas.style.transform="";
     return;
   }
@@ -298,12 +339,14 @@ export function followCamera(x:number,z:number,focusX=x,focusZ=z){
 export interface DevPerspSettings{
   enabled:boolean;fogBlack:boolean;followRoad:boolean;backdrop:boolean;
   pitchDeg:number;fovDeg:number;distance:number;height:number;lookAhead:number;fogStart:number;fogEnd:number;renderDist:number;
-  smooth:number;tilt:number;
+  smooth:number;
+  turnDeg:number;orbitPercent:number;sideOffsetPercent:number;turnSpeedPercent:number;
 }
 export const devPersp:DevPerspSettings={
   enabled:false,fogBlack:true,followRoad:false,backdrop:true,
   pitchDeg:14,fovDeg:55,distance:230,height:40,lookAhead:70,fogStart:500,fogEnd:1600,renderDist:1800,
-  smooth:35,tilt:3,
+  smooth:35,
+  turnDeg:20,orbitPercent:10,sideOffsetPercent:17,turnSpeedPercent:100,
 };
 const perspProj=Matrix.Identity();
 const perspA=new Matrix(),perspB=new Matrix(),perspView=new Matrix(),perspLens=new Matrix();
@@ -313,7 +356,8 @@ const perspEye=new V(),perspTarget=new V(),perspUp=new V(0,1,0),perspFwd=new V(0
 let perspFrozen=false;
 let perspSavedClear:[number,number,number,number]|null=null;
 // Smoothed camera follow state (art space).
-let camSmX=0,camSmZ=0,camSmYaw=0,camSmRoll=0,camLastT=0,camHasState=false;
+let camSmX=0,camSmZ=0,camSmYaw=0,camLastT=0,camHasState=false;
+let runLead=0, runLeadVelocity=0, leadTarget=0, followLagCorrection=0;
 let devBackdrop:DevBackdrop|null=null;
 /** Set by the scenery system: re-mounts props so 3D-only size multipliers apply/revert. */
 let sceneryRescaleHook:(()=>void)|null=null;
@@ -345,7 +389,23 @@ function roadYawAt(artZ:number){
   if(!Number.isFinite(x0)||!Number.isFinite(x1))return 0;
   return Math.max(-0.7,Math.min(0.7,Math.atan2(x1-x0,span)));
 }
-function applyDevPersp(fx:number,fz:number){
+function updateRunLead(vx:number,vz:number,heading:number,dt:number){
+  const sideways=vx*Math.cos(heading)-vz*Math.sin(heading);
+  const lateralFraction=sideways/Math.max(32,Math.hypot(vx,vz));
+  const strength=Math.max(0,(Math.abs(lateralFraction)-0.12)/0.88);
+  // Carry the current target through reversals. Even a brief tap only changes it gradually.
+  const desired=Math.sign(sideways)*strength;
+  const speed=devPersp.turnSpeedPercent/100;
+  leadTarget+=(desired-leadTarget)*(1-Math.exp(-4*speed*dt));
+  // Keep turn velocity continuous as the target moves.
+  const rate=4.5*speed;
+  const offset=runLead-leadTarget;
+  const slopeTerm=runLeadVelocity+rate*offset;
+  const decay=Math.exp(-rate*dt);
+  runLead=leadTarget+(offset+slopeTerm*dt)*decay;
+  runLeadVelocity=(runLeadVelocity-rate*slopeTerm*dt)*decay;
+}
+function applyDevPersp(fx:number,fz:number,vx:number,vz:number){
   if(!perspFrozen){
     const c=scene.clearColor;perspSavedClear=[c.r,c.g,c.b,c.a];
     camera.freezeProjectionMatrix(perspProj);
@@ -359,33 +419,51 @@ function applyDevPersp(fx:number,fz:number){
   const hx=fx,hz=fz*slope;
   const wantYaw=p.followRoad?roadYawAt(hz):0;
   if(!camHasState||Math.hypot(hx-camSmX,hz-camSmZ)>420){
-    camSmX=hx;camSmZ=hz;camSmYaw=wantYaw;camSmRoll=0;camHasState=true;
-  }
+    camSmX=hx;camSmZ=hz;camSmYaw=wantYaw;camHasState=true;
+    runLead=0;runLeadVelocity=0;leadTarget=0;followLagCorrection=0;
+  }else updateRunLead(vx,vz,wantYaw,dt);
   const rate=30+(2.2-30)*Math.min(1,Math.max(0,p.smooth/100));
   const a=dt>0?1-Math.exp(-dt*rate):1;
-  const prevX=camSmX,prevYaw=camSmYaw;
-  camSmX+=(hx-camSmX)*a;camSmZ+=(hz-camSmZ)*a;
+  const lateralA=dt>0?1-Math.exp(-dt*Math.min(rate,4.5)):a;
   const yawA=dt>0?1-Math.exp(-dt*Math.min(rate,6)):1;
   camSmYaw+=(wantYaw-camSmYaw)*yawA;
-  // Gentle roll into turns and sideways motion.
   const sy=Math.sin(camSmYaw),cy=Math.cos(camSmYaw);
-  const latVel=dt>0?(((camSmX-prevX)*cy)/dt+((camSmYaw-prevYaw)/dt)*120):0;
-  const maxRoll=p.tilt*Math.PI/180;
-  const wantRoll=Math.max(-maxRoll,Math.min(maxRoll,-latVel*0.0016*(maxRoll>0?1:0)));
-  camSmRoll+=(wantRoll-camSmRoll)*(dt>0?1-Math.exp(-dt*5):1);
+  const dx=hx-camSmX,dz=hz-camSmZ;
+  const sideStep=(dx*cy-dz*sy)*lateralA;
+  const forwardStep=(dx*sy+dz*cy)*a;
+  camSmX+=sideStep*cy+forwardStep*sy;
+  camSmZ+=forwardStep*cy-sideStep*sy;
+  // Limit the orbit of the pitched camera so scenery stays steady on quick reversals.
+  const turn=runLead*p.turnDeg*Math.PI/180;
+  const orbit=turn*p.orbitPercent/100;
+  const rigYaw=camSmYaw+orbit;
+  const viewSin=Math.sin(rigYaw),viewCos=Math.cos(rigYaw);
   const pitch=p.pitchDeg*Math.PI/180;
-  perspFwd.set(sy,0,cy);
-  perspTarget.set(camSmX+sy*p.lookAhead,p.height,camSmZ+cy*p.lookAhead);
+  const lensAngle=turn-orbit;
+  const viewYaw=rigYaw+lensAngle;
+  const lensOffset=Math.cos(pitch)*Math.tan(lensAngle);
+  const aspect=engine.getRenderWidth()/Math.max(1,engine.getRenderHeight());
+  const fov=p.fovDeg*Math.PI/180;
+  // Frame the actual Bot even when the preset's follow pivot lags behind a fast run.
+  const lagX=hx-camSmX,lagZ=hz-camSmZ;
+  const forwardOffset=lagX*viewSin+lagZ*viewCos-p.lookAhead;
+  const heroDepth=Math.max(0,p.distance+forwardOffset*Math.cos(pitch)+p.height*Math.sin(pitch));
+  const lateralLag=lagX*viewCos-lagZ*viewSin;
+  // Follow lateral motion continuously, including while the look direction passes through centre.
+  followLagCorrection+=(lateralLag-followLagCorrection)*(1-Math.exp(-5.2*dt));
+  const halfWidthAtUnitDepth=Math.tan(fov/2)*aspect;
+  // Convert the chosen offset from screen-width percent to a fraction of the half-frustum.
+  const sideShift=heroDepth*(halfWidthAtUnitDepth*runLead*p.sideOffsetPercent/50-lensOffset)+followLagCorrection;
+  perspFwd.set(Math.sin(viewYaw),0,Math.cos(viewYaw));
+  perspTarget.set(camSmX+viewSin*p.lookAhead+viewCos*sideShift,p.height,camSmZ+viewCos*p.lookAhead-viewSin*sideShift);
   const back=p.distance*Math.cos(pitch);
-  perspEye.set(perspTarget.x-sy*back,p.height+p.distance*Math.sin(pitch),perspTarget.z-cy*back);
-  // Up vector rolled around the view axis (right = (cy,0,-sy)).
-  const sr0=Math.sin(camSmRoll),cr0=Math.cos(camSmRoll);
-  perspUp.set(cy*sr0,cr0,-sy*sr0);
+  perspEye.set(perspTarget.x-viewSin*back,p.height+p.distance*Math.sin(pitch),perspTarget.z-viewCos*back);
   Matrix.LookAtLHToRef(perspEye,perspTarget,perspUp,perspView);
   const far=Math.max(2000,Math.max(p.fogEnd,p.renderDist)*1.3+p.distance);
   const reverse=engine.useReverseDepthBuffer;
-  const aspect=engine.getRenderWidth()/Math.max(1,engine.getRenderHeight());
-  Matrix.PerspectiveFovLHToRef(p.fovDeg*Math.PI/180,aspect,reverse?far:2,reverse?2:far,perspLens,true,engine.isNDCHalfZRange,0,reverse);
+  Matrix.PerspectiveFovLHToRef(fov,aspect,reverse?far:2,reverse?2:far,perspLens,true,engine.isNDCHalfZRange,0,reverse);
+  // Move the centre ray horizontally for the rest of the turn, including picking and HUD projection.
+  perspLens.addAtIndex(8,-lensOffset/halfWidthAtUnitDepth);
   perspView.multiplyToRef(perspLens,perspArtVP);
   // proj' = inverse(orthoView) · artScale · perspView · perspLens, so orthoView · proj' renders the perspective shot.
   camera.getViewMatrix(true).invertToRef(perspA);
@@ -403,7 +481,7 @@ function applyDevPersp(fx:number,fz:number){
   if(p.fogBlack){f.skyR=0;f.skyG=0;f.skyB=0;}else{f.skyR=sr;f.skyG=sg;f.skyB=sb;}
   // Horizon backdrop silhouettes.
   if(!devBackdrop)devBackdrop=createDevBackdrop(scene);
-  if(p.backdrop)devBackdrop.update(p.pitchDeg,p.fovDeg,aspect,camSmYaw*180/Math.PI,camSmX);
+  if(p.backdrop)devBackdrop.update(p.pitchDeg,p.fovDeg,aspect,viewYaw*180/Math.PI,camSmX+viewCos*sideShift);
   else devBackdrop.setEnabled(false);
   // Wider sun-shadow coverage reaching ahead of the hero.
   sun.shadowFrustumSize=Math.max(1024,Math.min(2600,Math.ceil(Math.min(p.renderDist,p.fogEnd)*1.05+420)));
@@ -2646,6 +2724,7 @@ async function scenery(){
 
   worldStreamApi.rebaseZ=shiftZ=>{
     if(isEditorMode||shiftZ===0)return;
+    if(camHasState)camSmZ+=shiftZ*slope;
     zOriginRow+=shiftZ*slope;
     for(let s=0;s<groundRingSlots.length;s++){
       const slot=groundRingSlots[s];

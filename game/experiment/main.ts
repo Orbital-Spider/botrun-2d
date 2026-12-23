@@ -1,5 +1,5 @@
 import { moraleThreshold } from "./morale";
-import { createLayout, onHudVariantChange, getHudVariant } from "./hud-layout";
+import { createLayout, onHudVariantChange } from "./hud-layout";
 import { getQuality, qualityMult, arrowQualityBonus } from "./quality";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -175,9 +175,14 @@ function getCachedViewportRect(): DOMRect {
 function updateResButton() {
   cachedVpRect = viewport.getBoundingClientRect();
   const info = getResolutionInfo();
-  resBtn.disabled = getHudVariant() === "3d";
-  resBtn.textContent = `${resBtn.disabled ? "Max" : "Res"} ${info.artWidth}×${info.artHeight}`;
-  resBtn.title = `Game ${info.artWidth}×${info.artHeight} (${info.scale}× integer pixel scale · buffer ${info.renderWidth}×${info.renderHeight})`;
+  if (info.renderPreset !== null) {
+    const mode = info.renderPreset === 0 ? "Auto " : "";
+    resBtn.textContent = `Render ${mode}${info.renderPercent}%\n${info.renderWidth}×${info.renderHeight}`;
+    resBtn.title = "Tap to cycle Auto, 100%, 75% and 50% of native resolution";
+  } else {
+    resBtn.textContent = `Res ${info.artWidth}×${info.artHeight}`;
+    resBtn.title = `Game ${info.artWidth}×${info.artHeight} (${info.scale}× integer pixel scale · buffer ${info.renderWidth}×${info.renderHeight})`;
+  }
   layoutSyncHook?.();
 }
 
@@ -838,7 +843,7 @@ async function play() {
     sfx.play("ui_click");
     const info = stepResolution();
     updateResButton();
-    hud.showToast(`Res ${info.artWidth}×${info.artHeight} (${info.scale}×)`, 1.5);
+    if (info.renderPreset === null) hud.showToast(`Res ${info.artWidth}×${info.artHeight} (${info.scale}×)`, 1.5);
   };
 
   weatherBtn.textContent = weather.getButtonLabel();
@@ -3381,6 +3386,8 @@ async function play() {
       ? Math.min(1.45, heroSprintSpeed / 92)
       : Math.min(1.15, (heroJogSpeed / 92) * 1.25);
 
+    const moveStartX = hero.x;
+    const moveStartZ = hero.z;
     let heroRunning = false;
     let combatTarget = null as Actor | null;
 
@@ -3825,6 +3832,8 @@ async function play() {
       }
     }
 
+    const runVelocityX = heroRunning && dt > 0 ? (hero.x - moveStartX) / dt : 0;
+    const runVelocityZ = heroRunning && dt > 0 ? (hero.z - moveStartZ) / dt : 0;
     const heroRow = rowFromZ(hero.z);
     if (
       inMainMenu &&
@@ -4274,7 +4283,7 @@ async function play() {
       state.shakeMag = Math.max(0, state.shakeMag - rawDt * 22);
     }
     const tScenery0 = performance.now();
-    followCamera(cx, cz, hero.x, hero.z);
+    followCamera(cx, cz, hero.x, hero.z, runVelocityX, runVelocityZ);
     trackSun(cx, cz);
     animateScenery(time, cx, cz, hero.x, hero.z);
     const tScenery1 = performance.now();

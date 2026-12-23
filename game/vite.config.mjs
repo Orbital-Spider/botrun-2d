@@ -187,6 +187,8 @@ function mapEditor() {
 }
 
 export default {
+  // PC and phone previews can optimize dependencies concurrently.
+  cacheDir: process.env.npm_lifecycle_event === "phone" ? "../node_modules/.vite-phone" : undefined,
   define: {
     __BOTRUN_DEV_SANDBOX__: JSON.stringify(!isMainBranch),
   },

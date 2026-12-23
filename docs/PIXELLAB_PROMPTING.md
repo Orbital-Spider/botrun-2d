@@ -4,7 +4,7 @@ Read this file **before writing any PixelLab prompt** or calling PixelLab MCP/AP
 
 ## 1. Core Prompt Formula
 
-PixelLab `create_object` stores no outline, shading, or detail flags on the server, so **style comes entirely from prompt words**. Build every graphical prompt in this order:
+The object APIs have no documented default outline colour. Guide objects with prompt words or style references. Pro Flash can copy outlines from a style image. For production assets, build prompts in this order:
 
 1. **Dimensions prefix *(for objects/icons)*:** e.g., `32x32px`, `64x64px`, `256x256px`.
 2. **Concrete subject & physical materials:** What it physically is (`stitched leather boots`, `splintered oak club`, `dark wood and warm brass repeating hand-cannon`).
@@ -16,6 +16,17 @@ PixelLab `create_object` stores no outline, shading, or detail flags on the serv
 5. **View / grounding modifiers where needed:** `no ground under tree`, `no outline, low detail` (fallen logs), `low top-down view`, `no face` (humanoids/NPCs).
 
 ---
+
+### [Experiment] HD human base
+
+- Keep the initial text short and literal. Use an idle stance and omit extra limb placement instructions. Leave the style reference empty for the first comparison.
+- `[Open]` Outline thickness. Leave colour and width out of the first prompt and use the V3 outline setting. Compare line weights on the same silhouette at gameplay scale before requesting a particular thickness.
+- The owner reported good results with *Slightly desaturated colors.* Keep it alongside warm lighting across HD trials.
+- V3 website (owner screenshot and report, 2026-12-22). Outline choices are `Default`, `Black outline`, `Single color outline`, `Selective outline` and `Lineless`. The owner sees Low and High for detail. Keep API defaults separate from website labels.
+- Base prompt for this trial only: *Fit adult human male. Light warm skin. Bald, smooth featureless mannequin head. Wearing only cream cloth boxers. Barefoot. Idle stance. Realistic. Slightly desaturated colors. Warm lighting.*
+- `[Proposal]` Semi-realistic linen shorts trial: *Adult man with a smooth, bald, featureless mannequin head. Natural adult proportions. Light warm skin. Barefoot, wearing only beige linen shorts. Relaxed standing pose. Semi-realism. Slightly desaturated colors. Warm lighting.* Use Low detail in V3. If the muscles look too defined, try adding *Soft muscle definition.*
+- `[Proposal]` Use V3 from text, 256 × 256, low top-down, eight directions. Start with `Black outline` and Low detail. Leave paperdoll off. Change only “Realistic” to “Painterly realism” for the second version.
+- `[Proposal]` If the preferred result is too plain, test High with the same wording. Compare Pro Flash separately with no style reference.
 
 ## 2. Physical Medieval Materials Over RPG / Tech Buzzwords
 

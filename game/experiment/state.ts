@@ -460,6 +460,8 @@ export interface PendingLocationCue {
 
 export interface RunState {
   mode: "play" | "dev";
+  /** Local Dev comparison only. Never equipped, saved or used for gameplay. */
+  devBot?: import("./dev-bots/preview").BotPreview;
   lootPickupMode: LootPickupMode;
   paused: boolean;
   /** Player-toggled Chill Mode: pauses automatic northbound road march without pausing the live world. */

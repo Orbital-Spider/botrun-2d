@@ -57,7 +57,7 @@ function valid(data) {
     within(p[3],.25,4) && within(p[4],-360,360))));
 }
 
-const CAM_NUM_KEYS = ["pitchDeg","fovDeg","distance","height","lookAhead","smooth","tilt","fogStart","fogEnd","renderDist"];
+const CAM_NUM_KEYS = ["pitchDeg","fovDeg","distance","height","lookAhead","smooth","tilt","fogStart","fogEnd","renderDist","turnDeg","orbitPercent","sideOffsetPercent","turnSpeedPercent"];
 const CAM_BOOL_KEYS = ["fogBlack","followRoad","backdrop"];
 function validCam(presets) {
   if (!presets || typeof presets !== "object" || Array.isArray(presets)) return false;
