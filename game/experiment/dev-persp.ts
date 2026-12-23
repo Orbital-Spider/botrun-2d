@@ -24,7 +24,10 @@ const SLIDERS: { key: NumKey; label: string; min: number; max: number; step: num
   { key: "height", label: "Aim height", min: 0, max: 300, step: 2, unit: "" },
   { key: "lookAhead", label: "Look ahead", min: -200, max: 600, step: 5, unit: "" },
   { key: "smooth", label: "Smoothing", min: 0, max: 100, step: 1, unit: "" },
-  { key: "tilt", label: "Turn tilt", min: 0, max: 10, step: 0.5, unit: "°" },
+  { key: "turnDeg", label: "Turn angle", min: 0, max: 35, step: 1, unit: "°" },
+  { key: "orbitPercent", label: "Orbit share", min: 0, max: 100, step: 5, unit: "%" },
+  { key: "sideOffsetPercent", label: "Bot offset", min: 0, max: 35, step: 1, unit: "%" },
+  { key: "turnSpeedPercent", label: "Turn speed", min: 50, max: 200, step: 5, unit: "%" },
   { key: "fogStart", label: "Fog start", min: 100, max: 3000, step: 25, unit: "" },
   { key: "fogEnd", label: "Fog end", min: 200, max: 4000, step: 25, unit: "" },
   { key: "renderDist", label: "Render dist", min: 300, max: 4000, step: 50, unit: "" },
@@ -82,7 +85,12 @@ export function getCamMode() {
 function builtInPreset(m: Exclude<CamMode, "classic">): Snapshot {
   return ((builtInPresets as Record<string, Snapshot>)[MODE_PRESET[m]] ?? {}) as Snapshot;
 }
-/** Switch camera mode smoothly: 3D modes load their preset, max resolution and the 3D HUD; Classic restores all defaults. */
+function loadSavedPreset(snap: Snapshot) {
+  applySnapshot(DEFAULTS);
+  if (camMode !== "classic") applySnapshot(builtInPreset(camMode));
+  applySnapshot(snap);
+}
+/** 3D cameras share render quality and HUD settings. Classic restores its own zoom and HUD. */
 export function setCamMode(m: CamMode) {
   if (isEditorMode) return;
   camMode = m;
@@ -204,7 +212,7 @@ export function createDevPerspPanel(tunerBtn: HTMLButtonElement, modeBtn: HTMLBu
   panel.append(row(modeCycleBtn, resetBtn, closeBtn));
 
   // Keep the live view visible while tuning. Each page has at most four full-width sliders.
-  const pageNames = ["View", "Motion", "World", "Presets"];
+  const pageNames = ["Turn", "View", "Motion", "World", "Presets"];
   const pages = pageNames.map(() => {
     const page = document.createElement("div");
     page.className = "dp-page";
@@ -223,7 +231,7 @@ export function createDevPerspPanel(tunerBtn: HTMLButtonElement, modeBtn: HTMLBu
   }
   panel.append(row(...tabs), ...pages);
   selectPage(0);
-  const [view, motion, world, presetsPage] = pages;
+  const [turnPage, view, motion, world, presetsPage] = pages;
 
   const roadBtn = mkButton("", "dp-grow", () => {
     devPersp.followRoad = !devPersp.followRoad;
@@ -261,7 +269,7 @@ export function createDevPerspPanel(tunerBtn: HTMLButtonElement, modeBtn: HTMLBu
   presetSel.addEventListener("change", () => {
     const snap = readJson<Record<string, Snapshot>>(PRESETS_KEY, {})[presetSel.value];
     if (!snap) return;
-    applySnapshot(snap);
+    loadSavedPreset(snap);
     changed();
   });
   const savePresetBtn = mkButton("Save", "", () => {
@@ -371,7 +379,7 @@ export function createDevPerspPanel(tunerBtn: HTMLButtonElement, modeBtn: HTMLBu
         abHint.textContent = `${slot} is empty — hold to store`;
         return;
       }
-      applySnapshot(snap);
+      loadSavedPreset(snap);
       currentAB = slot;
       abHint.textContent = `Loaded ${slot}`;
       changed();
@@ -387,6 +395,7 @@ export function createDevPerspPanel(tunerBtn: HTMLButtonElement, modeBtn: HTMLBu
     name.textContent = s.label;
     const input = document.createElement("input");
     input.type = "range";
+    input.setAttribute("aria-label", s.label);
     input.min = String(s.min);
     input.max = String(s.max);
     input.step = String(s.step);
@@ -396,14 +405,20 @@ export function createDevPerspPanel(tunerBtn: HTMLButtonElement, modeBtn: HTMLBu
       devPersp[s.key] = Number(input.value);
       if (s.key === "fogStart" && devPersp.fogEnd <= devPersp.fogStart) devPersp.fogEnd = devPersp.fogStart + 100;
       if (s.key === "fogEnd" && devPersp.fogStart >= devPersp.fogEnd) devPersp.fogStart = Math.max(100, devPersp.fogEnd - 100);
-      changed();
+      sync();
     });
+    input.addEventListener("change", saveModeOverride);
     r.append(name, input, val);
-    const page = s.key === "smooth" || s.key === "tilt" || s.key === "lookAhead" ? motion
+    const page = ["turnDeg", "orbitPercent", "sideOffsetPercent", "turnSpeedPercent"].includes(s.key) ? turnPage
+      : s.key === "smooth" || s.key === "lookAhead" ? motion
       : s.key === "fogStart" || s.key === "fogEnd" || s.key === "renderDist" ? world : view;
     page.append(r);
     inputs.set(s.key, { input, val, unit: s.unit });
   }
+  const orbitHint = document.createElement("div");
+  orbitHint.className = "dp-hint";
+  orbitHint.textContent = "Lower Orbit share keeps scenery steadier during turns.";
+  turnPage.append(orbitHint);
   host.append(panel);
 
   function sync() {

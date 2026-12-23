@@ -19,8 +19,8 @@ Owner's latest decisions override older notes. Untagged rules are **confirmed cu
 | [docs/CREATURES.md](docs/CREATURES.md) | Creature & variant roster, drop table, farm-mob `Lard` yields & `70%` Bandit scrap matrix | When adding or tuning mobs, creature variants, drop tables, Lard yields, or Bandit scrap rates |
 | [docs/ITEMS_AND_CREATURES.md](docs/ITEMS_AND_CREATURES.md) | `0★–3★` Cloth/Leather/Metal & weapons catalog, Lantern, chests, `0★–3★` fishes (5 disjoint roles) & recipes | When adding or tuning items, gear tiers, Lantern, fishes, buffs, or crafting/refining recipes |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Module layout, Babylon.js camera/lighting/shadow/batching invariants, dev server & deploy handoff | Before modifying TypeScript code, shaders, rendering, or builds |
-| [docs/CAMERA_3D.md](docs/CAMERA_3D.md) | `[Experiment]` 3D camera modes (`Classic`/`3D Cam 1`/`3D Cam 2`), player tuner, 3D HUD variant, perspective rendering invariants | When touching `dev-persp.ts`, `dev-backdrop.ts`, camera modes, 3D HUD layout, or perspective rendering |
-| [docs/ART_AND_PIXELLAB.md](docs/ART_AND_PIXELLAB.md) | Visual identity, `/library/` style markers, 5–6 clip human animation budget, scenery & ambient motion | Before packing art, equipment sheets, or editing map scenery |
+| [docs/CAMERA_3D.md](docs/CAMERA_3D.md) | 3D camera modes, player tuner, 3D HUD, perspective rendering and the separate high-resolution art experiment | When touching `dev-persp.ts`, `dev-backdrop.ts`, camera modes, 3D HUD, perspective rendering or third-person art trials |
+| [docs/ART_AND_PIXELLAB.md](docs/ART_AND_PIXELLAB.md) | Visual identity, `/library/` style markers, human animation budget, scenery & ambient motion | Before packing art, equipment sheets, or editing map scenery |
 | [docs/PIXELLAB_PROMPTING.md](docs/PIXELLAB_PROMPTING.md) | PixelLab prompt formula, medieval material translation (incl. Magitech), `0★–3★` cues, 3-candidate gate, SFX prompts | Always read before writing any PixelLab prompt or generating art/SFX |
 | [docs/MAP_EDITOR.md](docs/MAP_EDITOR.md) | Desktop `?editor` tools, `[id, x, row, scaleX?, scaleY?]` format, shadow tuning, authored stamps, `testSave` guard | Only when touching `editor.ts`, `placements.json`, `shadows.json`, or editor saves |
 | [docs/BUILD_LOG.md](docs/BUILD_LOG.md) | Chronological archive of completed slices & commits (`2026-12-04` onward) | Only when checking historical decisions/regressions, or archiving finished `Current Work` |
@@ -71,7 +71,7 @@ Owner's latest decisions override older notes. Untagged rules are **confirmed cu
 ## Visual, Build & Baseline Smoke Test Summary
 
 - **Visual identity:** Semi-realistic warm HD pixel art, top-down front 3/4 view, blank-headed humans sharing one `64px` (`96×96` cell) 8-dir body/rig (`e4c8a309-ec5d-464e-a370-4436361e1f7d`). See [docs/ART_AND_PIXELLAB.md](docs/ART_AND_PIXELLAB.md) and [docs/PIXELLAB_PROMPTING.md](docs/PIXELLAB_PROMPTING.md).
-- **Engine & deploys:** Babylon.js WebGL 2 (`game/experiment/`). `npm run phone` serves LAN port `4173` (close `npm run dev` first). Pushing `main` deploys `/` (`https://orbital-spider.github.io/botrun-2d/`) and `/library/`. See [ARCHITECTURE.md](ARCHITECTURE.md).
+- **Engine & deploys:** Babylon.js WebGL 2 (`game/experiment/`). Local preview launchers are documented in [ARCHITECTURE.md](ARCHITECTURE.md). Pushing `main` deploys `/` (`https://orbital-spider.github.io/botrun-2d/`) and `/library/`.
 - **Baseline playable smoke test:** Lobby → `Run` → encounter → intervene → earn wearable gear → equip at camp → verify sprite alignment while running/attacking (gloves expose alignment best) → test both `0 HP` outcomes (`Grace ≥ 1` revival vs `0 Grace` permadeath).
 
 ---
@@ -99,7 +99,7 @@ Owner's latest decisions override older notes. Untagged rules are **confirmed cu
 
 - Phone UI editor Phase 5 is ready for on-device feedback. See [UI and HUD](docs/UI_AND_HUD.md) for object comments, screen pins and processing saved requests.
 
-- The published Cam 2 preset and player camera tuner are ready for phone review on the working branch. See [Camera modes](docs/CAMERA_3D.md).
+- Directional look-ahead in both 3D cameras is ready for phone review. See [Camera modes](docs/CAMERA_3D.md).
 - Great Plan Slices 1–11 and pre-Slice 12 polish are complete. See [Build log](docs/BUILD_LOG.md).
 - **Next ([docs/GREAT_PLAN_SLICED.md](docs/GREAT_PLAN_SLICED.md)):**
   - *Slice 12 (next):* `W2` Offhand Shields & `1H` Elemental Staffs (`Fire`, `Ice`, `Lightning`, `Holy`) + Single-Atlas Expansion.

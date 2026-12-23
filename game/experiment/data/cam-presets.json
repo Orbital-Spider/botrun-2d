@@ -9,7 +9,6 @@
     "height": 44,
     "lookAhead": 175,
     "smooth": 100,
-    "tilt": 0,
     "fogStart": 100,
     "fogEnd": 1900,
     "renderDist": 4000
@@ -24,7 +23,6 @@
     "height": 30,
     "lookAhead": 85,
     "smooth": 35,
-    "tilt": 0,
     "fogStart": 100,
     "fogEnd": 1225,
     "renderDist": 4000
