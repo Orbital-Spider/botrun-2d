@@ -25,6 +25,7 @@ import woodland from "../woodland.json";
 import placements from "./placements.json";
 import footprints from "./footprints.json";
 import shadowTable from "./shadows.json";
+import appDefaults from "./data/app-defaults.json";
 import {
   paint,
   paintChunkSlice,
@@ -134,11 +135,18 @@ export function getCreatureScaleInfo(){
 export const renderPresets = [0, 100, 75, 50] as const;
 export type RenderPreset = typeof renderPresets[number];
 const renderKey = "botrun.render3d.v1";
-let renderPreset: RenderPreset = 0;
+const defaultRenderPreset: RenderPreset =
+  renderPresets.find(p => p === (appDefaults as { renderPreset?: number }).renderPreset) ?? 50;
+let renderPreset: RenderPreset = defaultRenderPreset;
 try {
-  const saved = Number(localStorage.getItem(renderKey));
-  renderPreset = renderPresets.find(p => p === saved) ?? 0;
+  const raw = localStorage.getItem(renderKey);
+  if (raw !== null && raw !== "") {
+    const saved = Number(raw);
+    const matched = renderPresets.find(p => p === saved);
+    if (matched !== undefined) renderPreset = matched;
+  }
 } catch { /* Private browsing may disable storage. */ }
+export function getRenderPreset(): RenderPreset { return renderPreset; }
 let renderPercent = 100;
 export function setRenderPreset(preset: RenderPreset){
   if(!maxResOverride || isEditorMode || !renderPresets.includes(preset)) return;

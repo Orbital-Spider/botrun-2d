@@ -85,6 +85,24 @@ export function getCamMode() {
 function builtInPreset(m: Exclude<CamMode, "classic">): Snapshot {
   return ((builtInPresets as Record<string, Snapshot>)[MODE_PRESET[m]] ?? {}) as Snapshot;
 }
+/** Merge built-in presets, saved local presets, and live per-mode phone tuning for publishing to `cam-presets.json`. */
+export function getPublishableCamPresets(): Record<string, Snapshot> {
+  const local = readJson<Record<string, Snapshot>>(PRESETS_KEY, {});
+  const out: Record<string, Snapshot> = { ...(builtInPresets as Record<string, Snapshot>) };
+  for (const mode of ["cam1", "cam2"] as const) {
+    const name = MODE_PRESET[mode];
+    const modeOverride = readJson<Snapshot>(overrideKey(mode), {});
+    const live = camMode === mode ? snapshot() : {};
+    out[name] = {
+      ...DEFAULTS,
+      ...builtInPreset(mode),
+      ...(local[name] ?? {}),
+      ...modeOverride,
+      ...live,
+    };
+  }
+  return out;
+}
 function loadSavedPreset(snap: Snapshot) {
   applySnapshot(DEFAULTS);
   if (camMode !== "classic") applySnapshot(builtInPreset(camMode));
@@ -296,15 +314,9 @@ export function createDevPerspPanel(tunerBtn: HTMLButtonElement, modeBtn: HTMLBu
   if (import.meta.env.DEV) {
     const publishHint = document.createElement("div");
     publishHint.className = "dp-hint dp-grow";
-    publishHint.textContent = "Publish sends presets “Cam 1” & “Cam 2” to the project";
+    publishHint.textContent = "Publish sends current Cam 1 & Cam 2 settings to the project";
     const publishBtn = mkButton("Publish", "", async () => {
-      const local = readJson<Record<string, Snapshot>>(PRESETS_KEY, {});
-      const presets: Record<string, Snapshot> = { ...(builtInPresets as Record<string, Snapshot>) };
-      for (const name of ["Cam 1", "Cam 2"]) if (local[name]) presets[name] = local[name];
-      if (!local["Cam 1"] && !local["Cam 2"]) {
-        publishHint.textContent = "No local presets named “Cam 1” or “Cam 2”";
-        return;
-      }
+      const presets = getPublishableCamPresets();
       publishHint.textContent = "Publishing…";
       try {
         let code = "";

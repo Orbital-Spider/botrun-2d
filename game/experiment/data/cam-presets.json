@@ -9,22 +9,32 @@
     "height": 44,
     "lookAhead": 175,
     "smooth": 100,
+    "turnDeg": 20,
+    "orbitPercent": 10,
+    "sideOffsetPercent": 17,
+    "turnSpeedPercent": 100,
     "fogStart": 100,
     "fogEnd": 1900,
-    "renderDist": 4000
+    "renderDist": 4000,
+    "tilt": 0
   },
   "Cam 2": {
     "fogBlack": true,
     "followRoad": false,
     "backdrop": false,
     "pitchDeg": 24,
-    "fovDeg": 86,
-    "distance": 355,
-    "height": 30,
-    "lookAhead": 85,
-    "smooth": 35,
+    "fovDeg": 62,
+    "distance": 235,
+    "height": 42,
+    "lookAhead": 55,
+    "smooth": 100,
+    "turnDeg": 15,
+    "orbitPercent": 0,
+    "sideOffsetPercent": 4,
+    "turnSpeedPercent": 100,
     "fogStart": 100,
     "fogEnd": 1225,
-    "renderDist": 4000
+    "renderDist": 1300,
+    "tilt": 0
   }
 }
