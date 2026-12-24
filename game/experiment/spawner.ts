@@ -1434,6 +1434,7 @@ export function createActorFactory(
   let hordeModeLatched = false;
   let hordeModeHoldUntil = 0;
   let heroPreview: HeroPreviewRenderer | null = null;
+  let previewHeroProxy: Actor | null = null;
 
   function setHeroPreview(preview: HeroPreviewRenderer | null): void {
     heroPreview = preview;
@@ -1461,7 +1462,9 @@ export function createActorFactory(
     nameTagBatch.begin();
     weaponCards.begin(state.time);
     backCards.begin(state.time);
-    const invOpenNow = document.querySelector("main.inv-open") !== null;
+    const mainEl = (beginActorFrame as { _main?: Element | null })._main ?? ((beginActorFrame as { _main?: Element | null })._main = document.querySelector("main"));
+    const invOpenNow = Boolean(mainEl?.classList.contains("inv-open"));
+    const landscapeNow = Boolean(mainEl?.classList.contains("landscape"));
     enchantTrails.updateAndBegin(state.time, invOpenNow);
 
     const hero = state.hero;
@@ -1765,8 +1768,30 @@ export function createActorFactory(
 
       if (captureHeroNow && heroPreview) {
         capturedHeroPreview = true;
-        // Owner confirmed: lock Inventory character preview strictly to direct front view (South = 2) only.
+        // Owner confirmed: lock Inventory character preview strictly to direct front view (South = 2) in calm idle pose (never sync combat/walk animations).
         const previewSafeRow = 2;
+        const previewCol = 0;
+        const previewLift = hoverLift;
+        const previewCenterY = wepY + spec.footY * vScale + previewLift;
+        const previewY0 = previewCenterY - halfH;
+        const previewY1 = previewCenterY + halfH;
+        if (!previewHeroProxy) previewHeroProxy = { ...a };
+        previewHeroProxy.uid = a.uid;
+        previewHeroProxy.kind = a.kind;
+        previewHeroProxy.spec = a.spec;
+        previewHeroProxy.equipped = a.equipped;
+        previewHeroProxy.equippedEnchants = a.equippedEnchants;
+        previewHeroProxy.equippedQualities = a.equippedQualities;
+        previewHeroProxy.hp = a.maxHp;
+        previewHeroProxy.maxHp = a.maxHp;
+        previewHeroProxy.action = "idle";
+        previewHeroProxy.dir = "south";
+        previewHeroProxy.sprinting = false;
+        previewHeroProxy.lastSwing = null;
+        previewHeroProxy.specialCast = null;
+        previewHeroProxy.start = 0;
+        previewHeroProxy.x = wepX;
+        previewHeroProxy.z = zTie;
         // Compensate for levitation hoverLift & grand 2★–3★ wing arch height so floating winged Bots stay centered in preview.
         const wingStar = wingDefRender ? wingDefRender.star : -1;
         const wingFrameShift =
@@ -1786,33 +1811,33 @@ export function createActorFactory(
           anchorZ: zTie,
           vScale,
           safeRow: previewSafeRow,
-          col,
+          col: previewCol,
           bodyX0: x0,
           bodyX1: x1,
-          bodyY0: y0,
-          bodyY1: y1,
+          bodyY0: previewY0,
+          bodyY1: previewY1,
           envR,
           envG,
           envB,
-          heroR: rawWepR,
-          heroG: rawWepG,
-          heroB: rawWepB,
+          heroR: envR,
+          heroG: envG,
+          heroB: envB,
         });
         if (a.hp > 0 && (a.equipped.weapon1 || a.equipped.weapon2)) {
           weaponCards.pushActorWeapons({
-            actor: a,
+            actor: previewHeroProxy,
             isHero: true,
             safeRow: previewSafeRow,
-            col,
+            col: previewCol,
             t,
             x: wepX,
             y: wepY,
             zTie,
             vScale,
-            extraLift,
-            r: rawWepR,
-            g: rawWepG,
-            b: rawWepB,
+            extraLift: previewLift,
+            r: envR,
+            g: envG,
+            b: envB,
             castSunShadow: false,
             state,
             previewSink: heroPreview.weaponSink,
@@ -1821,19 +1846,19 @@ export function createActorFactory(
         }
         if (a.hp > 0 && (a.equipped.back || a.equipped.wings)) {
           backCards.pushActorBackGear({
-            actor: a,
+            actor: previewHeroProxy,
             isHero: true,
             safeRow: previewSafeRow,
-            col,
+            col: previewCol,
             t,
             x: wepX,
             y: wepY,
             zTie,
             vScale,
-            extraLift,
-            r: rawWepR,
-            g: rawWepG,
-            b: rawWepB,
+            extraLift: previewLift,
+            r: envR,
+            g: envG,
+            b: envB,
             castSunShadow: false,
             state,
             previewSink: heroPreview.backSink,
@@ -1955,12 +1980,39 @@ export function createActorFactory(
             fillRgb.b
           );
         }
+        const showHeroEpBar = isHero && landscapeNow;
+        if (showHeroEpBar) {
+          const epBarY = barCenterY - 4.2 * ls;
+          hpBarBatch.pushColorRect(
+            x - 13 * ls,
+            x + 13 * ls,
+            epBarY - 1.7 * ls,
+            epBarY + 1.7 * ls,
+            zBar,
+            0.06,
+            0.08,
+            0.14
+          );
+          const epRatio = Math.max(0, Math.min(1, state.ep / Math.max(1, state.maxEp)));
+          if (epRatio > 0) {
+            hpBarBatch.pushColorRect(
+              x - 12 * ls,
+              x + (-12 + 24 * epRatio) * ls,
+              epBarY - 1.0 * ls,
+              epBarY + 1.0 * ls,
+              zFill,
+              0.2,
+              0.72,
+              1.0
+            );
+          }
+        }
         if (isCastingSpecial && a.specialCast) {
           const castProg = Math.max(
             0.03,
             Math.min(1, (t - a.specialCast.startedAt) / Math.max(0.1, a.specialCast.duration))
           );
-          const cBarY = barCenterY - 5.2 * ls;
+          const cBarY = barCenterY - (showHeroEpBar ? 7.4 : 5.2) * ls;
           hpBarBatch.pushColorRect(x - 13 * ls, x + 13 * ls, cBarY - 1.6 * ls, cBarY + 1.6 * ls, zBar, 0.08, 0.04, 0.04);
           hpBarBatch.pushColorRect(
             x - 12 * ls,
@@ -2561,7 +2613,8 @@ export function createSpawnerSystem(
       }
     }
     enemies.length = write;
-    if (!DEV_SANDBOX_DEFAULT) return;
+    // Test dummy auto-spawn disabled for clean local/phone preview gameplay.
+    return;
 
     const heroRow = Math.round(rowFromZ(hero.z));
     const dummyRow = Math.max(MAP_MIN_ROW + 80, heroRow - 34);

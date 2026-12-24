@@ -243,6 +243,8 @@ output .loot-chip small{
   display:flex;flex-wrap:nowrap;align-items:center;justify-content:center;gap:5px;width:100%;pointer-events:none;
 }
 .camp-row-bottom[hidden]{display:none}
+#camp-equip-group{position:relative;display:inline-flex;align-items:center;flex:0 0 auto;pointer-events:none}
+#camp-equip-group:not(:has(> button:not([hidden]))){display:none}
 #camp-actions button{pointer-events:auto}
 #camp-stash-overflow{position:absolute;left:50%;transform:translateX(-50%);z-index:24;pointer-events:none}
 #camp-stash-overflow button{pointer-events:auto}
@@ -400,24 +402,31 @@ main.inv-open #stash-btn{display:none!important}
 #fire-act:active:not(:disabled){transform:translateY(1px)}
 #fire-act:disabled{opacity:.38;cursor:default}
 
-/* Compact Campfire Cooking Popup (neutral border, single compact row under gauge) */
+/* Compact Campfire Cooking Popup (gauge + action button fixed above scrollable cookable items) */
 #cook-pop{
   position:absolute;left:50%;bottom:var(--hud-bottom);transform:translateX(-50%);z-index:24;
   width:min(324px,calc(100% - 12px));background:rgba(0,0,0,0.74);
   border:1.5px solid #6b5a42;border-radius:6px;box-shadow:0 6px 20px #000a;
-  padding:5px 6px;display:flex;flex-direction:column;gap:4px;color:#f5efe0;
+  padding:5px 6px;display:flex;flex-direction:column;gap:4px;color:#f5efe0;overflow:hidden;
 }
 #cook-pop[hidden]{display:none}
-.cook-head{display:flex;align-items:center;justify-content:space-between;gap:5px}
+.cook-head{display:flex;align-items:center;justify-content:space-between;gap:5px;flex:0 0 auto}
 .cook-head b{font:800 11px/1 system-ui;letter-spacing:.4px;color:#ffe6a8;text-shadow:1px 1px 0 #000;flex-shrink:0}
 .cook-close{
   width:22px;height:22px;border-radius:4px;background:rgba(0,0,0,0.7);border:1px solid #594a38;
   color:#f5e4c2;font:700 14px/1 system-ui;display:flex;align-items:center;justify-content:center;flex-shrink:0;
 }
-.cook-action-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:4px}
-.cook-list{display:flex;flex-wrap:wrap;gap:4px;align-items:stretch;flex:0 1 auto;max-width:100%}
+.cook-list{
+  display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start;align-content:flex-start;
+  width:100%;flex:0 1 auto;min-height:0;max-height:100px;
+  overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+  touch-action:pan-y;scrollbar-width:thin;scrollbar-color:#7d6644 rgba(0,0,0,0.45);
+}
+.cook-list::-webkit-scrollbar{width:5px}
+.cook-list::-webkit-scrollbar-track{background:rgba(0,0,0,0.35);border-radius:3px}
+.cook-list::-webkit-scrollbar-thumb{background:#7d6644;border-radius:3px}
 .cook-item{
-  position:relative;width:44px;height:48px;border-radius:5px;flex:0 0 auto;
+  position:relative;width:44px;height:48px;border-radius:5px;flex:0 0 auto;touch-action:pan-y;
   background:rgba(0,0,0,0.7);border:1.5px solid #594a38;
   display:flex;align-items:center;justify-content:center;
 }
@@ -428,7 +437,7 @@ main.inv-open #stash-btn{display:none!important}
   text-shadow:1px 1px 0 #000,-1px 0 0 #000;pointer-events:none;
 }
 .cook-empty{font:600 10px/1.25 system-ui;color:#bfb095;align-self:center;padding:0 4px}
-.cook-gauge-wrap{display:flex;flex-direction:column;gap:2px}
+.cook-gauge-wrap{display:flex;flex-direction:column;gap:2px;flex:0 0 auto}
 .cook-labels{position:relative;height:11px;display:flex;justify-content:space-between;align-items:center;font:800 8.5px/1 system-ui;color:#cbbba0;letter-spacing:.2px}
 .cook-sweet-lbl{
   position:absolute;top:0;left:50%;transform:translateX(-50%);color:#ffe26b;
@@ -456,7 +465,7 @@ main.inv-open #stash-btn{display:none!important}
   box-shadow:0 0 8px #fff59d,0 0 3px #ffffff;
 }
 #cook-act{
-  flex:1 1 112px;min-width:112px;height:48px;padding:0 10px;border-radius:5px;font:900 12.5px/1.1 system-ui;letter-spacing:.3px;
+  width:100%;flex:0 0 auto;height:48px;padding:0 10px;border-radius:5px;font:900 12.5px/1.1 system-ui;letter-spacing:.3px;
   background:#f7c948;border:1.5px solid #161510;color:#14120c;white-space:nowrap;
   text-shadow:none;box-shadow:0 2px 0 #161510;
   display:inline-flex;align-items:center;justify-content:center;gap:5px;
@@ -652,6 +661,12 @@ main.inv-open #stash-btn{display:none!important}
   border:2.5px dashed #ffe66d;
   box-shadow:0 0 12px #ffd84a,0 0 4px #fff7c2,0 3px 8px #000b;
 }
+#btn-lantern.active{
+  border:2px solid #ffda6b;
+  background:radial-gradient(circle at 50% 48%,rgba(120,76,18,0.88) 0%,rgba(28,18,8,0.92) 85%);
+  box-shadow:0 0 14px rgba(255,204,72,0.72),0 0 4px #fff4b8,0 3px 8px #000b;
+}
+main:not(.landscape) #btn-lantern{display:none}
 #btn-rescue.ready{
   border-color:#ffdd70;
   box-shadow:0 0 10px #ffcf4d88,0 3px 8px #000b;
@@ -1487,6 +1502,7 @@ main.in-main-menu.inv-open #mm-play-btn,main.in-main-menu.inv-open .mm-sub-row{o
 <img id="grace-feather-fall" src="./hud/grace-feather.png" alt="" hidden>
 
 <div id="top-left">
+  <div id="phone-resources"></div>
   <div class="top-meta">
     <span id="run-dist">0m · Grasslands</span>
     <span id="fps-readout">60 FPS</span>
@@ -1550,8 +1566,11 @@ main.in-main-menu.inv-open #mm-play-btn,main.in-main-menu.inv-open .mm-sub-row{o
   <button id="dev-haven-ed" type="button" hidden>Haven Builder (PC)</button>
   <button id="dev-horde" type="button" hidden>Horde Test: Off</button>
   <button id="dev-bullets" type="button" hidden>Bullet Wave (600)</button>
-  <button id="cam-mode" type="button">Camera: 3D Cam 2</button>
+<button type="button" data-orientation>View: Portrait</button>
+<button type="button" data-movement>Move: Tap</button>
+<button id="cam-mode" type="button">Camera: 3D Cam 2</button>
   <button id="dev-persp" type="button">3D Camera Tuner</button>
+  <button id="save-ui-default" type="button" hidden>Save Landscape UI Default</button>
   <button id="loot-pickup-mode" type="button">Loot: Both</button>
   <button id="sp-side-mode" type="button">SP Picker: Right</button>
   <button id="res" type="button">Res</button>
@@ -1566,8 +1585,10 @@ main.in-main-menu.inv-open #mm-play-btn,main.in-main-menu.inv-open .mm-sub-row{o
 <div id="camp-actions" hidden>
   <div id="camp-stash-extra"></div>
   <div class="camp-row-bottom">
-    <button id="equip-btn" type="button" hidden><img class="camp-ico" src="./equipment/icons/cloth-chest-1.png" alt=""><span>Equip</span></button>
-    <button id="trade-btn" type="button" hidden><img class="camp-ico" src="./hud/goblin-trader.png" alt=""><span>Trade</span></button>
+    <div id="camp-equip-group">
+      <button id="equip-btn" type="button" hidden><img class="camp-ico" src="./equipment/icons/cloth-chest-1.png" alt=""><span>Equip</span></button>
+      <button id="trade-btn" type="button" hidden><img class="camp-ico" src="./hud/goblin-trader.png" alt=""><span>Trade</span></button>
+    </div>
     <button id="craft-btn" type="button" hidden><img class="camp-ico" src="./hud/craft.png" alt=""><span>Craft</span></button>
     <button id="cook-btn" type="button"><img class="camp-ico" src="./equipment/icons/food-roast-3.png" alt=""><span>Cook</span></button>
     <button id="fire-btn" type="button" hidden><img class="camp-ico" src="./meadow/woodland/cf68a6a9-b59d-4559-a5da-219afad286e7.png" alt=""><span>Light Fire</span></button>
@@ -1617,19 +1638,23 @@ main.in-main-menu.inv-open #mm-play-btn,main.in-main-menu.inv-open .mm-sub-row{o
       <div id="cook-cursor"></div>
     </div>
   </div>
-  <div class="cook-action-row">
-    <div id="cook-list" class="cook-list"></div>
-    <button id="cook-act" type="button"><span>PUT ON FIRE</span></button>
-  </div>
+  <button id="cook-act" type="button"><span>PUT ON FIRE</span></button>
+  <div id="cook-list" class="cook-list"></div>
 </div>
 <output hidden><img class="toast-ico" alt="" hidden><span class="loot-strip" hidden></span><span class="toast-txt"></span></output>
 
+<button id="rotate-hint" type="button" hidden>Rotate your phone for landscape · Dismiss</button>
+<div id="move-stick" role="group" aria-label="Movement stick"><i></i></div>
 <div id="hud-lower">
   <div class="hud-groups">
     <div class="hud-grp hud-grp-left">
       <button id="btn-goldshot" class="act-btn empty" type="button" title="Empty Slot — Find & use the Gold Shots Relic in your Bag to unlock" disabled>
         <img data-gs-icon src="./hud/gold-shot.png" alt="Gold Shots" hidden>
         <span class="act-cost" data-gs-cost hidden>1G</span>
+      </button>
+      <button id="btn-lantern" class="act-btn empty" type="button" aria-label="Toggle Lantern" title="Empty Slot — Find an Improvised Lantern to light the dark" disabled>
+        <img data-lantern-icon src="./equipment/icons/loot-lantern.png" alt="Lantern" hidden>
+        <span class="act-cost" data-lantern-cnt hidden>0</span>
       </button>
       <div class="hud-mid-col">
         <div class="hud-grp-row" id="food-drink-row" hidden>
@@ -1681,7 +1706,7 @@ main.in-main-menu.inv-open #mm-play-btn,main.in-main-menu.inv-open .mm-sub-row{o
           <span class="act-cd" data-rescue-cd hidden></span>
         </button>
       </div>
-      <div class="res-pill grace-pill" aria-label="Grace"><img src="./hud/grace-feather.png" alt="Grace"><b id="grace-count">0</b></div>
+      <div class="res-pill grace-pill no-grace" aria-label="Grace"><img src="./hud/grace-feather.png" alt="Grace"><b id="grace-count">0</b></div>
     </div>
   </div>
 
@@ -1842,7 +1867,9 @@ main.in-main-menu.inv-open #mm-play-btn,main.in-main-menu.inv-open .mm-sub-row{o
         </div>
       </div>
       <div id="mm-settings-panel" hidden>
-        <button id="mm-cam-mode" type="button">Camera: 3D Cam 2</button>
+<button type="button" data-orientation>View: Portrait</button>
+<button type="button" data-movement>Move: Tap</button>
+<button id="mm-cam-mode" type="button">Camera: 3D Cam 2</button>
         <button id="mm-tuner" type="button">3D Camera Tuner</button>
         <button id="mm-set-audio" type="button">Audio: On</button>
         <button id="mm-set-fog" type="button">Fog: Mid</button>

@@ -99,6 +99,17 @@ const FISH_CSS = `
   font:800 15px/1 system-ui;display:flex;align-items:center;justify-content:center;
   box-shadow:0 2px 8px rgba(0,0,0,0.8);
 }
+.fish-drag-grip{
+  position:absolute;left:50%;top:-10px;transform:translateX(-50%);z-index:27;
+  width:34px;height:14px;border-radius:7px;cursor:grab;
+  background:rgba(28,22,15,0.95);border:1.5px solid #8a724d;
+  box-shadow:0 2px 6px rgba(0,0,0,0.75);touch-action:none;
+}
+.fish-drag-grip::after{
+  content:"";position:absolute;left:7px;right:7px;top:4px;height:3px;
+  border-top:1px solid #d6bf92;border-bottom:1px solid #d6bf92;
+}
+.fish-drag-grip:active{cursor:grabbing}
 
 /* Round Glowing "Tap!" Button — matches #parry-qte-btn size (62x62), location & golden aura VFX */
 #fish-tap-btn{
@@ -445,6 +456,7 @@ export function createFishingUI(opts: {
   el.innerHTML = `
     <div id="fish-hit-zone" hidden></div>
     <div id="fish-reel-box" hidden>
+      <div class="fish-drag-grip" aria-label="Drag fishing bar"></div>
       <button type="button" class="fish-mini-bait" data-fish-bait title="Tap to switch Bait">
         <img src="./equipment/icons/loot-bait-worm.png" alt="">
         <small></small>
@@ -534,6 +546,17 @@ export function createFishingUI(opts: {
   }
 
   function syncPositions() {
+    if (opts.host.classList.contains("landscape")) {
+      tapBtnEl.style.removeProperty("bottom");
+      reelBoxEl.style.removeProperty("bottom");
+      hitZoneEl.style.removeProperty("bottom");
+      hitZoneEl.style.removeProperty("height");
+      const vpH = opts.host.clientHeight || window.innerHeight || 390;
+      const fit = Math.max(0.55, Math.min(1.25, (vpH * 0.6) / BOX_H));
+      reelBoxEl.style.transformOrigin = "50% 50%";
+      reelBoxEl.style.transform = `translate(-50%, -50%) scale(${fit.toFixed(3)})`;
+      return;
+    }
     const vpH = opts.host.clientHeight || window.innerHeight || 675;
     const rawHud = getComputedStyle(opts.host).getPropertyValue("--hud-bottom");
     const hudBottom = Number.parseFloat(rawHud) || 104;
@@ -767,6 +790,7 @@ export function createFishingUI(opts: {
     if (!activeNode) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
     e.stopPropagation();
+    if ((e.target as Element | null)?.closest(".fish-drag-grip")) return;
     e.preventDefault();
     triggerTapFromWorld();
   };

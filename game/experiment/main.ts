@@ -1,4 +1,7 @@
 import { moraleThreshold } from "./morale";
+import { installPhoneControls } from "./phone-controls";
+import { installWindowDragging, type WindowDragController } from "./window-drag";
+import "./phone-layout.css";
 import { createLayout, onHudVariantChange } from "./hud-layout";
 import { getQuality, qualityMult, arrowQualityBonus } from "./quality";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
@@ -127,6 +130,7 @@ import {
   getResolutionInfo,
   isDevPerspActive,
   projectArtPointToViewport,
+  cameraGroundHeading,
   isEditorMode,
   isProceduralStreamerBusy,
   isWaterBlockedAt,
@@ -142,7 +146,6 @@ import {
   scene,
   setActiveCrossroadLaneForRoad,
   setupWorld,
-  spawnDevAltarNear,
   steerWaypointAroundWater,
   stepResolution,
   sunShadows,
@@ -484,9 +487,16 @@ async function play() {
   await waitForWorldReady(setLoadProgress);
 
   const fire = campfire();
+  const WEATHER_STORAGE_KEY = "botrun.weather.v1";
   const weather = createWeatherSystem(scene, {
     onThunder: power => sfx.playThunder(power),
   });
+  try {
+    const savedWeather = localStorage.getItem(WEATHER_STORAGE_KEY);
+    if (savedWeather && ["auto", "clear", "cloudy", "drizzle", "rain", "storm"].includes(savedWeather)) {
+      weather.setMode(savedWeather as Parameters<typeof weather.setMode>[0], 0);
+    }
+  } catch { /* ignore */ }
 
   const actorFactory = createActorFactory(entityTextures, (c, x, z) => fire.tint(c, x, z));
   const hero = actorFactory.makeActor({
@@ -821,10 +831,7 @@ async function play() {
     hero.dir = "south";
     hero.action = "idle";
   }
-  if (state.mode === "dev") {
-    const side = hero.x > worldMaxX - 120 ? -56 : 56;
-    spawnDevAltarNear(hero.x + side, hero.z + 26);
-  }
+  // Test shrine auto-spawn removed for clean local/phone preview gameplay.
 
   setLoadProgress(0.74, "Dressing characters & gear…");
   await spawner.composeAllHumanSheets();
@@ -848,7 +855,8 @@ async function play() {
 
   weatherBtn.textContent = weather.getButtonLabel();
   weatherBtn.onclick = () => {
-    weather.stepMode(state.time);
+    const nextW = weather.stepMode(state.time);
+    try { localStorage.setItem(WEATHER_STORAGE_KEY, nextW); } catch { /* ignore */ }
     const lbl = weather.getButtonLabel();
     weatherBtn.textContent = lbl;
     sfx.play("ui_click");
@@ -1065,7 +1073,10 @@ async function play() {
     updateRunHud: hud.updateRunHud,
     showToast: hud.showToast,
     openSpChoiceUI: hud.openSpChoiceUI,
-    onLeaveCampForCombat: camp.leaveCampForAction,
+    onLeaveCampForCombat: () => {
+      if (state.atCamp) camp.leaveCampForAction();
+      if (state.atPond) leavePondForAction(false);
+    },
     onCheckpoint: immediate => requestSave(Boolean(immediate)),
     onPermadeath: () => {
       if (pendingSaveTimer) {
@@ -1950,22 +1961,7 @@ async function play() {
     camp,
     spawner,
     projectiles,
-    onEnterDevMode: () => {
-      const side = hero.x > worldMaxX - 120 ? -56 : 56;
-      const altar = spawnDevAltarNear(hero.x + side, hero.z + 26);
-      if (altar) {
-        nextGatherScanAt = 0;
-        vfx.spawnBurst(
-          altar.x,
-          altar.z,
-          new Color4(1.0, 0.88, 0.42, 1),
-          18,
-          16,
-          new Color4(1.0, 0.98, 0.85, 1),
-          true
-        );
-      }
-    },
+    onEnterDevMode: () => {},
   });
 
   const CROSSROAD_TOAST_STYLE: Record<BranchKind, { fmt: (v: string) => string; icon: string }> = {
@@ -2240,6 +2236,7 @@ async function play() {
 
   function syncMainMenuUI() {
     const hasSave = hasStartedCurrentBot && hero.hp > 0;
+    viewport.classList.toggle("mm-new-bot", Boolean(inMainMenu && !hasSave && mmSettingsPanelEl.hidden && mmConfirmEl.hidden));
     mmPlayTitleEl.textContent = hasSave ? "CONTINUE" : "START RUN";
     mmSubEl.textContent = hasSave
       ? `${state.currentBiomeLabel.toUpperCase()} · ${state.grace} GRACE · ${state.gold}G`
@@ -2370,16 +2367,29 @@ async function play() {
     if (!wasStarted) {
       state.lastRow = rowFromZ(hero.z);
     }
-    viewport.classList.remove("in-main-menu");
+    viewport.classList.remove("in-main-menu", "mm-new-bot");
     mainMenuEl.classList.add("mm-exit");
     if (menuExitTimer) window.clearTimeout(menuExitTimer);
     menuExitTimer = window.setTimeout(() => {
       menuExitTimer = 0;
       if (!inMainMenu) mainMenuEl.hidden = true;
       mainMenuEl.classList.remove("mm-exit");
-    }, 620);
+    }, viewport.classList.contains("landscape") ? 380 : 620);
     const starterBlock = state.activeCampFire ?? camp.findCampfireNear(hero.x, hero.z, 260) ?? camp.nearestCampfireDist().spot ?? null;
-    if (!fromWalkNorth) {
+    const stayInStarterCamp =
+      !fromWalkNorth &&
+      !wasStarted &&
+      Boolean(starterBlock && camp.isInsideCampZone(starterBlock, hero.x, hero.z, 18));
+    if (stayInStarterCamp) {
+      leftCampBlockFire = null;
+      camp.enterCampRest(true, starterBlock!);
+      leavePondForAction(true);
+      state.steerTarget = null;
+      state.campTarget = null;
+      hero.dir = "north";
+      hero.action = "idle";
+      hero.start = state.time;
+    } else if (!fromWalkNorth) {
       if (starterBlock) leftCampBlockFire = starterBlock;
       camp.leaveCampForAction();
       leavePondForAction(true);
@@ -2387,7 +2397,7 @@ async function play() {
       hero.dir = "north";
       hero.action = "idle";
       hero.start = state.time;
-      if (state.mode === "dev") {
+      if (state.mode === "dev" && !viewport.classList.contains("landscape")) {
         const curRow = rowFromZ(hero.z);
         const stepRow = curRow - 76;
         state.devTarget = { x: road(stepRow), z: depth(stepRow) };
@@ -2607,15 +2617,14 @@ async function play() {
     sfx.onNewRun();
     sfx.play("ui_click");
     void hero.sheet!.compose(hero.equipped, 0, hero.equippedEnchants);
+    const havenFire = camp.findCampfireNear(hero.x, hero.z, 260);
+    if (havenFire) camp.enterCampRest(true, havenFire);
     if (startRunning) {
       inMainMenu = false;
-      viewport.classList.remove("in-main-menu");
+      viewport.classList.remove("in-main-menu", "mm-new-bot");
       mainMenuEl.hidden = true;
       hud.showToast(STRINGS.run.newBot);
       requestSave(true);
-    } else {
-      const havenFire = camp.findCampfireNear(hero.x, hero.z, 260);
-      if (havenFire) camp.enterCampRest(true, havenFire);
     }
     syncMainMenuUI();
   }
@@ -2774,18 +2783,67 @@ async function play() {
     );
   }
 
+  const frameActiveEnemies: Actor[] = [];
+  function pickEnemyBody(clientX: number, clientY: number) {
+    const vp = getCachedViewportRect();
+    const scale = getCreatureScaleInfo();
+    let best: Actor | null = null, bestScore = Infinity;
+    for (const en of frameActiveEnemies) {
+      if (en.hp <= 0 || en.friendly) continue;
+      const size = (en.visualScale ?? 1) * (en.kind !== "human" || scale.scope === "all" ? scale.scaleFactor : 1);
+      const feet = projectArtPointToViewport(en.x, 0, en.z, vp.width, vp.height);
+      const head = projectArtPointToViewport(en.x, en.spec.barY * Math.SQRT1_2 * size, en.z, vp.width, vp.height);
+      if (!feet || !head) continue;
+      const halfH = Math.max(2, (feet.y - head.y) / 2);
+      const halfW = Math.max(2, halfH * (en.kind === "human" ? .55 : 1));
+      const dx = Math.abs(clientX - vp.left - (head.x + feet.x) / 2);
+      const dy = Math.abs(clientY - vp.top - (head.y + feet.y) / 2);
+      if (dx > Math.max(22, halfW) || dy > Math.max(22, halfH)) continue;
+      const score = dx <= halfW && dy <= halfH ? -vp.height - feet.y : Math.hypot(dx, dy);
+      if (score < bestScore) { bestScore = score; best = en; }
+    }
+    return best;
+  }
+  function clearMoveTargets() {
+    state.devTarget = state.steerTarget = state.campTarget = state.pondTarget = null;
+    steerCampTarget = steerPondTarget = null;
+    state.bowKite = null;
+  }
+  const saveUiDefaultBtn = document.querySelector<HTMLButtonElement>("#save-ui-default");
+  const syncSaveUiDefaultBtn = () => {
+    if (saveUiDefaultBtn) saveUiDefaultBtn.hidden = !import.meta.env.DEV || !viewport.classList.contains("landscape");
+  };
+  let winDrag: WindowDragController | null = null;
+  const phone = isEditorMode ? null : installPhoneControls(viewport, requestViewportFullscreen, () => {
+    clearMoveTargets();
+    resize();
+    updateResButton();
+    hud.syncAutoRunBtn();
+    hud.syncHudOffset();
+    winDrag?.sync();
+    syncSaveUiDefaultBtn();
+    inventory.syncMarkBarHost();
+  });
+  winDrag = isEditorMode ? null : installWindowDragging(viewport, () => viewport.classList.contains("landscape"));
+  syncSaveUiDefaultBtn();
+  if (saveUiDefaultBtn) {
+    saveUiDefaultBtn.onclick = async () => {
+      if (!winDrag) return;
+      sfx.play("ui_click");
+      const res = await winDrag.publishLandscapeDefaults();
+      hud.showToast(res.message, 3.0);
+    };
+  }
+  let stickSteering = false;
   function handleCleanCanvasTap(clientX: number, clientY: number, fallbackPt: ReturnType<typeof pickTerrainPoint>) {
     if (state.paused || inventory.isOpen() || woodcutting.isOpen() || mining.isOpen() || fishing.isOpen() || prayer.isOpen() || hud.isRunOver() || !hero.hp) return;
     const p = pickTerrainPoint(clientX, clientY) ?? fallbackPt;
-    if (!p) return;
+    let tappedEnemy = isDevPerspActive() ? pickEnemyBody(clientX, clientY) : null;
+    if (!p && !tappedEnemy) return;
 
-    cancelGathering();
-    steerCampTarget = null;
-
-    let tappedEnemy = null as Actor | null;
     const cScaleTap = getCreatureScaleInfo();
     let bestDist = 28 * Math.max(1, Math.min(2.2, cScaleTap.scaleFactor * 0.85));
-    spawner.forEachEnemyNearZ(p.z, 64, en => {
+    if (!isDevPerspActive() && p) spawner.forEachEnemyNearZ(p.z, 64, en => {
       if (en.hp <= 0 || en.friendly) return;
       const d = Math.hypot(en.x - p.x, (en.z - p.z) * Math.SQRT1_2);
       if (d < bestDist) {
@@ -2793,6 +2851,10 @@ async function play() {
         tappedEnemy = en;
       }
     });
+
+    if (phone?.analog && !tappedEnemy) return;
+    cancelGathering();
+    steerCampTarget = null;
 
     if (state.mode === "dev") {
       if (tappedEnemy) {
@@ -2806,7 +2868,7 @@ async function play() {
             ? 28
             : 24;
         const curD = distTo(hero, tappedEnemy);
-        if (curD > reachNow - 3) {
+        if (!phone?.analog && curD > reachNow - 3) {
           const stopDist = Math.max(16, reachNow - 4);
           const dx = hero.x - tappedEnemy.x;
           const dzScr = (hero.z - tappedEnemy.z) * Math.SQRT1_2;
@@ -2848,6 +2910,7 @@ async function play() {
       return;
     }
 
+    if (!p || phone?.analog) return;
     if (state.eating) {
       if (state.eating.cancelTapAt > 0 && state.time - state.eating.cancelTapAt <= 2.4) {
         cancelEatingFood(state);
@@ -2981,6 +3044,25 @@ async function play() {
     if (state.paused || inventory.isOpen() || hud.isRunOver() || !hero.hp) return;
 
     cachedVpRect = viewport.getBoundingClientRect();
+    if (phone?.analog && e.clientX < cachedVpRect.left + cachedVpRect.width * 0.52) {
+      phone.beginDynamic(e);
+      const pointerId = e.pointerId;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const downPt = pickTerrainPoint(startX, startY);
+      const onEnd = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
+        window.removeEventListener("pointerup", onEnd);
+        window.removeEventListener("pointercancel", onEnd);
+        if (ev.type === "pointerup" && Math.hypot(ev.clientX - startX, ev.clientY - startY) < TAP_SLOP_PX) {
+          if (state.lootPickupMode !== "swipe" && tryTapCollectLoot(ev.clientX, ev.clientY)) return;
+          handleCleanCanvasTap(ev.clientX, ev.clientY, downPt);
+        }
+      };
+      window.addEventListener("pointerup", onEnd);
+      window.addEventListener("pointercancel", onEnd);
+      return;
+    }
     const pointerId = e.pointerId;
     const startX = e.clientX;
     const startY = e.clientY;
@@ -3126,7 +3208,6 @@ async function play() {
   const activeNpcTelegraphs: { caster: Actor; cast: NpcSpecialCast }[] = [];
   const surroundInner = new Uint8Array(12);
   const surroundOuter = new Uint8Array(16);
-  const frameActiveEnemies: Actor[] = [];
 
   function moveHeroSmart(tx: number, tz: number, speed: number, stepDt: number): boolean {
     const canFly = Boolean(hero.hp > 0 && hero.equipped.wings && (ITEMS[hero.equipped.wings]?.star ?? 0) >= 2);
@@ -3136,7 +3217,7 @@ async function play() {
   }
 
   engine.runRenderLoop(() => {
-    if (editingHud) return;
+    if (editingHud) { phone?.release(); return; }
     const t0 = performance.now();
     tickMainMenuVortex(t0);
     const rawDt = Math.min(desktopPointer.matches ? 0.15 : 0.07, engine.getDeltaTime() / 1000);
@@ -3381,7 +3462,7 @@ async function play() {
     const heroSprintSpeed = liveStats.moveSpeed * heroSlowMult;
     const heroJogSpeed = heroSprintSpeed * 0.6;
     hero.sprinting = heroThreatNearby && !heroStunned;
-    const heroSpeed = hero.sprinting ? heroSprintSpeed : heroJogSpeed;
+    let heroSpeed = hero.sprinting ? heroSprintSpeed : heroJogSpeed;
     hero.animScale = hero.sprinting
       ? Math.min(1.45, heroSprintSpeed / 92)
       : Math.min(1.15, (heroJogSpeed / 92) * 1.25);
@@ -3392,6 +3473,26 @@ async function play() {
     let combatTarget = null as Actor | null;
 
     const invOpen = inventory.isOpen();
+    if (phone?.analog) {
+      const blocked = !worldActive || invOpen || !hero.hp || heroStunned || camp.isAnyPopupBlockingSpacebar()
+        || !mmSettingsPanelEl.hidden || !mmConfirmEl.hidden || woodcutting.isOpen() || mining.isOpen()
+        || fishing.isOpen() || prayer.isOpen() || stashUI.isOpen() || !document.getElementById("menu-pop")!.hidden
+        || !document.getElementById("stats-sheet")!.hidden;
+      if (blocked) phone.release();
+      const force = Math.hypot(phone.x, phone.y);
+      if (force > 0) {
+        if (!stickSteering) { clearMoveTargets(); state.pendingSpecial = null; cancelGathering(); if (state.eating) cancelEatingFood(state); }
+        const yaw = cameraGroundHeading(), c = Math.cos(yaw), s = Math.sin(yaw);
+        const dx = (phone.x*c + phone.y*s)/force, dz = (phone.y*c - phone.x*s)/force;
+        const target = { x: Math.max(24, Math.min(worldMaxX - 24, hero.x + dx*48)), z: clampPlayZ(hero.z + dz*48*Math.SQRT2, 24) };
+        if (state.atCamp) state.campTarget = target;
+        else if (state.atPond) state.pondTarget = target;
+        else if (state.mode === "dev") state.devTarget = target;
+        else { state.steerTarget = target; state.steerUntil = time + 1; }
+        heroSpeed *= force;
+      } else if (stickSteering) clearMoveTargets();
+      stickSteering = force > 0;
+    } else stickSteering = false;
     if (!invOpen) state.tradingWithGoblin = false;
     const hasAxeNow = playerHasAxe();
     const hasPickaxeNow = playerHasPickaxe();
@@ -3529,7 +3630,7 @@ async function play() {
     state.bowKiteHold = false;
     if (hero.hp > 0 && worldActive && !gatheringHandledMove && !heroStunned) {
       if (
-        state.mode !== "dev" &&
+        !stickSteering && state.mode !== "dev" &&
         !state.atCamp &&
         !state.pendingSpecial &&
         !state.steerTarget &&
@@ -3553,10 +3654,10 @@ async function play() {
           if (!heroRunning) state.campTarget = null;
         }
         if (!fireAnchor || !camp.isInsideCampZone(fireAnchor, hero.x, hero.z, 4)) {
-          const carriedDest = inMainMenu ? state.campTarget : null;
+          const carriedDest = (inMainMenu || state.autoRunPaused) && !stickSteering ? state.campTarget : null;
           leftCampBlockFire = fireAnchor ?? null;
           camp.leaveCampForAction();
-          if (inMainMenu && carriedDest && distTo(hero, carriedDest) > 6) {
+          if (carriedDest && distTo(hero, carriedDest) > 6) {
             state.steerTarget = carriedDest;
             state.steerUntil = time + 14;
           } else if (!inMainMenu) {
@@ -3570,9 +3671,9 @@ async function play() {
         }
         const pondAnchor = state.activePond;
         if (!pondAnchor || !isInsidePondRestZone(pondAnchor, hero.x, hero.z, 10)) {
-          const carriedDest = inMainMenu ? state.pondTarget : null;
+          const carriedDest = (inMainMenu || state.autoRunPaused) && !stickSteering ? state.pondTarget : null;
           leavePondForAction(true);
-          if (inMainMenu && carriedDest && distTo(hero, carriedDest) > 6) {
+          if (carriedDest && distTo(hero, carriedDest) > 6) {
             state.steerTarget = carriedDest;
             state.steerUntil = time + 14;
           } else if (!inMainMenu && !state.autoRunPaused) {
@@ -3581,7 +3682,7 @@ async function play() {
         }
       } else if (camp.hasCampUiHold(invOpen)) {
         heroRunning = false;
-      } else if (state.bowShot && state.bowShot.phase !== "recover" && !(state.mode === "dev" && state.devTarget !== null)) {
+      } else if (!stickSteering && state.bowShot && state.bowShot.phase !== "recover" && !(state.mode === "dev" && state.devTarget !== null)) {
         combatTarget = state.bowShot.target;
         const reach = combat.bowShotRange(state.bowShot);
         heroRunning =
@@ -3589,7 +3690,7 @@ async function play() {
             ? spawner.move(hero, state.bowShot.target.x, state.bowShot.target.z, heroSpeed * 0.6, dt)
             : false;
         if (heroRunning) hero.dir = face(state.bowShot.target.x - hero.x, state.bowShot.target.z - hero.z);
-      } else if (state.pendingSpecial) {
+      } else if (state.pendingSpecial && (!stickSteering || distTo(hero, state.pendingSpecial.target) <= (handAbility(state, state.pendingSpecial.hand)?.range ?? 0))) {
         const pAb = handAbility(state, state.pendingSpecial.hand);
         if (!pAb) {
           state.pendingSpecial = null;
@@ -3599,7 +3700,7 @@ async function play() {
           if (d <= pAb.range) {
             combat.triggerWeaponSpecial(state.pendingSpecial.hand);
           } else {
-            heroRunning = spawner.move(hero, state.pendingSpecial.target.x, state.pendingSpecial.target.z, heroSpeed, dt);
+            heroRunning = moveHeroSmart(state.pendingSpecial.target.x, state.pendingSpecial.target.z, heroSpeed, dt);
           }
         }
       } else if (state.mode === "dev") {
@@ -3670,7 +3771,7 @@ async function play() {
           }
         }
 
-        if (!state.steerTarget && !state.atCamp && !state.atPond && !camp.hasCampUiHold(invOpen)) {
+        if (!stickSteering && !state.steerTarget && !state.atCamp && !state.atPond && !camp.hasCampUiHold(invOpen)) {
           if (state.priorityTarget && distTo(hero, state.priorityTarget) <= 180) {
             combatTarget = state.priorityTarget;
           } else if (!inMainMenu) {
@@ -3848,9 +3949,16 @@ async function play() {
       !prayer.isOpen() &&
       !camp.isAnyPopupBlockingSpacebar()
     ) {
+      const menuFire = state.activeCampFire ?? camp.nearestCampfireDist().spot;
+      const outsideCamp = !state.atCamp && (!menuFire || !camp.isInsideCampZone(menuFire, hero.x, hero.z, 4));
+      const onRoadOutsideCamp =
+        Boolean(phone?.landscape) &&
+        outsideCamp &&
+        Math.abs(hero.x - road(heroRow)) <= pathRadius(heroRow) + 42 &&
+        (heroRow <= menuOriginRow - 84 || (hasStartedCurrentBot && Math.abs(heroRow - menuOriginRow) >= 84));
       const onNorthRoad = heroRow <= menuOriginRow - 136 && Math.abs(hero.x - road(heroRow)) <= pathRadius(heroRow) + 60;
       const farNorthOffroad = heroRow <= menuOriginRow - 172;
-      if (onNorthRoad || farNorthOffroad) {
+      if (onRoadOutsideCamp || onNorthRoad || farNorthOffroad) {
         launchIntoRunFromMenu(true);
       }
     }
@@ -4086,12 +4194,12 @@ async function play() {
       worldActive &&
       !heroStunned &&
       !state.atCamp &&
-      !state.steerTarget &&
+      (!state.steerTarget || phone?.landscape) &&
       !gatheringHandledMove &&
       nearestInRange
     ) {
       if (heroBowArmed) {
-        const devWalkSkip = state.mode === "dev" && state.devTarget !== null;
+        const devWalkSkip = !phone?.landscape && state.mode === "dev" && state.devTarget !== null;
         const devUntargetedDummy =
           (state.mode === "dev" || inMainMenu) &&
           Boolean(nearestInRange.isTestDummy) &&
@@ -4100,7 +4208,7 @@ async function play() {
           nearestInRange !== state.priorityTarget &&
           distTo(hero, nearestInRange) > nearestInRange.aggro &&
           time >= nearestInRange.provokedUntil;
-        const lootFirst = state.mode === "play" && passiveTarget && spawner.findNearestDrop(230) !== null;
+        const lootFirst = !stickSteering && state.mode === "play" && passiveTarget && spawner.findNearestDrop(230) !== null;
         const lobbyIdleSkip = inMainMenu && nearestInRange !== state.priorityTarget && time >= nearestInRange.provokedUntil;
         if (
           !devWalkSkip &&

@@ -52,7 +52,7 @@ import {
   rollBasicAttackDamage,
 } from "./stats";
 import type { VfxSystem } from "./vfx";
-import { camera, height, scene } from "./world";
+import { actorViewTop, camera, height, isDevPerspActive, projectArtPointToViewport, scene } from "./world";
 
 export interface CombatInventoryAdapter {
   isOpen: () => boolean;
@@ -806,7 +806,12 @@ export function createCombatSystem(opts: {
   }
 
   function isEnemyOnScreen(en: Actor): boolean {
-    if (en.hp <= 0) return false;
+    if (en.hp <= 0 || en.friendly) return false;
+    if (isDevPerspActive()) {
+      const p = projectArtPointToViewport(en.x, 18, en.z, 1, 1);
+      if (!p) return false;
+      return p.x >= -0.04 && p.x <= 1.04 && p.y >= -0.04 && p.y <= 1.04 && distTo(state.hero, en) <= actorViewTop();
+    }
     const dx = Math.abs(en.x - state.lastCamX);
     const dz = Math.abs(en.z - state.lastCamZ) * Math.SQRT1_2;
     return dx <= (camera.orthoRight ?? 200) + 18 && dz <= (camera.orthoTop ?? 340) + 24;
@@ -1400,8 +1405,10 @@ export function createCombatSystem(opts: {
       ) as Actor | null;
       if (!seekTarget) {
         let bestD = Infinity;
-        spawner.forEachEnemyNearZ(state.lastCamZ, ((camera.orthoTop ?? 340) + 48) * Math.SQRT2, en => {
-          if (en.hp <= 0 || !isEnemyOnScreen(en)) return;
+        const persp = isDevPerspActive();
+        const searchZ = (persp ? actorViewTop() + 48 : (camera.orthoTop ?? 340) + 48) * Math.SQRT2;
+        spawner.forEachEnemyNearZ(persp ? hero.z : state.lastCamZ, searchZ, en => {
+          if (en.hp <= 0 || en.friendly || !isEnemyOnScreen(en)) return;
           const d = distTo(hero, en);
           if (d < bestD) {
             bestD = d;
@@ -1418,7 +1425,7 @@ export function createCombatSystem(opts: {
       state.priorityTarget = seekTarget;
       state.steerTarget = null;
       state.devTarget = null;
-      if (state.atCamp) opts.onLeaveCampForCombat();
+      if (state.atCamp || state.atPond) opts.onLeaveCampForCombat();
       sfx.play("ui_click", 0.55);
       return;
     }

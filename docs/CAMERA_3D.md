@@ -6,11 +6,11 @@ The live perspective camera uses the existing sprites. The separate art experime
 
 - New players start with the published `Cam 2` preset. Lobby Settings and the in-run Menu switch between 3D and Classic. Returning to 3D selects Cam 2. The tuner also offers Cam 1.
 - The device remembers the last camera in `botrun.camMode.v1`. The desktop map editor always uses Classic and leaves this choice alone.
-- Both 3D cameras use perspective, the widest integer art view and `hud-layout-3d.json`. Classic restores orthographic rendering, normal prop sizes, the previous Classic resolution and `hud-layout.json`.
+- Both 3D cameras use perspective and the widest integer art view. In portrait they use `hud-layout-3d.json`. Classic restores orthographic rendering, normal prop sizes, the previous Classic resolution and `hud-layout.json`.
 - In 3D, tap Render in Settings or MENU to cycle Auto → 100% → 75% → 50% of native viewport width and height. Both cameras share the device setting `botrun.render3d.v1`. The control shows the resulting percentage and drawing buffer dimensions. Dev → Bot variants also offers direct presets.
 - Auto uses the integer scale based on viewport width (normally 50% at 1080 px, 33% at 1440 px). Independent creature scaling can raise Auto to native. Render changes leave camera framing, HUD and Bot size unchanged.
 - Loading a camera applies defaults, the matching entry from `data/cam-presets.json`, then any device tuning under `botrun.devPersp.mode.<mode>.v1`. Reset clears tuning and restores the published preset. Named saves load explicitly.
-- Autorun and combat AI use Play mode. Dev mode uses manual movement.
+- Both Portrait and Landscape Play support road auto-run (`AUTO`) and `CHILL` toggle; Dev uses manual movement. See [UI and HUD](UI_AND_HUD.md) for movement and target selection.
 - Both 3D cameras default to a 20-degree look into sustained sideways travel relative to the selected North/Road heading. At full lead the default Bot offset places it near the trailing third of the screen.
 - Directional look-ahead filters actual sideways run velocity continuously. A damped turn builds gradually from rest and carries its speed through direction changes. At default speed a full reversal crosses neutral heading in about 0.62 seconds.
 - Lateral framing follows through centre continuously as the Bot changes sides. Short alternating taps produce little camera motion. Stationary attack facings do not steer the view.
@@ -25,9 +25,8 @@ The live perspective camera uses the existing sprites. The separate art experime
 
 ## HUD Layout Variants
 
-- `hud-layout.ts` keeps one active variant (`classic` | `3d`) and re-applies the matching saved layout (or the latest in-session edit of that variant) on switch.
-- The HUD editor saves to the active variant (`variant` in the `/__hud/save` body); `hud-save.mjs` writes `hud-layout.json` or `hud-layout-3d.json`, keeps per-file conflict checks and backups (`3d-` prefix), and strips review comments from both in builds.
-- Edit the 3D HUD while a 3D camera mode is active; edit the classic HUD in `Classic`.
+- Portrait uses the classic or 3D layout for the active camera. Landscape uses `hud-layout-landscape.json` with either camera.
+- Switching view or camera restores the matching layout, including in-session edits. The HUD editor saves and checks conflicts against the active file. Each variant keeps backups and strips review comments for production.
 
 ## Rendering Invariants
 
@@ -40,7 +39,7 @@ The live perspective camera uses the existing sprites. The separate art experime
 
 ## Ranges, Sizes & Projections
 
-- Scenery mounts out to `Render dist` art-px rows ahead; actors use `actorViewTop()` (= `Render dist`) for draw/sim ranges.
+- Scenery mounts out to the effective visible distance (capped to `fogEnd + 240` art-px rows when `backdrop` is off, or `Render dist` when `backdrop` is on), with per-prop 3D radial fog-horizon, behind-camera, and non-caster horizontal frustum culling; actors use `actorViewTop()` for draw/sim ranges.
 - HP bars and name tags scale by `labelScaleAt()` to keep their ortho on-screen size.
 - 3D-only prop scale (`propScale3d`): trees `×1.25`, grass `×0.75`; applied at render time (never mutating `sx/sy`, which drive regrowth), with a re-mount on mode switch.
 - Both 3D cameras fade a tree to zero only when its scaled canopy comes within 110 art pixels of the smoothed lens. Restore beyond 122 to avoid flicker. Walking past the trunk or covering the Bot on screen alone never triggers a fade. Keep the shadow.

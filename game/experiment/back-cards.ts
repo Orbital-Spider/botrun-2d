@@ -1397,7 +1397,7 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
     const backZ = -fwdZ;
 
     // Subtle bow-draw quiver jolt when firing arrows
-    const quiverJolt = isQuiver && inp.isHero && inp.state.bowShot?.phase === "draw"
+    const quiverJolt = !inp.previewOnly && isQuiver && inp.isHero && inp.state.bowShot?.phase === "draw"
       ? Math.sin(t * 28) * 0.65 * vScale
       : 0;
 

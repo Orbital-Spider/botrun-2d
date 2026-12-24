@@ -873,6 +873,7 @@ export function createCraftingUI(opts: CraftingOptions) {
       </div>
       <canvas class="refine-canvas" data-rcanvas hidden></canvas>
     </div>
+    <div class="win-resize-handle" data-win-resize aria-label="Resize crafting window"></div>
   `;
   opts.host.appendChild(el);
   el.addEventListener("pointerdown", e => e.stopPropagation());
@@ -1096,6 +1097,17 @@ export function createCraftingUI(opts: CraftingOptions) {
     const st = opts.getStationState();
     const busy = isBusy();
     el.classList.toggle("in-arena", busy);
+    el.classList.toggle("view-home", !busy && view === "home");
+    el.classList.toggle("view-pick", !busy && view === "pick");
+    el.classList.toggle("view-work", !busy && view === "work");
+    el.classList.toggle("view-refine", !busy && view === "pick" && mode === "refine");
+    el.dataset.winKey = busy
+      ? playingCraft
+        ? `craft-mg-${craftRecipe.kind}`
+        : `refine-mg-${refineRecipe.verb}`
+      : view === "home"
+        ? "craft-home"
+        : `${mode}-${view}`;
 
     // View 4: Distraction-Free 132px Mini-Game Arena
     if (busy) {
@@ -1756,7 +1768,10 @@ export function createCraftingUI(opts: CraftingOptions) {
     if (mode === "refine") startRefineRound();
     else startCraftRound();
   };
-  closeBtn.onclick = () => close();
+  closeBtn.onclick = () => {
+    sfx.play("ui_click", 0.55);
+    close();
+  };
 
   function tick(dt: number) {
     if (dt <= 0) return;
@@ -1802,7 +1817,7 @@ export function createCraftingUI(opts: CraftingOptions) {
       refineMG.cancel();
     }
     el.hidden = true;
-    el.classList.remove("in-arena");
+    el.classList.remove("in-arena", "view-home", "view-pick", "view-work", "view-refine");
     setCount("");
     for (const node of Array.from(benchEl.querySelectorAll(".craft-mark,.craft-pop-txt,.craft-flash"))) node.remove();
     opts.onLayout();

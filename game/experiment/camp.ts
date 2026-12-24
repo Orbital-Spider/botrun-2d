@@ -212,6 +212,10 @@ export function createCampSystem(opts: {
   /** True when `(wx, wz)` falls inside the camp's visual dirt clearing + tent zone (elliptical art-space). */
   function isInsideCampZone(spot: FireSpot | null | undefined, wx: number, wz: number, pad = 0): boolean {
     if (!spot) return false;
+    if (spot.northBoundRow !== undefined) {
+      const dNorth = (wz - depth(spot.northBoundRow)) * Math.SQRT1_2;
+      if (dNorth < -pad) return false;
+    }
     const zx = spot.zoneX ?? spot.x;
     const zRow = spot.zoneRow ?? spot.row;
     const dx = wx - zx;
@@ -618,12 +622,20 @@ export function createCampSystem(opts: {
 
   // Button wiring
   tradeBtn.onclick = () => {
-    if (state.hero.hp <= 0 || state.paused) return;
+    if (state.hero.hp <= 0 || state.paused || cookSizzling || crafting.isBusy()) return;
     const nearTrader = distTo(state.hero, state.goblinTrader) < TRADER_INTERACT_DIST + 16;
     if (!nearTrader && state.mode !== "dev") return;
+    const landscape = Boolean(campActionsEl.closest("main")?.classList.contains("landscape"));
+    if (landscape && inventory.isOpen() && state.tradingWithGoblin) {
+      sfx.play("ui_click");
+      inventory.close();
+      opts.onBagAndHudChanged();
+      return;
+    }
     closeCookingUI();
     closeFireUI();
     if (crafting.isOpen() && !crafting.isBusy()) crafting.close();
+    opts.closeStatPopups();
     opts.hideMenuPop();
     const quip = sfx.playGoblinQuip();
     opts.showToast(STRINGS.camp.traderQuip(quip), 3.2, "./hud/goblin-trader.png");
@@ -633,6 +645,7 @@ export function createCampSystem(opts: {
     inventory.setCanEquip(state.mode === "dev" || inCamp);
     inventory.setCanTrade(true);
     inventory.open();
+    requestAnimationFrame(() => opts.syncSmartUI());
   };
 
   function openFireUI(chosenSpot?: FireSpot) {
@@ -652,11 +665,15 @@ export function createCampSystem(opts: {
   }
 
   fireBtn.onclick = () => {
-    if (state.hero.hp <= 0 || state.paused) return;
+    if (state.hero.hp <= 0 || state.paused || cookSizzling || crafting.isBusy()) return;
     sfx.play("ui_click");
     if (firePopOpen) {
       closeFireUI();
       return;
+    }
+    if (inventory.isOpen()) {
+      inventory.close();
+      opts.onBagAndHudChanged();
     }
     openFireUI();
   };
@@ -711,8 +728,14 @@ export function createCampSystem(opts: {
   };
 
   equipBtn.onclick = () => {
-    if (state.hero.hp <= 0 || state.paused) return;
+    if (state.hero.hp <= 0 || state.paused || cookSizzling || crafting.isBusy()) return;
     sfx.play("ui_click");
+    const landscape = Boolean(campActionsEl.closest("main")?.classList.contains("landscape"));
+    if (landscape && inventory.isOpen() && !state.tradingWithGoblin) {
+      inventory.close();
+      opts.onBagAndHudChanged();
+      return;
+    }
     closeFireUI();
     if (!cookSizzling) closeCookingUI();
     if (crafting.isOpen() && !crafting.isBusy()) crafting.close();
@@ -728,11 +751,12 @@ export function createCampSystem(opts: {
   };
 
   craftBtn.onclick = () => {
-    if (state.hero.hp <= 0 || state.paused) return;
+    if (state.hero.hp <= 0 || state.paused || cookSizzling || crafting.isBusy()) return;
     sfx.play("ui_click");
     closeFireUI();
     if (!cookSizzling) closeCookingUI();
     opts.closeStatPopups();
+    opts.hideMenuPop();
     if (inventory.isOpen()) {
       inventory.close();
       opts.onBagAndHudChanged();
@@ -747,7 +771,7 @@ export function createCampSystem(opts: {
   };
 
   cookBtn.onclick = () => {
-    if (state.hero.hp <= 0 || state.paused) return;
+    if (state.hero.hp <= 0 || state.paused || cookSizzling || crafting.isBusy()) return;
     const near = nearestCampfireDist();
     const fireSpot = state.activeCampFire ?? near.spot;
     if (!fireSpot || fireSpot.burnRemaining <= 0) {
@@ -758,6 +782,11 @@ export function createCampSystem(opts: {
     closeFireUI();
     if (crafting.isOpen() && !crafting.isBusy()) crafting.close();
     opts.closeStatPopups();
+    opts.hideMenuPop();
+    if (inventory.isOpen()) {
+      inventory.close();
+      opts.onBagAndHudChanged();
+    }
     if (cookOpen) {
       closeCookingUI();
     } else {
@@ -890,6 +919,13 @@ export function createCampSystem(opts: {
     return false;
   }
 
+  let cachedChopPopEl: HTMLElement | null = null;
+  let cachedMinePopEl: HTMLElement | null = null;
+  let cachedPrayPopEl: HTMLElement | null = null;
+  let cachedMmSetEl: HTMLElement | null = null;
+  let cachedMmConfEl: HTMLElement | null = null;
+  let cachedMenuPopEl: HTMLElement | null = null;
+
   function syncCampBar(
     campDist: number,
     nearestFireSpot: FireSpot | undefined,
@@ -906,22 +942,29 @@ export function createCampSystem(opts: {
     inventory.setCanEquip(canEquipNow);
     inventory.setCanTrade(state.mode === "dev" || nearTrader);
 
-    const chopPopEl = document.getElementById("chop-pop");
-    const minePopEl = document.getElementById("mine-pop");
-    const prayPopEl = document.getElementById("pray-pop");
-    const mmSetEl = document.getElementById("mm-settings-panel");
-    const mmConfEl = document.getElementById("mm-confirm");
+    const chopPopEl = cachedChopPopEl ?? (cachedChopPopEl = document.getElementById("chop-pop"));
+    const minePopEl = cachedMinePopEl ?? (cachedMinePopEl = document.getElementById("mine-pop"));
+    const prayPopEl = cachedPrayPopEl ?? (cachedPrayPopEl = document.getElementById("pray-pop"));
+    const mmSetEl = cachedMmSetEl ?? (cachedMmSetEl = document.getElementById("mm-settings-panel"));
+    const mmConfEl = cachedMmConfEl ?? (cachedMmConfEl = document.getElementById("mm-confirm"));
+    const menuPopEl = cachedMenuPopEl ?? (cachedMenuPopEl = document.getElementById("menu-pop"));
+    const landscape = viewport.classList.contains("landscape");
     const stashOpen = Boolean(opts.isStashOpen?.());
-    const craftOpen =
-      crafting.isOpen() ||
+    const nonCampBlocked =
       stashOpen ||
       Boolean(chopPopEl && !chopPopEl.hidden) ||
       Boolean(minePopEl && !minePopEl.hidden) ||
       Boolean(prayPopEl && !prayPopEl.hidden) ||
       Boolean(mmSetEl && !mmSetEl.hidden) ||
-      Boolean(mmConfEl && !mmConfEl.hidden);
+      Boolean(mmConfEl && !mmConfEl.hidden) ||
+      (landscape && Boolean(menuPopEl && !menuPopEl.hidden));
+    const craftOpen = (!landscape && crafting.isOpen()) || nonCampBlocked;
+    const showWithBag = !invOpen || landscape;
+    const panelBlock = !landscape && (firePopOpen || cookOpen);
+    const lobby = viewport.classList.contains("in-main-menu");
+    const landscapeLobbyHide = landscape && lobby;
     const campBase =
-      state.hero.hp > 0 && !invOpen && !firePopOpen && !cookOpen && !craftOpen && !campContested
+      !landscapeLobbyHide && state.hero.hp > 0 && showWithBag && !panelBlock && !craftOpen && !campContested
         ? inVisualCamp || state.atCamp
           ? !campLit
             ? "cold"
@@ -929,16 +972,19 @@ export function createCampSystem(opts: {
           : "hide"
         : "hide";
     const showTradeBtn =
-      state.hero.hp > 0 && !invOpen && !firePopOpen && !cookOpen && !craftOpen && nearTrader;
-    const lobby = Boolean(document.querySelector("main.in-main-menu"));
-    const campState = `${campBase}|t:${showTradeBtn ? 1 : 0}|l:${lobby}`;
+      !landscapeLobbyHide && state.hero.hp > 0 && showWithBag && !panelBlock && !craftOpen && nearTrader;
+    const activeFlags = landscape
+      ? `|a:${invOpen ? (state.tradingWithGoblin ? "T" : "E") : crafting.isOpen() ? "C" : firePopOpen ? "F" : cookOpen ? "K" : ""}`
+      : "";
+    const campState = `${campBase}|t:${showTradeBtn ? 1 : 0}|l:${lobby}|w:${landscape ? 1 : 0}${activeFlags}`;
     if (hudChanged("campUI", campState)) {
       tradeBtn.hidden = !showTradeBtn;
       // Trade opens Inventory with both Equip + Shop/Sell active, so Trade replaces Equip when Trader is present.
-      // The persistent Bag button still permits equipping at camp. Stash uses the same row unless it will not fit.
-      equipBtn.hidden = campBase === "hide" || showTradeBtn || campBase === "cold" || canCook;
+      // In landscape, Equip stays visible even when fire is cold or cookable food is ready so the 3-button camp row stays consistent.
+      equipBtn.hidden =
+        campBase === "hide" || showTradeBtn || (!landscape && (campBase === "cold" || canCook));
       craftBtn.hidden = campBase === "hide";
-      stashBtn.hidden = campBase === "hide";
+      stashBtn.hidden = landscape || campBase === "hide";
 
       if (campBase === "cold") {
         campActionsEl.hidden = false;
@@ -955,6 +1001,11 @@ export function createCampSystem(opts: {
         fireBtn.hidden = true;
         campActionsEl.hidden = !showTradeBtn;
       }
+      equipBtn.classList.toggle("camp-active", landscape && invOpen && !state.tradingWithGoblin);
+      tradeBtn.classList.toggle("camp-active", landscape && invOpen && state.tradingWithGoblin);
+      craftBtn.classList.toggle("camp-active", landscape && crafting.isOpen());
+      fireBtn.classList.toggle("camp-active", landscape && firePopOpen);
+      cookBtn.classList.toggle("camp-active", landscape && cookOpen);
       opts.syncSmartUI();
     }
 

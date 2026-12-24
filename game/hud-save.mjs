@@ -8,7 +8,9 @@ const root = fileURLToPath(new URL(".", import.meta.url));
 const file = path.join(root, "experiment/data/hud-layout.json");
 const file3d = path.join(root, "experiment/data/hud-layout-3d.json");
 const camFile = path.join(root, "experiment/data/cam-presets.json");
-const layoutFiles = [file, file3d];
+const fileLandscape = path.join(root, "experiment/data/hud-layout-landscape.json");
+const winDefaultsFile = path.join(root, "experiment/data/landscape-win-defaults.json");
+const layoutFiles = [file, file3d, fileLandscape];
 const targets = JSON.parse(fs.readFileSync(path.join(root, "experiment/data/hud-targets.json"), "utf8"));
 const backups = path.resolve(root, "../.botrun-editor/hud-backups");
 const devices = path.resolve(root, "../.botrun-editor/hud-devices");
@@ -68,6 +70,21 @@ function validCam(presets) {
       (CAM_NUM_KEYS.includes(k) && within(v, -1000, 10000)) || (CAM_BOOL_KEYS.includes(k) && typeof v === "boolean")));
 }
 
+function validWinDefaults(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+  const checkMap = (m, min, max) => {
+    if (!m || typeof m !== "object" || Array.isArray(m)) return false;
+    const entries = Object.entries(m);
+    if (entries.length > 60) return false;
+    return entries.every(([k, v]) =>
+      /^[a-z0-9_-]{1,40}$/i.test(k) &&
+      Array.isArray(v) && v.length === 2 &&
+      within(v[0], min, max) && within(v[1], min, max)
+    );
+  };
+  return checkMap(data.pos, -250, 250) && checkMap(data.size, 10, 250);
+}
+
 // Keep review text out of the shipped game, including when the JSON is inlined.
 export function publicHud() {
   return {
@@ -86,7 +103,7 @@ export function hudSave() {
     apply: "serve",
     // Invalidate the cached JSON for the next page load without restarting a live run.
     handleHotUpdate(ctx) {
-      if ([...layoutFiles, camFile].includes(path.resolve(ctx.file))) return [];
+      if ([...layoutFiles, camFile, winDefaultsFile].includes(path.resolve(ctx.file))) return [];
     },
     configureServer(server) {
       const pin = String(randomInt(100000, 1000000));
@@ -122,6 +139,25 @@ export function hudSave() {
         let body = "";
         req.setEncoding("utf8");
         req.on("data", chunk => { if ((body += chunk).length > 1048576) req.destroy(); });
+        if (req.url === "/win-defaults") {
+          req.on("end", () => {
+            let data;
+            try { data = JSON.parse(body); } catch { return reply(400, "Invalid request."); }
+            if (!validWinDefaults(data)) return reply(400, "Invalid window layout defaults.");
+            const clean = { pos: data.pos, size: data.size };
+            try {
+              fs.mkdirSync(backups, { recursive: true });
+              if (fs.existsSync(winDefaultsFile)) {
+                fs.copyFileSync(winDefaultsFile, path.join(backups, Date.now() + "-win-defaults-" + randomUUID() + ".json"), fs.constants.COPYFILE_EXCL);
+              }
+              const tmp = winDefaultsFile + "." + randomUUID() + ".tmp";
+              fs.writeFileSync(tmp, JSON.stringify(clean, null, 2) + "\n", { flag: "wx" });
+              fs.renameSync(tmp, winDefaultsFile);
+              reply(200);
+            } catch { reply(500, "Could not write landscape UI defaults. Check the PC and retry."); }
+          });
+          return;
+        }
         if (req.url === "/cam") {
           // Dev 3D camera presets published from a paired device become the game's built-in camera modes.
           req.on("end", () => {
@@ -142,12 +178,13 @@ export function hudSave() {
           let data;
           try { data = JSON.parse(body); } catch { return reply(400, "Invalid request."); }
           if (!valid(data?.layout)) return reply(400, "Invalid HUD positions.");
-          const target = data?.variant === "3d" ? file3d : file;
+          const target = data?.variant === "landscape" ? fileLandscape : data?.variant === "3d" ? file3d : file;
           try {
             const previous = JSON.parse(fs.readFileSync(target, "utf8"));
             if (!isDeepStrictEqual(previous, data.base)) return reply(409, "Layout changed on PC. Cancel and reload before editing.");
             fs.mkdirSync(backups, { recursive: true });
-            fs.copyFileSync(target, path.join(backups, Date.now() + "-" + (target === file3d ? "3d-" : "") + randomUUID() + ".json"), fs.constants.COPYFILE_EXCL);
+            const prefix = target === fileLandscape ? "landscape-" : target === file3d ? "3d-" : "";
+            fs.copyFileSync(target, path.join(backups, Date.now() + "-" + prefix + randomUUID() + ".json"), fs.constants.COPYFILE_EXCL);
             const tmp = target + "." + randomUUID() + ".tmp";
             fs.writeFileSync(tmp, JSON.stringify(data.layout, null, 2) + "\n", { flag: "wx" });
             fs.renameSync(tmp, target);

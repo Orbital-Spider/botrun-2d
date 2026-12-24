@@ -114,6 +114,7 @@ Keep this file comfortably under `32 KB` / `500 lines` with crisp, scannable bul
 
 - LAN HUD pairing uses a path-scoped HttpOnly SameSite=Strict cookie. Only token hashes are kept as filenames in ignored `.botrun-editor/hud-devices/`. Removing those files revokes existing browser pairings. Never persist the terminal PIN.
 
+- `phone-controls.ts` owns orientation, movement preference and pointer capture. `phone-layout.css` anchors the existing HUD controls for wide view. Movement consumes the stick in the simulation tick. Enemy picking uses the active camera and viewport CSS pixels.
 - HUD editing uses a dev-only dynamic import (`hud-editor.ts`). `data/hud-layout.json` maps IDs from `data/hud-targets.json` to viewport-relative offsets from CSS anchors. Read both legacy `[x,y]` and `[x,y,scaleX,scaleY,degrees]`. Empty offsets restore the original. Never bake edits into the baseline (pre-editor Git revision `274d95d`).
 - Keep editor zoom and pan transient in `hud-viewport.ts`. Apply centered scale (0.25–4) and rotation independently of existing CSS animations. Fit transformed bounds within the game viewport and keep Menu accessible.
 - `hud-selection.ts` handles selection geometry and `hud-tools.ts` supplies arrangement and drawing tools. Optional `groups`, `locked` and `shapes` metadata travels with the poses. Decorations ignore gameplay pointer events.

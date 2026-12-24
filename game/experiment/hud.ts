@@ -67,8 +67,7 @@ import {
   getNextLevelExp,
 } from "./stats";
 import type { VfxSystem } from "./vfx";
-import { getHudVariant } from "./hud-layout";
-import { createDevPerspPanel } from "./dev-persp";
+import { createDevPerspPanel, getCamMode } from "./dev-persp";
 import {
   MAP_MIN_ROW,
   camera,
@@ -246,7 +245,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     botTuner?.syncResolution(res);
     const cs = getCreatureScaleInfo();
     const ratioTxt = cs.scaleFactor === 1 ? "1×" : `${cs.scaleFactor.toFixed(2).replace(/\.?0+$/, "")}×`;
-    const locked = getHudVariant() === "3d";
+    const locked = getCamMode() !== "classic";
     devZoomLblBtn.textContent = locked ? "Zoom locked in 3D" : `Zoom: ${res.scale}px · ${res.artWidth}×${res.artHeight}`;
     devZoomOutBtn.disabled = locked || res.scale <= res.minDevScale;
     devZoomInBtn.disabled = locked || res.scale >= res.maxDevScale;
@@ -455,6 +454,9 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   const goldShotBtn = document.querySelector<HTMLButtonElement>("#btn-goldshot")!;
   const gsIconEl = goldShotBtn.querySelector<HTMLImageElement>("[data-gs-icon]")!;
   const gsCostEl = goldShotBtn.querySelector<HTMLElement>("[data-gs-cost]")!;
+  const lanternBtn = document.querySelector<HTMLButtonElement>("#btn-lantern")!;
+  const lanternIconEl = lanternBtn.querySelector<HTMLImageElement>("[data-lantern-icon]")!;
+  const lanternCntEl = lanternBtn.querySelector<HTMLElement>("[data-lantern-cnt]")!;
   const potionBtn = document.querySelector<HTMLButtonElement>("#btn-potion")!;
   const potIconEl = potionBtn.querySelector<HTMLImageElement>("[data-pot-icon]")!;
   const potCostEl = potionBtn.querySelector<HTMLElement>("[data-pot-cost]")!;
@@ -541,6 +543,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   const epBarEl = document.querySelector<HTMLElement>("#ep-bar")!;
   const epFill = document.querySelector<HTMLElement>("#ep-bar i")!;
   const epText = document.querySelector<HTMLElement>("#ep-bar span")!;
+  const xpBarEl = document.querySelector<HTMLElement>("#xp-bar")!;
   const xpFill = document.querySelector<HTMLElement>("#xp-bar i")!;
   const goldTextEl = document.querySelector<HTMLElement>("#gold b")!;
   const bagBtn = document.querySelector<HTMLButtonElement>("#bag")!;
@@ -707,17 +710,23 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   let spawnerRef: SpawnerSystem | null = null;
   let projectilesRef: ProjectileSystem | null = null;
 
+  const LOOT_STORAGE_KEY = "botrun.lootPickup.v1";
   const LOOT_PICKUP_ORDER: readonly LootPickupMode[] = ["both", "swipe", "tap"];
   const LOOT_PICKUP_LABEL: Record<LootPickupMode, string> = {
     both: "Both",
     swipe: "Swipe",
     tap: "Tap",
   };
+  try {
+    const savedLoot = window.localStorage.getItem(LOOT_STORAGE_KEY) as LootPickupMode | null;
+    if (savedLoot && LOOT_PICKUP_ORDER.includes(savedLoot)) state.lootPickupMode = savedLoot;
+  } catch { /* ignore */ }
   lootPickupBtn.textContent = `Loot: ${LOOT_PICKUP_LABEL[state.lootPickupMode]}`;
   lootPickupBtn.onclick = () => {
     const idx = LOOT_PICKUP_ORDER.indexOf(state.lootPickupMode);
     const next = LOOT_PICKUP_ORDER[(idx + 1) % LOOT_PICKUP_ORDER.length];
     state.lootPickupMode = next;
+    try { window.localStorage.setItem(LOOT_STORAGE_KEY, next); } catch { /* ignore */ }
     const lbl = LOOT_PICKUP_LABEL[next];
     lootPickupBtn.textContent = `Loot: ${lbl}`;
     sfx.play("ui_click");
@@ -749,7 +758,14 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     showToast(`SP Picker ${tm.sep} ${tm.sp(spPickerSide === "left" ? "Left" : "Right")}`, 1.4);
   };
 
-  let fogModeIdx = 2;
+  const FOG_STORAGE_KEY = "botrun.fogMode.v1";
+  let fogModeIdx = (() => {
+    try {
+      const raw = Number(window.localStorage.getItem(FOG_STORAGE_KEY));
+      return Number.isInteger(raw) && raw >= 0 && raw < FOG_MODES.length ? raw : 2;
+    } catch { return 2; }
+  })();
+  fogBtn.textContent = `Fog: ${FOG_MODES[fogModeIdx]}`;
   let onFogChangedCb: (() => void) | null = null;
   let onMuteChangedCb: (() => void) | null = null;
   let onModeChangedCb: (() => void) | null = null;
@@ -757,6 +773,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   let onReturnMainMenuCb: (() => void) | null = null;
   function stepFogMode(): string {
     fogModeIdx = (fogModeIdx + 1) % FOG_MODES.length;
+    try { window.localStorage.setItem(FOG_STORAGE_KEY, String(fogModeIdx)); } catch { /* ignore */ }
     const lbl = `Fog: ${FOG_MODES[fogModeIdx]}`;
     fogBtn.textContent = lbl;
     sfx.play("ui_click");
@@ -787,6 +804,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     menuPop.hidden = true;
   }
 
+  const MUTE_STORAGE_KEY = "botrun.muted.v1";
   let isMutedNow = false;
   function syncMuteButtons(muted: boolean) {
     isMutedNow = muted;
@@ -795,8 +813,15 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     muteTopLbl.textContent = muted ? "MUTED" : "SOUND";
     muteTopGlyph.innerHTML = muted ? SOUND_OFF_SVG : SOUND_ON_SVG;
   }
+  try {
+    if (window.localStorage.getItem(MUTE_STORAGE_KEY) === "1") {
+      sfx.setMuted(true);
+      syncMuteButtons(true);
+    }
+  } catch { /* ignore */ }
   const toggleMuteAll = () => {
     const muted = sfx.toggleMute();
+    try { window.localStorage.setItem(MUTE_STORAGE_KEY, muted ? "1" : "0"); } catch { /* ignore */ }
     syncMuteButtons(muted);
     if (!muted) sfx.play("ui_click");
     onMuteChangedCb?.();
@@ -836,6 +861,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
     // Measure relative to the parent so the lobby exit animation can't move the final anchor.
     let height = (lower.bottom - top) / zoom;
+    if (viewport.classList.contains("landscape")) height = 4;
     if (viewport.classList.contains("in-main-menu") && mmDockEl) {
       const dock = mmDockEl.getBoundingClientRect();
       if (dock.height) height = (frame.bottom - dock.top) / zoom;
@@ -855,10 +881,11 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
         ? parsedVar
         : (hudLowerEl && hudLowerEl.offsetHeight > 0 ? hudLowerEl.offsetHeight : 160) + 8;
 
+    const landscape = viewport.classList.contains("landscape");
     if (campRowBottomEl) {
       // The Stash is never a child of #hud-lower: its visibility and size cannot move the HUD.
       const other = [equipBtn, cookBtn, craftBtn, fireBtn, tradeBtn].filter(btn => !btn.hidden);
-      const showStash = !campActionsEl.hidden && !stashBtn.hidden;
+      const showStash = !landscape && !campActionsEl.hidden && !stashBtn.hidden;
       campRowBottomEl.hidden = !other.length && !showStash;
       if (showStash) {
         const rowWidth = campRowBottomEl.clientWidth;
@@ -879,12 +906,20 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       }
     }
 
-    if (!parryQteBtn.hidden) {
+    if (landscape) {
+      parryQteBtn.style.removeProperty("bottom");
+    } else if (!parryQteBtn.hidden) {
       const campOffset = !campActionsEl.hidden && campActionsEl.offsetHeight > 0 ? campActionsEl.offsetHeight + 10 : 8;
       parryQteBtn.style.bottom = `${Math.round(hudBottom + campOffset)}px`;
     }
 
     if (output.hidden) return;
+    if (landscape) {
+      output.classList.remove("under-bag");
+      output.style.removeProperty("left");
+      output.style.removeProperty("bottom");
+      return;
+    }
     const zoom = vpRect.width / viewport.clientWidth;
     const invOpen = viewport.classList.contains("inv-open");
     output.classList.toggle("under-bag", invOpen);
@@ -1004,6 +1039,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   }
 
   function syncAutoRunBtn() {
+    autoRunBtn.disabled = false;
+    autoRunBtn.title = "Toggle auto-run";
     const chill = state.autoRunPaused;
     autoRunBtn.classList.toggle("chill", chill);
     autoRunLbl.textContent = chill ? "CHILL" : "AUTO";
@@ -1187,6 +1224,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
 
   type HudTipKey =
     | "goldshot"
+    | "lantern"
     | "food"
     | "drink"
     | "potion"
@@ -1608,6 +1646,30 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
           : "Buy ×5 packs (20G) from Goblin Trader or loot from Bandits & Chests",
       };
     }
+    if (key === "lantern") {
+      const owned = state.bag.has("loot-lantern");
+      const lardQty = state.bag.count("loot-lard");
+      const rad = Math.round(lanternLightRadius(state));
+      const burnSec = Math.round(lanternBurnDurationPerLard(state));
+      const lit = owned && state.lanternLit;
+      return {
+        accent: "#ffcf58",
+        icon: "./equipment/icons/loot-lantern.png",
+        title: "Improvised Lantern",
+        subtitle: "NIGHT LIGHT · FUEL CONSUMABLE",
+        badgeText: !owned ? "LOCKED" : lit ? "LIT" : lardQty > 0 ? "OFF" : "NO LARD",
+        badgeCls: !owned ? "lock" : lit ? "gold" : undefined,
+        chips: [
+          { text: `${lardQty} Lard`, cls: "gold" },
+          { text: `${rad}px Radius`, cls: "rng" },
+          { text: `${burnSec}s / Lard`, cls: "cd" },
+        ],
+        bodyHtml: `Illuminates dark biomes &amp; nights, carving <b>3D fog</b> while burning <b>Lard</b>. Requires <b>1 Kindling</b> to light.`,
+        footText: owned
+          ? "Tap button to toggle Lantern ON/OFF · Upgrade radius & efficiency at Goblin Trader"
+          : "Find or buy Improvised Lantern (60G in MISC) to unlock",
+      };
+    }
     if (key === "potion") {
       const unlocked = state.unlockedAbilities.goldenPotion;
       const restore = goldenPotionRestore(state);
@@ -1823,12 +1885,19 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   function positionHudInfoPop() {
     if (hudInfoPop.hidden) return;
     const vpRect = viewport.getBoundingClientRect();
-    const hudBottom = hudLowerEl ? Math.max(140, Math.round(hudLowerEl.offsetHeight + 8)) : 176;
-    hudInfoPop.style.bottom = `${hudBottom}px`;
     const popW = hudInfoPop.offsetWidth || 256;
     const desiredX = activeHudTipAnchorX ?? vpRect.width / 2;
     const clampedX = Math.max(popW / 2 + 7, Math.min(vpRect.width - popW / 2 - 7, desiredX));
     hudInfoPop.style.left = `${Math.round(clampedX)}px`;
+    if (viewport.classList.contains("landscape")) {
+      const topAnchor = activeHudTipKey === "level" || activeHudTipKey === "food" || activeHudTipKey === "drink";
+      hudInfoPop.style.top = topAnchor ? "64px" : "auto";
+      hudInfoPop.style.bottom = topAnchor ? "auto" : "54px";
+      return;
+    }
+    hudInfoPop.style.top = "";
+    const hudBottom = hudLowerEl ? Math.max(140, Math.round(hudLowerEl.offsetHeight + 8)) : 176;
+    hudInfoPop.style.bottom = `${hudBottom}px`;
   }
 
   function renderHudInfoPop() {
@@ -1873,6 +1942,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
 
   const HUD_TIP_TARGETS: readonly { key: HudTipKey; el: HTMLElement }[] = [
     { key: "goldshot", el: goldShotBtn },
+    { key: "lantern", el: lanternBtn },
     { key: "food", el: foodBtn },
     { key: "drink", el: drinkBtn },
     { key: "potion", el: potionBtn },
@@ -2367,15 +2437,16 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   }
 
   function updateFoodHudSlot(atCamp = canEatOrDrinkAtCamp()) {
-    foodDrinkRowEl.hidden = !atCamp;
-    foodBtn.hidden = !atCamp;
+    const landscape = viewport.classList.contains("landscape");
+    const best = atCamp ? pickBestFoodForHud() : null;
+    foodBtn.hidden = !atCamp || (landscape && !best);
+    foodDrinkRowEl.hidden = !atCamp || (landscape && foodBtn.hidden && drinkBtn.hidden);
     const eatProg = getEatingProgress(state);
     if (!atCamp) {
       foodBtn.classList.remove("eating");
       foodEatFillEl.hidden = true;
       return;
     }
-    const best = pickBestFoodForHud();
     if (!best) {
       foodBtn.classList.add("empty");
       foodBtn.classList.remove("eating");
@@ -2413,10 +2484,11 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
   }
 
   function updateDrinkHudSlot(atCamp = canEatOrDrinkAtCamp()) {
-    foodDrinkRowEl.hidden = !atCamp;
-    drinkBtn.hidden = !atCamp;
+    const landscape = viewport.classList.contains("landscape");
+    const best = atCamp ? state.bag.snapshot().bestDrink : null;
+    drinkBtn.hidden = !atCamp || (landscape && !best);
+    foodDrinkRowEl.hidden = !atCamp || (landscape && foodBtn.hidden && drinkBtn.hidden);
     if (!atCamp) return;
-    const best = state.bag.snapshot().bestDrink;
     if (!best) {
       drinkBtn.classList.add("empty");
       drinkBtn.disabled = true;
@@ -2507,8 +2579,9 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
 
   function updateRunHud() {
     const { hero, time } = state;
+    const landscape = viewport.classList.contains("landscape");
     const distInt = Math.floor(state.distanceMeters);
-    const distLabel = `${distInt}m · ${state.currentBiomeLabel}`;
+    const distLabel = landscape ? `${state.currentBiomeLabel}\n${distInt}m` : `${distInt}m · ${state.currentBiomeLabel}`;
     if (hudChanged("dist", distLabel)) runDistEl.textContent = distLabel;
     if (state.mode === "dev") {
       const seedHex = `#${(state.runSeed >>> 0).toString(16).toUpperCase().padStart(6, "0").slice(-6)}`;
@@ -2516,7 +2589,10 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       if (hudChanged("devSeedLbl", seedLabel)) devSeedBtn.textContent = seedLabel;
     }
     if (hudChanged("lvl", state.level)) lvlNumEl.textContent = String(state.level);
-    if (hudChanged("grace", state.grace)) graceCountEl.textContent = String(state.grace);
+    if (hudChanged("grace", state.grace)) {
+      graceCountEl.textContent = String(state.grace);
+      gracePillEl.classList.toggle("no-grace", state.grace <= 0);
+    }
 
     const hpCeil = Math.ceil(hero.hp);
     const hpPct = Math.round(Math.max(0, Math.min(100, (hero.hp / hero.maxHp) * 100)) * 2) / 2;
@@ -2534,7 +2610,10 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
 
     const xpNeed = getNextLevelExp(state.level);
     const xpPct = Math.round(Math.max(0, Math.min(100, (state.xp / xpNeed) * 100)) * 2) / 2;
-    if (hudChanged("xpPct", xpPct)) xpFill.style.width = `${xpPct}%`;
+    if (hudChanged("xpPct", xpPct)) {
+      xpFill.style.width = `${xpPct}%`;
+      xpBarEl.style.setProperty("--xp-pct", `${xpPct}%`);
+    }
 
     const st = getLiveHeroStats(state);
     const spVisualState =
@@ -2564,7 +2643,7 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       }
     }
 
-    if (invRef?.isOpen()) {
+    if (invRef) {
       const invSig = `${hpCeil}/${hero.maxHp}|${epFloor}/${state.maxEp}|${state.xp}/${xpNeed}|${st.power}:${st.speed}:${st.energy}:${st.luck}:${state.unspentSP}`;
       if (hudChanged("invVitals", invSig)) {
         invRef.setVitals({ hp: hero.hp, maxHp: hero.maxHp, ep: state.ep, maxEp: state.maxEp, xp: state.xp, xpNeed });
@@ -2584,6 +2663,9 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
         goldShotBtn.title = "Empty Slot — Buy Gold Shot packs (×5 for 20G) at Goblin Trader or craft at Camp";
       }
     }
+    if (hudChanged("gsEmptyQty", gsQty <= 0)) {
+      goldShotBtn.classList.toggle("no-qty", gsQty <= 0);
+    }
     if (gsKnown) {
       if (hudChanged("gsQty", gsQty)) {
         gsCostEl.textContent = `×${gsQty}`;
@@ -2596,6 +2678,32 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     }
     const gsDis = !gsKnown || !alive || (!state.goldShotsOn && gsQty <= 0);
     if (goldShotBtn.disabled !== gsDis) goldShotBtn.disabled = gsDis;
+
+    const hasLantern = state.bag.has("loot-lantern");
+    const lardQty = state.bag.count("loot-lard");
+    const lanternActive = hasLantern && state.lanternLit;
+    if (hudChanged("lanternOwned", hasLantern)) {
+      lanternBtn.classList.toggle("empty", !hasLantern);
+      lanternIconEl.hidden = !hasLantern;
+      lanternCntEl.hidden = !hasLantern;
+      if (!hasLantern) {
+        lanternBtn.title = "Empty Slot — Find or buy Improvised Lantern to light the dark";
+      }
+    }
+    if (hasLantern) {
+      const cntTxt = lanternActive ? "ON" : `×${lardQty}`;
+      if (hudChanged("lanternCnt", cntTxt)) {
+        lanternCntEl.textContent = cntTxt;
+        lanternBtn.title = lanternActive
+          ? `Lantern ON (${lardQty} Lard) · Tap to turn off`
+          : `Lantern OFF (${lardQty} Lard) · Tap to light (1 Kindling)`;
+      }
+    }
+    if (lanternBtn.classList.contains("active") !== lanternActive) {
+      lanternBtn.classList.toggle("active", lanternActive);
+    }
+    const lanternDis = !hasLantern || !alive;
+    if (lanternBtn.disabled !== lanternDis) lanternBtn.disabled = lanternDis;
 
     const potUnl = state.unlockedAbilities.goldenPotion;
     const potCost = goldenPotionCost(state);
@@ -2792,10 +2900,10 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     const epBucket = Math.floor((state.ep / Math.max(1, state.maxEp)) * 10);
     const wellFedOn = hasBuff(state, "well_fed");
     const eatingKey = state.eating ? `${state.eating.itemId}:${eatPctKey}` : "";
-    if (hudChanged("foodSlot", `${bagSnap.version}:${alive}:${atCampFood}:${hpBucket}:${epBucket}:${wellFedOn}:${eatingKey}`)) {
+    if (hudChanged("foodSlot", `${landscape}:${bagSnap.version}:${alive}:${atCampFood}:${hpBucket}:${epBucket}:${wellFedOn}:${eatingKey}`)) {
       updateFoodHudSlot(atCampFood);
     }
-    if (hudChanged("drinkSlot", `${bagSnap.version}:${alive}:${atCampFood}`)) {
+    if (hudChanged("drinkSlot", `${landscape}:${bagSnap.version}:${alive}:${atCampFood}`)) {
       updateDrinkHudSlot(atCampFood);
     }
 
@@ -2819,6 +2927,56 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
     renderStatusChips();
     renderHudInfoPop();
   }
+
+  function toggleLantern(fromBag = false): { ok: boolean; message: string } {
+    const icon = LOOT["loot-lantern"]?.icon ?? "./equipment/icons/loot-lantern.png";
+    if (state.hero.hp <= 0 || state.paused) {
+      return { ok: false, message: "Cannot toggle Lantern right now." };
+    }
+    if (!state.bag.has("loot-lantern")) {
+      return { ok: false, message: "No Lantern in Bag." };
+    }
+    if (state.lanternLit) {
+      state.lanternLit = false;
+      sfx.play("ui_click", 0.7);
+      updateRunHud();
+      invRef?.refresh();
+      showToast("Lantern OFF", 1.5, icon);
+      return { ok: true, message: "Lantern turned OFF (Lard saved)" };
+    }
+    if (!state.bag.has("loot-lard")) {
+      sfx.play("ui_click", 0.45);
+      showToast("Lantern needs Lard fuel", 1.8, "./equipment/icons/loot-lard.png");
+      return { ok: false, message: "Lantern needs Lard fuel to light" };
+    }
+    const kindlingOrder = [
+      "loot-wood-scraps",
+      "loot-dry-grass",
+      "loot-scraps",
+      "loot-scraps-2",
+      "loot-scraps-3",
+    ] as const;
+    const kindlingId = kindlingOrder.find(id => state.bag.has(id));
+    if (!kindlingId) {
+      sfx.play("ui_click", 0.45);
+      showToast("Lantern needs 1 Kindling to light", 1.9, icon);
+      return { ok: false, message: "Needs 1 Kindling (Dry Grass / Scraps) to light" };
+    }
+    state.bag.removeById(kindlingId, 1);
+    state.lanternLit = true;
+    state.lanternWarnedNight = false;
+    sfx.playFireLight();
+    updateBagLabel();
+    updateRunHud();
+    invRef?.refresh();
+    showToast(fromBag ? "Lantern ON · Tap in Bag to turn off" : "Lantern ON", 1.8, icon);
+    return { ok: true, message: "Lantern ON (burning Lard)" };
+  }
+
+  lanternBtn.onclick = e => {
+    e.stopPropagation();
+    toggleLantern(false);
+  };
 
   function handleInventoryConsume(lootId: string, slotUid?: number): string | { consumed: boolean; message: string } {
     const loot = LOOT[lootId];
@@ -2862,42 +3020,8 @@ export function createHudSystem(state: RunState, vfx: VfxSystem) {
       return { consumed: false, message: state.goldShotsOn ? "Gold Shots ON (2× DMG)" : "Gold Shots OFF" };
     }
     if (loot.isLantern) {
-      if (state.hero.hp <= 0) {
-        return { consumed: false, message: "Cannot toggle Lantern right now." };
-      }
-      if (state.lanternLit) {
-        state.lanternLit = false;
-        sfx.play("ui_click", 0.7);
-        updateRunHud();
-        showToast("Lantern OFF", 1.5, loot.icon);
-        return { consumed: false, message: "Lantern turned OFF (Lard saved)" };
-      }
-      if (!state.bag.has("loot-lard")) {
-        sfx.play("ui_click", 0.45);
-        showToast("Lantern needs Lard fuel", 1.8, "./equipment/icons/loot-lard.png");
-        return { consumed: false, message: "Lantern needs Lard fuel to light" };
-      }
-      const kindlingOrder = [
-        "loot-wood-scraps",
-        "loot-dry-grass",
-        "loot-scraps",
-        "loot-scraps-2",
-        "loot-scraps-3",
-      ] as const;
-      const kindlingId = kindlingOrder.find(id => state.bag.has(id));
-      if (!kindlingId) {
-        sfx.play("ui_click", 0.45);
-        showToast("Lantern needs 1 Kindling to light", 1.9, loot.icon);
-        return { consumed: false, message: "Needs 1 Kindling (Dry Grass / Scraps) to light" };
-      }
-      state.bag.removeById(kindlingId, 1);
-      state.lanternLit = true;
-      state.lanternWarnedNight = false;
-      sfx.playFireLight();
-      updateBagLabel();
-      updateRunHud();
-      showToast("Lantern ON · Tap in Bag to turn off", 1.8, loot.icon);
-      return { consumed: false, message: "Lantern ON (burning Lard · tap again to turn off)" };
+      const res = toggleLantern(true);
+      return { consumed: false, message: res.message };
     }
     if (loot.grantGrace) {
       state.grace += loot.grantGrace;

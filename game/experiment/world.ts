@@ -354,6 +354,12 @@ const perspArtVP=new Matrix(); // art-space view · lens (for projecting art-px 
 const perspArtScale=Matrix.Scaling(1,slope,slope);
 const perspEye=new V(),perspTarget=new V(),perspUp=new V(0,1,0),perspFwd=new V(0,0,1);
 let perspFrozen=false;
+let perspHalfTanX=1.8;
+function effective3dDrawDist():number{
+  const p=devPersp;
+  if(!p.backdrop)return Math.min(p.renderDist,Math.max(420,p.fogEnd+240));
+  return p.renderDist;
+}
 let perspSavedClear:[number,number,number,number]|null=null;
 // Smoothed camera follow state (art space).
 let camSmX=0,camSmZ=0,camSmYaw=0,camLastT=0,camHasState=false;
@@ -452,6 +458,7 @@ function applyDevPersp(fx:number,fz:number,vx:number,vz:number){
   // Follow lateral motion continuously, including while the look direction passes through centre.
   followLagCorrection+=(lateralLag-followLagCorrection)*(1-Math.exp(-5.2*dt));
   const halfWidthAtUnitDepth=Math.tan(fov/2)*aspect;
+  perspHalfTanX=halfWidthAtUnitDepth+Math.abs(lensOffset)+0.18;
   // Convert the chosen offset from screen-width percent to a fraction of the half-frustum.
   const sideShift=heroDepth*(halfWidthAtUnitDepth*runLead*p.sideOffsetPercent/50-lensOffset)+followLagCorrection;
   perspFwd.set(Math.sin(viewYaw),0,Math.cos(viewYaw));
@@ -459,7 +466,7 @@ function applyDevPersp(fx:number,fz:number,vx:number,vz:number){
   const back=p.distance*Math.cos(pitch);
   perspEye.set(perspTarget.x-viewSin*back,p.height+p.distance*Math.sin(pitch),perspTarget.z-viewCos*back);
   Matrix.LookAtLHToRef(perspEye,perspTarget,perspUp,perspView);
-  const far=Math.max(2000,Math.max(p.fogEnd,p.renderDist)*1.3+p.distance);
+  const far=Math.max(2000,Math.max(p.fogEnd,effective3dDrawDist())*1.3+p.distance);
   const reverse=engine.useReverseDepthBuffer;
   Matrix.PerspectiveFovLHToRef(fov,aspect,reverse?far:2,reverse?2:far,perspLens,true,engine.isNDCHalfZRange,0,reverse);
   // Move the centre ray horizontally for the rest of the turn, including picking and HUD projection.
@@ -488,6 +495,7 @@ function applyDevPersp(fx:number,fz:number,vx:number,vz:number){
   sun.shadowMaxZ=3400;
 }
 export function isDevPerspActive(){return devPersp.enabled&&perspFrozen;}
+export function cameraGroundHeading(){return isDevPerspActive()?Math.atan2(perspFwd.x,perspFwd.z):0;}
 /** Dev 3D camera: project an art-space point (x, height, art rows) to NDC; null if behind the camera. */
 function projectArtNdc(ax:number,ay:number,az:number):{x:number;y:number;w:number}|null{
   const m=perspArtVP.m;
@@ -516,7 +524,7 @@ export function labelScaleAt(wx:number,wy:number,wz:number):number{
 /** Dev 3D camera: actor visibility/simulation half-range in art-px rows (normal ortho view range when off). */
 export function actorViewTop():number{
   const top=camera.orthoTop??340;
-  return devPersp.enabled?Math.max(top,devPersp.renderDist):top;
+  return devPersp.enabled?Math.max(top,effective3dDrawDist()):top;
 }
 const SHADOW_MAP_SIZE=2048;
 export const sun=new DirectionalLight("Daylight",new V(.36,-1,-.33),scene);
@@ -1190,7 +1198,7 @@ export const FIRE_MAX_BURN_SEC=300;
 export const FIRE_WOOD_SEC=90;
 export const FIRE_LOW_EMBER_SEC=35;
 export type FireVisualState="roaring"|"embers"|"cold";
-export type FireSpot={key:string,x:number,row:number,sx:number,sy:number,burnRemaining:number,visualState:FireVisualState,chunkId?:number,rx?:number,ry?:number,zoneX?:number,zoneRow?:number,campTier?:"small"|"medium"|"large",hasForge?:boolean,isOverrun?:boolean,isHidden?:boolean};
+export type FireSpot={key:string,x:number,row:number,sx:number,sy:number,burnRemaining:number,visualState:FireVisualState,chunkId?:number,rx?:number,ry?:number,zoneX?:number,zoneRow?:number,northBoundRow?:number,campTier?:"small"|"medium"|"large",hasForge?:boolean,isOverrun?:boolean,isHidden?:boolean};
 export const isCampfireKey=(key:string)=>key===FIRE_ROARING_KEY||key===FIRE_EMBERS_KEY||key===FIRE_COLD_KEY;
 export const litFire=(key:string)=>woodland.scenery.some(p=>p.id===key&&p.family.includes("campfire")&&!("abandoned" in p&&p.abandoned));
 function visualForBurn(burn:number):FireVisualState{
@@ -2610,6 +2618,7 @@ async function scenery(){
         ry:c.ry,
         zoneX:c.zoneX,
         zoneRow:c.zoneRow,
+        northBoundRow:c.northBoundRow,
         campTier:c.campTier,
         hasForge:c.hasForge,
         isOverrun:c.isOverrun,
@@ -3059,10 +3068,31 @@ async function scenery(){
     activeItems.add(item);
     fallingTrees.add(item);
   };
-  const updateItem=(item:Item,time:number,cx:number,cz:number,viewX:number,viewZ:number,heroX?:number,heroZ?:number)=>{
+  const updateItem=(item:Item,time:number,cx:number,cz:number,viewX:number,viewZ:number,heroX?:number,heroZ?:number,cull3d=false,fogCap=4000)=>{
     if(item.harvestKind&&item.harvestKind!=="shrine"&&item.charges<=0){
       if(!item.isFalling&&(item.instance||item.fadeMesh))release(item);
       return;
+    }
+    if(cull3d){
+      const rx=item.x-perspEye.x;
+      const rz=item.z*slope-perspEye.z;
+      const fwd=rx*perspFwd.x+rz*perspFwd.z;
+      if(fwd<(item.casts?-320:-72)){
+        if(item.instance||item.fadeMesh)release(item);
+        return;
+      }
+      const maxR=fogCap+(item.casts?220:96);
+      if(rx*rx+rz*rz>maxR*maxR){
+        if(item.instance||item.fadeMesh)release(item);
+        return;
+      }
+      if(!item.casts&&fwd>64){
+        const side=Math.abs(rx*perspFwd.z-rz*perspFwd.x);
+        if(side>fwd*perspHalfTanX+120){
+          if(item.instance||item.fadeMesh)release(item);
+          return;
+        }
+      }
     }
     // Generous shadow-caster margin so long rotating shadows from tall trees/rocks never pop in or out on camera.
     const padX=item.casts?280:64;
@@ -3362,9 +3392,11 @@ async function scenery(){
     nextUpdate=time+.08;
     let viewX=camera.orthoRight!;
     let viewZ=camera.orthoTop!;
+    const cull3d=devPersp.enabled&&perspFrozen;
+    const fogCap=devPersp.backdrop?devPersp.renderDist:Math.min(devPersp.renderDist,Math.max(420,devPersp.fogEnd));
     if(devPersp.enabled){
-      // Dev 3D camera: mount scenery out to the render distance ahead (art-px rows), keeping the normal margin behind.
-      const ahead=Math.max(viewZ,devPersp.renderDist),behind=viewZ;
+      // Dev 3D camera: mount scenery out to the effective visible distance (capped by solid fog when backdrop is off).
+      const ahead=Math.max(viewZ,effective3dDrawDist()),behind=viewZ;
       viewZ=(ahead+behind)*.5;
       cz+=((ahead-behind)*.5)/slope;
       viewX=Math.max(viewX,Math.min(activeCenterX+64,ahead*.8));
@@ -3384,7 +3416,7 @@ async function scenery(){
     for(let b=minB;b<=maxB;b++){
       const list=buckets.get(b);
       if(!list)continue;
-      for(let i=0;i<list.length;i++)updateItem(list[i],time,cx,cz,viewX,viewZ,heroX,heroZ);
+      for(let i=0;i<list.length;i++)updateItem(list[i],time,cx,cz,viewX,viewZ,heroX,heroZ,cull3d,fogCap);
     }
     for(let a=0;a<atlasSlots.length;a++){
       atlasSlots[a].sceneryBatch.commit();
