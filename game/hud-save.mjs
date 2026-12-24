@@ -10,6 +10,7 @@ const file3d = path.join(root, "experiment/data/hud-layout-3d.json");
 const camFile = path.join(root, "experiment/data/cam-presets.json");
 const fileLandscape = path.join(root, "experiment/data/hud-layout-landscape.json");
 const winDefaultsFile = path.join(root, "experiment/data/landscape-win-defaults.json");
+const appDefaultsFile = path.join(root, "experiment/data/app-defaults.json");
 const layoutFiles = [file, file3d, fileLandscape];
 const targets = JSON.parse(fs.readFileSync(path.join(root, "experiment/data/hud-targets.json"), "utf8"));
 const backups = path.resolve(root, "../.botrun-editor/hud-backups");
@@ -103,7 +104,7 @@ export function hudSave() {
     apply: "serve",
     // Invalidate the cached JSON for the next page load without restarting a live run.
     handleHotUpdate(ctx) {
-      if ([...layoutFiles, camFile, winDefaultsFile].includes(path.resolve(ctx.file))) return [];
+      if ([...layoutFiles, camFile, winDefaultsFile, appDefaultsFile].includes(path.resolve(ctx.file))) return [];
     },
     configureServer(server) {
       const pin = String(randomInt(100000, 1000000));
@@ -139,6 +140,35 @@ export function hudSave() {
         let body = "";
         req.setEncoding("utf8");
         req.on("data", chunk => { if ((body += chunk).length > 1048576) req.destroy(); });
+        if (req.url === "/phone-defaults") {
+          req.on("end", () => {
+            let data;
+            try { data = JSON.parse(body); } catch { return reply(400, "Invalid request."); }
+            const hasWin = data?.winDefaults !== undefined;
+            const hasCam = data?.camPresets !== undefined;
+            const hasRender = data?.renderPreset !== undefined;
+            if (!hasWin && !hasCam && !hasRender) return reply(400, "Nothing to publish.");
+            if (hasWin && !validWinDefaults(data.winDefaults)) return reply(400, "Invalid window layout defaults.");
+            if (hasCam && !validCam(data.camPresets)) return reply(400, "Invalid camera presets.");
+            if (hasRender && ![0, 50, 75, 100].includes(data.renderPreset)) return reply(400, "Invalid render preset.");
+            try {
+              fs.mkdirSync(backups, { recursive: true });
+              const writeAtomic = (targetFile, tag, obj) => {
+                if (fs.existsSync(targetFile)) {
+                  fs.copyFileSync(targetFile, path.join(backups, Date.now() + "-" + tag + "-" + randomUUID() + ".json"), fs.constants.COPYFILE_EXCL);
+                }
+                const tmp = targetFile + "." + randomUUID() + ".tmp";
+                fs.writeFileSync(tmp, JSON.stringify(obj, null, 2) + "\n", { flag: "wx" });
+                fs.renameSync(tmp, targetFile);
+              };
+              if (hasWin) writeAtomic(winDefaultsFile, "win-defaults", { pos: data.winDefaults.pos, size: data.winDefaults.size });
+              if (hasCam) writeAtomic(camFile, "cam-presets", data.camPresets);
+              if (hasRender) writeAtomic(appDefaultsFile, "app-defaults", { renderPreset: data.renderPreset });
+              reply(200);
+            } catch { reply(500, "Could not write phone defaults. Check the PC and retry."); }
+          });
+          return;
+        }
         if (req.url === "/win-defaults") {
           req.on("end", () => {
             let data;

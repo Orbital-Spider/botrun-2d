@@ -1,6 +1,7 @@
 import { moraleThreshold } from "./morale";
 import { installPhoneControls } from "./phone-controls";
 import { installWindowDragging, type WindowDragController } from "./window-drag";
+import { getPublishableCamPresets } from "./dev-persp";
 import "./phone-layout.css";
 import { createLayout, onHudVariantChange } from "./hud-layout";
 import { getQuality, qualityMult, arrowQualityBonus } from "./quality";
@@ -127,6 +128,7 @@ import {
   followCamera,
   getCreatureScaleInfo,
   getHarvestNode,
+  getRenderPreset,
   getResolutionInfo,
   isDevPerspActive,
   projectArtPointToViewport,
@@ -1638,10 +1640,25 @@ async function play() {
     },
     ore_vein: {
       dur: 0,
-      icon: () => "./equipment/icons/weapon-pickaxe.png",
-      col: "#ffcf58",
+      icon: node =>
+        node.veinType === "gold"
+          ? LOOT["loot-gold-ore"].icon
+          : node.veinType === "bronze"
+            ? LOOT["loot-bronze"].icon
+            : LOOT["loot-iron-ore"].icon,
+      col: node =>
+        node.veinType === "gold"
+          ? "#ffe055"
+          : node.veinType === "bronze"
+            ? "#e89854"
+            : "#b8cde0",
       liftPx: 28,
-      title: "Tap to mine Ore Vein",
+      title: node =>
+        node.veinType === "gold"
+          ? "Tap to mine Gold Vein"
+          : node.veinType === "bronze"
+            ? "Tap to mine Bronze Vein"
+            : "Tap to mine Iron Vein",
     },
     shrine: {
       dur: 0,
@@ -2811,7 +2828,7 @@ async function play() {
   }
   const saveUiDefaultBtn = document.querySelector<HTMLButtonElement>("#save-ui-default");
   const syncSaveUiDefaultBtn = () => {
-    if (saveUiDefaultBtn) saveUiDefaultBtn.hidden = !import.meta.env.DEV || !viewport.classList.contains("landscape");
+    if (saveUiDefaultBtn) saveUiDefaultBtn.hidden = !import.meta.env.DEV;
   };
   let winDrag: WindowDragController | null = null;
   const phone = isEditorMode ? null : installPhoneControls(viewport, requestViewportFullscreen, () => {
@@ -2830,7 +2847,10 @@ async function play() {
     saveUiDefaultBtn.onclick = async () => {
       if (!winDrag) return;
       sfx.play("ui_click");
-      const res = await winDrag.publishLandscapeDefaults();
+      const res = await winDrag.publishLandscapeDefaults({
+        camPresets: getPublishableCamPresets(),
+        renderPreset: getRenderPreset(),
+      });
       hud.showToast(res.message, 3.0);
     };
   }

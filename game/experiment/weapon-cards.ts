@@ -1733,6 +1733,9 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
         const gripX = x + (sockPx - 48 + off3X) * vScale;
         const gripY = y + (79 - sockPy) * SQRT2 * vScale + extraLift - sockD * SQRT1_2 + off3Y * vScale;
         const gripZ = zTie + sockD * SQRT1_2 + off3Z * vScale;
+        // When dual-wielding facing South (towards camera), mirror the left hand's cant turn so W1 (+cant) and W2 (-cant) angle symmetrically.
+        const southDualMirrorRoll: 1 | -1 | undefined =
+          isDual && isOffhand && safeRow === 2 && !swingMatchesHand && !npcFallbackSwing ? -1 : undefined;
 
         const pts = pushTrue3DWeaponQuad(
           entry,
@@ -1749,7 +1752,8 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
           enchant,
           isGolden,
           castSunShadow,
-          cantRad
+          cantRad,
+          southDualMirrorRoll
         );
 
         if (trailActive) {

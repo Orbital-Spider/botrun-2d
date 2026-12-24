@@ -3,7 +3,10 @@ import builtInWinDefaults from "./data/landscape-win-defaults.json";
 export interface WindowDragController {
   sync(): void;
   reset(id?: string): void;
-  publishLandscapeDefaults(): Promise<{ ok: boolean; message: string }>;
+  publishLandscapeDefaults(extra?: {
+    camPresets?: Record<string, unknown>;
+    renderPreset?: number;
+  }): Promise<{ ok: boolean; message: string }>;
 }
 
 interface DragSpec {
@@ -262,8 +265,7 @@ export function installWindowDragging(view: HTMLElement, isLandscape: () => bool
     writeStore(POS_STORAGE_KEY, posStore);
   }
 
-  async function publishLandscapeDefaults(): Promise<{ ok: boolean; message: string }> {
-    if (!isLandscape()) return { ok: false, message: "Switch to Landscape first" };
+  function getLandscapeDefaultsSnapshot(): WinDefaultsFile {
     const u = landscapeUnit();
     const mergedPos: Vec2Map = { ...defaults.pos };
     for (const [k, v] of Object.entries(posStore.landscape ?? {})) {
@@ -276,41 +278,59 @@ export function installWindowDragging(view: HTMLElement, isLandscape: () => bool
       if (!Array.isArray(v) || v.length !== 2 || v[0] <= 0 || v[1] <= 0) continue;
       mergedSize[k] = [round2(v[0] / u), round2(v[1] / u)];
     }
+    return { pos: mergedPos, size: mergedSize };
+  }
+
+  function commitPublishedDefaults(next: WinDefaultsFile) {
+    defaults.pos = next.pos;
+    defaults.size = next.size;
+    posStore.landscape = {};
+    sizeStore.landscape = {};
+    writeStore(POS_STORAGE_KEY, posStore);
+    writeStore(SIZE_STORAGE_KEY, sizeStore);
+    sync();
+  }
+
+  async function publishLandscapeDefaults(extra?: {
+    camPresets?: Record<string, unknown>;
+    renderPreset?: number;
+  }): Promise<{ ok: boolean; message: string }> {
+    const winDefaults = isLandscape() ? getLandscapeDefaultsSnapshot() : undefined;
+    const payload: Record<string, unknown> = {};
+    if (winDefaults) payload.winDefaults = winDefaults;
+    if (extra?.camPresets) payload.camPresets = extra.camPresets;
+    if (extra?.renderPreset !== undefined) payload.renderPreset = extra.renderPreset;
+    if (!Object.keys(payload).length) return { ok: false, message: "Nothing to publish" };
     try {
       let code = "";
       for (;;) {
         const headers: Record<string, string> = { "Content-Type": "application/json" };
         if (code) headers["X-Botrun-Code"] = code;
-        const res = await fetch("/__hud/save/win-defaults", {
+        const res = await fetch("/__hud/save/phone-defaults", {
           method: "POST",
           headers,
-          body: JSON.stringify({ pos: mergedPos, size: mergedSize }),
+          body: JSON.stringify(payload),
         });
         if (res.ok) {
-          defaults.pos = mergedPos;
-          defaults.size = mergedSize;
-          posStore.landscape = {};
-          sizeStore.landscape = {};
-          writeStore(POS_STORAGE_KEY, posStore);
-          writeStore(SIZE_STORAGE_KEY, sizeStore);
-          sync();
-          return {
-            ok: true,
-            message: `Saved Landscape UI default (${Object.keys(mergedPos).length} pos, ${Object.keys(mergedSize).length} size)`,
-          };
+          if (winDefaults) commitPublishedDefaults(winDefaults);
+          const parts: string[] = [];
+          if (winDefaults) parts.push(`UI (${Object.keys(winDefaults.pos).length} pos, ${Object.keys(winDefaults.size).length} size)`);
+          if (extra?.camPresets) parts.push("Cam 1/2");
+          if (extra?.renderPreset !== undefined) parts.push(`Render ${extra.renderPreset ? `${extra.renderPreset}%` : "Auto"}`);
+          return { ok: true, message: `Published: ${parts.join(" + ")}` };
         }
         if (res.status !== 401) {
-          const err = (await res.json().catch(() => ({ error: "Save failed" }))).error ?? "Save failed";
+          const err = (await res.json().catch(() => ({ error: "Publish failed" }))).error ?? "Publish failed";
           return { ok: false, message: err };
         }
         const next = window.prompt(
           (code ? "Incorrect code. " : "") + "Enter the 6-digit code from the Preview on phone terminal on your PC."
         );
         code = next?.trim() ?? "";
-        if (!code) return { ok: false, message: "Save cancelled" };
+        if (!code) return { ok: false, message: "Publish cancelled" };
       }
     } catch {
-      return { ok: false, message: "Save failed — check Wi-Fi and local preview" };
+      return { ok: false, message: "Publish failed — check Wi-Fi and local preview" };
     }
   }
 

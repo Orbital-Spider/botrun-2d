@@ -23,7 +23,7 @@ import type { AtlasCanvasSource, HeroQuadSink } from "./hero-preview";
 import { dilateAtlasRgbOnly } from "./smooth-atlas";
 import type { Actor, RunState } from "./state";
 import { attachWorldFog, worldFogState } from "./weather";
-import { SHADOW_ONLY, cast, scene } from "./world";
+import { SHADOW_ONLY, cast, isDevPerspActive, scene } from "./world";
 
 const ATLAS_SIZE = 1024;
 const SQRT2 = Math.SQRT2;
@@ -237,7 +237,8 @@ interface DynamicQuadBatch {
     x2: number, y2: number, z2: number,
     x3: number, y3: number, z3: number,
     u0: number, u1: number, v0: number, v1: number,
-    r: number, g: number, b: number, a?: number
+    r: number, g: number, b: number, a?: number,
+    rTop?: number, gTop?: number, bTop?: number
   ): void;
   commit(): void;
 }
@@ -349,11 +350,14 @@ function createDynamicQuadBatch(
   return {
     mesh,
     begin() { count = 0; },
-    pushQuad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, u0, u1, v0, v1, r, g, b, a = 1) {
+    pushQuad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, u0, u1, v0, v1, r, g, b, a = 1, rTop, gTop, bTop) {
       if (!shadowOnly && getPreviewSink) {
         const sink = getPreviewSink();
         if (sink) {
-          sink.pushQuad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, u0, u1, v0, v1, r, g, b);
+          const sr = rTop !== undefined ? (r + rTop) * 0.5 : r;
+          const sg = gTop !== undefined ? (g + gTop) * 0.5 : g;
+          const sb = bTop !== undefined ? (b + bTop) * 0.5 : b;
+          sink.pushQuad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, u0, u1, v0, v1, sr, sg, sb);
           if (isPreviewOnly?.()) return;
         }
       }
@@ -371,9 +375,13 @@ function createDynamicQuadBatch(
       uv[u + 6] = u0; uv[u + 7] = v1;
       if (col) {
         const c = q * 16;
-        for (let k = 0; k < 16; k += 4) {
-          col[c + k] = r; col[c + k + 1] = g; col[c + k + 2] = b; col[c + k + 3] = a;
-        }
+        const rt = rTop ?? r;
+        const gt = gTop ?? g;
+        const bt = bTop ?? b;
+        col[c] = r; col[c + 1] = g; col[c + 2] = b; col[c + 3] = a;
+        col[c + 4] = r; col[c + 5] = g; col[c + 6] = b; col[c + 7] = a;
+        col[c + 8] = rt; col[c + 9] = gt; col[c + 10] = bt; col[c + 11] = a;
+        col[c + 12] = rt; col[c + 13] = gt; col[c + 14] = bt; col[c + 15] = a;
       }
     },
     commit() {
@@ -410,14 +418,11 @@ interface BackAtlasEntry {
 }
 
 const CAPE_ROWS = 6; // 7 horizontal vertex chains (0..6)
-const CAPE_COLS = 2; // 3 vertical ribbon strips across shoulder width (0..2)
+const CAPE_COLS = 4; // 5 smooth vertical ribbon vertices across shoulder width (0..4)
 const CAPE_VERTS = (CAPE_ROWS + 1) * (CAPE_COLS + 1);
 const capeGx = new Float32Array(CAPE_VERTS);
 const capeGy = new Float32Array(CAPE_VERTS);
 const capeGz = new Float32Array(CAPE_VERTS);
-const capeIx = new Float32Array(CAPE_VERTS);
-const capeIy = new Float32Array(CAPE_VERTS);
-const capeIz = new Float32Array(CAPE_VERTS);
 
 // Zero-GC watertight 4x2 (5 span stations x 3 chord rows) shared-vertex wing surface buffers
 const WING_SPAN_SEGS = 4;
@@ -816,9 +821,10 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
     x3: number, y3: number, z3: number,
     u0: number, u1: number, v0: number, v1: number,
     r: number, g: number, b: number,
-    castSunShadow: boolean
+    castSunShadow: boolean,
+    rTop?: number, gTop?: number, bTop?: number
   ) {
-    visBatch.pushQuad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, u0, u1, v0, v1, r, g, b, 1);
+    visBatch.pushQuad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, u0, u1, v0, v1, r, g, b, 1, rTop, gTop, bTop);
     if (castSunShadow) {
       shadBatch.pushQuad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, u0, u1, v0, v1, 1, 1, 1, 1);
     }
@@ -840,16 +846,20 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
     theta: number,
     rCol: number,
     gCol: number,
-    bCol: number
+    bCol: number,
+    is3d: boolean
   ) {
     const { actor, safeRow, t, y: groundY, zTie, vScale, castSunShadow } = inp;
     const backX = -fwdX;
     const backZ = -fwdZ;
-    // 45° orthographic camera foreshortens vertical world Y by 1/SQRT2; multiply by SQRT2 for true 1:1 art-px cape drop.
-    const dropWorld = capeDropPx * SQRT2 * vScale;
+    // 45° orthographic camera foreshortens vertical world Y by 1/SQRT2; in 3D chase cam, tailor cape slightly slimmer & shorter.
+    const dropWorld = capeDropPx * (is3d ? 0.80 : 1.0) * SQRT2 * vScale;
     const segLen = dropWorld / CAPE_ROWS;
-    const shoulderHalfW = (star === 0 ? 11.4 : star === 1 ? 12.4 : star === 2 ? 13.4 : 14.4) * vScale;
-    const hemHalfW = shoulderHalfW * (star === 0 ? 1.18 : star === 1 ? 1.28 : star === 2 ? 1.38 : 1.52);
+    const shoulderHalfW = (star === 0 ? 11.4 : star === 1 ? 12.4 : star === 2 ? 13.4 : 14.4) * (is3d ? 0.78 : 1.0) * vScale;
+    const hemFlare = is3d
+      ? (star === 0 ? 1.12 : star === 1 ? 1.18 : star === 2 ? 1.24 : 1.32)
+      : (star === 0 ? 1.18 : star === 1 ? 1.28 : star === 2 ? 1.38 : 1.52);
+    const hemHalfW = shoulderHalfW * hemFlare;
 
     const simKey = inp.previewOnly ? actor.uid + 1_000_000 : actor.uid;
     let sim = capeSims.get(simKey);
@@ -979,7 +989,7 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
       drapeRz /= dLen;
     }
 
-    // Build 7 x 3 curved U-drape vertex grid into zero-GC module scratch buffers
+    // Build watertight 7 x 5 curved U-drape vertex grid into zero-GC module scratch buffers
     for (let r = 0; r <= CAPE_ROWS; r++) {
       const rf = r / CAPE_ROWS;
       const halfW = (shoulderHalfW + (hemHalfW - shoulderHalfW) * rf) * widthScale;
@@ -994,7 +1004,7 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
         const lat = (cf - 0.5) * 2; // -1..+1
         // Zero backward protrusion at r = 0 collar so neck stays flush; gentle U-drape along lower cloak body.
         const edgeCurve = (1 - lat * lat) * (1.35 + star * 0.22) * Math.sin(rf * Math.PI * 0.85) * sideCurveScale * vScale;
-        const edgeSideLift = lat * lat * cornerFlutter * (c === 0 ? 1 : -1);
+        const edgeSideLift = -lat * Math.abs(lat) * cornerFlutter;
         const k = r * (CAPE_COLS + 1) + c;
         capeGx[k] = cx + drapeRx * (lat * halfW) + backX * (edgeCurve + edgeSideLift);
         capeGy[k] = Math.max(floorY, cy + (onGround ? 0 : Math.abs(lat) * cornerFlutter * 0.35));
@@ -1002,46 +1012,47 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
       }
     }
 
-    // Volumetric inner lining: slimmer in East/West side profiles (avoids slab look), fuller in 45° diagonal profiles.
-    const baseThick = (star === 0 ? 1.15 : star === 1 ? 1.5 : star === 2 ? 1.9 : 2.35) * vScale;
-    const capeThick = baseThick * (isSideView ? 0.46 : isDiagView ? 1.32 : 0.92);
-    const inOffX = -backX * (isDiagView ? 0.96 : 0.86) * capeThick;
-    const inOffY = -0.20 * capeThick;
-    const inOffZ = -backZ * (isDiagView ? 0.80 : 0.86) * capeThick;
-    for (let k = 0; k < CAPE_VERTS; k++) {
-      capeIx[k] = capeGx[k] + inOffX;
-      capeIy[k] = Math.max(floorY, capeGy[k] + inOffY);
-      capeIz[k] = capeGz[k] + inOffZ;
-    }
-
-    // 45° camera-ray billboard depth guard: zero screen shift, zero slicing through the flat z = zTie actor card.
+    // Whole-cape uniform depth guard against the flat z = zTie actor card:
+    // applying ONE shared shift to the entire grid guarantees 100% watertight shared vertices (zero disjointed polygons!).
     const guardSide: "behind" | "front" | "none" =
       safeRow === 1 || safeRow === 2 || safeRow === 3
         ? "behind"
         : safeRow === 5 || safeRow === 6 || safeRow === 7
           ? "front"
           : "none";
-    const emitInnerLining = guardSide !== "behind" || isDiagView;
     const guardMargin = 1.1;
+    let dzVis = 0;
+    if (guardSide === "behind") {
+      let zMin = Infinity;
+      for (let k = 0; k < CAPE_VERTS; k++) if (capeGz[k] < zMin) zMin = capeGz[k];
+      if (zMin < zTie + guardMargin) dzVis = (zTie + guardMargin) - zMin;
+    } else if (guardSide === "front") {
+      let zMax = -Infinity;
+      for (let k = 0; k < CAPE_VERTS; k++) if (capeGz[k] > zMax) zMax = capeGz[k];
+      if (zMax > zTie - guardMargin) dzVis = (zTie - guardMargin) - zMax;
+    }
+    const dyVis = is3d ? 0 : -dzVis;
+    if (dzVis !== 0 || dyVis !== 0) {
+      for (let k = 0; k < CAPE_VERTS; k++) {
+        capeGy[k] = Math.max(floorY, capeGy[k] + dyVis);
+        capeGz[k] += dzVis;
+      }
+    }
+
     const rEncoded = rCol >= 3.0;
 
-    // 3-slice alpha-cutout volumetric stack (outer + mid-bevel + inner) so every layer clips 1:1 to the exact
-    // A-frame / scalloped cloth silhouette without floating rectangular bounding-box side/bottom hem ribbons.
+    // Single watertight smooth-shaded cloth mesh (no detached 3-slice cards or per-quad steps!)
     for (let r = 0; r < CAPE_ROWS; r++) {
       const v0 = entry.vTop + (entry.vBot - entry.vTop) * (r / CAPE_ROWS);
       const v1 = entry.vTop + (entry.vBot - entry.vTop) * ((r + 1) / CAPE_ROWS);
-      const shade = 0.94 + 0.06 * (1 - r / CAPE_ROWS);
-      const rq = rEncoded ? rCol : rCol * shade;
-      const gq = gCol * shade;
-      const bq = bCol * shade;
-      const shM = shade * 0.88;
-      const rm = rEncoded ? rCol : rCol * shM;
-      const gm = gCol * shM;
-      const bm = bCol * shM;
-      const shL = shade * 0.78;
-      const rl = rEncoded ? rCol : rCol * shL;
-      const gl = gCol * shL;
-      const blC = bCol * shL;
+      const shTop = 0.92 + 0.08 * (1 - r / CAPE_ROWS);
+      const shBot = 0.92 + 0.08 * (1 - (r + 1) / CAPE_ROWS);
+      const rTop = rEncoded ? rCol : rCol * shTop;
+      const gTop = gCol * shTop;
+      const bTop = bCol * shTop;
+      const rBot = rEncoded ? rCol : rCol * shBot;
+      const gBot = gCol * shBot;
+      const bBot = bCol * shBot;
       for (let c = 0; c < CAPE_COLS; c++) {
         const u0 = entry.u0 + (entry.u1 - entry.u0) * (c / CAPE_COLS);
         const u1 = entry.u0 + (entry.u1 - entry.u0) * ((c + 1) / CAPE_COLS);
@@ -1049,68 +1060,39 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
         const tr = tl + 1;
         const bl = (r + 1) * (CAPE_COLS + 1) + c;
         const br = bl + 1;
-        let dzVis = 0;
-        if (guardSide === "behind") {
-          const zMin = Math.min(capeGz[bl], capeGz[br], capeGz[tr], capeGz[tl], capeIz[bl], capeIz[br], capeIz[tr], capeIz[tl]);
-          if (zMin < zTie + guardMargin) dzVis = (zTie + guardMargin) - zMin;
-        } else if (guardSide === "front") {
-          const zMax = Math.max(capeGz[bl], capeGz[br], capeGz[tr], capeGz[tl], capeIz[bl], capeIz[br], capeIz[tr], capeIz[tl]);
-          if (zMax > zTie - guardMargin) dzVis = (zTie - guardMargin) - zMax;
-        }
-        const dyVis = -dzVis;
 
-        // 1) Outer cloak shell (casts sun shadow)
         emitQuad(
-          capeGx[bl], Math.max(floorY, capeGy[bl] + dyVis), capeGz[bl] + dzVis,
-          capeGx[br], Math.max(floorY, capeGy[br] + dyVis), capeGz[br] + dzVis,
-          capeGx[tr], Math.max(floorY, capeGy[tr] + dyVis), capeGz[tr] + dzVis,
-          capeGx[tl], Math.max(floorY, capeGy[tl] + dyVis), capeGz[tl] + dzVis,
+          capeGx[bl], capeGy[bl], capeGz[bl],
+          capeGx[br], capeGy[br], capeGz[br],
+          capeGx[tr], capeGy[tr], capeGz[tr],
+          capeGx[tl], capeGy[tl], capeGz[tl],
           u0, u1, v1, v0,
-          rq, gq, bq,
-          castSunShadow
+          rBot, gBot, bBot,
+          castSunShadow,
+          rTop, gTop, bTop
         );
-        // 2) Mid-thickness bevel slice (seamless alpha-true cloth edge volume)
-        visBatch.pushQuad(
-          (capeGx[bl] + capeIx[bl]) * 0.5, Math.max(floorY, (capeGy[bl] + capeIy[bl]) * 0.5 + dyVis), (capeGz[bl] + capeIz[bl]) * 0.5 + dzVis,
-          (capeGx[br] + capeIx[br]) * 0.5, Math.max(floorY, (capeGy[br] + capeIy[br]) * 0.5 + dyVis), (capeGz[br] + capeIz[br]) * 0.5 + dzVis,
-          (capeGx[tr] + capeIx[tr]) * 0.5, Math.max(floorY, (capeGy[tr] + capeIy[tr]) * 0.5 + dyVis), (capeGz[tr] + capeIz[tr]) * 0.5 + dzVis,
-          (capeGx[tl] + capeIx[tl]) * 0.5, Math.max(floorY, (capeGy[tl] + capeIy[tl]) * 0.5 + dyVis), (capeGz[tl] + capeIz[tl]) * 0.5 + dzVis,
-          u0, u1, v1, v0,
-          rm, gm, bm, 1
-        );
-        // 3) Soft quilted inner lining shell
-        if (emitInnerLining) {
-          visBatch.pushQuad(
-            capeIx[bl], Math.max(floorY, capeIy[bl] + dyVis), capeIz[bl] + dzVis,
-            capeIx[br], Math.max(floorY, capeIy[br] + dyVis), capeIz[br] + dzVis,
-            capeIx[tr], Math.max(floorY, capeIy[tr] + dyVis), capeIz[tr] + dzVis,
-            capeIx[tl], Math.max(floorY, capeIy[tl] + dyVis), capeIz[tl] + dzVis,
-            u0, u1, v1, v0,
-            rl, gl, blC, 1
-          );
-        }
         // Bottom hem enchant trail emitters (inset slightly onto visible scalloped cloak corners)
         if (!inp.previewOnly && r === CAPE_ROWS - 1 && enchantTrails && (bEnch >= 1 || (actor.equippedQualities?.back ?? 1) > 1) && (inp.isHero || Boolean(actor.isBoss) || Boolean(actor.isLeader))) {
           const wakeMult = inp.isHero ? 0.95 : 0.5;
           if (c === 0) {
-            enchantTrails.emitQuality(-(actor.uid*16+5), capeGx[bl]*0.75+capeGx[br]*0.25, Math.max(floorY,capeGy[bl]*0.75+capeGy[br]*0.25+dyVis)+1.5*vScale, capeGz[bl]*0.75+capeGz[br]*0.25+dzVis, actor.equippedQualities?.back ?? 1, 5*vScale);
+            enchantTrails.emitQuality(-(actor.uid*16+5), capeGx[bl]*0.75+capeGx[br]*0.25, Math.max(floorY,capeGy[bl]*0.75+capeGy[br]*0.25)+1.5*vScale, capeGz[bl]*0.75+capeGz[br]*0.25, actor.equippedQualities?.back ?? 1, 5*vScale);
             enchantTrails.emitSource(
               actor.uid * 16 + 5,
               capeGx[bl] * 0.75 + capeGx[br] * 0.25,
-              Math.max(floorY, capeGy[bl] * 0.75 + capeGy[br] * 0.25 + dyVis) + 1.5 * vScale,
-              capeGz[bl] * 0.75 + capeGz[br] * 0.25 + dzVis,
+              Math.max(floorY, capeGy[bl] * 0.75 + capeGy[br] * 0.25) + 1.5 * vScale,
+              capeGz[bl] * 0.75 + capeGz[br] * 0.25,
               bEnch,
               2.8 * vScale,
               wakeMult
             );
           }
           if (c === CAPE_COLS - 1) {
-            enchantTrails.emitQuality(-(actor.uid*16+6), capeGx[br]*0.75+capeGx[bl]*0.25, Math.max(floorY,capeGy[br]*0.75+capeGy[bl]*0.25+dyVis)+1.5*vScale, capeGz[br]*0.75+capeGz[bl]*0.25+dzVis, actor.equippedQualities?.back ?? 1, 5*vScale);
+            enchantTrails.emitQuality(-(actor.uid*16+6), capeGx[br]*0.75+capeGx[bl]*0.25, Math.max(floorY,capeGy[br]*0.75+capeGy[bl]*0.25)+1.5*vScale, capeGz[br]*0.75+capeGz[bl]*0.25, actor.equippedQualities?.back ?? 1, 5*vScale);
             enchantTrails.emitSource(
               actor.uid * 16 + 6,
               capeGx[br] * 0.75 + capeGx[bl] * 0.25,
-              Math.max(floorY, capeGy[br] * 0.75 + capeGy[bl] * 0.25 + dyVis) + 1.5 * vScale,
-              capeGz[br] * 0.75 + capeGz[bl] * 0.25 + dzVis,
+              Math.max(floorY, capeGy[br] * 0.75 + capeGy[bl] * 0.25) + 1.5 * vScale,
+              capeGz[br] * 0.75 + capeGz[bl] * 0.25,
               bEnch,
               2.8 * vScale,
               wakeMult
@@ -1142,7 +1124,8 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
     rightZ: number,
     rCol: number,
     gCol: number,
-    bCol: number
+    bCol: number,
+    is3d: boolean
   ) {
     const { actor, safeRow, t, vScale, castSunShadow } = inp;
     const isMoving = actor.action === "move";
@@ -1210,12 +1193,12 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
     }
     wSim.prevFlapCycle = flapCycle;
 
-    // Scale wing span generously by star tier (scaled-up 0★–1★ fledgling/wayfarer -> grand 3★ Mu greatwing)
-    const spanScale = (star === 0 ? 0.82 : star === 1 ? 0.94 : star === 2 ? 1.04 : 1.16) * vScale;
+    // Scale wing span generously by star tier; trim slightly and sit lower/flatter in 3D perspective mode.
+    const spanScale = (star === 0 ? 0.82 : star === 1 ? 0.94 : star === 2 ? 1.04 : 1.16) * (is3d ? 0.88 : 1.0) * vScale;
     const wingW = entry.w * spanScale;
     const wingH = entry.h * spanScale;
     // Compensate for 4px transparent halo padding inside wing atlas entry so root feathers stay pinned to shoulder blades
-    const shoulderGap = (6.6 + star * 0.45) * vScale - 4 * spanScale;
+    const shoulderGap = (6.6 + star * 0.45) * (is3d ? 0.88 : 1.0) * vScale - 4 * spanScale;
     const vSplit = 0.56;
     const topH = wingH * vSplit;
     const botH = wingH * (1 - vSplit);
@@ -1226,10 +1209,10 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
     const rEncW = rCol >= 3.0;
     const wOff = wingHalfT * 0.82;
 
-    // Slight camera-friendly upward tilt so wings never go paper-thin in 45° ortho view
-    const upX = backX * 0.16;
-    const upY = 0.96 * SQRT2;
-    const upZ = backZ * 0.16;
+    // Classic 45° ortho tilts up slightly to avoid going paper-thin; 3D chase camera uses a cleaner upright stance.
+    const upX = backX * (is3d ? 0.08 : 0.16);
+    const upY = (is3d ? 0.86 : 0.96) * SQRT2;
+    const upZ = backZ * (is3d ? 0.08 : 0.16);
 
     const spanT: readonly number[] = [0.0, 0.34, 0.72, 1.0];
 
@@ -1237,13 +1220,13 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
       // Side profile depth separation so near-side wing renders over far-side wing cleanly
       const sideDepth = (safeRow === 0 || safeRow === 4) ? (side * (safeRow === 0 ? 1.4 : -1.4)) : 0;
       const rx = anchorX + rightX * (side * shoulderGap) + backX * (1.2 * vScale);
-      const ry = anchorY + Math.sin(phase) * liftAmp * vScale - sideDepth * SQRT1_2;
+      const ry = anchorY + Math.sin(phase) * liftAmp * vScale - (is3d ? 0 : sideDepth * SQRT1_2);
       const rz = anchorZ + rightZ * (side * shoulderGap) + backZ * (1.2 * vScale) + sideDepth * SQRT1_2;
 
       const baseSweep = 0.42 + Math.sin(phase) * flapAmp;
       const outerSweep = baseSweep + Math.sin(phase - 0.58) * (flapAmp * 0.72);
-      const inDirY = 0.14 + Math.sin(phase - 0.25) * 0.16;
-      const outDirY = 0.06 + Math.sin(phase - 0.72) * 0.22;
+      const inDirY = (is3d ? 0.04 : 0.14) + Math.sin(phase - 0.25) * (is3d ? 0.14 : 0.16);
+      const outDirY = (is3d ? -0.02 : 0.06) + Math.sin(phase - 0.72) * (is3d ? 0.18 : 0.22);
 
       // Chain 5 watertight shared-vertex spanwise stations from shoulder root to primary wingtip
       let px = rx;
@@ -1345,17 +1328,28 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
           const n0x = wingNx[c], n0y = wingNy[c], n0z = wingNz[c];
           const n1x = wingNx[c + 1], n1y = wingNy[c + 1], n1z = wingNz[c + 1];
 
-          for (let s = 0; s < 2; s++) {
-            const off = s === 0 ? -wOff : wOff;
-            const sh = s === 0 ? rowShade * 0.93 : rowShade;
-            const rq = rEncW ? rCol : rCol * sh;
+          if (is3d) {
+            const rq = rEncW ? rCol : rCol * rowShade;
             visBatch.pushQuad(
-              x0 + n0x * off, y0 + n0y * off, z0 + n0z * off,
-              x1 + n1x * off, y1 + n1y * off, z1 + n1z * off,
-              x2 + n1x * off, y2 + n1y * off, z2 + n1z * off,
-              x3 + n0x * off, y3 + n0y * off, z3 + n0z * off,
-              uA, uB, vB, vT, rq, gCol * sh, bCol * sh, 1
+              x0, y0, z0,
+              x1, y1, z1,
+              x2, y2, z2,
+              x3, y3, z3,
+              uA, uB, vB, vT, rq, gCol * rowShade, bCol * rowShade, 1
             );
+          } else {
+            for (let s = 0; s < 2; s++) {
+              const off = s === 0 ? -wOff : wOff;
+              const sh = s === 0 ? rowShade * 0.93 : rowShade;
+              const rq = rEncW ? rCol : rCol * sh;
+              visBatch.pushQuad(
+                x0 + n0x * off, y0 + n0y * off, z0 + n0z * off,
+                x1 + n1x * off, y1 + n1y * off, z1 + n1z * off,
+                x2 + n1x * off, y2 + n1y * off, z2 + n1z * off,
+                x3 + n0x * off, y3 + n0y * off, z3 + n0z * off,
+                uA, uB, vB, vT, rq, gCol * sh, bCol * sh, 1
+              );
+            }
           }
           if (glowRgb) {
             wingGlowBatch.pushQuad(
@@ -1497,6 +1491,7 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
 
       const isGolden = Boolean(actor.isTreasureMob);
       const ench = actor.equippedEnchants;
+      const is3d = !inp.previewOnly && isDevPerspActive();
 
       // 1) Wings (sit slightly closer to torso back, wide-spaced ±7px on upper shoulder blades so Back gear sits over center spine!)
       if (wingsId) {
@@ -1506,9 +1501,9 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
           const wEnch: EnchantLevel = ench?.wings ?? 0;
           const wStyle: "seraph" | "abyss" | "astral" = wDef.wingStyle ?? "seraph";
           const wDepth = sock[2] * (sock[2] > 0 ? 0.92 : 0.85);
-          const wingPy = sock[1] - 2.5;
+          const wingPy = is3d ? sock[1] + 5.5 : sock[1] - 2.5;
           const ax = x + (sock[0] - 48) * vScale;
-          const ay = y + (79 - wingPy) * SQRT2 * vScale + extraLift - wDepth * SQRT1_2;
+          const ay = y + (79 - wingPy) * SQRT2 * vScale + extraLift - (is3d ? 0 : wDepth * SQRT1_2);
           const az = zTie + wDepth * SQRT1_2;
           pushWings(
             inp,
@@ -1518,12 +1513,13 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
             wEnch,
             ax, ay, az,
             fwdX, fwdZ, rightX, rightZ,
-            encodeTintR(r, wEnch, isGolden, wDef.star >= 3 ? wStyle : undefined), g, b
+            encodeTintR(r, wEnch, isGolden, wDef.star >= 3 ? wStyle : undefined), g, b,
+            is3d
           );
         }
       }
 
-      // 2) Back slot (Neck/Collar-Pinned Flowy 6x3 3D Cape OR Tilted 3D Quiver / Traveler Pack)
+      // 2) Back slot (Neck/Collar-Pinned Flowy 6x4 3D Cape OR Tilted 3D Quiver / Traveler Pack)
       if (backId) {
         const bDef = ITEMS[backId];
         const bEntry = entries.get(backId);
@@ -1543,8 +1539,9 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
                   : safeRow === 0 || safeRow === 4
                     ? 0.25
                     : 1.15;
+            const collarPy = is3d ? collar[1] + 3.0 : collar[1];
             const ax = x + (collar[0] - 48) * vScale;
-            const ay = y + (79 - collar[1]) * SQRT2 * vScale + extraLift - bDepth * SQRT1_2;
+            const ay = y + (79 - collarPy) * SQRT2 * vScale + extraLift - (is3d ? 0 : bDepth * SQRT1_2);
             const az = zTie + bDepth * SQRT1_2;
             pushCape(
               inp,
@@ -1554,7 +1551,8 @@ export function createBackCardSystem(enchantTrails?: EnchantTrailSystem) {
               bDef.capeLengthPx ?? 25,
               ax, ay, az,
               fwdX, fwdZ, rightX, rightZ,
-              theta, rEnc, g, b
+              theta, rEnc, g, b,
+              is3d
             );
           } else {
             const bDepth = sock[2] + (sock[2] >= 0 ? 1.15 : -1.15);
