@@ -88,6 +88,7 @@ export interface PrefabCampSpec {
   ry?: number;
   zoneX?: number;
   zoneRow?: number;
+  northBoundRow?: number;
   campTier?: CampTier;
   hasForge?: boolean;
   isOverrun?: boolean;
@@ -843,6 +844,15 @@ export function stampStarterHaven(
   ];
 
   let primaryCamp: PrefabCampSpec | null = null;
+  let signpostRow: number | null = null;
+  for (let i = 0; i < activeTuples.length; i++) {
+    const t = activeTuples[i];
+    if (t[0] === "prop-fingerpost-a") {
+      signpostRow = Math.round(t[2] + shiftRow);
+      break;
+    }
+  }
+  const northBoundRow = (signpostRow ?? centerRow - 85) - 4;
   for (let i = 0; i < activeTuples.length; i++) {
     const t = activeTuples[i];
     const key = t[0];
@@ -866,6 +876,7 @@ export function stampStarterHaven(
         ry: campRy,
         zoneX,
         zoneRow,
+        northBoundRow,
         campTier: "large",
         hasForge: true,
       };
@@ -884,6 +895,7 @@ export function stampStarterHaven(
       ry: campRy,
       zoneX,
       zoneRow,
+      northBoundRow,
       campTier: "large",
       hasForge: true,
     };

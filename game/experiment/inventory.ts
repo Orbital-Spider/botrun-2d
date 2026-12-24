@@ -14,7 +14,7 @@ import {
   LANTERN_RADIUS_TIERS,
   WELL_FED_MAX_HP_MULT,
 } from "./state";
-import type { ComputedStats, CoreStatKey } from "./stats";
+import { type ComputedStats, type CoreStatKey, effectiveEpCost } from "./stats";
 import {
   ActorSheet,
   CHESTS,
@@ -75,6 +75,7 @@ const STYLES = `
   #inv-overlay{padding-bottom:max(232px,calc(env(safe-area-inset-bottom) + 220px))}
 }
 #inv-overlay[hidden]{display:none}
+#inv-overlay.modal-front,#inv-overlay:has(.ench-backdrop:not([hidden]),.inv-card-backdrop:not([hidden])){z-index:45}
 .inv-left-stack{
   width:min(304px,calc(100% - 76px));flex:0 0 auto;height:auto;max-height:100%;
   display:flex;flex-direction:column;gap:3px;box-sizing:border-box;
@@ -124,6 +125,12 @@ const STYLES = `
   background:transparent;padding:0 5px 5px;border:none;border-radius:0;
   box-shadow:none;box-sizing:border-box;
 }
+.inv-paperdoll.equip-locked{border-color:#564b3a}
+.inv-paperdoll.equip-locked .inv-slot.filled{opacity:.92}
+.inv-substats{display:none}
+.inv-substat-item{display:flex;flex-direction:column;align-items:center;gap:1px;text-align:center}
+.inv-substat-item small{font:700 8px/1 system-ui;letter-spacing:.35px;color:#b8ad94;text-transform:uppercase}
+.inv-substat-item b{font:800 10.5px/1.1 system-ui;color:#fff4d8;text-shadow:1px 1px 0 #000}
 .inv-stat-row{
   display:flex;align-items:center;justify-content:space-between;gap:5px;
   font:800 10px/1.15 system-ui;font-variant-numeric:tabular-nums;text-shadow:1px 1px 0 #000;
@@ -135,6 +142,7 @@ const STYLES = `
 .inv-stat-row.st-enr{color:#69e878}
 .inv-stat-row.st-lck{color:#ffe055}
 .inv-stat-row small{opacity:.92;font-size:9.5px;letter-spacing:.15px;white-space:nowrap}
+.inv-stat-ico,.inv-vitals{display:none}
 .inv-slot{
   position:relative;width:42px;height:42px;flex:0 0 auto;aspect-ratio:1 / 1;padding:0;border-radius:4px;
   background:rgba(0,0,0,0.7);border:1.5px solid #4e4539;color:#b8aa8f;
@@ -814,6 +822,7 @@ export interface InventoryController {
   setVitals(vitals: InventoryVitals): void;
   setCanEquip(allowed: boolean): void;
   setCanTrade(allowed: boolean): void;
+  syncMarkBarHost(): void;
   tryAutoSellNearTrader(): boolean;
   clearMarkedForSale(): void;
   getMarkedUids(): number[];
@@ -947,8 +956,13 @@ export function createInventoryUI(options: {
           </header>
           <div class="inv-preview-stage"><canvas class="inv-preview" width="184" height="148"></canvas></div>
           <div class="inv-stats"></div>
+          <div class="inv-vitals" data-inv-vitals>
+            <div class="inv-meter inv-hp-bar" data-inv-hp-bar><i></i><span>100 / 100</span></div>
+            <div class="inv-meter inv-ep-bar" data-inv-ep-bar><i></i><span>50 / 50</span></div>
+          </div>
         </div>
         <div class="inv-col" data-col="right"></div>
+        <div class="inv-substats" data-substats></div>
       </div>
       <div class="inv-mark-bar" data-mark-bar>
         <button type="button" class="inv-mark-btn" data-mark-toggle aria-pressed="false">
@@ -1016,16 +1030,36 @@ export function createInventoryUI(options: {
   const leftStack = root.querySelector<HTMLElement>(".inv-left-stack")!;
   const paperdollEl = root.querySelector<HTMLElement>(".inv-paperdoll")!;
   const sellWrapEl = root.querySelector<HTMLElement>(".inv-sell-wrap")!;
+  const leftStackEl = root.querySelector<HTMLElement>(".inv-left-stack")!;
+  const bagStageEl = root.querySelector<HTMLElement>("[data-bag-stage]")!;
   const markBarEl = root.querySelector<HTMLElement>("[data-mark-bar]")!;
   const markToggleBtn = root.querySelector<HTMLButtonElement>("[data-mark-toggle]")!;
   const markLblEl = root.querySelector<HTMLElement>("[data-mark-lbl]")!;
   const markInfoEl = root.querySelector<HTMLElement>("[data-mark-info]")!;
   const markActBtn = root.querySelector<HTMLButtonElement>("[data-mark-act]")!;
+  function syncMarkBarHost() {
+    const landscape = mount.classList.contains("landscape");
+    const campGroup = landscape ? mount.querySelector<HTMLElement>("#camp-equip-group") : null;
+    if (landscape && campGroup) {
+      if (markBarEl.parentElement !== campGroup) campGroup.appendChild(markBarEl);
+      markBarEl.hidden = root.hidden;
+    } else {
+      if (markBarEl.parentElement !== leftStackEl) leftStackEl.insertBefore(markBarEl, bagStageEl);
+      markBarEl.hidden = false;
+    }
+  }
   const bagTabsEl = root.querySelector<HTMLElement>(".inv-bag-tabs")!;
   const leftCol = root.querySelector<HTMLElement>('[data-col="left"]')!;
   const rightCol = root.querySelector<HTMLElement>('[data-col="right"]')!;
   const preview = root.querySelector<HTMLCanvasElement>(".inv-preview")!;
   const statsEl = root.querySelector<HTMLElement>(".inv-stats")!;
+  const invHpBarEl = root.querySelector<HTMLElement>("[data-inv-hp-bar]")!;
+  const invHpFillEl = invHpBarEl.querySelector<HTMLElement>("i")!;
+  const invHpTextEl = invHpBarEl.querySelector<HTMLElement>("span")!;
+  const invEpBarEl = root.querySelector<HTMLElement>("[data-inv-ep-bar]")!;
+  const invEpFillEl = invEpBarEl.querySelector<HTMLElement>("i")!;
+  const invEpTextEl = invEpBarEl.querySelector<HTMLElement>("span")!;
+  const substatsEl = root.querySelector<HTMLElement>("[data-substats]")!;
   const goldEl = root.querySelector<HTMLElement>("[data-gold]")!;
   const levelEl = root.querySelector<HTMLElement>(".inv-title small")!;
   const countEl = root.querySelector<HTMLElement>("[data-count]")!;
@@ -1067,9 +1101,9 @@ export function createInventoryUI(options: {
   let markSellMode = false;
   root.classList.add("no-trade");
   const stock: Record<ShopCategory, (string | null)[]> = {
-    weapon: rollShopStock("weapon", 6, getDiscoveryCtx?.()),
-    armor: rollShopStock("armor", 6, getDiscoveryCtx?.()),
-    misc: rollShopStock("misc", 6, getDiscoveryCtx?.()),
+    weapon: rollShopStock("weapon", 9, getDiscoveryCtx?.()),
+    armor: rollShopStock("armor", 9, getDiscoveryCtx?.()),
+    misc: rollShopStock("misc", 9, getDiscoveryCtx?.()),
   };
 
   for (const src of COIN_FRAMES) {
@@ -1181,9 +1215,14 @@ export function createInventoryUI(options: {
   let enchStatusFail = false;
   let enchFlash: "ok" | "fail" | null = null;
 
+  function syncModalFront() {
+    root.classList.toggle("modal-front", !enchWrap.hidden || !cardWrap.hidden);
+  }
+
   function closeEnchantModal() {
     enchWrap.hidden = true;
     enchFlash = null;
+    syncModalFront();
   }
 
   enchWrap.addEventListener("pointerdown", e => {
@@ -1423,6 +1462,10 @@ export function createInventoryUI(options: {
   }
 
   function syncEnchantBottomToInventory(fallbackPadBottom?: number) {
+    if (mount.classList.contains("landscape")) {
+      enchWrap.style.paddingBottom = "";
+      return;
+    }
     const hudLower = document.querySelector<HTMLElement>("#hud-lower");
     const padBottom = fallbackPadBottom ?? (hudLower && hudLower.offsetHeight > 0 ? hudLower.offsetHeight + 8 : 162);
     const rootRect = root.getBoundingClientRect();
@@ -1444,12 +1487,14 @@ export function createInventoryUI(options: {
     enchStatusFail = false;
     enchFlash = null;
     enchWrap.hidden = false;
+    syncModalFront();
     renderEnchantModal();
     sfx.play("ui_click", 0.72);
   }
 
   function closeItemCard() {
     cardWrap.hidden = true;
+    syncModalFront();
   }
   cardWrap.addEventListener("pointerdown", e => {
     if (e.target === cardWrap) {
@@ -1835,6 +1880,7 @@ export function createInventoryUI(options: {
     }
 
     cardWrap.hidden = false;
+    syncModalFront();
     sfx.play("ui_click", 0.7);
   }
 
@@ -2102,6 +2148,7 @@ export function createInventoryUI(options: {
   }
 
   function syncMarkBarUI() {
+    syncMarkBarHost();
     const summary = pruneMarkedForSale();
     markBarEl.classList.toggle("shop-dim", shopOpen);
     markToggleBtn.classList.toggle("active", markSellMode);
@@ -2272,7 +2319,7 @@ export function createInventoryUI(options: {
       return;
     }
     applyGoldDelta(-REFRESH_COST);
-    stock[activeTab] = rollShopStock(activeTab, 6, getDiscoveryCtx?.());
+    stock[activeTab] = rollShopStock(activeTab, 9, getDiscoveryCtx?.());
     shopNote = `Refreshed ${activeTab.toUpperCase()} shop (-${REFRESH_COST}G).`;
     renderShop();
   };
@@ -2413,8 +2460,9 @@ export function createInventoryUI(options: {
     shopRefreshBtn.hidden = false;
     shopNoteEl.textContent = shopNote;
     const offers = stock[activeTab];
+    const visibleCount = mount.classList.contains("landscape") ? 9 : 6;
     const cards: HTMLButtonElement[] = [];
-    offers.forEach((id, idx) => {
+    offers.slice(0, visibleCount).forEach((id, idx) => {
       const card = document.createElement("button");
       card.type = "button";
       card.className = "shop-card";
@@ -3135,11 +3183,12 @@ export function createInventoryUI(options: {
     const baseline = hudLower && hudLower.offsetHeight > 0 ? hudLower.offsetHeight + 8 : 162;
     // Keep the original bag size wherever the lowered HUD already leaves room for loot.
     // Reserve the gap before opening a chest so the sell target never shifts under a finger.
-    root.style.paddingBottom = `max(${baseline}px, calc(var(--hud-bottom) + 38px))`;
-    const padBottom = parseFloat(getComputedStyle(root).paddingBottom);
+    const landscape = mount.classList.contains("landscape");
+    root.style.paddingBottom = landscape ? "" : `max(${baseline}px, calc(var(--hud-bottom) + 38px))`;
+    const padBottom = parseFloat(getComputedStyle(root).paddingBottom) || 0;
 
     // Compute exact rigid 1:1 square slot size & adaptive visible row count so slots never squish or overlap on mobile browsers.
-    const stackW = leftStack.clientWidth || Math.min(304, Math.max(220, (root.clientWidth || window.innerWidth) - 76));
+    const stackW = (landscape ? bagStage.clientWidth : leftStack.clientWidth) || Math.min(304, Math.max(220, (root.clientWidth || window.innerWidth) - 76));
     const gap = gridGap;
     const innerW = Math.max(180, stackW - 16); // 2px borders + 8px padding + 6px scrollbar margin
     const slotSz = Math.max(34, Math.floor((innerW - gap * 4) / 5));
@@ -3147,11 +3196,13 @@ export function createInventoryUI(options: {
     gridEl.style.setProperty("--bag-slot-sz", `${slotSz}px`);
 
     // On short phones let the gear pane scroll before it can crowd out the entire bag.
+    const showPaperdoll = canEquip || landscape;
     const sellH = canTrade ? (sellWrapEl.offsetHeight || 48) + 3 : 0;
+    const sellReserve = landscape ? 0 : sellH;
     const available = root.clientHeight - padBottom - parseFloat(getComputedStyle(root).paddingTop);
-    const paperRoom = Math.floor(available - sellH - markBarEl.offsetHeight - bagTabsEl.offsetHeight
+    const paperRoom = landscape ? available : Math.floor(available - sellReserve - markBarEl.offsetHeight - bagTabsEl.offsetHeight
       - 6 - (slotSz * 2 + gap + 10));
-    const compact = canEquip && paperRoom < 222;
+    const compact = showPaperdoll && paperRoom < 222;
     paperdollEl.classList.toggle("compact", compact);
     paperdollEl.style.maxHeight = compact ? `${Math.max(52, paperRoom)}px` : "";
 
@@ -3162,21 +3213,21 @@ export function createInventoryUI(options: {
     const gridTop = (bagStage.getBoundingClientRect().top-rootRect.top)/zoom - windowShift + bagTabsEl.offsetHeight;
     const gridPadY = 10; // 5px top + 4px bottom + 1px bottom border
     let availGridH: number;
-    if (canEquip && root.clientHeight > 0 && gridTop > 0) {
-      // At Camp / Dev (top-aligned stack): measure exact space from .inv-grid top down to #hud-lower (reserving bottom sell bar).
-      availGridH = root.clientHeight - padBottom - sellH - gridTop;
+    if ((showPaperdoll || landscape) && root.clientHeight > 0 && gridTop > 0) {
+      // At Camp / Dev (top-aligned stack): measure exact space from .inv-grid top down to #hud-lower (reserving bottom sell bar in portrait).
+      availGridH = root.clientHeight - padBottom - sellReserve - gridTop;
     } else {
       const rootStyle = window.getComputedStyle(root);
       const padTop = parseFloat(rootStyle.paddingTop) || 4;
       const availStackH = Math.max(220, (root.clientHeight || window.innerHeight) - padTop - padBottom);
-      const paperH = canEquip ? (paperdollEl.offsetHeight || 226) + 3 : 0;
+      const paperH = showPaperdoll ? (paperdollEl.offsetHeight || 226) + 3 : 0;
       const markH = (markBarEl.offsetHeight || 28) + 3;
       const tabsH = bagTabsEl.offsetHeight || 42;
-      availGridH = availStackH - paperH - sellH - markH - tabsH - 2;
+      availGridH = availStackH - paperH - sellReserve - markH - tabsH - 2;
     }
     const fitRows = Math.max(3, Math.floor((Math.max(0, availGridH) - gridPadY + gap) / (slotSz + gap)));
     let displayRows: number;
-    if (canEquip) {
+    if (showPaperdoll) {
       visibleBagRows = fitRows;
       displayRows = fitRows;
     } else {
@@ -3208,8 +3259,42 @@ export function createInventoryUI(options: {
     }
   }).observe(root);
 
+  let lastVitals: InventoryVitals | null = null;
+  let lastVitalsSig = "";
+  let lastInvHpDivs = -1;
+  function renderVitalsBars() {
+    const st = getHeroStats?.();
+    const maxHp = Math.max(1, Math.round(lastVitals?.maxHp ?? st?.maxHp ?? 100));
+    const hp = Math.max(0, Math.min(maxHp, Math.ceil(lastVitals?.hp ?? maxHp)));
+    const maxEp = Math.max(1, Math.round(lastVitals?.maxEp ?? st?.maxEp ?? 50));
+    const ep = Math.max(0, Math.min(maxEp, Math.floor(lastVitals?.ep ?? maxEp)));
+    const hpPct = Math.round(Math.max(0, Math.min(100, (hp / maxHp) * 100)) * 2) / 2;
+    const epPct = Math.round(Math.max(0, Math.min(100, (ep / maxEp) * 100)) * 2) / 2;
+    const sig = `${hp}/${maxHp}|${ep}/${maxEp}`;
+    if (sig !== lastVitalsSig) {
+      lastVitalsSig = sig;
+      invHpFillEl.style.width = `${hpPct}%`;
+      invHpTextEl.textContent = `${hp} / ${maxHp}`;
+      invEpFillEl.style.width = `${epPct}%`;
+      invEpTextEl.textContent = `${ep} / ${maxEp}`;
+    }
+    const hpDivs = Math.max(2, Math.min(10, 2 + Math.floor(((maxHp - 300) / 2700) * 8)));
+    if (hpDivs !== lastInvHpDivs) {
+      lastInvHpDivs = hpDivs;
+      const imgs: string[] = [];
+      const pos: string[] = [];
+      for (let i = 1; i <= hpDivs; i++) {
+        imgs.push("linear-gradient(#0b1c08b0,#0b1c08b0)");
+        pos.push(`${((i / (hpDivs + 1)) * 100).toFixed(4)}% 0`);
+      }
+      invHpBarEl.style.setProperty("--div-img", imgs.join(","));
+      invHpBarEl.style.setProperty("--div-pos", pos.join(","));
+    }
+  }
+
   let lastStatsSig = "";
   function renderStatsPanel(force = false) {
+    renderVitalsBars();
     const st = getHeroStats?.();
     const totals = sumEquipmentStats(equipped, equippedEnchants, equippedQualities);
     const cap4 = (n: number) => Math.min(9999, Math.max(0, Math.round(n)));
@@ -3217,14 +3302,28 @@ export function createInventoryUI(options: {
     const spdVal = cap4(st ? st.speed : totals.speed);
     const enrVal = cap4(st ? st.energy : totals.energy);
     const lckVal = cap4(st ? st.luck : totals.luck);
-    const sig = `${pwrVal}:${spdVal}:${enrVal}:${lckVal}`;
+    const accStr = st ? `${(st.accuracy * 100).toFixed(1)}%` : "88.0%";
+    const ccStr = st ? `${Math.round(st.ccChance * 100)}%` : "7%";
+    const atkEpStr = st ? `${effectiveEpCost(st.attackEpCost, st)} EP` : "1 EP";
+    const atkRangeStr = st ? `${st.minBasicAtkDmg}–${st.maxBasicAtkDmg}` : "10–14";
+    const critDmgStr = st ? `×${st.critDmgMult.toFixed(2)}` : "×1.65";
+    const blkRedStr = st ? `${Math.round(st.blockDmgRdct * 100)}%` : "45%";
+    const sig = `${pwrVal}:${spdVal}:${enrVal}:${lckVal}|${accStr}:${ccStr}:${atkEpStr}:${atkRangeStr}:${critDmgStr}:${blkRedStr}`;
     if (!force && sig === lastStatsSig) return;
     lastStatsSig = sig;
     statsEl.innerHTML = `
-      <div class="inv-stat-row st-pwr" data-stat-info="power"><small>Power</small><span>${pwrVal}</span></div>
-      <div class="inv-stat-row st-spd" data-stat-info="speed"><small>Speed</small><span>${spdVal}</span></div>
-      <div class="inv-stat-row st-enr" data-stat-info="energy"><small>Energy</small><span>${enrVal}</span></div>
-      <div class="inv-stat-row st-lck" data-stat-info="luck"><small>Luck</small><span>${lckVal}</span></div>
+      <div class="inv-stat-row st-pwr" data-stat-info="power"><img class="inv-stat-ico" src="./hud/stat-power.png" alt=""><small>Power</small><span>${pwrVal}</span></div>
+      <div class="inv-stat-row st-spd" data-stat-info="speed"><img class="inv-stat-ico" src="./hud/stat-speed.png" alt=""><small>Speed</small><span>${spdVal}</span></div>
+      <div class="inv-stat-row st-enr" data-stat-info="energy"><img class="inv-stat-ico" src="./hud/stat-energy.png" alt=""><small>Energy</small><span>${enrVal}</span></div>
+      <div class="inv-stat-row st-lck" data-stat-info="luck"><img class="inv-stat-ico" src="./hud/stat-luck.png" alt=""><small>Luck</small><span>${lckVal}</span></div>
+    `;
+    substatsEl.innerHTML = `
+      <div class="inv-substat-item"><small>Accuracy</small><b>${accStr}</b></div>
+      <div class="inv-substat-item"><small>CC Chance</small><b>${ccStr}</b></div>
+      <div class="inv-substat-item"><small>Atk EP Cost</small><b>${atkEpStr}</b></div>
+      <div class="inv-substat-item"><small>Basic Atk</small><b>${atkRangeStr}</b></div>
+      <div class="inv-substat-item"><small>Crit Dmg</small><b>${critDmgStr}</b></div>
+      <div class="inv-substat-item"><small>Block Red.</small><b>${blkRedStr}</b></div>
     `;
     statsEl.querySelectorAll<HTMLElement>("[data-stat-info]").forEach(row => {
       row.addEventListener("click", () => {
@@ -3548,14 +3647,17 @@ export function createInventoryUI(options: {
     cachedFilteredEntries = entries;
     sizePreviewTo2xGamePixels(false);
 
+    const showPaperdoll = canEquip || mount.classList.contains("landscape");
+    paperdollEl.classList.toggle("equip-locked", mount.classList.contains("landscape") && !canEquip);
     const filledRows = Math.max(3, Math.ceil(entries.length / 5));
-    const targetRows = canEquip
+    const targetRows = showPaperdoll
       ? Math.max(visibleBagRows, filledRows + (entries.length > visibleBagRows * 5 ? 1 : 0))
       : filledRows;
     cachedTotalCells = Math.min(bagCap, Math.max(15, targetRows * 5));
     cachedTotalRows = Math.max(3, Math.ceil(cachedTotalCells / 5));
     const totalContentH = 5 + cachedTotalRows * cachedSlotSz + Math.max(0, cachedTotalRows - 1) * gridGap + 4;
-    gridSizerEl.style.height = `${totalContentH}px`;
+    const sellPad = mount.classList.contains("landscape") && canTrade ? (sellWrapEl.offsetHeight || 42) : 0;
+    gridSizerEl.style.height = `${totalContentH + sellPad}px`;
 
     renderVirtualBagWindow(true);
     rebuildBagVfxCache();
@@ -3755,6 +3857,7 @@ export function createInventoryUI(options: {
     }
     root.hidden = !open;
     mount.classList.toggle("inv-open", open);
+    syncMarkBarHost();
     const hudBagCount = document.querySelector<HTMLElement>("#bag-count");
     if (hudBagCount) hudBagCount.textContent = open ? "CLOSE ×" : `${bag.length} / ${bag.getCapacity()}`;
     if (open) refresh();
@@ -3840,15 +3943,19 @@ export function createInventoryUI(options: {
     setLevel(level: number) {
       levelEl.textContent = `Lv. ${level}`;
     },
-    setVitals(_v: InventoryVitals) {
-      // HP/EP/XP bars are shown live on the bottom HUD character bar; keep live buff/SP stat readout fresh.
-      if (!root.hidden) renderStatsPanel(false);
+    setVitals(v: InventoryVitals) {
+      lastVitals = v;
+      if (!root.hidden) {
+        renderVitalsBars();
+        renderStatsPanel(false);
+      }
     },
     setCanEquip(allowed: boolean) {
       if (canEquip === allowed) return;
       canEquip = allowed;
       layoutDirty = true;
       root.classList.toggle("bag-only", !canEquip);
+      paperdollEl.classList.toggle("equip-locked", mount.classList.contains("landscape") && !canEquip);
       if (!root.hidden) refresh();
     },
     setCanTrade(allowed: boolean) {
@@ -3857,8 +3964,10 @@ export function createInventoryUI(options: {
       layoutDirty = true;
       root.classList.toggle("no-trade", !canTrade);
       if (!canTrade && shopOpen) setShopOpen(false, false);
+      syncMarkBarHost();
       if (!root.hidden) refresh();
     },
+    syncMarkBarHost,
     tryAutoSellNearTrader() {
       if (markSellMode || markedForSaleUids.size === 0) return false;
       return executeBatchSellMarked();
@@ -3886,16 +3995,16 @@ export function createInventoryUI(options: {
     },
     restockShop() {
       const ctx = getDiscoveryCtx?.();
-      stock.weapon = rollShopStock("weapon", 6, ctx);
-      stock.armor = rollShopStock("armor", 6, ctx);
-      stock.misc = rollShopStock("misc", 6, ctx);
+      stock.weapon = rollShopStock("weapon", 9, ctx);
+      stock.armor = rollShopStock("armor", 9, ctx);
+      stock.misc = rollShopStock("misc", 9, ctx);
       if (shopOpen) renderShop();
     },
     getPreviewCanvas() {
       return preview;
     },
     isPaperdollVisible() {
-      return !root.hidden && canEquip;
+      return !root.hidden && (canEquip || mount.classList.contains("landscape"));
     },
     refresh,
   };

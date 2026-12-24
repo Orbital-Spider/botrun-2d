@@ -1,5 +1,6 @@
 import saved from "./data/hud-layout.json";
 import saved3d from "./data/hud-layout-3d.json";
+import landscape from "./data/hud-layout-landscape.json";
 import selectors from "./data/hud-targets.json";
 
 export type Pose = [number, number, number, number, number];
@@ -23,18 +24,19 @@ export const visible = (t: Target) => t.el.isConnected && !t.el.inert && !!t.el.
   !!t.el.offsetHeight && getComputedStyle(t.el).visibility !== "hidden";
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(n, max));
 
-/** HUD layout variant: "classic" (hud-layout.json) or "3d" (hud-layout-3d.json, used by the 3D camera modes). */
-export type HudVariant = "classic" | "3d";
+/** Wide view has its own anchors. Portrait chooses anchors by camera. */
+export type HudVariant = "classic" | "3d" | "landscape";
 let activeVariant: HudVariant = "classic";
 const variantListeners = new Set<(v: HudVariant) => void>();
 export function getHudVariant() { return activeVariant; }
 export function onHudVariantChange(fn: (v: HudVariant) => void) { variantListeners.add(fn); }
-export function setHudVariant(v: HudVariant) {
+export function setHudVariant(camera: "classic" | "3d") {
+  const v = document.querySelector("main.landscape") ? "landscape" : camera;
   if (v === activeVariant) return;
   activeVariant = v;
   for (const fn of variantListeners) fn(v);
 }
-const savedFor = (v: HudVariant) => (v === "3d" ? saved3d : saved) as unknown as Layout;
+const savedFor = (v: HudVariant) => (v === "landscape" ? landscape : v === "3d" ? saved3d : saved) as unknown as Layout;
 
 // Phase 1 layouts omit scale and angle.
 export function pose(layout: Layout, id: string): Pose {
@@ -133,7 +135,7 @@ export function createLayout(view: HTMLElement, setGap: (px: number) => void, on
         const top = menu.width && cx + dx + hw > menu.left && cx + dx - hw < menu.right
           ? menu.bottom + 2 * zoom : frame.top;
         const offset = Math.round(y * view.clientHeight);
-        const limit = inLower && y === barOffset ? Math.min(offset, groupRoom) : offset;
+        const limit = variant !== "landscape" && inLower && y === barOffset ? Math.min(offset, groupRoom) : offset;
         const dy = clamp(limit * zoom, top + hh - cy, frame.bottom - hh - cy);
         el.style.translate = dx / zoom + "px " + dy / zoom + "px";
         if (degrees) el.style.rotate = degrees + "deg";

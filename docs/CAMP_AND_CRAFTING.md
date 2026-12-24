@@ -7,7 +7,7 @@ Read this file when working on camp rest, fire lighting, the Improvised Lantern,
 ## Camp Rest, Contested Camps & Placement
 
 - **Edge-trigger Camp Rest, Starter Haven & Pond Rest:**
-  - Entering a **clear** camp's visual area (dirt clearing/tent ellipse; **Starter Haven** `Runner's Hub` uses an expanded full-plaza zone `rx 236 × ry 140` so New Bots can `Equip`, `Craft`, `Cook`, and `Stash` freely while auto-run stays paused until tapping `START RUN` or walking north onto the road) triggers **Camp Rest** right at its outer edge.
+  - Entering a **clear** camp's visual area (dirt clearing/tent ellipse; **Starter Haven** `Runner's Hub` uses an expanded clearing `rx 236 × ry 140` with its northern exit clamped at the starter signpost so leaving north past the signpost exits Camp Rest right away) triggers **Camp Rest** right at its outer edge.
   - While resting, tap anywhere (including the road) to walk freely; **auto-run resumes automatically once you leave the camp radius** (no `Rest/Continue` button). Opening Bag or Craft at camp auto-rests.
   - **Pond Rest:** Entering an uncontested off-road pond's bank apron or starting fishing automatically pauses northbound auto-run (`state.atPond`, `"Pond Rest"` chip); tap anywhere on the bank to stroll freely, or walk away from the pond to resume running.
 - **Camp rarity, size tiers & Forge camps:**
@@ -48,6 +48,7 @@ Read this file when working on camp rest, fire lighting, the Improvised Lantern,
 
 - **Cooking popup (`Cook`):**
   - Hidden when carrying no raw food (`!atCamp` with raw food beside a lit fire shows `Cook` only; opening auto-rests).
+  - Stacked top-to-bottom: the `54px` cooking bar, the full-width `PUT ON FIRE`/`PULL OFF!` button directly underneath, and the cookable raw items grid below (fixed `max-height` of `2` rows with an internal vertical scrollbar when carrying more than `2` rows while keeping the bar and button fixed in place).
   - Cooks `1` piece on a `54px` heat gauge (**Burned** or `0★–3★`) whose **vertical alignment bars shift dynamically per food** — lighter **Eggs/Chicken** further **left** (`~27%/41%`), heavier **Wolf/Pork Chop** further **right** (`~60%/74%`), plus subtle sizzle drift.
 - **Eating Food (`3.0s` channel → `3.0s` `Food Regen` + `3★` `Well Fed`):**
   - Eating at Camp channels for **`3.0s`** with continuous rapid crunch SFX (`~0.26s` cadence + swallow finish) and a compact progress bar on the Bot.

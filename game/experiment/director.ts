@@ -100,6 +100,7 @@ export interface PlannedCamp {
   ry?: number;
   zoneX?: number;
   zoneRow?: number;
+  northBoundRow?: number;
   campTier?: "small" | "medium" | "large";
   hasForge?: boolean;
   isOverrun?: boolean;

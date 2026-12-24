@@ -1329,7 +1329,7 @@ export function createWeaponCardSystem(enchantTrails?: EnchantTrailSystem) {
       let raiseK = 0;
       let recoilKick = 0;
 
-      if (isHero && state.bowShot) {
+      if (isHero && state.bowShot && !activePreviewSink) {
         const bs = state.bowShot;
         if (bs.target && bs.target.hp > 0) {
           const dx = bs.target.x - x;

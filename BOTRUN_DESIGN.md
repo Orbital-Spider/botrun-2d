@@ -12,7 +12,7 @@ Owner's latest decisions override older notes. Untagged rules are **confirmed cu
 | [docs/GREAT_PLAN_SLICED.md](docs/GREAT_PLAN_SLICED.md) | **Active 18-slice checklist** (`[ ]`/`[x]` state, 10 continuity guardrails, Slices 10–18 specs) | **Always read when asked to "do the great plan" or "next slice"** — build 1 slice, mark `[x]`, stop for eval |
 | [docs/COMBAT_AND_STATS.md](docs/COMBAT_AND_STATS.md) | Weapons, bows, `W1`/`W2` skills, Parry `COUNTER` QTE, 4-stat engine, loot/combine/enchant laws, death, Grace & Auto-Save | When working on combat, bows, skills, stats, enchanting, artifacts, Grace revival, Auto-Save, or level-up VFX |
 | [docs/CAMP_AND_CRAFTING.md](docs/CAMP_AND_CRAFTING.md) | Camp rest/lighting, `#camp-actions`, Lantern, cooking, `3s` Food Regen/`Well Fed`, workbench crafting, gathering, woodcutting, ore mining & Stardew fishing | When working on camps, fires, Lantern, cooking, food buffs, crafting, gathering, woodcutting, ore mining, or fishing |
-| [docs/UI_AND_HUD.md](docs/UI_AND_HUD.md) | Seamless in-world Main Menu, left-docked portrait Inventory, Trader shop/sell/`Mark Sell`, lower HUD 7-button row, tooltips, SP picker & toasts | When working on Main Menu, `inventory.ts`, `hud.ts`, `index.html`, Trader UI, tooltips, or HUD layout |
+| [docs/UI_AND_HUD.md](docs/UI_AND_HUD.md) | Seamless in-world Main Menu, phone orientation and movement, Inventory, Trader shop/sell/`Mark Sell`, lower HUD 7-button row, tooltips, SP picker & toasts | When working on Main Menu, `inventory.ts`, `hud.ts`, `index.html`, Trader UI, tooltips, or HUD layout |
 | [docs/WORLD_AND_PVE.md](docs/WORLD_AND_PVE.md) | Seamless `2×`-wide 3-chunk road, rivers/ponds, Crossroads, `EPB` progression, `0★–3★` chests/bags, Survival Arena & `Traits/Talents`, `150`-mob hordes | When working on terrain/water/road gen, Crossroads, `EPB` spawning, Survival Arena/`Traits/Talents`, containers, or hordes |
 | [docs/BIOMES_AND_BOSSES.md](docs/BIOMES_AND_BOSSES.md) | Boss fights (`auto-run` halt, `≥2×64px`, `#boss-hud`, 2-concept pixel gate), Biome catalog (`Undead` first, `Sakura`, SFW `Blood`), static mini-locations & Grave Robbing | When working on Bosses, `#boss-hud`, new Biomes, modular static mini-location stamps, or Grave Robbing |
 | [docs/LORE_STORY_AND_SECRETS.md](docs/LORE_STORY_AND_SECRETS.md) | World lore, story arc, cross-Bot Lore Codex, seamless 2.5D cutscenes, off-road secrets, environmental puzzles & secret mini-locations | When working on lore, story beats, Lore Codex, in-engine cutscenes, off-road secrets, puzzles, or secret mini-locations |
@@ -96,6 +96,8 @@ Owner's latest decisions override older notes. Untagged rules are **confirmed cu
 ---
 
 ## Current Work
+
+- Landscape 3D UI/HUD refinement (default Landscape + 3D Cam 2, persisted UI settings, player-draggable windows, dynamic Unity-style analog stick, in-world Hero EP bar, Lantern HUD button, overlay Trader Sell Area, 3×3 Shop, taller persistent camp tabs, centered minigames & below-center SP chooser) is ready for phone review. See [UI and HUD](docs/UI_AND_HUD.md).
 
 - Phone UI editor Phase 5 is ready for on-device feedback. See [UI and HUD](docs/UI_AND_HUD.md) for object comments, screen pins and processing saved requests.
 
