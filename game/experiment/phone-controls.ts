@@ -71,8 +71,13 @@ export function installPhoneControls(view: HTMLElement, fullscreen: () => Promis
     if (bag.parentElement !== bagHost) bagHost.appendChild(bag);
     const fpsHost = landscape ? topRight : topMeta;
     if (fps.parentElement !== fpsHost) fpsHost.appendChild(fps);
-    if (enteringLandscape && getCamMode() === "classic" && (fromToggle || read("botrun.camMode.v1") === null)) {
-      setCamMode("cam2");
+    const curCam = getCamMode();
+    if (landscape) {
+      if (curCam === "cam1" || (enteringLandscape && curCam === "classic" && (fromToggle || read("botrun.camMode.v1") === null))) {
+        setCamMode("cam2");
+      }
+    } else if (curCam === "cam2") {
+      setCamMode("cam1");
     }
     setHudVariant(getCamMode() === "classic" ? "classic" : "3d");
     hint.hidden = !horizontal || wide.matches;

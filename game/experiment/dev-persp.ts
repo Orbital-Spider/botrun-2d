@@ -132,8 +132,11 @@ export function setCamMode(m: CamMode) {
   }
   for (const fn of modeListeners) fn();
 }
+export function preferred3dCamMode(): "cam1" | "cam2" {
+  return document.querySelector("main.landscape") ? "cam2" : "cam1";
+}
 export function cycleCamMode() {
-  setCamMode(camMode === "classic" ? "cam2" : "classic");
+  setCamMode(camMode === "classic" ? preferred3dCamMode() : "classic");
 }
 function saveModeOverride() {
   if (camMode !== "classic") writeJson(overrideKey(camMode), snapshot());
@@ -467,7 +470,7 @@ export function createDevPerspPanel(tunerBtn: HTMLButtonElement, modeBtn: HTMLBu
 
   return {
     toggle() {
-      if (camMode === "classic") setCamMode("cam2");
+      if (camMode === "classic") setCamMode(preferred3dCamMode());
       panel.hidden = !panel.hidden;
       sync();
     },

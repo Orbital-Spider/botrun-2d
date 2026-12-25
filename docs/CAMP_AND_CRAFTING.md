@@ -28,7 +28,7 @@ Read this file when working on camp rest, fire lighting, the Improvised Lantern,
   - Camp Rest grants modest regen (`1.25×` unlit, `1.45×` lit) so **Food & Drink** do the heavy lifting.
 - **Lighting cold pits (`Light Fire`):** Spends `1–3 Firewood` + `5 Kindling` (`Dry Grass`, `Battle Scraps`, or `Wood Scraps`; gear never burns).
 - **Shared camp utility buttons (`#camp-actions`):**
-  - Large (`~56px`, native `32×32` icons) utility buttons (`Equip`, `Cook`, `Light Fire`, `Craft`, `Trade`) stay in **stable positions**.
+  - Large (`~56px`, native `32×32` icons) utility buttons (`Equip`, `Cook`, `Light Fire`, `Craft`, `Trade`) stay in **stable positions**; the Heirloom `Stash` camp button is currently disabled/hidden in both Portrait and Landscape.
   - Camp actions share one centered row 8px above the visible action buttons or the lobby dock, normally at most three buttons (including Stash). Stash retains its original size and moves to an independent centered position below the HUD only if the row is full. Trader proximity is an exception.
   - When the viewport cannot physically fit Stash beneath the fixed HUD, or in the lobby with no main HUD, use a second centered camp row above the HUD/dock instead.
   - Hide Equip when Cook or Light Fire is available, or when Trade is visible; the persistent Bag still allows camp equipment changes.
@@ -77,6 +77,7 @@ Read this file when working on camp rest, fire lighting, the Improvised Lantern,
 - Workbench: all Perfect = Masterpiece; exactly one non-Perfect mark = Excellent; otherwise Good requires at least 35% Perfect marks and no more than 30% Miss marks (rounded to whole marks); Normal for other successful crafts.
 - Refining: knapping follows the mark rules; whittling grades clean swipes and completion speed; bellows grades overheating and completion speed. Cooking uses the four existing heat outcome tiers; burnt food remains a failure.
 - Stars and enchantment are independent of craftsmanship. Effects and stat scaling are in [COMBAT_AND_STATS.md](COMBAT_AND_STATS.md); colors in [ART_AND_PIXELLAB.md](ART_AND_PIXELLAB.md).
+- Combining `3×` gear requires matching item ID and enchant (`+0..+3`) only — crafted items (with quality borders) combine freely with looted/bought Normal items, and the resulting item's quality is the floored average of the three (`Math.floor((q1 + q2 + q3) / 3)`).
 - Quiver reservoirs hold one ammunition type and quality at once; incompatible crafted refill output goes into the Bag (or spills if full).
 
 ### Slice 10 Refining & Bite-Sized Workbench Flow (Confirmed)

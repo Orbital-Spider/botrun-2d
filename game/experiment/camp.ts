@@ -985,7 +985,7 @@ export function createCampSystem(opts: {
       equipBtn.hidden =
         campBase === "hide" || showTradeBtn || (!landscape && (campBase === "cold" || canCook));
       craftBtn.hidden = campBase === "hide";
-      stashBtn.hidden = landscape || campBase === "hide";
+      stashBtn.hidden = true;
 
       if (campBase === "cold") {
         campActionsEl.hidden = false;

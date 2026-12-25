@@ -31,3 +31,9 @@ export function qualityStat(value: number, q: Quality): number {
 }
 
 export function arrowQualityBonus(q: Quality): number { return [0,1,2,4][q-1]; }
+
+/** Average craftsmanship quality across 3 combined items, rounding down (1..4). */
+export function averageCombinedQuality(q1: Quality, q2: Quality, q3: Quality): Quality {
+  const avg = Math.floor((q1 + q2 + q3) / 3);
+  return avg >= 4 ? 4 : avg === 3 ? 3 : avg === 2 ? 2 : 1;
+}
