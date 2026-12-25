@@ -3064,7 +3064,7 @@ async function play() {
     if (state.paused || inventory.isOpen() || hud.isRunOver() || !hero.hp) return;
 
     cachedVpRect = viewport.getBoundingClientRect();
-    if (phone?.analog && e.clientX < cachedVpRect.left + cachedVpRect.width * 0.52) {
+    if (phone?.analog && (!phone.landscape || e.clientX < cachedVpRect.left + cachedVpRect.width * 0.52)) {
       phone.beginDynamic(e);
       const pointerId = e.pointerId;
       const startX = e.clientX;
