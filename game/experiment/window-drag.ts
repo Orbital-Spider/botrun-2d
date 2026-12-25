@@ -160,23 +160,53 @@ export function installWindowDragging(view: HTMLElement, isLandscape: () => bool
     const h = view.clientHeight || window.innerHeight || 1;
     return Math.max(1, Math.min(h / 100, w * 0.0045));
   };
-  // Migrate legacy whole-row camp offset to individual camp button offsets.
-  let migratedCamp = false;
-  for (const mode of ["landscape", "portrait"] as const) {
-    const bucket = posStore[mode];
-    if (bucket?.camp) {
-      for (const btnId of ["camp-equip", "camp-craft", "camp-fire", "camp-stash"]) {
-        if (!bucket[btnId]) bucket[btnId] = [bucket.camp[0], bucket.camp[1]];
+  // One-time migration: clear legacy flexbox-relative landscape camp button offsets now that camp buttons use fixed absolute anchors.
+  try {
+    if (!localStorage.getItem("botrun.campAnchorV2")) {
+      const lb = posStore.landscape;
+      if (lb) {
+        let cleared = false;
+        for (const k of ["camp", "camp-equip", "camp-craft", "camp-fire", "camp-stash"]) {
+          if (k in lb) {
+            delete lb[k];
+            cleared = true;
+          }
+        }
+        if (cleared) writeStore(POS_STORAGE_KEY, posStore);
       }
-      delete bucket.camp;
-      migratedCamp = true;
+      localStorage.setItem("botrun.campAnchorV2", "1");
     }
-  }
-  if (migratedCamp) writeStore(POS_STORAGE_KEY, posStore);
+  } catch { /* ignore */ }
   const modeKey = (): keyof StoredVec2 => (isLandscape() ? "landscape" : "portrait");
   let suppressClickUntil = 0;
   let lastTapId = "";
   let lastTapAt = 0;
+
+  function clampTranslateForEl(el: HTMLElement, spec: DragSpec, dx: number, dy: number): [number, number] {
+    const vr = view.getBoundingClientRect();
+    const er = el.getBoundingClientRect();
+    if (!(vr.width > 0 && vr.height > 0 && er.width > 0 && er.height > 0)) return [dx, dy];
+    const zoom = (view.clientWidth > 0 ? vr.width / view.clientWidth : 1) || 1;
+    const [curDx, curDy] = parseTranslate(el);
+    const baseLeft = er.left - curDx * zoom;
+    const baseTop = er.top - curDy * zoom;
+    const isBtn = Boolean(spec.allowButtonDrag?.(el));
+    const pad = isBtn ? 2 * zoom : 4 * zoom;
+    const minDx = isBtn
+      ? (vr.left + pad - baseLeft) / zoom
+      : (vr.left + Math.min(48 * zoom, er.width) - (baseLeft + er.width)) / zoom;
+    const maxDx = isBtn
+      ? (vr.right - pad - (baseLeft + er.width)) / zoom
+      : (vr.right - Math.min(48 * zoom, er.width) - baseLeft) / zoom;
+    const minDy = (vr.top + pad - baseTop) / zoom;
+    const maxDy = isBtn
+      ? (vr.bottom - pad - (baseTop + er.height)) / zoom
+      : (vr.bottom - Math.min(40 * zoom, er.height) - baseTop) / zoom;
+    return [
+      minDx <= maxDx ? Math.max(minDx, Math.min(maxDx, dx)) : dx,
+      minDy <= maxDy ? Math.max(minDy, Math.min(maxDy, dy)) : dy,
+    ];
+  }
 
   function applySavedPos(spec: DragSpec) {
     const mode = modeKey();
@@ -186,9 +216,10 @@ export function installWindowDragging(view: HTMLElement, isLandscape: () => bool
       const id = spec.getId ? spec.getId(el) : spec.id;
       const localPos = posStore[mode]?.[id];
       const defPos = mode === "landscape" ? defaults.pos[id] : undefined;
-      const pos: [number, number] | undefined = localPos ?? (defPos ? [defPos[0] * u, defPos[1] * u] : undefined);
-      if (pos && (Math.abs(pos[0]) >= 0.5 || Math.abs(pos[1]) >= 0.5)) {
-        el.style.translate = `${Math.round(pos[0])}px ${Math.round(pos[1])}px`;
+      const raw: [number, number] | undefined = localPos ?? (defPos ? [defPos[0] * u, defPos[1] * u] : undefined);
+      if (raw && (Math.abs(raw[0]) >= 0.5 || Math.abs(raw[1]) >= 0.5)) {
+        const [cx, cy] = clampTranslateForEl(el, spec, raw[0], raw[1]);
+        el.style.translate = `${Math.round(cx)}px ${Math.round(cy)}px`;
       } else {
         el.style.removeProperty("translate");
       }
@@ -483,12 +514,14 @@ export function installWindowDragging(view: HTMLElement, isLandscape: () => bool
       if (vr.width > 0 && vr.height > 0 && er.width > 0 && er.height > 0) {
         const baseLeft = er.left - startDx * zoom;
         const baseTop = er.top - startDy * zoom;
+        const isBtn = Boolean(spec.allowButtonDrag?.(el));
+        const pad = isBtn ? 2 * zoom : 4 * zoom;
         const minVisX = Math.min(48 * zoom, er.width);
         const minVisY = Math.min(40 * zoom, er.height);
-        minDx = (vr.left + minVisX - (baseLeft + er.width)) / zoom;
-        maxDx = (vr.right - minVisX - baseLeft) / zoom;
-        minDy = (vr.top + 4 * zoom - baseTop) / zoom;
-        maxDy = (vr.bottom - minVisY - baseTop) / zoom;
+        minDx = isBtn ? (vr.left + pad - baseLeft) / zoom : (vr.left + minVisX - (baseLeft + er.width)) / zoom;
+        maxDx = isBtn ? (vr.right - pad - (baseLeft + er.width)) / zoom : (vr.right - minVisX - baseLeft) / zoom;
+        minDy = (vr.top + pad - baseTop) / zoom;
+        maxDy = isBtn ? (vr.bottom - pad - (baseTop + er.height)) / zoom : (vr.bottom - minVisY - baseTop) / zoom;
       }
 
       let dragging = false;
