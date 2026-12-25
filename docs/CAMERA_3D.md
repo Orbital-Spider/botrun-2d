@@ -4,7 +4,7 @@ The live perspective camera uses the existing sprites. The separate art experime
 
 ## Player Camera Modes
 
-- New players start with the published `Cam 2` preset. Lobby Settings and the in-run Menu switch between 3D and Classic. Returning to 3D selects Cam 2. The tuner also offers Cam 1.
+- Landscape 3D uses the published `Cam 2` preset and Portrait 3D uses `Cam 1` (initialized from `Cam 2` for Portrait tuning). Lobby Settings and the in-run Menu switch between 3D and Classic, and switching between Portrait and Landscape automatically selects `Cam 1` or `Cam 2` while in 3D mode. The tuner lets you inspect and adjust either camera.
 - The device remembers the last camera in `botrun.camMode.v1`. The desktop map editor always uses Classic and leaves this choice alone.
 - Both 3D cameras use perspective and the widest integer art view. In portrait they use `hud-layout-3d.json`. Classic restores orthographic rendering, normal prop sizes, the previous Classic resolution and `hud-layout.json`.
 - In 3D, tap Render in Settings or MENU to cycle Auto → 100% → 75% → 50% of native viewport width and height (default `50%` from `data/app-defaults.json`). Both cameras share the device setting `botrun.render3d.v1`. The control shows the resulting percentage and drawing buffer dimensions. Dev → Bot variants also offers direct presets.

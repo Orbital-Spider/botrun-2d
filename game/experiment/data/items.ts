@@ -1,5 +1,5 @@
 import type { Bag } from "../bag";
-import { type Quality, getQuality, qualityStat, qualityMult, withQuality } from "../quality";
+import { type Quality, averageCombinedQuality, getQuality, qualityStat, qualityMult, withQuality } from "../quality";
 import {
   CHESTS,
   type DiscoveryCtx,
@@ -1855,19 +1855,27 @@ const EQUIP_COMBINE_ORDER: readonly EquipSlot[] = [
   "weapon1", "weapon2", "head", "shoulders", "chest", "gloves", "pants", "boots", "back", "wings",
 ];
 
-/** Only 3 items with the exact same itemId AND exact same enchant level (+0..+3) can combine. */
+/** Any 3 items with the exact same itemId AND exact same enchant level (+0..+3) can combine regardless of craftsmanship quality; output quality averages the 3 items, rounded down. */
 export function findCombinableGroups(
   bag: Bag,
   equipped: EquippedMap = {},
   equippedEnchants?: EquippedEnchantsMap,
   equippedQualities?: EquippedQualityMap
 ): CombinableGroup[] {
-  const byKey = new Map<string, { itemId: string; enchant: EnchantLevel; quality: Quality; bagUids: number[]; equippedSlots: EquipSlot[] }>();
-  const ensure = (id: string, enchant: EnchantLevel, quality: Quality) => {
-    const key = `${id}+${enchant}q${quality}`;
+  const byKey = new Map<
+    string,
+    {
+      itemId: string;
+      enchant: EnchantLevel;
+      bagItems: { uid: number; quality: Quality }[];
+      equippedItems: { slot: EquipSlot; quality: Quality }[];
+    }
+  >();
+  const ensure = (id: string, enchant: EnchantLevel) => {
+    const key = `${id}+${enchant}`;
     let entry = byKey.get(key);
     if (!entry) {
-      entry = { itemId: id, enchant, quality, bagUids: [], equippedSlots: [] };
+      entry = { itemId: id, enchant, bagItems: [], equippedItems: [] };
       byKey.set(key, entry);
     }
     return entry;
@@ -1876,28 +1884,33 @@ export function findCombinableGroups(
     const id = equipped[slot];
     if (id && ITEMS[id]?.nextId) {
       const ench: EnchantLevel = equippedEnchants?.[slot] ?? 0;
-      ensure(id, ench, equippedQualities?.[slot] ?? 1).equippedSlots.push(slot);
+      ensure(id, ench).equippedItems.push({ slot, quality: equippedQualities?.[slot] ?? 1 });
     }
   }
   for (const slot of bag.slots) {
     if (ITEMS[slot.id]?.nextId) {
-      ensure(slot.id, getSlotEnchant(slot.meta), getQuality(slot.meta)).bagUids.push(slot.uid);
+      ensure(slot.id, getSlotEnchant(slot.meta)).bagItems.push({ uid: slot.uid, quality: getQuality(slot.meta) });
     }
   }
   const groups: CombinableGroup[] = [];
   for (const entry of byKey.values()) {
+    // Prefer higher-quality items first when forming groups of 3 from 4+ duplicates.
+    entry.bagItems.sort((a, b) => b.quality - a.quality || a.uid - b.uid);
     let eqIdx = 0;
     let bagIdx = 0;
-    while (entry.equippedSlots.length - eqIdx + (entry.bagUids.length - bagIdx) >= 3) {
-      const eqTake = Math.min(2, entry.equippedSlots.length - eqIdx);
+    while (entry.equippedItems.length - eqIdx + (entry.bagItems.length - bagIdx) >= 3) {
+      const eqTake = Math.min(2, entry.equippedItems.length - eqIdx);
       const bagTake = 3 - eqTake;
-      if (entry.bagUids.length - bagIdx < bagTake) break;
+      if (entry.bagItems.length - bagIdx < bagTake) break;
+      const eqSlice = entry.equippedItems.slice(eqIdx, eqIdx + eqTake);
+      const bagSlice = entry.bagItems.slice(bagIdx, bagIdx + bagTake);
+      const qs: Quality[] = [...eqSlice.map(x => x.quality), ...bagSlice.map(x => x.quality)];
       groups.push({
         itemId: entry.itemId,
         enchant: entry.enchant,
-        quality: entry.quality,
-        equippedSlots: entry.equippedSlots.slice(eqIdx, eqIdx + eqTake),
-        bagUids: entry.bagUids.slice(bagIdx, bagIdx + bagTake),
+        quality: averageCombinedQuality(qs[0] ?? 1, qs[1] ?? 1, qs[2] ?? 1),
+        equippedSlots: eqSlice.map(x => x.slot),
+        bagUids: bagSlice.map(x => x.uid),
       });
       eqIdx += eqTake;
       bagIdx += bagTake;
@@ -1924,20 +1937,29 @@ export function isProtectedFromAutoSell(
 export function combineThree(
   bag: Bag, itemId: string, equipped: EquippedMap = {}, preferredBagUid?: number,
   equippedEnchants?: EquippedEnchantsMap, targetEnchant?: EnchantLevel,
-  equippedQualities?: EquippedQualityMap, targetQuality?: Quality
+  equippedQualities?: EquippedQualityMap, _targetQuality?: Quality
 ): { created: string; autoEquipped: boolean; equippedSlot?: EquipSlot; createdUid?: number; enchant: EnchantLevel; quality: Quality } | null {
   const next = ITEMS[itemId]?.nextId;
   if (!next) return null;
   const pref = preferredBagUid === undefined ? undefined : bag.findByUid(preferredBagUid);
   const wantEnchant = targetEnchant ?? (pref ? getSlotEnchant(pref.meta) : undefined);
-  const wantQuality = targetQuality ?? (pref ? getQuality(pref.meta) : undefined);
   const groups = findCombinableGroups(bag, equipped, equippedEnchants, equippedQualities);
-  const group = groups.find(g => g.itemId === itemId && (wantEnchant === undefined || g.enchant === wantEnchant) && (wantQuality === undefined || g.quality === wantQuality));
+  const matching = groups.filter(g => g.itemId === itemId && (wantEnchant === undefined || g.enchant === wantEnchant));
+  const group =
+    (pref ? matching.find(g => g.bagUids.includes(pref.uid)) : undefined) ??
+    matching[0];
   if (!group) return null;
-  const { enchant, quality } = group;
+  const { enchant } = group;
   const equippedSlots = group.equippedSlots;
   const bagMatches = [...group.bagUids];
-  if (pref?.id === itemId && getSlotEnchant(pref.meta) === enchant && getQuality(pref.meta) === quality && !bagMatches.includes(pref.uid)) bagMatches[0] = pref.uid;
+  if (pref?.id === itemId && getSlotEnchant(pref.meta) === enchant && !bagMatches.includes(pref.uid) && bagMatches.length > 0) {
+    bagMatches[bagMatches.length - 1] = pref.uid;
+  }
+  const usedQualities: Quality[] = [
+    ...equippedSlots.map(s => equippedQualities?.[s] ?? 1),
+    ...bagMatches.map(uid => getQuality(bag.findByUid(uid)?.meta)),
+  ];
+  const quality = averageCombinedQuality(usedQualities[0] ?? 1, usedQualities[1] ?? 1, usedQualities[2] ?? 1);
   const meta = withQuality(withEnchantMeta(undefined, enchant), quality);
   if (equippedSlots.length > 0) {
     for (const uid of bagMatches) bag.removeByUid(uid, 1);

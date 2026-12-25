@@ -3091,9 +3091,10 @@ export function createInventoryUI(options: {
     sfx.playCombine(nextItem?.star ?? 1);
     pendingCombineVfx = { itemId: res.created, equippedSlot: res.equippedSlot, createdUid: res.createdUid };
     const enchTag = res.enchant > 0 ? ` +${res.enchant}` : "";
+    const qualTag = res.quality > 1 ? ` ${qualityName(res.quality)}` : "";
     note = res.autoEquipped
-      ? `Combined & equipped ${nextItem.name}${enchTag} (${nextItem.star}★) · ${formatStats(res.created, res.enchant, res.quality)}`
-      : `Combined into ${nextItem.name}${enchTag} (${nextItem.star}★) · ${formatStats(res.created, res.enchant, res.quality)}`;
+      ? `Combined & equipped${qualTag} ${nextItem.name}${enchTag} (${nextItem.star}★) · ${formatStats(res.created, res.enchant, res.quality)}`
+      : `Combined into${qualTag} ${nextItem.name}${enchTag} (${nextItem.star}★) · ${formatStats(res.created, res.enchant, res.quality)}`;
     onChange();
     refresh();
     return true;
