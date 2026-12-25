@@ -213,8 +213,9 @@ export function createCampSystem(opts: {
   function isInsideCampZone(spot: FireSpot | null | undefined, wx: number, wz: number, pad = 0): boolean {
     if (!spot) return false;
     if (spot.northBoundRow !== undefined) {
+      // +Z is North (smaller row), so dNorth > pad means the point has passed north of northBoundRow.
       const dNorth = (wz - depth(spot.northBoundRow)) * Math.SQRT1_2;
-      if (dNorth < -pad) return false;
+      if (dNorth > pad) return false;
     }
     const zx = spot.zoneX ?? spot.x;
     const zRow = spot.zoneRow ?? spot.row;
